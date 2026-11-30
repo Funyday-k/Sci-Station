@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -26,12 +27,7 @@ func claudeCommand(ctx context.Context, path string) *exec.Cmd {
 		"--tools", "Read,Edit", "--strict-mcp-config", "--disable-slash-commands", "--settings", claudeSettings)
 	// The CLI owns account authentication. Never inherit provider, shell,
 	// plugin, worker, or permission overrides from the workstation process.
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}
-	for _, k := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if v := os.Getenv(k); v != "" {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
-	}
+	cmd.Env = append([]string{"PATH=" + platformproc.ToolPath(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}, platformproc.SessionEnv()...)
 	return cmd
 }
 
@@ -92,7 +88,7 @@ func withClaude(cmd *exec.Cmd, fn func(claudePipe) error) error {
 		return err
 	}
 	cmd.Stderr = io.Discard
-	if err = cmd.Start(); err != nil {
+	if err = platformproc.Start(cmd); err != nil {
 		return errors.New("无法启动 Claude Code")
 	}
 	defer func() { _ = input.Close(); _ = cmd.Cancel(); _ = cmd.Wait() }()
@@ -134,7 +130,7 @@ func ClaudeAvailable(executable string) (bool, string) {
 	defer os.RemoveAll(tmp)
 	cmd := claudeCommand(ctx, executable)
 	cmd.Dir = tmp
-	cmd.Env = []string{"HOME=" + tmp, "PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	cmd.Env = []string{"HOME=" + tmp, "PATH=" + platformproc.ToolPath(), "CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
 	cmd.Args = append(cmd.Args, "--bare")
 	if err := withClaude(cmd, func(claudePipe) error { return nil }); err != nil {
 		return false, err.Error()

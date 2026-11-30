@@ -1,4 +1,7 @@
-// Package credentials stores app-managed secrets in the macOS Keychain.
+// Package credentials stores app-managed secrets in the operating-system vault.
+// Darwin uses the macOS Keychain. Windows uses Credential Manager. Both stay
+// behind Store. A build that cannot open the vault returns a nil Store from
+// Open and WorkspaceStores; callers fail closed and must not write a secret file.
 package credentials
 
 import (
@@ -17,7 +20,7 @@ type Store interface {
 }
 
 // Open scopes the credential to the canonical local data directory. It never
-// queries Keychain or inspects legacy settings. Unsupported builds return nil.
+// reads the vault or inspects legacy settings. Unsupported builds return nil.
 func Open(dir string) (Store, error) {
 	account, err := accountForDirectory(dir)
 	if err != nil {
@@ -56,6 +59,17 @@ func accountForDirectory(dir string) (string, error) {
 	}
 	return fmt.Sprintf("mineru:%x", sha256.Sum256([]byte(canonical))), nil
 }
+
+// Backend names the OS vault used for stored secrets. It is empty when this
+// build cannot store them. The name is not a file path.
+func Backend() string { return vaultName() }
+
+// Available reports whether Backend can accept a secret. False means callers
+// fail closed and do not create a replacement file.
+func Available() bool { return newKeychain(availabilityProbe) != nil }
+
+// MaxStoredBytes is the largest secret this vault accepts. Zero means unavailable.
+func MaxStoredBytes() int { return maxStoredBytes() }
 
 // WorkspaceStores accepts only an identity resolved by the desktop registry.
 // Existing accounts use the same canonical-path digest as Open and OpenProviders.

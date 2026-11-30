@@ -203,3 +203,21 @@ func TestResetProjectWaitsForItsOwnCLIAndClearsOnlyCompletedTranscripts(t *testi
 	close(second)
 	<-b.done
 }
+
+func TestStartRejectsHardLinkedFile(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "paper.md")
+	if err := os.WriteFile(file, []byte("a\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, filepath.Join(dir, "alias.md")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = new(Manager).Start(Scope{Directory: dir, MeetingID: "meeting", Paths: []string{"paper.md"}}, "fixture", "", func(context.Context, string, Scope, Sink) error { return nil }, func(Scope) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "硬链接") {
+		t.Fatal(err)
+	}
+}

@@ -75,3 +75,7 @@ func keychainError(status C.OSStatus) error {
 	}
 	return fmt.Errorf("Keychain operation failed (OSStatus %d)", status)
 }
+
+func vaultName() string { return "macOS Keychain" }
+
+func maxStoredBytes() int { return 4096 }

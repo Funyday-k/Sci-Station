@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"scistation.local/desktop/internal/platformproc"
 )
 
 type packet struct {
@@ -177,7 +179,7 @@ func scopedCodexCommand(ctx context.Context, path, directory string, env []strin
 	if err != nil {
 		return nil, err
 	}
-	if err = list.Start(); err != nil {
+	if err = platformproc.Start(list); err != nil {
 		return nil, errors.New("无法检查本机 CLI 工具范围")
 	}
 	override, err := disabledMCPConfig(out)
@@ -206,7 +208,7 @@ func withConnection(ctx context.Context, command *exec.Cmd, fn func(conn) error)
 		return err
 	}
 	command.Stderr = io.Discard
-	if err = command.Start(); err != nil {
+	if err = platformproc.Start(command); err != nil {
 		return errors.New("无法启动已安装的 CLI")
 	}
 	readCtx, stop := context.WithCancel(ctx)
@@ -240,7 +242,7 @@ func ProbeCodex(ctx context.Context, path string) error {
 	defer os.RemoveAll(dir)
 	cmd := newCommand(probe, path, "app-server", "generate-json-schema", "--out", dir)
 	cmd.Dir = dir
-	if err = cmd.Run(); err != nil {
+	if err = platformproc.Run(cmd); err != nil {
 		return errors.New("本机 CLI 无法导出文件审批协议")
 	}
 	for name, fields := range map[string][]string{"FileChangeRequestApprovalParams.json": {"itemId", "turnId", "threadId"}, "FileChangeRequestApprovalResponse.json": {"decision"}, "v2/ItemStartedNotification.json": {"item", "turnId", "threadId"}} {
