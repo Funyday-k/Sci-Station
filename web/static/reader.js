@@ -94,9 +94,8 @@
     return response.status === 204 ? null : response.json();
   }
   function displayEmpty(text, link) {
-    const frame = by('browserPdf');
-    if (frame)
-      frame.hidden = true;
+    if (originalFrame)
+      originalFrame.hidden = true;
     if (by('viewport')?.dataset)
       delete by('viewport').dataset.browserPdf;
     by('empty').replaceChildren(node('p', text));
@@ -168,11 +167,12 @@
     ['pageNo', 'fit', 'smaller', 'larger'].forEach(k => by(k).disabled = !paging);
     ['findButton', 'regionButton'].forEach(k => by(k).disabled = !paging);
   }
+  let originalFrame;
   function browserOriginalURL(page, zoomValue) {
     const safePage = Math.max(1, Math.min(1000000, Math.trunc(page) || 1));
     const fitted = Math.abs((Number(zoomValue) || 1) - 1) < .01;
     const zoomParam = fitted ? 'page-width' : String(Math.round((Number(zoomValue) || 1) * 100));
-    return apiRoot + '/pages/original#page=' + safePage + '&zoom=' + zoomParam;
+    return apiRoot + '/pdf#page=' + safePage + '&zoom=' + zoomParam;
   }
   function showBrowserPage(number, {restore = false, track = true, ocr = false} = {}) {
     const page = Math.max(1, Math.min(1000000, Math.trunc(number) || 1));
@@ -181,11 +181,15 @@
     if (!hasAnnotationDraft())
       resetSelection();
     trackedPosition = track;
-    const frame = by('browserPdf');
-    frame.hidden = false;
-    frame.referrerPolicy = 'no-referrer';
-    frame.setAttribute('referrerpolicy', 'no-referrer');
-    frame.src = browserOriginalURL(page, zoom);
+    if (!originalFrame) {
+      originalFrame = document.createElement('iframe');
+      originalFrame.className = 'browser-pdf';
+      originalFrame.title = local('readerBrowserPDF', 'PDF 原件', 'Original PDF');
+      originalFrame.setAttribute('referrerpolicy', 'no-referrer');
+      by('viewport').append(originalFrame);
+    }
+    originalFrame.hidden = false;
+    originalFrame.src = browserOriginalURL(page, zoom);
     by('pageSurface').hidden = true;
     by('empty').hidden = true;
     by('viewport').dataset.browserPdf = '1';
@@ -952,7 +956,7 @@
   by('next').onclick = () => goPage(currentPage + 1);
   by('pageNo').onchange = () => goPage(Number(by('pageNo').value));
   function applyBrowserZoom() {
-    by('browserPdf').src = browserOriginalURL(currentPage, zoom);
+    originalFrame.src = browserOriginalURL(currentPage, zoom);
     by('fit').textContent = Math.abs(zoom - 1) < .01 ? text('适宽', 'Fit width') : Math.round(zoom * 100) + '%';
     trackedPosition = true;
     rememberPosition(true);

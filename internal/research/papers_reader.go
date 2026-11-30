@@ -3,13 +3,9 @@ package research
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
-
-	"scistation.local/desktop/internal/workspace"
 )
 
 // All page endpoints operate on a library-resolved paper and its immutable PDF.
@@ -22,10 +18,6 @@ func readerPages(w http.ResponseWriter, r *http.Request, lib *PaperLibrary, id s
 	path, err := lib.PDFPath(id)
 	if err != nil {
 		http.Error(w, "没有可读的本地 PDF", http.StatusNotFound)
-		return
-	}
-	if len(tail) == 1 && tail[0] == "original" {
-		serveBrowserOriginal(w, r, path, id)
 		return
 	}
 	op, page, query := "info", 0, ""
@@ -71,39 +63,6 @@ func readerPages(w http.ResponseWriter, r *http.Request, lib *PaperLibrary, id s
 }
 
 var pageWorkers = make(chan struct{}, 3)
-
-// serveBrowserOriginal streams the library PDF for the browser's built-in viewer.
-// The response is local, inline, and frameable only by this application. It does
-// not fetch a remote URL or attach credentials.
-func serveBrowserOriginal(w http.ResponseWriter, r *http.Request, path, id string) {
-	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
-	if err != nil {
-		http.Error(w, "没有可读的本地 PDF", http.StatusNotFound)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 5 || info.Size() > maxPaperPDF {
-		http.Error(w, "PDF 无法打开或没有可读页面", http.StatusUnprocessableEntity)
-		return
-	}
-	header := make([]byte, 5)
-	if _, err := io.ReadFull(f, header); err != nil || string(header) != "%PDF-" {
-		http.Error(w, "PDF 无法打开或没有可读页面", http.StatusUnprocessableEntity)
-		return
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		http.Error(w, "PDF 无法打开或没有可读页面", http.StatusUnprocessableEntity)
-		return
-	}
-	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", "inline")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'; base-uri 'none'")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Cache-Control", "private, no-store")
-	http.ServeContent(w, r, id+".pdf", info.ModTime(), f)
-}
 
 func pageError(data []byte) error {
 	var result struct {

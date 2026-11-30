@@ -89,7 +89,7 @@ func TestBrowserPDFReaderFallback(t *testing.T) {
 		t.Fatalf("pages %d %s", pages.Code, pages.Body)
 	}
 	original := httptest.NewRecorder()
-	lib.ServeHTTP(original, httptest.NewRequest(http.MethodGet, "/api/research/papers/"+id+"/pages/original?url=https://example.invalid/remote.pdf", nil))
+	lib.ServeHTTP(original, httptest.NewRequest(http.MethodGet, "/api/research/papers/"+id+"/pdf?url=https://example.invalid/remote.pdf", nil))
 	if original.Code != http.StatusOK || original.Header().Get("Content-Type") != "application/pdf" ||
 		original.Header().Get("Content-Disposition") != "inline" ||
 		!strings.Contains(original.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") ||

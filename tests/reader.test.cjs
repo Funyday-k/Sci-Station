@@ -473,16 +473,16 @@ test("a non-PDFKit build shows the local original and keeps library return", asy
     pages: {renderer: "browser", pages: 0, textLayer: false, ocr: false, search: false, annotations: false}
   });
   assert.equal(get("home").href, "/research?view=papers&project=project");
-  assert.equal(get("browserPdf").hidden, false);
-  assert.equal(get("browserPdf").getAttribute("referrerpolicy"), "no-referrer");
-  assert.equal(get("browserPdf").src, "/api/research/papers/P1/pages/original#page=2&zoom=page-width");
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").hidden, false);
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").getAttribute("referrerpolicy"), "no-referrer");
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").src, "/api/research/papers/P1/pdf#page=2&zoom=page-width");
   assert.equal(get("viewport").dataset.browserPdf, "1");
   assert.equal(get("pageSurface").hidden, true);
   assert.equal(calls.some(call => /\/pages\/[0-9]/.test(call.url)), false);
   assert.match(get("pageStatus").textContent, /浏览器内置阅读器/);
   assert.match(get("pageStatus").textContent, /不会上传/);
   get("prev").onclick();
-  assert.equal(get("browserPdf").src, "/api/research/papers/P1/pages/original#page=1&zoom=page-width");
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").src, "/api/research/papers/P1/pdf#page=1&zoom=page-width");
   assert.match(get("home").href, /\/research\?view=papers/);
   get("regionButton").onclick();
   assert.match(get("message").textContent, /区域批注需要 macOS PDFKit/);
