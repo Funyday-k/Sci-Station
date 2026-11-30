@@ -9,8 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 const MaxMaterialTextBytes = 1_500_000
@@ -79,7 +80,7 @@ func MaterialCatalog(project string) ([]MaterialFile, error) {
 	visited := 0
 	for _, group := range materialDirectories {
 		info, err := root.Lstat(group)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+		if errors.Is(err, fs.ErrNotExist) || err == nil && (!info.IsDir() || platformfs.IsLink(info)) {
 			continue
 		}
 		if err != nil {
@@ -93,18 +94,15 @@ func MaterialCatalog(project string) ([]MaterialFile, error) {
 			if visited > maxMaterialEntries {
 				return invalid("project material catalog exceeds the file limit")
 			}
-			if !materialPath(path) {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if !materialPath(path) || platformfs.IsLink(info) {
 				if entry.IsDir() {
 					return fs.SkipDir
 				}
 				return nil
-			}
-			if !entry.Type().IsRegular() {
-				return nil
-			}
-			info, err := entry.Info()
-			if err != nil {
-				return err
 			}
 			if !info.Mode().IsRegular() {
 				return nil
@@ -135,7 +133,7 @@ func openMaterial(project, path string) (*os.File, string, MaterialFile, error) 
 	if err = checkPath(root, path, false); err != nil {
 		return nil, "", item, err
 	}
-	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, "", item, err
 	}
@@ -224,7 +222,7 @@ func MaterialLocation(project, path string) (string, MaterialFile, error) {
 	defer f.Close()
 	info, err := f.Stat()
 	current, currentErr := os.Lstat(target)
-	if err != nil || currentErr != nil || !os.SameFile(info, current) || current.Mode()&os.ModeSymlink != 0 {
+	if err != nil || currentErr != nil || !os.SameFile(info, current) || platformfs.IsLink(current) {
 		return "", item, invalid("project path changed before opening")
 	}
 	return target, item, nil

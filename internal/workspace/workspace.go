@@ -19,8 +19,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"unicode/utf8"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 const MaxFileBytes = 2 << 20
@@ -52,40 +53,22 @@ func invalid(format string, args ...any) error {
 // Validate requires an explicit absolute directory, excluding filesystem roots,
 // the whole home directory, and ancestors of home. Symlink components are refused.
 func Validate(project string) (string, error) {
-	if project == "" || !filepath.IsAbs(project) || strings.ContainsRune(project, 0) {
-		return "", invalid("select an absolute project directory")
-	}
-	project = filepath.Clean(project)
-	home, err := os.UserHomeDir()
+	root, canonical, err := openProject(project)
 	if err != nil {
 		return "", err
 	}
-	home = filepath.Clean(home)
-	rel, err := filepath.Rel(project, home)
-	if project == string(filepath.Separator) || (err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
-		return "", invalid("select one project, not a filesystem root or the whole home directory")
-	}
-	volume := filepath.VolumeName(project)
-	current := volume + string(filepath.Separator)
-	for _, part := range strings.Split(strings.TrimPrefix(project, current), string(filepath.Separator)) {
-		if part == "" {
-			continue
-		}
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if err != nil {
-			return "", invalid("cannot open project directory: %v", err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return "", invalid("project path must contain only real directories")
-		}
-	}
-	return project, nil
+	root.Close()
+	return canonical, nil
+}
+
+func containsDirectory(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func allowedPart(name string) bool {
 	name = strings.ToLower(name)
-	if strings.HasPrefix(name, ".") {
+	if !platformfs.ValidName(name) || strings.HasPrefix(name, ".") {
 		return false
 	}
 	switch name {
@@ -133,69 +116,59 @@ func cleanPath(path string) (string, error) {
 }
 
 func openProject(project string) (*os.Root, string, error) {
-	canonical, err := Validate(project)
+	if project == "" || !filepath.IsAbs(project) || strings.ContainsRune(project, 0) {
+		return nil, "", invalid("select an absolute project directory")
+	}
+	canonical := filepath.Clean(project)
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, "", err
+	}
+	if filepath.Dir(canonical) == canonical || containsDirectory(canonical, home) {
+		return nil, "", invalid("select one project, not a filesystem root or the whole home directory")
 	}
 	root, err := openDirectoryNoLinks(canonical)
 	if err != nil {
 		return nil, "", err
 	}
+	if err := checkGrantLocation(root, home); err != nil {
+		root.Close()
+		return nil, "", err
+	}
 	info, err := root.Stat(".")
 	current, checkErr := os.Lstat(canonical)
-	if err != nil || checkErr != nil || current.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, current) {
+	if err != nil || checkErr != nil || platformfs.IsLink(current) || !os.SameFile(info, current) {
 		root.Close()
 		return nil, "", invalid("project directory changed while opening")
 	}
 	return root, canonical, nil
 }
 
-// Pin each directory using O_NOFOLLOW before constructing its os.Root. Merely
-// Lstat-ing an absolute project and then OpenRoot-ing it would leave a race in
-// which an ancestor could be replaced by a symlink between those operations.
+// Start at the filesystem volume and walk each component using pinned handles.
 func openDirectoryNoLinks(absolute string) (*os.Root, error) {
 	return openDirectory(absolute, 0)
 }
+
 func openDirectory(absolute string, createMode fs.FileMode) (*os.Root, error) {
-	current, err := os.OpenRoot(string(filepath.Separator))
+	volume := filepath.VolumeName(absolute)
+	if !filepath.IsAbs(absolute) || strings.HasPrefix(volume, `\\?\`) || strings.HasPrefix(volume, `\\.\`) || strings.HasPrefix(volume, `\??\`) {
+		return nil, invalid("expected an absolute filesystem path")
+	}
+	base := volume + string(filepath.Separator)
+	root, err := os.OpenRoot(base)
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(absolute, string(filepath.Separator)), string(filepath.Separator)) {
-		if part == "" {
-			continue
-		}
-		pinned, err := current.OpenFile(part, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
-		if errors.Is(err, fs.ErrNotExist) && createMode != 0 {
-			if err = current.Mkdir(part, createMode); err == nil || errors.Is(err, fs.ErrExist) {
-				pinned, err = current.OpenFile(part, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
-			}
-		}
-		if err != nil {
-			current.Close()
-			return nil, fmt.Errorf("%w: invalid directory %q: %w", ErrInvalid, part, err)
-		}
-		pinnedInfo, pinErr := pinned.Stat()
-		next, openErr := current.OpenRoot(part)
-		if pinErr != nil || openErr != nil {
-			pinned.Close()
-			current.Close()
-			if next != nil {
-				next.Close()
-			}
-			return nil, invalid("cannot pin project directory")
-		}
-		nextInfo, statErr := next.Stat(".")
-		entryInfo, entryErr := current.Lstat(part)
-		pinned.Close()
-		current.Close()
-		if statErr != nil || entryErr != nil || entryInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(pinnedInfo, nextInfo) || !os.SameFile(pinnedInfo, entryInfo) {
-			next.Close()
-			return nil, invalid("project directory changed while opening")
-		}
-		current = next
+	path := strings.TrimPrefix(strings.TrimPrefix(absolute, volume), string(filepath.Separator))
+	if path == "" {
+		return root, nil
 	}
-	return current, nil
+	defer root.Close()
+	next, err := platformfs.WalkDirectory(root, path, createMode)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid directory: %w", ErrInvalid, err)
+	}
+	return next, nil
 }
 
 func nestedResearchRoot(root *os.Root, path string) bool {
@@ -219,7 +192,7 @@ func checkPath(root *os.Root, path string, allowMissing bool) error {
 		if err != nil {
 			return invalid("cannot access file path: %v", err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if platformfs.IsLink(info) {
 			return invalid("symbolic links are not editable")
 		}
 		if info.IsDir() && nestedResearchRoot(root, strings.Join(parts[:i+1], "/")) {
@@ -257,7 +230,7 @@ func readAt(root *os.Root, path string) (File, fs.FileMode, error) {
 	if err := checkPath(root, path, true); err != nil {
 		return result, 0, err
 	}
-	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return result, 0644, nil
 	}
@@ -284,7 +257,7 @@ func readAt(root *os.Root, path string) (File, fs.FileMode, error) {
 		return result, 0, err
 	}
 	current, err := root.Lstat(path)
-	if err != nil || current.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, current) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+	if err != nil || platformfs.IsLink(current) || !os.SameFile(info, current) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
 		return result, 0, fmt.Errorf("%w: file changed while reading", ErrConflict)
 	}
 	if err := checkPath(root, path, false); err != nil {
@@ -327,7 +300,11 @@ func Catalog(project string) ([]string, error) {
 		if visited > 50000 {
 			return invalid("project catalog exceeds 50000 entries; select a smaller directory")
 		}
-		if !allowedPart(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !allowedPart(entry.Name()) || platformfs.IsLink(info) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -364,36 +341,21 @@ func Catalog(project string) ([]string, error) {
 // staging, immediately before rename. No portable filesystem API can atomically
 // compare arbitrary external writes and rename; an external write in that final
 // tiny interval remains outside this optimistic-concurrency guarantee.
-func lockProject(project string) (func(), error) {
+func lockProject(project string, root *os.Root) (func(), error) {
 	value, _ := projectLocks.LoadOrStore(project, &sync.Mutex{})
 	mu := value.(*sync.Mutex)
 	mu.Lock()
-	directory := filepath.Join(os.TempDir(), fmt.Sprintf("roundtable-workspace-locks-%d", os.Getuid()))
-	if err := os.Mkdir(directory, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
-		mu.Unlock()
-		return nil, err
-	}
-	info, err := os.Lstat(directory)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
-		mu.Unlock()
-		return nil, invalid("workspace lock directory is unsafe")
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Getuid()) {
-		mu.Unlock()
-		return nil, invalid("workspace lock directory has an unexpected owner")
-	}
-	sum := sha256.Sum256([]byte(project))
-	f, err := os.OpenFile(filepath.Join(directory, hex.EncodeToString(sum[:])+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	f, err := openProjectLock(project, root)
 	if err != nil {
 		mu.Unlock()
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(f, true, false); err != nil {
 		f.Close()
 		mu.Unlock()
 		return nil, err
 	}
-	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close(); mu.Unlock() }, nil
+	return func() { platformfs.Unlock(f); f.Close(); mu.Unlock() }, nil
 }
 
 // Write atomically replaces a file only if its current SHA256 version matches.
@@ -417,7 +379,7 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 		return Change{}, err
 	}
 	defer root.Close()
-	unlock, err := lockProject(canonical)
+	unlock, err := lockProject(canonical, root)
 	if err != nil {
 		return Change{}, err
 	}
@@ -443,13 +405,13 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 	if err != nil {
 		return Change{}, invalid("new files require an existing parent directory")
 	}
-	parent, err := root.OpenRoot(parentName)
+	parent, err := platformfs.OpenDirectoryAt(root, parentName)
 	if err != nil {
 		return Change{}, err
 	}
 	defer parent.Close()
 	openedInfo, err := parent.Stat(".")
-	if err != nil || parentInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(parentInfo, openedInfo) {
+	if err != nil || platformfs.IsLink(parentInfo) || !os.SameFile(parentInfo, openedInfo) {
 		return Change{}, invalid("file parent changed while opening")
 	}
 	var random [16]byte
@@ -457,7 +419,7 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 		return Change{}, err
 	}
 	tempName := ".roundtable-" + hex.EncodeToString(random[:]) + ".tmp"
-	staged, err := parent.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	staged, err := platformfs.OpenStagedFile(parent, tempName, filepath.Base(path), mode, before.Version != MissingVersion)
 	if err != nil {
 		return Change{}, err
 	}
@@ -483,12 +445,12 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 		return Change{}, fmt.Errorf("%w: file changed before save", ErrConflict)
 	}
 	currentParent, err := root.Lstat(parentName)
-	if err != nil || currentParent.Mode()&os.ModeSymlink != 0 || !os.SameFile(parentInfo, currentParent) {
+	if err != nil || platformfs.IsLink(currentParent) || !os.SameFile(parentInfo, currentParent) {
 		return Change{}, fmt.Errorf("%w: file parent changed before save", ErrConflict)
 	}
 	currentProject, err := os.Lstat(canonical)
 	openedProject, statErr := root.Stat(".")
-	if err != nil || statErr != nil || currentProject.Mode()&os.ModeSymlink != 0 || !os.SameFile(currentProject, openedProject) {
+	if err != nil || statErr != nil || platformfs.IsLink(currentProject) || !os.SameFile(currentProject, openedProject) {
 		return Change{}, fmt.Errorf("%w: selected project changed before save", ErrConflict)
 	}
 	if err = parent.Rename(tempName, filepath.Base(path)); err != nil {

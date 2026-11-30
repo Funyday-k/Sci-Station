@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -37,7 +38,7 @@ func ntError(err error) error {
 // ntEntry takes exactly one entry relative to a live parent. Opening the
 // reparse point itself also permits inspection of tags that Windows would
 // otherwise handle transparently (including non-symlink reparse tags).
-func ntEntry(dir *os.File, name string, access, disposition, options, attrs uint32) (windows.Handle, error) {
+func ntEntry(dir *os.File, name string, access, disposition, options, attrs uint32, sd *windows.SECURITY_DESCRIPTOR) (windows.Handle, error) {
 	if !ValidName(name) {
 		return 0, fs.ErrInvalid
 	}
@@ -46,7 +47,7 @@ func ntEntry(dir *os.File, name string, access, disposition, options, attrs uint
 		return 0, err
 	}
 	oa := windows.OBJECT_ATTRIBUTES{
-		RootDirectory: windows.Handle(dir.Fd()), ObjectName: n,
+		RootDirectory: windows.Handle(dir.Fd()), ObjectName: n, SecurityDescriptor: sd,
 		Attributes: windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE,
 	}
 	oa.Length = uint32(unsafe.Sizeof(oa))
@@ -148,6 +149,67 @@ func sameASCIICase(a, b string) bool {
 }
 
 func openEntry(root *os.Root, name string, flags int, mode fs.FileMode, directory bool) (*os.File, error) {
+	var sd *windows.SECURITY_DESCRIPTOR
+	if flags&os.O_CREATE != 0 && mode.Perm()&0077 == 0 {
+		var err error
+		sd, err = privateDescriptor()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return openWithSecurity(root, name, flags, mode, directory, sd)
+}
+
+var privateDescriptor = sync.OnceValues(func() (*windows.SECURITY_DESCRIPTOR, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	// Protected DACL. Child files and directories inherit access for the
+	// creating account and SYSTEM even when the root's parent is shared.
+	return windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)")
+})
+
+func Mkdir(root *os.Root, name string, mode fs.FileMode) error {
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	var sd *windows.SECURITY_DESCRIPTOR
+	if mode.Perm()&0077 == 0 {
+		sd, err = privateDescriptor()
+		if err != nil {
+			return err
+		}
+	}
+	h, err := ntEntry(dir, name, windows.FILE_GENERIC_READ, windows.FILE_CREATE, windows.FILE_DIRECTORY_FILE, windows.FILE_ATTRIBUTE_NORMAL, sd)
+	if err != nil {
+		return err
+	}
+	return windows.CloseHandle(h)
+}
+
+// OpenStagedFile preserves the original object's owner, group and DACL when
+// replacing it. Selecting a security descriptor at creation protects staged
+// bytes even in a shared directory.
+func OpenStagedFile(root *os.Root, name, target string, mode fs.FileMode, exists bool) (*os.File, error) {
+	var sd *windows.SECURITY_DESCRIPTOR
+	if exists {
+		f, err := OpenFile(root, target, os.O_RDONLY, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		sd, err = windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return openWithSecurity(root, name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode, false, sd)
+}
+
+func openWithSecurity(root *os.Root, name string, flags int, mode fs.FileMode, directory bool, sd *windows.SECURITY_DESCRIPTOR) (*os.File, error) {
 	parent, err := root.Open(".")
 	if err != nil {
 		return nil, err
@@ -181,7 +243,7 @@ func openEntry(root *os.Root, name string, flags int, mode fs.FileMode, director
 	if flags&os.O_CREATE != 0 && mode.Perm()&0200 == 0 {
 		attrs = windows.FILE_ATTRIBUTE_READONLY
 	}
-	h, err := ntEntry(parent, name, access, disposition, options, attrs)
+	h, err := ntEntry(parent, name, access, disposition, options, attrs, sd)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +318,7 @@ func renameAt(from *os.File, old string, to *os.File, next string, replace bool)
 	if err != nil || len(target) > 256 {
 		return fs.ErrInvalid
 	}
-	h, err := ntEntry(from, old, windows.DELETE, windows.FILE_OPEN, 0, windows.FILE_ATTRIBUTE_NORMAL)
+	h, err := ntEntry(from, old, windows.DELETE, windows.FILE_OPEN, 0, windows.FILE_ATTRIBUTE_NORMAL, nil)
 	if err != nil {
 		return err
 	}

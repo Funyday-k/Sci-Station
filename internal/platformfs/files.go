@@ -50,7 +50,7 @@ func openDirectoryEntry(root *os.Root, name string, mode fs.FileMode) (*os.Root,
 	}
 	pinned, err := openEntry(root, name, os.O_RDONLY, 0, true)
 	if os.IsNotExist(err) && mode != 0 {
-		if err = root.Mkdir(name, mode); err == nil || os.IsExist(err) {
+		if err = Mkdir(root, name, mode); err == nil || os.IsExist(err) {
 			pinned, err = openEntry(root, name, os.O_RDONLY, 0, true)
 		}
 	}
@@ -70,7 +70,8 @@ func openDirectoryEntry(root *os.Root, name string, mode fs.FileMode) (*os.Root,
 		return nil, err
 	}
 	opened, err := next.Stat(".")
-	if err == nil && os.SameFile(info, opened) {
+	entry, entryErr := root.Lstat(name)
+	if err == nil && entryErr == nil && !IsLink(entry) && os.SameFile(info, opened) && os.SameFile(info, entry) {
 		return next, nil
 	}
 	next.Close()

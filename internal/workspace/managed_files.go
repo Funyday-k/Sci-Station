@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	"golang.org/x/sys/unix"
+	"scistation.local/desktop/internal/platformfs"
 )
 
 // macOS presents the system temporary directories via /var and /tmp. Accept
@@ -61,8 +61,12 @@ func managedParent(path string) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	name := filepath.Base(absolute)
+	if !platformfs.ValidName(name) {
+		return nil, "", fs.ErrInvalid
+	}
 	root, err := openDirectoryNoLinks(filepath.Dir(absolute))
-	return root, filepath.Base(absolute), err
+	return root, name, err
 }
 
 func ManagedMkdir(path string, mode fs.FileMode) error {
@@ -71,7 +75,7 @@ func ManagedMkdir(path string, mode fs.FileMode) error {
 		return err
 	}
 	defer dir.Close()
-	return dir.Mkdir(name, mode)
+	return platformfs.Mkdir(dir, name, mode)
 }
 
 func validManagedEntry(dir *os.Root, name string, allowMissing bool) error {
@@ -82,7 +86,7 @@ func validManagedEntry(dir *os.Root, name string, allowMissing bool) error {
 	if err != nil {
 		return err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() && !info.IsDir() {
+	if platformfs.IsLink(info) || !info.Mode().IsRegular() && !info.IsDir() {
 		return fmt.Errorf("%w: invalid managed entry %s", fs.ErrPermission, name)
 	}
 	return nil
@@ -94,27 +98,7 @@ func ManagedOpenFile(path string, flags int, mode fs.FileMode) (*os.File, error)
 		return nil, err
 	}
 	defer dir.Close()
-	// Openat uses the already pinned parent and forbids following the final
-	// component even if it changes after validation.
-	fd, err := dir.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	defer fd.Close()
-	n, err := unix.Openat(int(fd.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, uint32(mode.Perm()))
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	file := os.NewFile(uintptr(n), filepath.Join(dir.Name(), name))
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		file.Close()
-		if err == nil {
-			err = fs.ErrPermission
-		}
-		return nil, err
-	}
-	return file, nil
+	return platformfs.OpenFile(dir, name, flags, mode)
 }
 
 func ManagedReadFile(path string) ([]byte, error) {
@@ -132,7 +116,7 @@ func managedTemp(root *os.Root, pattern string) (*os.File, error) {
 		return nil, err
 	}
 	name := strings.TrimSuffix(pattern, "*") + fmt.Sprintf("%x", key[:])
-	return root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	return platformfs.OpenFile(root, name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 }
 
 func ManagedCreateTemp(dir, pattern string) (*os.File, error) {
@@ -177,7 +161,7 @@ func ManagedAtomicWrite(path string, data []byte) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	return platformfs.SyncDirectory(d)
 }
 
 // Pin both parents for cross-directory publication (PDF import, project trash).
@@ -208,7 +192,7 @@ func ManagedRename(from, to string) error {
 		return err
 	}
 	defer b.Close()
-	return unix.Renameat(int(a.Fd()), old, int(b.Fd()), next)
+	return platformfs.Rename(a, old, b, next)
 }
 
 func ManagedRemove(path string) error {
@@ -226,7 +210,7 @@ func ManagedRemoveAll(path string) error {
 		return err
 	}
 	defer dir.Close()
-	return dir.RemoveAll(name)
+	return removeManagedTree(dir, name)
 }
 
 func ManagedReadDir(path string) ([]fs.DirEntry, error) {

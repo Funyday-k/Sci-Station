@@ -75,3 +75,14 @@ func Rename(from *os.File, old string, to *os.File, next string) error {
 	runtime.KeepAlive(to)
 	return err
 }
+
+func Mkdir(root *os.Root, name string, mode fs.FileMode) error {
+	if !ValidName(name) {
+		return fs.ErrInvalid
+	}
+	return root.Mkdir(name, mode)
+}
+
+func OpenStagedFile(root *os.Root, name, target string, mode fs.FileMode, exists bool) (*os.File, error) {
+	return OpenFile(root, name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+}
