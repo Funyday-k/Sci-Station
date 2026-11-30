@@ -189,10 +189,62 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  windows-desktop:
+    name: Windows desktop package and native smoke
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Record the runner operating system
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host "Runner caption: $($os.Caption)"
+          Write-Host "Runner product type: $($os.ProductType) (1=workstation, 2=domain controller, 3=server)"
+          if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') {
+            Write-Host "Windows 11 client was not directly tested on this runner."
+          }
+      - name: Rebuild the Windows package from go.mod and release metadata
+        id: package
+        shell: pwsh
+        env:
+          SCI_STATION_RELEASE_BUILD_DIR: ${{ runner.temp }}\windows-packages
+        run: |
+          pwsh -NoProfile -File ./Tools/scripts/package-windows-release.ps1
+          exit $LASTEXITCODE
+      - name: Exercise the native window from the extracted package
+        shell: pwsh
+        env:
+          SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+        run: |
+          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package "${{ steps.package.outputs.zip_path }}"
+          exit $LASTEXITCODE
+      - name: Upload the Windows package checksums
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-desktop-package
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.zip_checksum_path }}
+      - name: Upload Windows navigation diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-navigation-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}\windows-navigation
+
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [repository-hygiene, traceability, workstation, workstation-minimum-macos]
+    needs: [repository-hygiene, traceability, workstation, workstation-minimum-macos, windows-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

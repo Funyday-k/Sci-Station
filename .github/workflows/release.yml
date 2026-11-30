@@ -193,9 +193,91 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  windows-release:
+    name: Build and smoke the Windows 11 x64 package
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      PRERELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Record the runner operating system
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host "Runner caption: $($os.Caption)"
+          Write-Host "Runner product type: $($os.ProductType) (1=workstation, 2=domain controller, 3=server)"
+          if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') {
+            Write-Host "Windows 11 client was not directly tested on this runner."
+          }
+
+      - name: Validate release tag, source version, and increasing build number
+        shell: bash
+        run: |
+          set -euo pipefail
+          source Tools/scripts/release-version.sh
+          [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN ]]
+          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
+            echo "Beta tags must be published as prereleases." >&2
+            exit 1
+          fi
+          [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
+          git merge-base --is-ancestor HEAD origin/main
+          if command -v python3 >/dev/null 2>&1; then
+            PY=python3
+          else
+            PY=python
+          fi
+          "$PY" Tools/scripts/check-version-consistency.py --tag "$RELEASE_TAG"
+          build_number="$(tr -d '\r' < BUILD_NUMBER)"
+          Tools/scripts/check-release-build-number.sh "$RELEASE_TAG" "$build_number"
+
+      - name: Rebuild the Windows package from go.mod and release metadata
+        id: package
+        shell: pwsh
+        env:
+          SCI_STATION_RELEASE_BUILD_DIR: ${{ runner.temp }}\windows-release
+        run: |
+          pwsh -NoProfile -File ./Tools/scripts/package-windows-release.ps1
+          exit $LASTEXITCODE
+
+      - name: Exercise the native window from the extracted package
+        shell: pwsh
+        env:
+          SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+        run: |
+          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package "${{ steps.package.outputs.zip_path }}"
+          exit $LASTEXITCODE
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Sci-Station-${{ env.RELEASE_TAG }}-windows-amd64
+          if-no-files-found: error
+          path: ${{ runner.temp }}\windows-release
+
+      - name: Upload Windows navigation diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-navigation-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}\windows-navigation
+
   provenance:
     name: Attest gated release provenance
-    needs: [release-package, minimum-macos-gate]
+    needs: [release-package, minimum-macos-gate, windows-release]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -205,24 +287,33 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - name: Download gated release artifacts
+      - name: Download gated macOS release artifacts
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           name: Sci-Station-${{ env.RELEASE_TAG }}-macOS-arm64
           path: release-artifacts
 
+      - name: Download gated Windows release artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: Sci-Station-${{ env.RELEASE_TAG }}-windows-amd64
+          path: windows-artifacts
+
       - name: Verify artifact checksums before attestation
         shell: bash
         run: |
           set -euo pipefail
-          checksum_count="$(find release-artifacts -type f -name '*.sha256' | wc -l | tr -d ' ')"
-          [[ "$checksum_count" == "2" ]]
+          checksums=()
           while IFS= read -r checksum_path; do
+            checksums+=("$checksum_path")
+          done < <(find release-artifacts windows-artifacts -type f -name '*.sha256' -print | sort)
+          [[ "${#checksums[@]}" -eq 3 || "${#checksums[@]}" -eq 4 ]]
+          for checksum_path in "${checksums[@]}"; do
             (
               cd "$(dirname "$checksum_path")"
               shasum -a 256 -c "$(basename "$checksum_path")"
             )
-          done < <(find release-artifacts -type f -name '*.sha256' -print)
+          done
 
       - name: Create signed build provenance attestations
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -230,10 +321,17 @@ jobs:
           subject-path: |
             release-artifacts/*.dmg
             release-artifacts/*.zip
+            windows-artifacts/*.zip
+
+      - name: Attest the per-user installer when the pinned compiler produced one
+        if: ${{ hashFiles('windows-artifacts/*-setup.exe') != '' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: windows-artifacts/*-setup.exe
 
   publish:
     name: Publish GitHub Release
-    needs: [release-package, minimum-macos-gate, provenance]
+    needs: [release-package, minimum-macos-gate, windows-release, provenance]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -242,11 +340,17 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       PRERELEASE: ${{ needs.release-package.outputs.prerelease }}
     steps:
-      - name: Download gated release artifacts
+      - name: Download gated macOS release artifacts
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           name: Sci-Station-${{ env.RELEASE_TAG }}-macOS-arm64
           path: release-artifacts
+
+      - name: Download gated Windows release artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: Sci-Station-${{ env.RELEASE_TAG }}-windows-amd64
+          path: windows-artifacts
 
       - name: Publish GitHub Release
         shell: bash
@@ -255,13 +359,37 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          mac_count=0
+          win_zip_count=0
+          win_zip_sha_count=0
+          win_setup_count=0
+          win_setup_sha_count=0
           artifacts=()
+          collect_artifact() {
+            artifacts+=("$1")
+            case "$2:$1" in
+              mac:*) mac_count=$((mac_count + 1)) ;;
+              win:*-setup.exe.sha256) win_setup_sha_count=$((win_setup_sha_count + 1)) ;;
+              win:*-setup.exe) win_setup_count=$((win_setup_count + 1)) ;;
+              win:*.zip.sha256) win_zip_sha_count=$((win_zip_sha_count + 1)) ;;
+              win:*.zip) win_zip_count=$((win_zip_count + 1)) ;;
+              *) echo "Unexpected release artifact: $1" >&2; exit 1 ;;
+            esac
+          }
           while IFS= read -r artifact; do
-            artifacts+=("$artifact")
+            collect_artifact "$artifact" mac
           done < <(find release-artifacts -type f \
             \( -name '*.dmg' -o -name '*.zip' -o -name '*.sha256' \) \
             -print | sort)
-          [[ "${#artifacts[@]}" -eq 4 ]]
+          while IFS= read -r artifact; do
+            collect_artifact "$artifact" win
+          done < <(find windows-artifacts -type f \
+            \( -name '*.zip' -o -name '*.sha256' -o -name '*-setup.exe' \) \
+            -print | sort)
+          if [[ "$mac_count" -ne 4 || "$win_zip_count" -ne 1 || "$win_zip_sha_count" -ne 1 || "$win_setup_count" -ne "$win_setup_sha_count" || "$win_setup_count" -gt 1 ]]; then
+            echo "Both the macOS ZIP and DMG and the Windows ZIP, each with its SHA-256 file, are required before publish." >&2
+            exit 1
+          fi
           notes="release-artifacts/RELEASE_NOTES.md"
           if [[ ! -s "$notes" || ! "$PRERELEASE" =~ ^(true|false)$ ]]; then
             echo "Tagged release notes and a validated prerelease decision are required." >&2
@@ -275,6 +403,14 @@ jobs:
             echo "A GitHub release already exists for $RELEASE_TAG. Use a new tag to publish a new build." >&2
             exit 1
           fi
+          for artifact in "${artifacts[@]}"; do
+            [[ "$artifact" == *.sha256 ]] || continue
+            (
+              cd "$(dirname "$artifact")"
+              shasum -a 256 -c "$(basename "$artifact")"
+            )
+          done
+          printf '\n%s\n' 'Windows 11 x64 desktop download: the windows-amd64 ZIP is an unsigned portable package. Sci-Station.exe is a native GUI executable and does not open a console window. It uses the Evergreen WebView2 runtime installed on the computer. The release workflow rebuilds that package from go.mod and the repository release metadata, then checks a native window on the windows-2025 runner. That runner is Windows Server, so Windows 11 client was not directly tested.' >>"$notes"
           release_args=(--verify-tag --title "Sci-Station ${RELEASE_TAG#v}" --notes-file "$notes")
           if [[ "$PRERELEASE" == "true" ]]; then
             release_args+=(--prerelease)

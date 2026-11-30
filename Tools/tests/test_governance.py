@@ -156,10 +156,33 @@ class WorkflowGovernanceTests(unittest.TestCase):
     def test_publish_requires_the_minimum_os_and_provenance_gates(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         publish = workflow.split("  publish:", 1)[1]
-        self.assertIn("needs: [release-package, minimum-macos-gate, provenance]", publish)
+        self.assertIn("needs: [release-package, minimum-macos-gate, windows-release, provenance]", publish)
+        self.assertIn("needs: [release-package, minimum-macos-gate, windows-release]", workflow)
         self.assertIn('if gh release view "$RELEASE_TAG"', publish)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--clobber", publish)
+
+    def test_required_ci_builds_windows_on_windows_2025(self) -> None:
+        workflow = (ROOT / ".github/workflows/macos-ci.yml").read_text()
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        windows = workflow.split("  windows-desktop:", 1)[1].split("  required-ci:", 1)[0]
+        self.assertIn("runs-on: windows-2025", windows)
+        self.assertIn("go-version-file: go.mod", windows)
+        self.assertIn("Tools/scripts/package-windows-release.ps1", windows)
+        self.assertIn("tests/windows/navigation-smoke.ps1 -Package", windows)
+        self.assertIn("Windows 11 client was not directly tested on this runner.", windows)
+        self.assertNotIn("tested on Windows 11", workflow + release)
+        self.assertIn("runs-on: windows-2025", release)
+        self.assertIn("windows-artifacts/*.zip", release)
+        package = (ROOT / "Tools/scripts/package-windows-release.ps1").read_text()
+        smoke = (ROOT / "tests/windows/navigation-smoke.ps1").read_text()
+        self.assertIn("exit $code", package)
+        self.assertIn("print-build", package)
+        self.assertNotIn("Invoke-WebRequest", package + smoke)
+        self.assertNotIn("windowscui", package + smoke)
+        self.assertIn("Windows 11 client was not directly tested on this runner.", smoke)
+        self.assertIn("SCI_STATION_WORKSPACE_REGISTRY", smoke)
+        self.assertIn('ArgumentList.Add(\'app\')', smoke)
 
     def test_beta_is_gated_as_prerelease_and_publish_uses_tagged_notes(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
@@ -179,6 +202,10 @@ class WorkflowGovernanceTests(unittest.TestCase):
             artifacts.mkdir()
             for name in ("app.zip", "app.dmg", "app.zip.sha256", "app.dmg.sha256"):
                 (artifacts / name).touch()
+            windows = root / "windows-artifacts"
+            windows.mkdir()
+            (windows / "app-windows.zip").touch()
+            (windows / "app-windows.zip.sha256").touch()
             (artifacts / "RELEASE_NOTES.md").write_text("Beta notes.\n")
             fake_gh = root / "gh"
             fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n")
@@ -189,6 +216,28 @@ class WorkflowGovernanceTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Beta tags must be published as prereleases.", result.stderr)
+            self.assertFalse((root / "gh-was-called").exists())
+
+    def test_publish_shell_requires_the_windows_zip(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = textwrap.dedent(workflow.split("  publish:", 1)[1].split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifacts = root / "release-artifacts"
+            artifacts.mkdir()
+            for name in ("app.zip", "app.dmg", "app.zip.sha256", "app.dmg.sha256"):
+                (artifacts / name).touch()
+            (root / "windows-artifacts").mkdir()
+            (artifacts / "RELEASE_NOTES.md").write_text("Notes.\n")
+            fake_gh = root / "gh"
+            fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n")
+            fake_gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", publish], cwd=root, capture_output=True, text=True,
+                env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", RELEASE_TAG="v0.2.0", PRERELEASE="true"),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Windows ZIP", result.stderr)
             self.assertFalse((root / "gh-was-called").exists())
 
 
