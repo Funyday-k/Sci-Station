@@ -153,6 +153,21 @@ class WorkflowGovernanceTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn("Tools/scripts/test-release-install.sh --native-ui ", workflow)
 
+    def test_windows_bootstrap_navigation_and_optional_setup_gate_run_before_upload(self) -> None:
+        for name, job in (("macos-ci.yml", "windows-desktop"), ("release.yml", "windows-release")):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            windows = re.split(r"\n  [a-z][a-z0-9-]+:\n", workflow.split(f"  {job}:\n", 1)[1], maxsplit=1)[0]
+            with self.subTest(workflow=name):
+                bootstrap = windows.index("./tests/windows/ensure-webview2.ps1")
+                native_smoke = windows.index("./tests/windows/navigation-smoke.ps1")
+                setup_smoke = windows.index("./tests/windows/installer-smoke.ps1")
+                upload = windows.index("actions/upload-artifact@")
+                self.assertLess(bootstrap, native_smoke)
+                self.assertLess(native_smoke, setup_smoke)
+                self.assertLess(setup_smoke, upload)
+                self.assertIn("if: ${{ steps.package.outputs.setup_path != '' }}", windows)
+                self.assertNotIn("continue-on-error", windows)
+
     def test_publish_requires_the_minimum_os_and_provenance_gates(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         publish = workflow.split("  publish:", 1)[1]

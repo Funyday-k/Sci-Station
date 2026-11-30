@@ -254,12 +254,28 @@ jobs:
           pwsh -NoProfile -File ./Tools/scripts/package-windows-release.ps1
           exit $LASTEXITCODE
 
+      - name: Ensure the official Evergreen WebView2 Runtime is present
+        shell: pwsh
+        run: ./tests/windows/ensure-webview2.ps1
+
       - name: Exercise the native window from the extracted package
         shell: pwsh
         env:
           SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+          WINDOWS_ZIP_PATH: ${{ steps.package.outputs.zip_path }}
         run: |
-          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package "${{ steps.package.outputs.zip_path }}"
+          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package $env:WINDOWS_ZIP_PATH
+          exit $LASTEXITCODE
+
+      - name: Install and uninstall the optional per-user package
+        if: ${{ steps.package.outputs.setup_path != '' }}
+        shell: pwsh
+        env:
+          SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+          WINDOWS_ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+          WINDOWS_SETUP_PATH: ${{ steps.package.outputs.setup_path }}
+        run: |
+          pwsh -NoProfile -File ./tests/windows/installer-smoke.ps1 -Package $env:WINDOWS_ZIP_PATH -Installer $env:WINDOWS_SETUP_PATH
           exit $LASTEXITCODE
 
       - name: Upload Windows release artifacts
@@ -267,7 +283,11 @@ jobs:
         with:
           name: Sci-Station-${{ env.RELEASE_TAG }}-windows-amd64
           if-no-files-found: error
-          path: ${{ runner.temp }}\windows-release
+          path: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.zip_checksum_path }}
+            ${{ steps.package.outputs.setup_path }}
+            ${{ steps.package.outputs.setup_checksum_path }}
 
       - name: Upload Windows navigation diagnostics
         if: ${{ failure() }}
@@ -414,6 +434,9 @@ jobs:
             )
           done
           printf '\n%s\n' 'Windows 11 x64 desktop download: the windows-amd64 ZIP is an unsigned portable package. Sci-Station.exe is a native GUI executable and does not open a console window. It uses the Evergreen WebView2 runtime installed on the computer. The release workflow rebuilds that package from go.mod and the repository release metadata, then checks a native window on the windows-2025 runner. That runner is Windows Server, so Windows 11 client was not directly tested.' >>"$notes"
+          if [[ "$win_setup_count" -eq 1 ]]; then
+            printf '\n%s\n' 'The optional unsigned Windows setup executable installs the same Sci-Station.exe for the current user. The release workflow verifies installation and uninstallation. The portable ZIP is also available.' >>"$notes"
+          fi
           release_args=(--verify-tag --title "Sci-Station ${RELEASE_TAG#v}" --notes-file "$notes")
           if [[ "$PRERELEASE" == "true" ]]; then
             release_args+=(--prerelease)

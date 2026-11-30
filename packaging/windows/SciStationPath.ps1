@@ -40,20 +40,29 @@ function ConvertFrom-SciStationGitBashPath {
     return ('{0}:\{1}' -f $drive.ToUpper(), ($rest -replace '/', '\'))
 }
 
-function Invoke-SciStationNative {
+function Invoke-SciStationInstaller {
     param(
         [Parameter(Mandatory = $true)][string]$File,
-        [Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments
+        [Parameter(Mandatory = $true)][string[]]$Arguments
     )
 
-    & $File @Arguments
-    $code = $LASTEXITCODE
-    if ($null -eq $code) {
-        $code = 0
+    $start = [System.Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $File
+    $start.UseShellExecute = $false
+    foreach ($argument in $Arguments) {
+        $start.ArgumentList.Add($argument)
     }
-    if ($code -ne 0) {
-        [Console]::Error.WriteLine("$File exited $code")
-        exit $code
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        if (-not $process.WaitForExit(300000)) {
+            $process.Kill($true)
+            throw "$File did not exit within five minutes."
+        }
+        if ($process.ExitCode -ne 0) {
+            throw "$File exited $($process.ExitCode)."
+        }
+    } finally {
+        $process.Dispose()
     }
 }
 

@@ -16,6 +16,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 
 $ScriptDirectory = $PSScriptRoot
 . (Join-Path $ScriptDirectory '../../packaging/windows/SciStationPath.ps1')
+. (Join-Path $ScriptDirectory 'WebView2Runtime.ps1')
 $Root = Resolve-SciStationPath (Join-Path $ScriptDirectory '../..')
 
 function Write-SmokeFailure {
@@ -99,21 +100,7 @@ if (-not $windows11Client) {
     Write-Output 'Windows 11 client was not directly tested on this runner.'
 }
 
-$webviewKeys = @(
-    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-    'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-    'HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-)
-$webviewVersion = $null
-foreach ($key in $webviewKeys) {
-    $item = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
-    $versionProperty = $null
-    if ($item) { $versionProperty = $item.PSObject.Properties['pv'] }
-    if ($versionProperty -and $versionProperty.Value) {
-        $webviewVersion = [string]$versionProperty.Value
-        break
-    }
-}
+$webviewVersion = Get-SciStationWebView2Version
 if (-not $webviewVersion) {
     Write-SmokeFailure 'The Evergreen WebView2 runtime is not installed. This smoke does not install it.'
 }

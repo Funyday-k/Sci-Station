@@ -219,12 +219,26 @@ jobs:
         run: |
           pwsh -NoProfile -File ./Tools/scripts/package-windows-release.ps1
           exit $LASTEXITCODE
+      - name: Ensure the official Evergreen WebView2 Runtime is present
+        shell: pwsh
+        run: ./tests/windows/ensure-webview2.ps1
       - name: Exercise the native window from the extracted package
         shell: pwsh
         env:
           SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+          WINDOWS_ZIP_PATH: ${{ steps.package.outputs.zip_path }}
         run: |
-          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package "${{ steps.package.outputs.zip_path }}"
+          pwsh -NoProfile -File ./tests/windows/navigation-smoke.ps1 -Package $env:WINDOWS_ZIP_PATH
+          exit $LASTEXITCODE
+      - name: Install and uninstall the optional per-user package
+        if: ${{ steps.package.outputs.setup_path != '' }}
+        shell: pwsh
+        env:
+          SCI_STATION_WINDOWS_SMOKE_DIAGNOSTICS: ${{ runner.temp }}\windows-navigation
+          WINDOWS_ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+          WINDOWS_SETUP_PATH: ${{ steps.package.outputs.setup_path }}
+        run: |
+          pwsh -NoProfile -File ./tests/windows/installer-smoke.ps1 -Package $env:WINDOWS_ZIP_PATH -Installer $env:WINDOWS_SETUP_PATH
           exit $LASTEXITCODE
       - name: Upload the Windows package checksums
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

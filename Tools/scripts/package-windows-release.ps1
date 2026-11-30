@@ -75,12 +75,17 @@ function Build-SciStationWindowsExe {
 function Test-PinnedInnoCompiler {
     param([string]$Compiler, [string]$Version)
 
-    $banner = & $Compiler '/?' 2>&1 | Out-String
+    # Inno Setup 6 prints the full engine version only when compiling a script.
+    # Compile from stdin with output disabled, so the probe leaves no artifact.
+    $source = @'
+[Setup]
+AppName=Sci-Station Compiler Probe
+AppVersion=1.0.0
+DefaultDirName={localappdata}\SciStationCompilerProbe
+'@
+    $banner = $source | & $Compiler '/O-' '-' 2>&1 | Out-String
     $code = $LASTEXITCODE
-    if ($code -ne 0 -and $code -ne 1) {
-        return $false
-    }
-    return $banner -match [regex]::Escape("Inno Setup $Version")
+    return $code -eq 0 -and $banner -match ('(?m)^' + [regex]::Escape("Compiler engine version: Inno Setup $Version") + '(?![\d.])')
 }
 
 function Copy-InnoSetupPackage {
@@ -127,7 +132,7 @@ function Copy-InnoSetupPackage {
     $outputBase = ([System.IO.Path]::GetFileNameWithoutExtension($Build['ARCHIVE_NAME'])) + '-setup'
     $iss = Join-Path $Repository 'packaging/windows/sci-station.iss'
     & $compiler `
-        "/DMyAppVersion=$($Build['BUNDLE_VERSION'])" `
+        "/DMyAppVersion=$($Build['VERSION'])" `
         "/DSourceDir=$stage" `
         "/DOutputDir=$Destination" `
         "/DOutputBaseFilename=$outputBase" `
