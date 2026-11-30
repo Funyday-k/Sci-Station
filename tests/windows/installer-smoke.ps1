@@ -50,6 +50,12 @@ try {
         if ($installedHash -cne $portableHash) {
             throw 'The installed Sci-Station.exe does not match the native-tested portable ZIP.'
         }
+        $noticeName = 'THIRD-PARTY-NOTICES.txt'
+        $portableNotice = Join-Path (Split-Path -Parent $portableExe) $noticeName
+        $installedNotice = Join-Path $installDir $noticeName
+        if ((Get-FileHash -LiteralPath $installedNotice).Hash -cne (Get-FileHash -LiteralPath $portableNotice).Hash) {
+            throw 'Installed component notices differ from the verified portable ZIP.'
+        }
         $entry = Get-ItemProperty -LiteralPath $uninstallKey
         if ($entry.InstallLocation.TrimEnd('\') -ne $installDir -or -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
             throw 'The installer did not register the expected per-user location and Start Menu shortcut.'
