@@ -6041,6 +6041,10 @@
             ],
             "description": "兼容旧调用，无论该字段取何值，新讨论轮次的 rounds[].settings.allow_edits 始终为 false。"
           },
+          "require_subagent": {
+            "type": "boolean",
+            "description": "可选；单模型圆桌启用时，在剩余步数与子代理预算允许的前提下要求该席位至少调用一次 delegate 子代理核对后再返回公开 say。"
+          },
           "continuous": {
             "anyOf": [
               {

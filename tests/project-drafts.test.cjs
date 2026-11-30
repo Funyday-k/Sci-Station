@@ -449,11 +449,87 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   assert.deepEqual(plain(setup.payload().members), [{model:"first", effort:"high"}]);
 
   const picker = row().children.find(node => node.className === "chosen-identity").children[0];
-  picker.value = "second";
-  picker.listeners.change();
+  picker.listeners.click();
+  const secondOption = $("member-options").children.find(node => node.dataset?.modelId === "second");
+  secondOption.listeners.click();
   assert.equal(slider().max, "0");
   assert.equal(slider().disabled, true);
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
+});
+
+test("setup orders presets first, centers Add model until a seat is added, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
+  const html = read("partials/studio-setup.html");
+  assert.ok(html.indexOf('id="preset-options"') < html.indexOf('id="create-composer"'), "presets must sit at the top");
+  assert.equal(html.includes('id="create-attach"'), false, "redundant inline attach button removed");
+  assert.equal(html.includes('id="create-plugins"'), false, "redundant inline plugins button removed");
+  const advancedStart = html.indexOf('id="setup-advanced"');
+  const advancedEnd = html.indexOf("</details>", advancedStart);
+  const advancedHtml = html.slice(advancedStart, advancedEnd);
+  assert.match(advancedHtml, /id="create-project-access"/);
+  assert.match(advancedHtml, /id="create-continuous"/);
+
+  const setupCss = read("studio-setup.css");
+  assert.match(setupCss, /--palette-table-wood-light/, "tabletop uses wooden palette tokens instead of accent block");
+  assert.doesNotMatch(setupCss, /--wood-light:\s*var\(--accent\)/);
+
+  const { $, document } = fakeDOM();
+  const window = {
+    addEventListener() {},
+    RoundtableSeating: { mount: () => ({ render() {}, highlight() {}, reveal() {} }) },
+  };
+  continuous(window, document);
+  vm.runInNewContext(read("studio-setup.js"), {
+    window, document, Option: function(text, value) { this.text = text; this.value = value; },
+  });
+  const catalogModels = [
+    { id: "claude-sonnet-5.5", label: "Claude Sonnet 5.5", source: "group", efforts: ["auto"] },
+    { id: "codex/gpt-6.2-astra", label: "GPT-6.2-Astra", source: "codex", efforts: ["auto", "high"] },
+    { id: "antigravity/gemini-4-neon", label: "Gemini 4 Neon", source: "antigravity", efforts: ["auto"] },
+  ];
+  const setup = window.RoundtableSetup.mount({
+    api: async () => ({ models: catalogModels, default_model: "" }),
+    assetFor: src => window.RoundtableIcons.sourceMark(src),
+    storageGet: () => "",
+    storageSet() {},
+  });
+  setup.open(one);
+  await new Promise(resolve => setImmediate(resolve));
+
+  // Empty seats stage: Add model centered in #seating-empty-cta, quick-picks available, Advanced closed.
+  assert.equal($("setup-advanced").open, false);
+  assert.equal($("seating-empty").hidden, false);
+  assert.equal($("seating-workspace").hidden, true);
+  assert.equal($("seating-empty-cta").children[0], $("member-picker"));
+  assert.equal($("member-header-actions").children.length, 0);
+  assert.equal($("member-quick-picks").hidden, false);
+  assert.equal($("single-seat-hint").hidden, true);
+
+  // Provider rail has All + divider + group + codex + antigravity, with logos on codex and antigravity.
+  $("member-picker").listeners.click();
+  const railButtons = $("member-source-rail").children.filter(node => node.dataset?.source !== undefined);
+  assert.deepEqual(railButtons.map(node => node.dataset.source), ["", "group", "codex", "antigravity"]);
+  assert.equal(railButtons.find(node => node.dataset.source === "codex").children[0].src, "/static/codex-avatar.svg");
+  assert.equal(railButtons.find(node => node.dataset.source === "antigravity").children[0].src, "/static/cli-antigravity.svg");
+
+  // Filtering by codex via the sidebar rail shows only Codex models.
+  railButtons.find(node => node.dataset.source === "codex").listeners.click();
+  const codexOptions = $("member-options").children.filter(node => node.className?.includes("model-option"));
+  assert.equal(codexOptions.length, 1);
+
+  // Selecting 1 model moves Add model to the header side and reveals the single-seat sub-agent notice.
+  const checkbox = codexOptions[0].children[0];
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal($("seating-empty").hidden, true);
+  assert.equal($("seating-workspace").hidden, false);
+  assert.equal($("member-header-actions").children[0], $("member-picker"));
+  assert.equal($("single-seat-hint").hidden, false);
+  assert.equal($("member-inline-picks").hidden, false);
+
+  // Adding a second model via quick-insert hides the single-seat notice.
+  $("member-inline-picks").children[0].listeners.click();
+  assert.equal(setup.payload().members.length, 2);
+  assert.equal($("single-seat-hint").hidden, true);
 });
 
 test("project attachments and a named chief survive switching drafts", async () => {

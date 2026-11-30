@@ -45,6 +45,10 @@ func (b *runningToolBudget) checkContext(ctx context.Context, prompt string) err
 	return nil
 }
 
+func (b *runningToolBudget) canCall() bool {
+	return b.settings == nil || (b.calls < b.settings.MaxCalls && b.settings.TotalResults-b.results >= 100)
+}
+
 func (b *runningToolBudget) reserve() error {
 	if b.settings == nil {
 		return nil

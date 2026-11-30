@@ -47,6 +47,24 @@
   --palette-seat-amber: #b45309;
   --palette-seat-rose: #be123c;
 
+  --palette-table-floor: #f2f1ec;
+  --palette-table-light: #faf9f6;
+  --palette-table-wood-light: #f8deaf;
+  --palette-table-wood-shade: #e6c591;
+  --palette-table-wood-rim: #b39468;
+  --palette-table-grain: #ab8452;
+  --palette-table-shadow: #281e15;
+  --palette-table-paper: #fbf7e8;
+  --palette-table-paper-rim: #978872;
+  --palette-table-coffee: #65504a;
+  --palette-table-chair: #545c69;
+  --palette-table-chair-rim: #444954;
+  --palette-table-chair-seam: #88919a;
+  --palette-table-chief-chair: #75613c;
+  --palette-table-chief-rim: #c29949;
+  --palette-table-chief-seam: #f7da97;
+  --palette-table-chief-star: #ffedb4;
+
   --palette-shadow-sm: 0 1px 3px #20242b14;
   --palette-shadow-md: 0 4px 20px #20242b14;
   --palette-shadow-lg: 0 18px 56px #19192d33;
@@ -186,6 +204,24 @@
   --palette-seat-green: #86efac;
   --palette-seat-amber: #fcd34d;
   --palette-seat-rose: #fda4af;
+
+  --palette-table-floor: #26292d;
+  --palette-table-light: #34353a;
+  --palette-table-wood-light: #c3a47e;
+  --palette-table-wood-shade: #a48b69;
+  --palette-table-wood-rim: #71604e;
+  --palette-table-grain: #6c523e;
+  --palette-table-shadow: #0f1115;
+  --palette-table-paper: #f3eedc;
+  --palette-table-paper-rim: #8b7d69;
+  --palette-table-coffee: #5c4741;
+  --palette-table-chair: #5d6675;
+  --palette-table-chair-rim: #3b414c;
+  --palette-table-chair-seam: #959fa9;
+  --palette-table-chief-chair: #7e6840;
+  --palette-table-chief-rim: #cfa553;
+  --palette-table-chief-seam: #f7da97;
+  --palette-table-chief-star: #ffedb4;
 
   --palette-shadow-sm: 0 1px 3px #00000044;
   --palette-shadow-md: 0 4px 20px #0000004d;

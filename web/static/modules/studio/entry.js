@@ -1055,6 +1055,10 @@ import { mountComposerCommands as mountStudioComposerCommands } from "./composer
     const session = state.session,
       rounds = session?.rounds || [];
     $("no-rounds").hidden = rounds.length > 0 || session?.agenda_draft_status === "drafting";
+    const singleSeatSubagent = !session?.lab_thread && (state.settings?.max_children ?? 1) >= 1 && sessionMembers(session).length === 1;
+    $("no-rounds").textContent = singleSeatSubagent
+      ? (window.SciStationI18n?.text("点击“开始”启动圆桌；仅 1 位成员时将要求其调用至少 1 个子代理参与讨论。", "Click Start to begin; a single-model roundtable requires calling at least one sub-agent.") ?? "点击“开始”启动圆桌；仅 1 位成员时将要求其调用至少 1 个子代理参与讨论。")
+      : (window.SciStationI18n?.text("点击“开始”，让参与者回应。", "Click Start to invite participants to respond.") ?? "点击“开始”，让参与者回应。");
     const key = JSON.stringify([
       session?.topic, session?.members, rounds, session?.events, session?.status === "running",
     ]);
@@ -1906,6 +1910,12 @@ import { mountComposerCommands as mountStudioComposerCommands } from "./composer
         preset: discussionChoice().preset,
         phase: discussionChoice().preset === "work" ? "work" : discussionChoice().phases[discussionChoice().preset],
       };
+      const activeSeats = typeof sessionMembers === "function"
+        ? sessionMembers()
+        : (state.session.members || state.session.seats || []);
+      if (!state.session.lab_thread && (state.settings?.max_children ?? 1) >= 1 && activeSeats.length === 1) {
+        payload.require_subagent = true;
+      }
       const materialIDs = runMaterials.ready().map(item => item.id);
       if (materialIDs.length) payload.material_ids = materialIDs;
       const continuous = continuousUI.payload(state.session.topic);
@@ -2691,10 +2701,6 @@ import { mountComposerCommands as mountStudioComposerCommands } from "./composer
   window.addEventListener("blur", () => closeHistoryMenu(false));
   $("new-session").addEventListener("click", () => openDraft());
   $("create-project").addEventListener("change", event => openDraft(event.target.value));
-  $("create-attach").addEventListener("click", () => createMaterials.pick("file"));
-  $("create-plugins").addEventListener("click", () => {
-    window.SciStationNav.command("plugins");
-  });
   $("draft-clear-project").addEventListener("click", () => openDraft("@global"));
   $("dismiss-notice").addEventListener("click", clearError);
   document.addEventListener("keydown", (event) => {
@@ -3182,12 +3188,17 @@ import { mountComposerCommands as mountStudioComposerCommands } from "./composer
     });
   }
   const createCommands = mountComposerCommands("create", $("create-composer"), createMaterials, topicMention,
-    () => setup.mentionMembers().length, [
-      { label: "讨论预设", group: "讨论", icon: "sliders", run: () => $("preset-options").querySelector(":checked")?.focus() },
+    () => setup.mentionMembers().length, () => [
+      {
+        label: window.SciStationI18n?.text("插件", "Plugins") ?? "插件",
+        group: window.SciStationI18n?.text("扩展", "Tools") ?? "扩展",
+        icon: "plugins",
+        run: () => window.SciStationNav.command("plugins"),
+      },
     ]);
   const runCommands = mountComposerCommands("run", $("run-form"), runMaterials, seatMention,
-    () => sessionMembers().length, [
-      { label: "讨论模式", group: "讨论", icon: "sliders", run: () => meetingActions.openSettings($("run-preset")) },
+    () => sessionMembers().length, () => [
+      { label: window.SciStationI18n?.text("讨论模式", "Discussion mode") ?? "讨论模式", group: window.SciStationI18n?.text("讨论", "Discussion") ?? "讨论", icon: "sliders", run: () => meetingActions.openSettings($("run-preset")) },
     ]);
   const projects = window.RoundtableProjects.mount({
     api, history:$("history"), loadResearch:window.ScienceMeeting.loadProjects,

@@ -790,11 +790,12 @@ func (e *Engine) StartWithDiscussion(id, note, target string, expectedRound int,
 }
 
 type RoundOptions struct {
-	labRecovery   *LabScope
-	Continuous    *ContinuousConfig
-	Preset, Phase string
-	AgendaVersion *int
-	MaterialIDs   []string
+	labRecovery     *LabScope
+	Continuous      *ContinuousConfig
+	Preset, Phase   string
+	AgendaVersion   *int
+	MaterialIDs     []string
+	RequireSubagent bool
 	// Accepted for older callers. Roundtable models never edit project files.
 	AllowEdits *bool
 }
@@ -949,7 +950,7 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 	if err != nil {
 		return nil, err
 	}
-	go e.run(ctx, id, lease, cancel, projectRules.Guidance)
+	go e.run(ctx, id, lease, cancel, projectRules.Guidance, options.RequireSubagent)
 	return snapshot, nil
 }
 func (e *Engine) loadRoundRules(s *Session) (ProjectRuleSnapshot, error) {
@@ -1130,7 +1131,7 @@ func (e *Engine) checkedSnapshot(ctx context.Context, id string, onRead func(*Se
 	})
 	return snapshot, err
 }
-func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel context.CancelFunc, importedGuidance string) {
+func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel context.CancelFunc, importedGuidance string, requireSubagent bool) {
 	defer e.workers.Done()
 	done := make(chan struct{})
 	watcherDone := make(chan struct{})
@@ -1216,7 +1217,7 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 			if err = e.check(ctx, id); err != nil {
 				return
 			}
-			if err = e.parent(ctx, id, i, importedGuidance); errors.Is(err, context.Canceled) {
+			if err = e.parent(ctx, id, i, importedGuidance, requireSubagent); errors.Is(err, context.Canceled) {
 				return
 			}
 		}
@@ -1741,7 +1742,9 @@ func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, setting
 	return output, err
 }
 
-func (e *Engine) parent(ctx context.Context, id string, index int, importedGuidance string) (resultErr error) {
+const singleSeatSubagentInstructions = `SINGLE_SEAT_ROUNDTABLE: You are the only public seat in this roundtable. Before returning your final public {"action":"say",...}, you MUST call {"action":"delegate","task":"..."} at least once so a private sub-agent independently examines assumptions, counter-arguments, or alternatives, and then incorporate or rebut its findings in your public statement.`
+
+func (e *Engine) parent(ctx context.Context, id string, index int, importedGuidance string, requireSubagent bool) (resultErr error) {
 	var snapshot *Session
 	err := e.mutate(id, index, func(s *Session, t *Turn) error {
 		t.Status, t.StartedAt = "running", now()
@@ -1773,6 +1776,11 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	if err != nil {
 		return err
 	}
+	mustDelegate := requireSubagent && snapshot.LabThread == nil && len(snapshot.Seats) == 1 &&
+		settings.MaxChildren >= 1 && settings.MaxSteps >= 2 && budget.canCall()
+	if mustDelegate {
+		contextData["require_child_delegation"] = true
+	}
 	requestSession := id + "-" + turn.Seat
 	if retry := latestLabRetry(snapshot.Rounds); retry > 0 {
 		requestSession += fmt.Sprintf("-retry-%d", retry)
@@ -1791,6 +1799,9 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	}
 	ctx = context.WithValue(ctx, sessionKey{}, requestSession)
 	instructions := protocol(false) + "\n" + positionInstructions + "\n" + plan.Instructions() + "\n" + agendaInstructions + "\n" + agendaUpdateInstructions + "\n" + boardInstructions + "\n" + publicBoardContextInstructions
+	if mustDelegate {
+		instructions += "\n" + singleSeatSubagentInstructions
+	}
 	if e.researchReads != nil && snapshot.ProjectID != "" {
 		connections := e.researchReads.ResearchConnections(ProjectScope{ID: snapshot.ProjectID, Directory: snapshot.Project})
 		if len(connections) > 0 {
@@ -1842,6 +1853,8 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	statements := newStatementReader(visibleStatements, inlineStatements)
 	history := []map[string]any{}
 	protocolFailures := 0
+	delegated := false
+	subagentNudged := false
 	blindRound := 0
 	if plan.Independent() {
 		blindRound = r.Number
@@ -1896,6 +1909,15 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 		if a.Action == "say" {
 			if a.Text == nil || strings.TrimSpace(*a.Text) == "" {
 				return errors.New("say 动作需要非空 text。")
+			}
+			if mustDelegate && !delegated && !subagentNudged && settings.MaxSteps-step >= 3 && budget.canCall() {
+				subagentNudged = true
+				history = append(history, map[string]any{
+					"action": a,
+					"ok":     false,
+					"error":  `单模型圆桌在最终公开发言前必须至少调用一次 {"action":"delegate","task":"..."} 让子代理独立核对或提出异议，再综合结果返回 say。`,
+				})
+				continue
 			}
 			return e.mutate(id, index, func(s *Session, t *Turn) error {
 				if s.CancelRequested || ctx.Err() != nil {
@@ -1953,6 +1975,7 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 				a.Text = nil
 				err = errors.New(modelFileEditUnavailable)
 			case "delegate":
+				delegated = true
 				result, err = e.delegate(ctx, snapshot, index, a.Task, contextData, visibleStatements, settings, r.PromptOverride, budget)
 			default:
 				err = errors.New("unknown action: " + a.Action)

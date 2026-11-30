@@ -61,6 +61,7 @@ async function main() {
       await eventually(async () => (await ui.evaluate(() => document.querySelector("#create-project")?.value)) === expected,
         "selected optional project " + expected);
       assert.equal((await ui.visible(composer)).value, draft);
+      await ui.evaluate(() => { const adv = document.querySelector("#setup-advanced"); if (adv) adv.open = true; });
       assert.match((await ui.visible(access)).text, protect ? /仅读取项目文件|read-only/ : /无项目文件权限|no project file access/);
     };
 
