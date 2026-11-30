@@ -5,23 +5,36 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/sessionstore"
+	"scistation.local/desktop/internal/workspace"
 )
 
-// Saves publish a new inode with rename. Its identity, size and timestamps
+// Saves publish a new file with rename. Its identity, size and timestamps
 // let readers detect changes without decoding the complete meeting journal.
 func (e *Engine) diskRevision(id string) (string, error) {
 	if !sessionstore.ValidID(id) {
 		return "", fmt.Errorf("invalid session ID: %w", os.ErrNotExist)
 	}
-	info, err := os.Lstat(filepath.Join(e.dir, id+".json"))
+	path := filepath.Join(e.dir, id+".json")
+	file, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
+	if err != nil {
+		if info, statErr := os.Lstat(path); statErr == nil && (!info.Mode().IsRegular() || platformfs.IsLink(info)) {
+			return "", sessionstore.UnreadableFile(e.dir, id, "存档位置应为普通文件。")
+		}
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return "", err
 	}
-	stat := info.Sys().(*syscall.Stat_t)
-	return fmt.Sprintf("%x-%x-%x-%x", stat.Dev, stat.Ino, info.Size(), info.ModTime().UnixNano()), nil
+	identity, err := platformfs.Identity(file)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x-%x-%x-%x", identity.Device, identity.Inode, info.Size(), info.ModTime().UnixNano()), nil
 }
 
 // Snapshot evaluates the client's revision and reads its matching content
@@ -55,12 +68,21 @@ func (e *Engine) checkRevision(ctx context.Context, id string, previous *string)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	current, err := e.diskRevision(id)
-	if err != nil || current == *previous {
-		return err
-	}
-	if err = e.check(ctx, id); err == nil {
+	// Open the revision under the same lock as publication. In particular,
+	// Windows verifies the opened handle's name, which can change if the
+	// writer replaces the journal between opening it and inspecting it.
+	return e.locked(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		current, err := e.diskRevision(id)
+		if err != nil || current == *previous {
+			return err
+		}
+		if _, err := e.loadCheckedSession(id); err != nil {
+			return err
+		}
 		*previous = current
-	}
-	return err
+		return nil
+	})
 }

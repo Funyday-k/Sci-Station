@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
+import subprocess
 import tempfile
+import textwrap
 from types import ModuleType
 import unittest
 
@@ -62,6 +65,30 @@ class VersionGateTests(unittest.TestCase):
         (self.root / "CHANGELOG.md").write_text("## [Unreleased]\n")
         self.assertEqual(versions.check_versions(self.root), [])
         self.assertTrue(versions.check_versions(self.root, "v0.2.0"))
+
+    def test_beta_notes_use_only_the_exact_dated_section(self) -> None:
+        (self.root / "VERSION").write_text("0.1.0-beta\n")
+        (self.root / "README.md").write_text("> 当前版本：0.1.0-beta\n")
+        (self.root / "docs/README.en.md").write_text("> Current version: 0.1.0-beta\n")
+        (self.root / "CHANGELOG.md").write_text(
+            "## [Unreleased]\n\nUpcoming work\n\n"
+            "## [0.1.0-beta] - 2026-11-30\n\n### Added\n\n- Current beta changes.\n\n"
+            "## [0.2.0] - 2026-09-10\n\nHistorical release notes.\n"
+        )
+        self.assertEqual(versions.check_versions(self.root, "v0.1.0-beta"), [])
+        self.assertTrue(versions.check_versions(self.root, "v0.1.0"))
+        self.assertEqual(versions.release_notes(self.root, "0.1.0-beta"), "### Added\n\n- Current beta changes.")
+
+    def test_macos_bundle_version_strips_only_the_supported_beta_suffix(self) -> None:
+        script = ROOT / "Tools/scripts/release-version.sh"
+        for version, expected in [("0.1.0-beta", "0.1.0"), ("0.2.0", "0.2.0"), ("0.1.0-beta.1", None), ("00.1.0", None)]:
+            with self.subTest(version=version):
+                output = subprocess.run(
+                    ["bash", "-c", 'source "$1"; macos_bundle_version "$2"', "bash", str(script), version],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(output.returncode == 0, expected is not None)
+                self.assertEqual(output.stdout.strip(), expected or "")
 
 
 class TraceabilityGateTests(unittest.TestCase):
@@ -126,13 +153,107 @@ class WorkflowGovernanceTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn("Tools/scripts/test-release-install.sh --native-ui ", workflow)
 
+    def test_windows_bootstrap_navigation_and_optional_setup_gate_run_before_upload(self) -> None:
+        for name, job in (("macos-ci.yml", "windows-desktop"), ("release.yml", "windows-release")):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            windows = re.split(r"\n  [a-z][a-z0-9-]+:\n", workflow.split(f"  {job}:\n", 1)[1], maxsplit=1)[0]
+            with self.subTest(workflow=name):
+                bootstrap = windows.index("./tests/windows/ensure-webview2.ps1")
+                native_smoke = windows.index("./tests/windows/navigation-smoke.ps1")
+                setup_smoke = windows.index("./tests/windows/installer-smoke.ps1")
+                upload = windows.index("actions/upload-artifact@")
+                self.assertLess(bootstrap, native_smoke)
+                self.assertLess(native_smoke, setup_smoke)
+                self.assertLess(setup_smoke, upload)
+                self.assertIn("if: ${{ steps.package.outputs.setup_path != '' }}", windows)
+                self.assertNotIn("continue-on-error", windows)
+
     def test_publish_requires_the_minimum_os_and_provenance_gates(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         publish = workflow.split("  publish:", 1)[1]
-        self.assertIn("needs: [release-package, minimum-macos-gate, provenance]", publish)
+        self.assertIn("needs: [release-package, minimum-macos-gate, windows-release, provenance]", publish)
+        self.assertIn("needs: [release-package, minimum-macos-gate, windows-release]", workflow)
         self.assertIn('if gh release view "$RELEASE_TAG"', publish)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--clobber", publish)
+
+    def test_required_ci_builds_windows_on_windows_2025(self) -> None:
+        workflow = (ROOT / ".github/workflows/macos-ci.yml").read_text()
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        windows = workflow.split("  windows-desktop:", 1)[1].split("  required-ci:", 1)[0]
+        self.assertIn("runs-on: windows-2025", windows)
+        self.assertIn("go-version-file: go.mod", windows)
+        self.assertIn("Tools/scripts/package-windows-release.ps1", windows)
+        self.assertIn("tests/windows/navigation-smoke.ps1 -Package", windows)
+        self.assertIn("Windows 11 client was not directly tested on this runner.", windows)
+        self.assertNotIn("tested on Windows 11", workflow + release)
+        self.assertIn("runs-on: windows-2025", release)
+        self.assertIn("windows-artifacts/*.zip", release)
+        package = (ROOT / "Tools/scripts/package-windows-release.ps1").read_text()
+        smoke = (ROOT / "tests/windows/navigation-smoke.ps1").read_text()
+        self.assertIn("exit $code", package)
+        self.assertIn("print-build", package)
+        self.assertNotIn("Invoke-WebRequest", package + smoke)
+        self.assertNotIn("windowscui", package + smoke)
+        self.assertIn("Windows 11 client was not directly tested on this runner.", smoke)
+        self.assertIn("SCI_STATION_WORKSPACE_REGISTRY", smoke)
+        self.assertIn('ArgumentList.Add(\'app\')', smoke)
+
+    def test_beta_is_gated_as_prerelease_and_publish_uses_tagged_notes(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        package, publish = workflow.split("  publish:", 1)
+        self.assertIn('[[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]', package)
+        self.assertIn('check-version-consistency.py --tag "$RELEASE_TAG" --release-notes', package)
+        self.assertIn("PRERELEASE: ${{ needs.release-package.outputs.prerelease }}", publish)
+        self.assertIn('--notes-file "$notes"', publish)
+        self.assertNotIn("--generate-notes", publish)
+
+    def test_publish_shell_rejects_beta_with_stable_flag(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = textwrap.dedent(workflow.split("  publish:", 1)[1].split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifacts = root / "release-artifacts"
+            artifacts.mkdir()
+            for name in ("app.zip", "app.dmg", "app.zip.sha256", "app.dmg.sha256"):
+                (artifacts / name).touch()
+            windows = root / "windows-artifacts"
+            windows.mkdir()
+            (windows / "app-windows.zip").touch()
+            (windows / "app-windows.zip.sha256").touch()
+            (artifacts / "RELEASE_NOTES.md").write_text("Beta notes.\n")
+            fake_gh = root / "gh"
+            fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n")
+            fake_gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", publish], cwd=root, capture_output=True, text=True,
+                env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", RELEASE_TAG="v0.1.0-beta", PRERELEASE="false"),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Beta tags must be published as prereleases.", result.stderr)
+            self.assertFalse((root / "gh-was-called").exists())
+
+    def test_publish_shell_requires_the_windows_zip(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = textwrap.dedent(workflow.split("  publish:", 1)[1].split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifacts = root / "release-artifacts"
+            artifacts.mkdir()
+            for name in ("app.zip", "app.dmg", "app.zip.sha256", "app.dmg.sha256"):
+                (artifacts / name).touch()
+            (root / "windows-artifacts").mkdir()
+            (artifacts / "RELEASE_NOTES.md").write_text("Notes.\n")
+            fake_gh = root / "gh"
+            fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n")
+            fake_gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", publish], cwd=root, capture_output=True, text=True,
+                env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", RELEASE_TAG="v0.2.0", PRERELEASE="true"),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Windows ZIP", result.stderr)
+            self.assertFalse((root / "gh-was-called").exists())
 
 
 if __name__ == "__main__":

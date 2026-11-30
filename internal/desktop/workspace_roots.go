@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -45,7 +47,7 @@ func inspectRoot(path string, create bool) (string, bool, error) {
 	}
 	names := make(map[string]os.DirEntry, len(entries))
 	for _, e := range entries {
-		if e.Name() != ".DS_Store" {
+		if !ignorableWorkspaceEntry(e.Name()) {
 			names[e.Name()] = e
 		}
 	}
@@ -80,7 +82,7 @@ func inspectRoot(path string, create bool) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if platformfs.IsLink(fi) {
 			return "", false, fmt.Errorf("工作区的受管路径是符号链接：%s", name)
 		}
 	}
@@ -93,7 +95,11 @@ func inspectRoot(path string, create bool) (string, bool, error) {
 			if err != nil {
 				return err
 			}
-			if entry.Type()&os.ModeSymlink != 0 || !entry.IsDir() && !entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if platformfs.IsLink(info) || !info.IsDir() && !info.Mode().IsRegular() {
 				return fmt.Errorf("受管记录类型异常：%s", entry.Name())
 			}
 			if entry.IsDir() && (filepath.Dir(loc) == filepath.Join(path, "research", "workspaces") || filepath.Dir(loc) == filepath.Join(path, "research", "trash")) {
@@ -142,7 +148,7 @@ func (r desktopRoots) reserve(binding rootBinding, requested int) (int, error) {
 		return 0, err
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(lock, true, false); err != nil {
 		return 0, err
 	}
 	key := binding.ID + "\n"
@@ -331,7 +337,7 @@ func (r desktopRoots) withRecentLock(operation func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(f, true, false); err != nil {
 		return err
 	}
 	return operation()
@@ -440,8 +446,24 @@ func storageFolderChoice(path string) (rootChoice, error) {
 	if err != nil {
 		return rootChoice{}, err
 	}
-	create := len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ".DS_Store"
-	return rootChoice{dir: path, create: create}, nil
+	kept := 0
+	for _, entry := range entries {
+		if !ignorableWorkspaceEntry(entry.Name()) {
+			kept++
+		}
+	}
+	return rootChoice{dir: path, create: kept == 0}, nil
+}
+
+func ignorableWorkspaceEntry(name string) bool {
+	if runtime.GOOS == "windows" {
+		switch strings.ToLower(name) {
+		case "desktop.ini", "thumbs.db":
+			return true
+		}
+		return false
+	}
+	return name == ".DS_Store"
 }
 
 // A new selection invalidates older pending loads. The live service and origin

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"scistation.local/desktop/internal/workspace"
@@ -200,7 +199,7 @@ func (s *Service) materialContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := s.blobPath(id)
-	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	s.mu.RUnlock()
 	if err != nil {
 		jsonFail(w, 404, "材料文件不可用")

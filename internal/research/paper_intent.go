@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -190,7 +191,7 @@ func (s *Service) SuggestPaperPassages(ctx context.Context, question PaperQuesti
 	if !s.HasActiveProject(question.Project) {
 		return nil, ErrWorkflowSource
 	}
-	if err := s.WithProjectDirectory(question.Project, func(string) error { return nil }); err != nil {
+	if err := s.WithProjectDirectory(question.Project, func(*os.Root) error { return nil }); err != nil {
 		return nil, err
 	}
 	papers := filterPapers(s.papers.all(), question.Project, "", "")

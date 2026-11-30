@@ -60,7 +60,7 @@
 
   function showMinerCredential(configured) {
     minerConfigured = configured;
-    $("minerCredentialState").textContent = configured ? "此工作区的 Token 已保存在 macOS 钥匙串。输入框留空时使用已保存的 Token。" : "尚未在 macOS 钥匙串保存 Token。";
+    $("minerCredentialState").textContent = configured ? "此工作区的 Token 已保存在系统凭据库。输入框留空时使用已保存的 Token。" : "尚未在系统凭据库保存 Token。";
   }
 
   async function updateMinerCredential(input) {
@@ -86,7 +86,7 @@
     if (minerSession || typeof window.sciStationCredentialSession !== "string" || !window.sciStationCredentialSession) return;
     minerSession = window.sciStationCredentialSession;
     $("minerCredentialActions").hidden = false;
-    $("minerCredentialState").textContent = "正在检查钥匙串…";
+    $("minerCredentialState").textContent = "正在检查系统凭据库…";
     return updateMinerCredential();
   }
 
@@ -135,6 +135,13 @@
     for (const [id, label] of list) el.add(new Option(label, id));
   }
 
+  const appleCalendarHost = () => !/Windows/i.test(globalThis.navigator?.userAgent || "");
+  const windowsCalendarMessage = "Apple 日历与提醒事项仅在 macOS 桌面版可用。Windows 上的科研任务只保存在本机，不会同步或上传。";
+  function showWindowsCalendar() {
+    for (const id of ["calendar-connect", "events", "reminder", "reminder-sync", "calendar-date", "calendar-source"])
+      $(id).disabled = true;
+    $("eventList").replaceChildren(make("p", windowsCalendarMessage));
+  }
   const scheduleSource = item => item.kind + ":" + (item.calendarId || item.calendar);
   const selectedSources = () => new Set(Array.from($("calendar-source").selectedOptions, option => option.value));
   function showSchedule() {
@@ -147,6 +154,11 @@
   }
 
   async function readSchedule(prompt) {
+    if (!appleCalendarHost()) {
+      showWindowsCalendar();
+      tell(windowsCalendarMessage);
+      return;
+    }
     const date = $("calendar-date");
     if (!date.reportValidity()) return;
     const sequence = ++scheduleRequest;
@@ -194,7 +206,7 @@
   }
 
   function updateReminderAction() {
-    $("reminder").disabled = reminderBusy || !tasks.some(t => t.id === $("task").value);
+    $("reminder").disabled = !appleCalendarHost() || reminderBusy || !tasks.some(t => t.id === $("task").value);
   }
 
   function renderResult(md, paper, sequence, source, quality) {
@@ -375,7 +387,7 @@
     });
     $("minerSave").onclick = () => updateMinerCredential({action: "save", token: $("token").value});
     $("minerClear").onclick = () => {
-      if (confirm("清除此工作区保存在 macOS 钥匙串中的 MinerU Token？")) {
+      if (confirm("清除此工作区保存在系统凭据库中的 MinerU Token？")) {
         return updateMinerCredential({action: "clear"});
       }
     };
@@ -448,6 +460,10 @@
     $("events").onclick = () => busy($("events"), () => readSchedule(false));
     $("calendar-connect").onclick = () => busy($("calendar-connect"), () => readSchedule(true));
     $("calendar-date").onchange = () => {
+      if (!appleCalendarHost()) {
+        showWindowsCalendar();
+        return;
+      }
       scheduleItems = [];
       $("calendar-source").replaceChildren();
       $("eventList").replaceChildren(make("p", "刷新以读取所选月份。"));
@@ -455,6 +471,11 @@
     };
     $("calendar-source").onchange = showSchedule;
     $("reminder-sync").onclick = () => busy($("reminder-sync"), async () => {
+      if (!appleCalendarHost()) {
+        showWindowsCalendar();
+        tell(windowsCalendarMessage);
+        return;
+      }
       const date = $("calendar-date");
       if (!date.reportValidity()) return;
       const generation = projectLoad;
@@ -466,6 +487,11 @@
     });
     $("task").onchange = updateReminderAction;
     $("reminder").onclick = async () => {
+      if (!appleCalendarHost()) {
+        showWindowsCalendar();
+        tell(windowsCalendarMessage);
+        return;
+      }
       const selected = tasks.find(t => t.id === $("task").value);
       if (!selected || reminderBusy) return;
       const generation = projectLoad;
@@ -491,6 +517,8 @@
     };
     updateTitle();
     window.addEventListener("sci:language", updateTitle);
+    if (tab === "calendar" && !appleCalendarHost())
+      showWindowsCalendar();
     if (tab === "calendar") {
       const today = new Date();
       const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);

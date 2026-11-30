@@ -305,11 +305,11 @@ func (s *PaperLibrary) remove(id string, revision int) error {
 	if revision < 1 || revision != p.Revision {
 		return errPaperConflict
 	}
-	lock, err := s.lockRecords()
+	unlock, err := s.lockRecords()
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer unlock()
 	if _, err = s.currentRecord(id); err != nil {
 		return err
 	}

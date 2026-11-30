@@ -629,9 +629,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 	switch route {
 	case "GET files":
 		var files []string
-		e := a.meetings.WithProjectDirectory(s, func(dir string) error {
+		e := a.meetings.WithProjectDirectory(s, func(dir *os.Root) error {
 			var err error
-			files, err = workspace.Catalog(dir)
+			files, err = workspace.CatalogAt(dir)
 			return err
 		})
 		if e != nil {
@@ -641,9 +641,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"files": files})
 	case "GET file":
 		var file workspace.File
-		e := a.meetings.WithProjectDirectory(s, func(dir string) error {
+		e := a.meetings.WithProjectDirectory(s, func(dir *os.Root) error {
 			var err error
-			file, err = workspace.Read(dir, r.URL.Query().Get("path"))
+			file, err = workspace.ReadAt(dir, r.URL.Query().Get("path"))
 			return err
 		})
 		if e != nil {

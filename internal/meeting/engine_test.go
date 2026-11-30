@@ -17,7 +17,11 @@ import (
 
 func tempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/private/tmp", "studio-meeting-test-")
+	base, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(base, "studio-meeting-test-")
 	if err != nil {
 		t.Fatal(err)
 	}

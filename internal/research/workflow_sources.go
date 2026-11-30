@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -165,7 +164,7 @@ func (s *Service) workflowRecordLocked(d projectData, loc SourceLocation) (strin
 		if m.Size > maxSize {
 			return "", "", errors.New("请先从大于 4 MiB 的材料中另存所需文本部分")
 		}
-		f, err := workspace.ManagedOpenFile(s.blobPath(m.ID), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		f, err := workspace.ManagedOpenFile(s.blobPath(m.ID), os.O_RDONLY, 0)
 		if err != nil {
 			return "", "", errors.New("材料文件不可用")
 		}

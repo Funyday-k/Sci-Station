@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"scistation.local/desktop/internal/platformproc"
 )
 
 type packet struct {
@@ -170,26 +172,26 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 	return "mcp_servers={" + strings.Join(entries, ",") + "}", nil
 }
 func scopedCodexCommand(ctx context.Context, path, directory string, env []string) (*exec.Cmd, error) {
-	list := newCommand(ctx, path, "mcp", "list")
+	list := exec.CommandContext(ctx, path, "mcp", "list")
 	list.Dir = directory
 	list.Env = env
 	out, err := list.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
-	if err = list.Start(); err != nil {
+	if err = platformproc.Start(list); err != nil {
 		return nil, errors.New("无法检查本机 CLI 工具范围")
 	}
 	override, err := disabledMCPConfig(out)
 	if err != nil {
-		_ = list.Cancel()
-		_ = list.Wait()
+		_ = platformproc.Cancel(list)
+		_ = platformproc.Wait(list)
 		return nil, err
 	}
-	if err = list.Wait(); err != nil {
+	if err = platformproc.Wait(list); err != nil {
 		return nil, errors.New("本机 CLI 不支持安全的工具范围检查")
 	}
-	cmd := newCommand(ctx, path, append(codexArgs(), "-c", override)...)
+	cmd := exec.CommandContext(ctx, path, append(codexArgs(), "-c", override)...)
 	cmd.Dir = directory
 	cmd.Env = env
 	return cmd, nil
@@ -206,7 +208,7 @@ func withConnection(ctx context.Context, command *exec.Cmd, fn func(conn) error)
 		return err
 	}
 	command.Stderr = io.Discard
-	if err = command.Start(); err != nil {
+	if err = platformproc.Start(command); err != nil {
 		return errors.New("无法启动已安装的 CLI")
 	}
 	readCtx, stop := context.WithCancel(ctx)
@@ -227,7 +229,7 @@ func withConnection(ctx context.Context, command *exec.Cmd, fn func(conn) error)
 			}
 		}
 	}()
-	defer func() { stop(); _ = stdIn.Close(); _ = command.Cancel(); _ = command.Wait() }()
+	defer func() { stop(); _ = stdIn.Close(); _ = platformproc.Cancel(command); _ = platformproc.Wait(command) }()
 	return fn(conn{ctx: ctx, out: json.NewEncoder(stdIn), messages: incoming})
 }
 func ProbeCodex(ctx context.Context, path string) error {
@@ -238,9 +240,9 @@ func ProbeCodex(ctx context.Context, path string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	cmd := newCommand(probe, path, "app-server", "generate-json-schema", "--out", dir)
+	cmd := exec.CommandContext(probe, path, "app-server", "generate-json-schema", "--out", dir)
 	cmd.Dir = dir
-	if err = cmd.Run(); err != nil {
+	if err = platformproc.Run(cmd); err != nil {
 		return errors.New("本机 CLI 无法导出文件审批协议")
 	}
 	for name, fields := range map[string][]string{"FileChangeRequestApprovalParams.json": {"itemId", "turnId", "threadId"}, "FileChangeRequestApprovalResponse.json": {"decision"}, "v2/ItemStartedNotification.json": {"item", "turnId", "threadId"}} {
@@ -351,7 +353,7 @@ func (c conn) edit(scope Scope, sink Sink) error {
 	input.WriteString(scope.Prompt)
 	input.WriteString("\n\nSelected project files (UTF-8):\n")
 	for _, p := range scope.Paths {
-		file, err := selectedFile(scope.Directory, p)
+		file, err := scope.selectedFile(p)
 		if err != nil {
 			return err
 		}

@@ -3,12 +3,17 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func mockCLI(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "mock-client")
+	name := "mock-client"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+body+"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +40,11 @@ func TestDiscoverWithFinderPath(t *testing.T) {
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(bin, "agent")
+	name := "agent"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(bin, name)
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -43,5 +52,22 @@ func TestDiscoverWithFinderPath(t *testing.T) {
 	t.Setenv("PATH", "")
 	if info := Discover("cursor", ""); !info.Available || info.Path != path {
 		t.Fatalf("Finder launch discovery failed: %#v", info)
+	}
+}
+
+func TestProgramNamesStayBareOnUnix(t *testing.T) {
+	names := programNames("codex")
+	if runtime.GOOS == "windows" {
+		if len(names) < 1 || names[0] != "codex.exe" {
+			t.Fatal(names)
+		}
+		return
+	}
+	if len(names) != 1 || names[0] != "codex" {
+		t.Fatal(names)
+	}
+	paths := knownCLIPaths("codex")
+	if len(paths) != 2 {
+		t.Fatal(paths)
 	}
 }

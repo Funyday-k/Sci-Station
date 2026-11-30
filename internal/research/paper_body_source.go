@@ -2,6 +2,7 @@ package research
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -105,7 +106,7 @@ func (e Evidence) linkedPaperID() string {
 }
 
 func (s *Service) workflowMarkdown(project, id string) (text string, paper Paper, err error) {
-	err = s.WithProjectDirectory(project, func(string) error {
+	err = s.WithProjectDirectory(project, func(*os.Root) error {
 		var e error
 		text, paper, e = s.papers.projectMarkdown(project, id)
 		return e

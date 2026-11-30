@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -94,25 +94,56 @@ func (r desktopRoots) saveBinding(index bindingIndex, record rootBinding) error 
 	return workspace.ManagedAtomicWrite(filepath.Join(r.dir, "renamed-workspaces.json"), data)
 }
 func folderIdentity(path string) (rootBinding, error) {
-	d, err := os.Lstat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return rootBinding{}, err
 	}
-	if !d.IsDir() {
+	if platformfs.IsLink(info) || !info.IsDir() {
 		return rootBinding{}, os.ErrPermission
 	}
-	stat := d.Sys().(*syscall.Stat_t)
-	identity := rootBinding{Device: uint64(stat.Dev), Directory: uint64(stat.Ino)}
-	m, err := os.Lstat(filepath.Join(path, rootMarker))
-	if err == nil && m.Mode().IsRegular() {
-		marker := m.Sys().(*syscall.Stat_t)
-		if uint64(marker.Dev) != identity.Device {
-			return rootBinding{}, os.ErrPermission
-		}
-		identity.Marker = uint64(marker.Ino)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	root, err := workspace.ManagedOpenDirectory(path)
+	if err != nil {
 		return rootBinding{}, err
 	}
+	defer root.Close()
+	directory, err := root.Open(".")
+	if err != nil {
+		return rootBinding{}, err
+	}
+	defer directory.Close()
+	opened, err := directory.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return rootBinding{}, os.ErrPermission
+	}
+	id, err := platformfs.Identity(directory)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	if id.Inode == 0 {
+		return rootBinding{}, os.ErrPermission
+	}
+	identity := rootBinding{Device: id.Device, Directory: id.Inode}
+	marker, err := platformfs.OpenFile(root, rootMarker, os.O_RDONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return identity, nil
+	}
+	if err != nil {
+		return rootBinding{}, err
+	}
+	defer marker.Close()
+	markerID, err := platformfs.Identity(marker)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	if markerID.Device != identity.Device || markerID.Inode == 0 {
+		return rootBinding{}, os.ErrPermission
+	}
+	openedMarker, err := marker.Stat()
+	current, checkErr := root.Lstat(rootMarker)
+	if err != nil || checkErr != nil || platformfs.IsLink(current) || !os.SameFile(openedMarker, current) {
+		return rootBinding{}, os.ErrPermission
+	}
+	identity.Marker = markerID.Inode
 	return identity, nil
 }
 func (b rootBinding) matches(other rootBinding) bool {
@@ -274,7 +305,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 		return err
 	}
 	defer guard.Close()
-	if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = platformfs.Lock(guard, true, true); err != nil {
 		return err
 	}
 	return r.withRecentLock(func() error {
@@ -316,7 +347,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 			return err
 		}
 		defer fd.Close()
-		return renameRootExclusive(int(fd.Fd()), filepath.Base(from), filepath.Base(to))
+		return platformfs.RenameNoReplace(fd, filepath.Base(from), filepath.Base(to))
 	})
 }
 func (a *apiServer) rootIdentity() string {

@@ -8,12 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"scistation.local/desktop/internal/cliedit"
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/internal/platformfs"
+	"scistation.local/desktop/internal/workspace"
 )
 
 func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			if err = platformfs.Lock(guard, true, true); err != nil {
 				guard.Close()
 				t.Fatal(err)
 			}
@@ -95,7 +96,9 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 				_, err := api.cliEdits.jobs.Start(scope, "fixture", "", func(ctx context.Context, _ string, _ cliedit.Scope, _ cliedit.Sink) error {
 					waitForRelease(ctx)
 					return persist()
-				}, func(cliedit.Scope) error { return nil })
+				}, func(scope cliedit.Scope, use func(*os.Root) error) error {
+					return workspace.WithProjectRoot(scope.Directory, use)
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -116,7 +119,7 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 				waitWorkspaceSignal(t, clientDone, "closed HTTP connection")
 			}
 			openA := func() (*workspaceInstance, error) { return startWorkspace(dir, 0, false, false) }
-			if err := session.switchTo(session.beginFor(nil), openA, publish); !errors.Is(err, syscall.EWOULDBLOCK) {
+			if err := session.switchTo(session.beginFor(nil), openA, publish); !errors.Is(err, platformfs.ErrLockBusy) {
 				t.Fatalf("reopened while %s could still write: %v", writer, err)
 			}
 			release()
@@ -125,7 +128,7 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 				if err == nil {
 					break
 				}
-				if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
+				if !errors.Is(err, platformfs.ErrLockBusy) || time.Now().After(deadline) {
 					t.Fatalf("could not reopen after %s exited: %v", writer, err)
 				}
 				time.Sleep(time.Millisecond)

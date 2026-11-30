@@ -2,6 +2,7 @@
 # Build a local, ad-hoc signed macOS application. No installation is required.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source Tools/scripts/release-version.sh
 GO="${GO:-go}"
 APP="${APP_OUTPUT:-Sci-Station.app}"
 APP_PARENT="$(dirname "$APP")"
@@ -19,9 +20,10 @@ if [[ -e "$APP" ]] && [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier
 	exit 1
 fi
 VERSION="$(cat VERSION)"
+BUNDLE_VERSION="$(macos_bundle_version "$VERSION")"
 BUILD_NUMBER="${SCI_STATION_BUILD_NUMBER:-$(cat BUILD_NUMBER)}"
-if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
-	printf 'Expected a numeric VERSION and a positive integer build number.\n' >&2
+if [[ ! "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+	printf 'Expected a positive integer build number.\n' >&2
 	exit 1
 fi
 export MACOSX_DEPLOYMENT_TARGET=15.0
@@ -48,9 +50,12 @@ CONTENTS="$STAGED_APP/Contents"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 GOWORK=off GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 "$GO" build -mod=readonly -tags production -trimpath -buildvcs=false -ldflags '-s -w' -o "$CONTENTS/MacOS/sci-station" ./cmd/sci-station
 cp -X packaging/macos/Info.plist "$CONTENTS/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" \
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $BUNDLE_VERSION" \
 	-c "Add :CFBundleVersion string $BUILD_NUMBER" \
 	-c "Add :LSMinimumSystemVersion string $MACOSX_DEPLOYMENT_TARGET" "$CONTENTS/Info.plist"
+if [[ "$VERSION" != "$BUNDLE_VERSION" ]]; then
+	/usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string Sci-Station $VERSION" "$CONTENTS/Info.plist"
+fi
 cp -X packaging/macos/roundtable.icns packaging/magpie/sci-station.agent.js "$CONTENTS/Resources/"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 /usr/bin/codesign --force --options runtime --timestamp=none --sign - "$STAGED_APP"

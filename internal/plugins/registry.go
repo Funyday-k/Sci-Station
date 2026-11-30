@@ -13,9 +13,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -145,7 +145,7 @@ func (s *Store) load() (*registryState, error) {
 	return st, nil
 }
 
-// The permanent lock file has a different inode from registry.json, which is
+// The permanent lock file is separate from registry.json, which is
 // atomically replaced. No network operation runs while any registry lock is held.
 func (s *Store) access(write bool, fn func(*registryState) error) error {
 	lock, err := workspace.ManagedOpenFile(filepath.Join(s.dir, "registry.lock"), os.O_RDWR|os.O_CREATE, 0600)
@@ -153,19 +153,10 @@ func (s *Store) access(write bool, fn func(*registryState) error) error {
 		return err
 	}
 	defer lock.Close()
-	mode := syscall.LOCK_SH
-	if write {
-		mode = syscall.LOCK_EX
-	}
-	for {
-		err = syscall.Flock(int(lock.Fd()), mode)
-		if err != syscall.EINTR {
-			break
-		}
-	}
-	if err != nil {
+	if err = platformfs.Lock(lock, write, false); err != nil {
 		return err
 	}
+	defer platformfs.Unlock(lock)
 	st, err := s.load()
 	if err != nil {
 		return err

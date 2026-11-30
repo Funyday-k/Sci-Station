@@ -12,27 +12,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
+	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/workspace"
 )
 
 const claudeSettings = `{"disableAllHooks":true,"autoMemoryEnabled":false,"permissions":{"ask":["Read","Edit"]}}`
 
 func claudeCommand(ctx context.Context, path string) *exec.Cmd {
-	cmd := newCommand(ctx, path, "--restricted", "--print", "--verbose", "--no-session-persistence",
+	cmd := exec.CommandContext(ctx, path, "--restricted", "--print", "--verbose", "--no-session-persistence",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
 		"--tools", "Read,Edit", "--strict-mcp-config", "--disable-slash-commands", "--settings", claudeSettings)
 	// The CLI owns account authentication. Never inherit provider, shell,
 	// plugin, worker, or permission overrides from the workstation process.
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}
-	for _, k := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if v := os.Getenv(k); v != "" {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
-	}
+	cmd.Env = append([]string{"PATH=" + platformproc.ToolPath(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}, platformproc.SessionEnv()...)
 	return cmd
 }
 
@@ -93,10 +88,10 @@ func withClaude(cmd *exec.Cmd, fn func(claudePipe) error) error {
 		return err
 	}
 	cmd.Stderr = io.Discard
-	if err = cmd.Start(); err != nil {
+	if err = platformproc.Start(cmd); err != nil {
 		return errors.New("无法启动 Claude Code")
 	}
-	defer func() { _ = input.Close(); _ = cmd.Cancel(); _ = cmd.Wait() }()
+	defer func() { _ = input.Close(); _ = platformproc.Cancel(cmd); _ = platformproc.Wait(cmd) }()
 	scan := bufio.NewScanner(output)
 	scan.Buffer(make([]byte, 4096), 4<<20)
 	c := claudePipe{scan, json.NewEncoder(input)}
@@ -135,7 +130,7 @@ func ClaudeAvailable(executable string) (bool, string) {
 	defer os.RemoveAll(tmp)
 	cmd := claudeCommand(ctx, executable)
 	cmd.Dir = tmp
-	cmd.Env = []string{"HOME=" + tmp, "PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	cmd.Env = []string{"HOME=" + tmp, "PATH=" + platformproc.ToolPath(), "CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
 	cmd.Args = append(cmd.Args, "--bare")
 	if err := withClaude(cmd, func(claudePipe) error { return nil }); err != nil {
 		return false, err.Error()
@@ -263,7 +258,7 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 				if reviewed.accepted {
 					want = reviewed.after
 				}
-				f, err := workspace.Read(scope.Directory, reviewed.path)
+				f, err := scope.selectedFile(reviewed.path)
 				if err != nil || f.Text != want || reviewed.accepted && block.IsError {
 					return errors.New("Claude Code 的文件结果与审核内容不一致")
 				}
@@ -303,18 +298,11 @@ func selectedClaudeFile(scope Scope, raw json.RawMessage) (string, workspace.Fil
 		return "", workspace.File{}, bad
 	}
 	rel, err := filepath.Rel(scope.Directory, in.Path)
+	rel = filepath.ToSlash(rel)
 	if err != nil || !slices.Contains(scope.Paths, rel) {
 		return "", workspace.File{}, bad
 	}
-	info, err := os.Lstat(in.Path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", workspace.File{}, bad
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Nlink != 1 {
-		return "", workspace.File{}, bad
-	}
-	f, err := workspace.Read(scope.Directory, rel)
+	f, err := scope.selectedFile(rel)
 	if err != nil || f.Version == workspace.MissingVersion {
 		return "", workspace.File{}, bad
 	}

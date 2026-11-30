@@ -4,13 +4,22 @@
 
 读论文、记笔记、开 AI 圆桌的本地科研工作台。
 
-> 当前版本：0.2.0
+> 当前版本：0.1.0-beta
 >
-> 开发预览版 · Apple Silicon Mac · macOS 15 或更新版本
+> Beta 测试版 · Apple Silicon Mac（macOS 15 或更新版本）· Windows 11（x64）
 
-[已发布版本](https://github.com/Funyday-k/Sci-Station/releases) · [中文教程](docs/TUTORIAL.zh-CN.md) · [English](docs/README.en.md)
+[下载安装（GitHub Releases）](https://github.com/Funyday-k/Sci-Station/releases) · [反馈问题（GitHub Issues）](https://github.com/Funyday-k/Sci-Station/issues)
 
-## 从源码运行
+在发布页选择 `v0.1.0-beta`，按系统下载。
+
+- **macOS** 下载 DMG 或 ZIP，将 `Sci-Station.app` 放入「应用程序」。安装包采用 ad-hoc 签名，首次打开可能需要在系统中批准。 [首次打开说明](docs/DEVELOPER.md#macos)
+- **Windows 11 x64** 解压名称含 `windows-amd64` 的 ZIP，双击 `Sci-Station.exe`。若使用安装程序，选择同版本的 `setup.exe`。首次启动需要 Microsoft Edge WebView2。
+
+PDFKit 的选段批注、OCR 和本地 PDF 转换，以及 Apple 日历和提醒事项连接，属于 macOS 功能。
+
+[macOS 中文教程](docs/TUTORIAL.zh-CN.md) · [English](docs/README.en.md)
+
+## 从源码运行（macOS）
 
 安装 Go 1.26 和 Xcode Command Line Tools 后，在仓库根目录执行
 

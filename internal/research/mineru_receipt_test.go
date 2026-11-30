@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 func TestMinerReceiptTransitionsAndUnknownRecords(t *testing.T) {
@@ -29,7 +30,7 @@ func TestMinerReceiptTransitionsAndUnknownRecords(t *testing.T) {
 	if r.State != "" {
 		t.Fatal(r.State)
 	}
-	if _, err := lab.OpenMinerReceipt(source); !errors.Is(err, syscall.EWOULDBLOCK) {
+	if _, err := lab.OpenMinerReceipt(source); !errors.Is(err, platformfs.ErrLockBusy) {
 		t.Fatal(err)
 	}
 	if err := r.Begin(); err != nil {

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 )
 
@@ -28,7 +28,7 @@ func minerBatchReply(w http.ResponseWriter, status int, batch, message string) {
 func (a *apiServer) startMinerConversion(ctx context.Context, lab *research.Service, w http.ResponseWriter, paper research.Paper, token, suppliedBatch, recovery string) {
 	sourceID := minerSourceID(paper.ID, paper.FileSHA256)
 	r, err := lab.OpenMinerReceipt(sourceID)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	if errors.Is(err, platformfs.ErrLockBusy) {
 		reject(w, http.StatusConflict, "这篇论文的上传正在进行，请稍后查看。")
 		return
 	}

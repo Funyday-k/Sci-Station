@@ -13,10 +13,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -159,76 +159,26 @@ func cleanProjectPath(path string) (string, error) {
 	return workspace.Validate(path)
 }
 
-// Open each directory by name, holding its parent open and checking the identity
-// across the open. Root also prevents a symlink replacement from escaping the parent.
+// CLI inventories must name an absolute directory before it can be inspected.
 func openProjectDirectory(path string) (*os.Root, error) {
 	if !filepath.IsAbs(path) || path != filepath.Clean(path) {
 		return nil, errors.New("只支持绝对目录路径")
 	}
-	base := filepath.VolumeName(path) + string(filepath.Separator)
-	root, err := os.OpenRoot(base)
-	if err != nil {
-		return nil, err
-	}
-	rel := strings.TrimPrefix(path, base)
-	if rel == "" {
-		return root, nil
-	}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		next, err := openProjectSubdir(root, part)
-		root.Close()
-		if err != nil {
-			return nil, err
-		}
-		root = next
-	}
-	return root, nil
-}
-
-func openProjectSubdir(root *os.Root, name string) (*os.Root, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, errors.New("项目规则目录必须为普通文件夹")
-	}
-	next, err := root.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	actual, err := next.Stat(".")
-	if err != nil || !os.SameFile(info, actual) {
-		next.Close()
-		return nil, errors.New("项目规则目录已改变，请重试")
-	}
-	return next, nil
-}
-
-func openRelativeProjectDir(root *os.Root, path string) (*os.Root, error) {
-	next := root
-	for _, part := range strings.Split(path, string(filepath.Separator)) {
-		dir, err := openProjectSubdir(next, part)
-		if next != root {
-			next.Close()
-		}
-		if err != nil {
-			return nil, err
-		}
-		next = dir
-	}
-	return next, nil
+	return workspace.ManagedOpenDirectory(path)
 }
 
 func readProjectRegular(root *os.Root, filename string, limit int) ([]byte, error) {
+	if !platformfs.ValidName(filename) || strings.ContainsRune(filename, '\\') {
+		return nil, os.ErrInvalid
+	}
 	info, err := root.Lstat(filename)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
+	if platformfs.IsLink(info) || !info.Mode().IsRegular() || info.Size() > int64(limit) {
 		return nil, errors.New("只能读取大小在限制内的普通文件")
 	}
-	file, err := root.OpenFile(filename, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := platformfs.OpenFile(root, filename, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +205,7 @@ func readProjectRule(root *os.Root, path string) (projectRule, error) {
 	relative := filepath.FromSlash(path)
 	dir, name := filepath.Split(relative)
 	if dir != "" {
-		parent, err := openRelativeProjectDir(root, strings.TrimSuffix(dir, string(filepath.Separator)))
+		parent, err := platformfs.OpenDirectoryAt(root, strings.TrimSuffix(dir, string(filepath.Separator)))
 		if err != nil {
 			return projectRule{}, err
 		}
@@ -294,12 +244,13 @@ func projectRulePaths(root *os.Root) []string {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 		for _, entry := range entries {
 			name := entry.Name()
-			if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
+			info, err := entry.Info()
+			if err != nil || strings.HasPrefix(name, ".") || platformfs.IsLink(info) {
 				continue
 			}
 			path := prefix + "/" + name
 			if entry.IsDir() {
-				child, err := openProjectSubdir(dir, name)
+				child, err := platformfs.OpenDirectoryAt(dir, name)
 				if err == nil {
 					walk(child, path, depth+1, budget)
 					child.Close()
@@ -310,7 +261,7 @@ func projectRulePaths(root *os.Root) []string {
 		}
 	}
 	for _, prefix := range []string{".claude/rules", ".cursor/rules"} {
-		dir, err := openRelativeProjectDir(root, filepath.FromSlash(prefix))
+		dir, err := platformfs.OpenDirectoryAt(root, filepath.FromSlash(prefix))
 		if err != nil {
 			continue
 		}

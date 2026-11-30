@@ -191,11 +191,11 @@ func (o *paperOrganization) nameCollection(id, parent, name string) error {
 func (s *PaperLibrary) editOrganization(edit paperOrganizationEdit) (paperOrganization, error) {
 	// Collection removal and paper assignment share the paper-record lock.
 	// Renaming changes only this file and leaves all paper and PDF paths stable.
-	lock, err := s.lockRecords()
+	unlock, err := s.lockRecords()
 	if err != nil {
 		return paperOrganization{}, err
 	}
-	defer lock.Close()
+	defer unlock()
 	organization, disk, err := s.readOrganization()
 	if err != nil {
 		return paperOrganization{}, err

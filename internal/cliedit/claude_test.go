@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -240,5 +241,19 @@ func TestInstalledClaudeEditApproval(t *testing.T) {
 				t.Fatal(string(got), called, sink.result, err)
 			}
 		})
+	}
+}
+
+func TestClaudeCommandUsesSanitizedToolPath(t *testing.T) {
+	t.Setenv("SECRET_TOKEN", "fixture-secret-value")
+	t.Setenv("HOME", t.TempDir())
+	cmd := claudeCommand(t.Context(), "/usr/bin/true")
+	if len(cmd.Env) == 0 || cmd.Env[0] != "PATH="+platformproc.ToolPath() {
+		t.Fatal(cmd.Env)
+	}
+	for _, item := range cmd.Env {
+		if strings.Contains(item, "fixture-secret-value") || strings.HasPrefix(item, "SECRET_TOKEN=") {
+			t.Fatal(item)
+		}
 	}
 }

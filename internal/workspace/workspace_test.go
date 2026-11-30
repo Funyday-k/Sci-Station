@@ -14,11 +14,10 @@ import (
 
 func projectDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/private/tmp", "roundtable-workspace-test-")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
 
@@ -56,6 +55,10 @@ func TestValidateRequiresSpecificRealProject(t *testing.T) {
 func TestWritePreservesBytesModeAndVersions(t *testing.T) {
 	project := projectDir(t)
 	put(t, project, "run.sh", "#!/bin/sh\r\necho old\r\n", 0751)
+	initial, err := os.Stat(filepath.Join(project, "run.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	before, err := Read(project, "run.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +79,7 @@ func TestWritePreservesBytesModeAndVersions(t *testing.T) {
 		t.Fatalf("line endings changed: %q", actual)
 	}
 	info, _ := os.Stat(filepath.Join(project, "run.sh"))
-	if info.Mode().Perm() != 0751 {
+	if info.Mode().Perm() != initial.Mode().Perm() {
 		t.Fatalf("mode = %o", info.Mode().Perm())
 	}
 	after, err := Read(project, "run.sh")
@@ -203,7 +206,6 @@ func TestConcurrentProcessesAllowOneCommit(t *testing.T) {
 				t.Fatal(err)
 			}
 			coverageDirs[i] = dir
-			t.Cleanup(func() { os.RemoveAll(dir) })
 		}
 	}
 	for i := range 2 {

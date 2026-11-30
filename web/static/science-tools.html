@@ -115,10 +115,10 @@
             <p class="field-help">开始转换会将所选 PDF 上传到 MinerU。工作区会保存任务编号，重新打开后可恢复同一份 PDF 的任务。</p>
             <label for="token">MinerU API Token</label>
             <input type="password" id="token" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="token-help">
-            <small id="token-help" class="field-help" data-en="Stored as a macOS Keychain reference; saved tokens are never echoed back into this field.">以 macOS 钥匙串引用保存；已保存的 Token 绝不回显明文，留空即使用已保存凭据。</small>
+            <small id="token-help" class="field-help" data-en="Stored as a the system credential store reference; saved tokens are never echoed back into this field.">以系统凭据库引用保存；已保存的 Token 绝不回显明文，留空即使用已保存凭据。</small>
             <div id="minerCredentialActions" hidden>
               <p id="minerCredentialState" role="status" aria-live="polite"></p>
-              <div class="line"><button type="button" id="minerSave">保存到钥匙串</button><button type="button" id="minerClear">清除已保存的 Token</button></div>
+              <div class="line"><button type="button" id="minerSave">保存到系统凭据库</button><button type="button" id="minerClear">清除已保存的 Token</button></div>
             </div>
             <label for="batch">转换任务编号</label>
             <input id="batch" placeholder="开始后自动填写，也可以恢复已有任务" aria-describedby="batch-help">
@@ -139,6 +139,7 @@
           <div class="bar">
             <h2>Apple 日历与未完成提醒</h2>
           </div>
+          <p class="field-help" data-en="Apple Calendar and Reminders connect only in the macOS app. On Windows, research tasks stay on this computer and are not synced or uploaded.">Apple 日历与提醒事项仅能在 macOS 桌面版连接。Windows 上的科研任务只保存在本机，不会同步或上传。</p>
           <div class="line">
             <label for="calendar-date">查看月份</label><input type="date" id="calendar-date" required>
             <button id="calendar-connect">连接 Apple 日历与提醒事项</button><button id="events">刷新</button>

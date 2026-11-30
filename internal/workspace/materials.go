@@ -9,8 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 const MaxMaterialTextBytes = 1_500_000
@@ -70,16 +71,20 @@ func materialInfo(path string, info fs.FileInfo) MaterialFile {
 // MaterialCatalog describes the real project collections without reading their
 // contents. It shares the workspace exclusions and never follows symlinks.
 func MaterialCatalog(project string) ([]MaterialFile, error) {
-	root, _, err := openProject(project)
+	root, err := OpenProject(project)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	return MaterialCatalogAt(root)
+}
+
+func MaterialCatalogAt(root *os.Root) ([]MaterialFile, error) {
 	files := []MaterialFile{}
 	visited := 0
 	for _, group := range materialDirectories {
 		info, err := root.Lstat(group)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+		if errors.Is(err, fs.ErrNotExist) || err == nil && (!info.IsDir() || platformfs.IsLink(info)) {
 			continue
 		}
 		if err != nil {
@@ -93,18 +98,15 @@ func MaterialCatalog(project string) ([]MaterialFile, error) {
 			if visited > maxMaterialEntries {
 				return invalid("project material catalog exceeds the file limit")
 			}
-			if !materialPath(path) {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if !materialPath(path) || platformfs.IsLink(info) {
 				if entry.IsDir() {
 					return fs.SkipDir
 				}
 				return nil
-			}
-			if !entry.Type().IsRegular() {
-				return nil
-			}
-			info, err := entry.Info()
-			if err != nil {
-				return err
 			}
 			if !info.Mode().IsRegular() {
 				return nil
@@ -122,20 +124,15 @@ func MaterialCatalog(project string) ([]MaterialFile, error) {
 	return files, nil
 }
 
-func openMaterial(project, path string) (*os.File, string, MaterialFile, error) {
+func openMaterial(root *os.Root, path string) (*os.File, string, MaterialFile, error) {
 	var item MaterialFile
 	if !materialPath(path) {
 		return nil, "", item, invalid("file is outside the project material collections")
 	}
-	root, canonical, err := openProject(project)
-	if err != nil {
+	if err := checkPath(root, path, false); err != nil {
 		return nil, "", item, err
 	}
-	defer root.Close()
-	if err = checkPath(root, path, false); err != nil {
-		return nil, "", item, err
-	}
-	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, "", item, err
 	}
@@ -149,12 +146,21 @@ func openMaterial(project, path string) (*os.File, string, MaterialFile, error) 
 		f.Close()
 		return nil, "", item, err
 	}
-	return f, filepath.Join(canonical, path), materialInfo(path, info), nil
+	return f, filepath.Join(root.Name(), path), materialInfo(path, info), nil
 }
 
 // MaterialPreview exposes only inert UTF-8, raster images and PDF bytes.
 func MaterialPreview(project, path string) (*os.File, MaterialFile, string, error) {
-	f, _, item, err := openMaterial(project, path)
+	root, err := OpenProject(project)
+	if err != nil {
+		return nil, MaterialFile{}, "", err
+	}
+	defer root.Close()
+	return MaterialPreviewAt(root, path)
+}
+
+func MaterialPreviewAt(root *os.Root, path string) (*os.File, MaterialFile, string, error) {
+	f, _, item, err := openMaterial(root, path)
 	if err != nil {
 		return nil, item, "", err
 	}
@@ -217,14 +223,23 @@ func materialMediaType(header []byte) string {
 // MaterialLocation resolves a single regular file immediately before a
 // user-initiated handoff to a desktop application.
 func MaterialLocation(project, path string) (string, MaterialFile, error) {
-	f, target, item, err := openMaterial(project, path)
+	root, err := OpenProject(project)
+	if err != nil {
+		return "", MaterialFile{}, err
+	}
+	defer root.Close()
+	return MaterialLocationAt(root, path)
+}
+
+func MaterialLocationAt(root *os.Root, path string) (string, MaterialFile, error) {
+	f, target, item, err := openMaterial(root, path)
 	if err != nil {
 		return "", item, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	current, currentErr := os.Lstat(target)
-	if err != nil || currentErr != nil || !os.SameFile(info, current) || current.Mode()&os.ModeSymlink != 0 {
+	if err != nil || currentErr != nil || !os.SameFile(info, current) || platformfs.IsLink(current) {
 		return "", item, invalid("project path changed before opening")
 	}
 	return target, item, nil

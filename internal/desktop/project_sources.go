@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 type projectCandidate struct {
@@ -228,7 +230,7 @@ func cursorWorkspacePaths(storage string) []string {
 		if !entry.IsDir() {
 			continue
 		}
-		workspace, err := openProjectSubdir(root, entry.Name())
+		workspace, err := platformfs.OpenDirectoryAt(root, entry.Name())
 		if err != nil {
 			continue
 		}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/workspace"
 )
 
 func TestSingleDecisionScopeAndShutdown(t *testing.T) {
@@ -37,11 +39,11 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 				}
 				return err
 			}
-			run, err := manager.Start(scope, "fixture", "", adapter, func(Scope) error {
+			run, err := manager.Start(scope, "fixture", "", adapter, func(scope Scope, use func(*os.Root) error) error {
 				if !valid {
 					return errors.New("grant revoked")
 				}
-				return nil
+				return fixtureProjectAccess(scope, use)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -50,7 +52,7 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 			if err := run.Decide("other", "turn", "item", "2", true); err == nil {
 				t.Fatal("mixed thread identity")
 			}
-			if _, err = manager.Start(scope, "fixture", "", adapter, func(Scope) error { return nil }); err == nil {
+			if _, err = manager.Start(scope, "fixture", "", adapter, fixtureProjectAccess); err == nil {
 				t.Fatal("overlapping run")
 			}
 			switch mode {
@@ -104,6 +106,10 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 		})
 	}
 }
+func fixtureProjectAccess(scope Scope, use func(*os.Root) error) error {
+	return workspace.WithProjectRoot(scope.Directory, use)
+}
+
 func waitState(t *testing.T, r *Run, status string) {
 	t.Helper()
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
@@ -171,7 +177,7 @@ func TestResetProjectWaitsForItsOwnCLIAndClearsOnlyCompletedTranscripts(t *testi
 			case <-finish:
 				return nil
 			}
-		}, func(Scope) error { return nil })
+		}, fixtureProjectAccess)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,4 +202,22 @@ func TestResetProjectWaitsForItsOwnCLIAndClearsOnlyCompletedTranscripts(t *testi
 	}
 	close(second)
 	<-b.done
+}
+
+func TestStartRejectsHardLinkedFile(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "paper.md")
+	if err := os.WriteFile(file, []byte("a\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, filepath.Join(dir, "alias.md")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = new(Manager).Start(Scope{Directory: dir, MeetingID: "meeting", Paths: []string{"paper.md"}}, "fixture", "", func(context.Context, string, Scope, Sink) error { return nil }, fixtureProjectAccess)
+	if err == nil || !errors.Is(err, workspace.ErrInvalid) {
+		t.Fatal(err)
+	}
 }

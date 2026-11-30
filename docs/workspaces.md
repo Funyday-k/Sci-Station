@@ -8,7 +8,7 @@ Each data folder has a separate loopback origin, meeting engine, settings store,
 
 ## What the workstation stores
 
-The file `.sci-station-desktop` identifies desktop workspace format 1. The workstation checks its exact version before opening records. Unmarked nonempty folders, Swift Research Roots, workspaces nested inside another workspace, and unsupported versions are rejected. Existing prototype data must be restored to an independent destination through the explicit recovery workflow. Starting the workstation does not create or select a copy of that data.
+The file `.sci-station-desktop` identifies desktop workspace format 1. The workstation checks its exact version before opening records. Unmarked nonempty folders, Swift Research Roots, workspaces nested inside another workspace, and unsupported versions are rejected. The offline prototype recovery tool runs on macOS and Linux, the systems on which those prototypes ran. Existing prototype data must be restored to an independent destination through the explicit recovery workflow. Starting the workstation does not create or select a copy of that data.
 
 The user configuration directory contains a separate `Sci-Station Workstation` registry. It records the last selected workspace and reserves browser origins for roots. The registry files sit alongside the optional default `Data` folder and contain no research records. A headless invocation with an explicit data directory does not switch the desktop's remembered selection.
 

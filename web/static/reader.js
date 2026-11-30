@@ -8,7 +8,7 @@
   let paper, annotations = [], selection = null, currentPage = 1, pageCount = 0;
   let pageData = null, requestNumber = 0, searchNumber = 0, zoom = 1, found = null;
   let projects = [], sessions = [], savedNote = '', noteRevision = 0, editingNote = false;
-  let nativeAvailable = false, editingAnnotation = null, savingNote = false;
+  let nativeAvailable = false, browserPDF = false, editingAnnotation = null, savingNote = false;
   let trackedPosition = false, pendingPosition = null, writingPosition = false, positionTimer;
   let searchResults = [], searchedTerm = '', focusedResult = -1;
   const recognized = new Map();
@@ -18,7 +18,7 @@
     return Math.max(0, viewport.scrollHeight - viewport.clientHeight) || 0;
   }
   function rememberPosition(immediate = false) {
-    if (!trackedPosition || !pageData || !paper.file_sha256)
+    if (!trackedPosition || !paper?.file_sha256 || (!pageData && !browserPDF))
       return;
     const extent = scrollExtent();
     pendingPosition = {
@@ -94,6 +94,10 @@
     return response.status === 204 ? null : response.json();
   }
   function displayEmpty(text, link) {
+    if (originalFrame)
+      originalFrame.hidden = true;
+    if (by('viewport')?.dataset)
+      delete by('viewport').dataset.browserPdf;
     by('empty').replaceChildren(node('p', text));
     if (link) {
       const a = node('a', '打开 PDF 原件 ↗');
@@ -155,12 +159,60 @@
   }
   function updatePageControls() {
     by('pageNo').value = currentPage;
-    by('pageNo').max = pageCount || 1;
-    by('count').textContent = pageCount ? '/ ' + pageCount : '';
-    by('prev').disabled = !nativeAvailable || currentPage <= 1;
-    by('next').disabled = !nativeAvailable || currentPage >= pageCount;
-    ['pageNo', 'fit', 'smaller', 'larger', 'findButton', 'regionButton'].forEach(
-        k => by(k).disabled = !nativeAvailable);
+    by('pageNo').max = browserPDF ? 1000000 : (pageCount || 1);
+    by('count').textContent = !browserPDF && pageCount ? '/ ' + pageCount : '';
+    const paging = browserPDF || nativeAvailable;
+    by('prev').disabled = !paging || currentPage <= 1;
+    by('next').disabled = !paging || currentPage >= (browserPDF ? 1000000 : pageCount);
+    ['pageNo', 'fit', 'smaller', 'larger'].forEach(k => by(k).disabled = !paging);
+    ['findButton', 'regionButton'].forEach(k => by(k).disabled = !paging);
+  }
+  let originalFrame;
+  function browserOriginalURL(page, zoomValue) {
+    const safePage = Math.max(1, Math.min(1000000, Math.trunc(page) || 1));
+    const fitted = Math.abs((Number(zoomValue) || 1) - 1) < .01;
+    const zoomParam = fitted ? 'page-width' : String(Math.round((Number(zoomValue) || 1) * 100));
+    return apiRoot + '/pdf#page=' + safePage + '&zoom=' + zoomParam;
+  }
+  function showBrowserPage(number, {restore = false, track = true, ocr = false} = {}) {
+    const page = Math.max(1, Math.min(1000000, Math.trunc(number) || 1));
+    currentPage = page;
+    pageData = null;
+    if (!hasAnnotationDraft())
+      resetSelection();
+    trackedPosition = track;
+    if (!originalFrame) {
+      originalFrame = document.createElement('iframe');
+      originalFrame.className = 'browser-pdf';
+      originalFrame.title = local('readerBrowserPDF', 'PDF 原件', 'Original PDF');
+      originalFrame.setAttribute('referrerpolicy', 'no-referrer');
+      by('viewport').append(originalFrame);
+    }
+    originalFrame.hidden = false;
+    originalFrame.src = browserOriginalURL(page, zoom);
+    by('pageSurface').hidden = true;
+    by('empty').hidden = true;
+    by('viewport').dataset.browserPdf = '1';
+    by('ocr').hidden = true;
+    updatePageControls();
+    by('fit').textContent = Math.abs(zoom - 1) < .01 ? text('适宽', 'Fit width') : Math.round(zoom * 100) + '%';
+    const u = new URL(location.href);
+    u.searchParams.set('page', String(page));
+    if (!restore) {
+      for (const param of ['annotation', 'fingerprint', 'quote', 'start', 'end', 'ocr'])
+        u.searchParams.delete(param);
+    }
+    if (window.SciStationNav?.commitURL)
+      window.SciStationNav.commitURL(u, 'replace');
+    else
+      history.replaceState(null, '', u);
+    by('pageStatus').textContent = text(
+        '正在用浏览器内置阅读器显示本地 PDF 原件。翻页和缩放使用上方工具；页级文字层、框选批注和 OCR 需要 macOS PDFKit。论文笔记和返回文献库仍可用，原件不会上传。',
+        'The local PDF is shown in the browser’s built-in viewer. Use the toolbar to change page and zoom. Page text, region annotations, and OCR need macOS PDFKit. Paper notes and returning to the library still work, and the original is not uploaded.');
+    if (ocr)
+      message(text('页面 OCR 需要 macOS Vision。已打开 PDF 原件，未上传。', 'Page OCR needs macOS Vision. The original PDF is open and was not uploaded.'));
+    if (track)
+      rememberPosition(true);
   }
   window.SciShellReader=()=>{
     if(!paper)return null;
@@ -273,7 +325,11 @@
     });
   }
   async function goPage(number, {restore = false, track = true, scroll = 0, ocr = false} = {}) {
-    if (!nativeAvailable || !Number.isFinite(number))
+    if (!Number.isFinite(number))
+      return;
+    if (browserPDF)
+      return showBrowserPage(number, {restore, track, ocr});
+    if (!nativeAvailable)
       return;
     const page = Math.max(1, Math.min(pageCount, Math.trunc(number)));
     setRegionMode(false);
@@ -754,7 +810,11 @@
       try {
         await verifyExcerpt(source);
       } catch (e) {
-        sourceNotice('无法核对保存的 PDF 摘录。' + errorText(e));
+        sourceNotice((browserPDF ?
+            (e.status === 409 ?
+                '摘录与当前 PDF 不一致，已打开第 1 页原件。页上定位需要 macOS PDFKit。' :
+                '无法在本机核对摘录文字，已打开 PDF 原件对应页。精确核对需要 macOS PDFKit 或本机 Poppler。') :
+            '无法核对保存的 PDF 摘录。') + errorText(e));
         await goPage(e.status === 409 ? 1 : requested, {restore:true, track:false});
         return;
       }
@@ -765,6 +825,15 @@
       scroll:!isCitation && saved?.page === requested ? Number(saved.scroll) || 0 : 0,
       ocr:Boolean(source.ocr)
     });
+    if (browserPDF) {
+      if (source.quote || sourceAnn)
+        sourceNotice(text(
+            '已打开本地 PDF 原件的对应页。页上高亮和 OCR 定位需要 macOS PDFKit；批注原文仍列在侧栏。',
+            'Opened the matching page of the local PDF. On-page highlights and OCR need macOS PDFKit; saved annotation text stays in the side panel.'));
+      if (sourceAnn)
+        document.getElementById('annotation-' + sourceAnn.id)?.scrollIntoView({block:'nearest'});
+      return;
+    }
     if (!isCitation || !pageData || currentPage !== requested)
       return;
     if (source.quote) {
@@ -868,6 +937,14 @@
       by('original').href = apiRoot + '/pdf';
       by('original').hidden = false;
       const info = await fetchJSON(apiRoot + '/pages');
+      if (info.renderer === 'browser') {
+        browserPDF = true;
+        pageCount = 0;
+        nativeAvailable = false;
+        updatePageControls();
+        await restoreReaderPosition();
+        return;
+      }
       pageCount = info.pages;
       nativeAvailable = true;
       await restoreReaderPosition();
@@ -878,25 +955,51 @@
   by('prev').onclick = () => goPage(currentPage - 1);
   by('next').onclick = () => goPage(currentPage + 1);
   by('pageNo').onchange = () => goPage(Number(by('pageNo').value));
+  function applyBrowserZoom() {
+    originalFrame.src = browserOriginalURL(currentPage, zoom);
+    by('fit').textContent = Math.abs(zoom - 1) < .01 ? text('适宽', 'Fit width') : Math.round(zoom * 100) + '%';
+    trackedPosition = true;
+    rememberPosition(true);
+  }
   by('larger').onclick = () => {
     zoom = Math.min(3, zoom + .2);
+    if (browserPDF) {
+      applyBrowserZoom();
+      return;
+    }
     applyZoom();
     trackedPosition = true;
     rememberPosition(true);
   };
   by('smaller').onclick = () => {
     zoom = Math.max(.55, zoom - .2);
+    if (browserPDF) {
+      applyBrowserZoom();
+      return;
+    }
     applyZoom();
     trackedPosition = true;
     rememberPosition(true);
   };
   by('fit').onclick = () => {
     zoom = 1;
+    if (browserPDF) {
+      applyBrowserZoom();
+      return;
+    }
     applyZoom();
     trackedPosition = true;
     rememberPosition(true);
   };
-  by('findButton').onclick = () => showFind(by('findBar').hidden);
+  by('findButton').onclick = () => {
+    if (browserPDF) {
+      message(text(
+          '全文查找和高亮需要 macOS PDFKit 文字层。可使用 PDF 原件视图里阅读器自带的查找，结果不会写回批注。',
+          'Find and highlights need the macOS PDFKit text layer. Use the built-in PDF viewer’s find; matches are not saved as annotations.'));
+      return;
+    }
+    showFind(by('findBar').hidden);
+  };
   by('closeFind').onclick = () => showFind(false);
   by('searchForm').onsubmit = findText;
   by('reader-inspect').onclick = event => {
@@ -959,7 +1062,15 @@
       height: Math.abs(a.y - b.y)
     };
   }
-  by('regionButton').onclick = () => setRegionMode(!regionMode);
+  by('regionButton').onclick = () => {
+    if (browserPDF) {
+      message(text(
+          '区域批注需要 macOS PDFKit。请在「论文笔记」中记录，或在 macOS 版打开原件后框选。',
+          'Region annotations need macOS PDFKit. Record the note in Paper Notes, or open the original on macOS to select a region.'));
+      return;
+    }
+    setRegionMode(!regionMode);
+  };
   by('pageSurface').addEventListener('pointerdown', e => {
     if (!regionMode || !pageData || e.button !== 0)
       return;
@@ -990,6 +1101,10 @@
   by('pageSurface').addEventListener('pointercancel', () => setRegionMode(false));
 
   by('ocr').onclick = async () => {
+    if (browserPDF) {
+      message(text('页面 OCR 需要 macOS Vision。原件仍可在阅读器中查看，未上传。', 'Page OCR needs macOS Vision. The original stays in the reader and is not uploaded.'));
+      return;
+    }
     const target = currentPage;
     by('ocr').disabled = true;
     by('pageStatus').textContent = '正在本机识别页面文字…';
@@ -1107,7 +1222,15 @@
       }
     });
     by('citation')?.addEventListener('click', () => setMoreOpen(false));
-    by('exportMarkdown')?.addEventListener('click', () => setMoreOpen(false));
+    by('exportMarkdown')?.addEventListener('click', e => {
+      setMoreOpen(false);
+      if (browserPDF) {
+        e.preventDefault?.();
+        message(text(
+            '正文 Markdown 导出需要 macOS PDFKit 文字层。请在此阅读器查看 PDF 原件；扫描件 OCR 也仅在 macOS 可用。',
+            'Markdown export needs the macOS PDFKit text layer. Read the original PDF here; scanned-page OCR is also available only on macOS.'));
+      }
+    });
     by('bib')?.addEventListener('click', e => {
       setMoreOpen(false);
       if (!dispatchingCommand && typeof window.SciStationNav?.command === 'function') {
@@ -1126,7 +1249,11 @@
   }
   window.addEventListener('scistation:command', e => {
     const command = e.detail;
-    if (command === 'find' && nativeAvailable)
+    if ((command === 'find' || command === 'findNext' || command === 'findPrevious') && browserPDF)
+      message(text(
+          '全文查找和高亮需要 macOS PDFKit 文字层。可使用 PDF 原件视图里阅读器自带的查找，结果不会写回批注。',
+          'Find and highlights need the macOS PDFKit text layer. Use the built-in PDF viewer’s find; matches are not saved as annotations.'));
+    else if (command === 'find' && nativeAvailable)
       showFind(true);
     else if (command === 'findNext' && nativeAvailable)
       void advanceFind(1);

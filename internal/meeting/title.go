@@ -8,11 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -112,11 +112,11 @@ func (e *Engine) titleLocked(ctx context.Context, fn func() error) error {
 	}
 	defer f.Close()
 	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err = platformfs.Lock(f, true, true)
 		if err == nil {
 			break
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		if !errors.Is(err, platformfs.ErrLockBusy) {
 			return err
 		}
 		select {
@@ -125,7 +125,7 @@ func (e *Engine) titleLocked(ctx context.Context, fn func() error) error {
 		case <-ticker.C:
 		}
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer platformfs.Unlock(f)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -153,11 +153,11 @@ func (e *Engine) titleLease(ctx context.Context, id string) (*os.File, error) {
 			f.Close()
 			return nil, err
 		}
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := platformfs.Lock(f, true, true)
 		if err == nil {
 			return f, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		if !errors.Is(err, platformfs.ErrLockBusy) {
 			f.Close()
 			return nil, err
 		}

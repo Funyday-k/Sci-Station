@@ -1,10 +1,12 @@
 # Sci-Station developer guide
 
-Use [CONTRIBUTING](../CONTRIBUTING.md) for change review and [GOVERNANCE](GOVERNANCE.md) for required checks and releases. The [desktop architecture decision](architecture/ADR-0004-roundtable-workstation.md) and [cutover acceptance matrix](rfcs/RFC-0002-roundtable-workstation.md) define the Go/Wails host.
+Use [CONTRIBUTING](../CONTRIBUTING.md) for change review and [GOVERNANCE](GOVERNANCE.md) for required checks and releases. The Go/Wails host shares the research services and embedded frontend across its macOS and Windows desktop adapters. [Workstation architecture](architecture/ADR-0004-roundtable-workstation.md) · [Windows desktop and release decision](architecture/ADR-0007-windows-desktop-release.md)
 
 ## Build and run
 
-Use Apple Silicon, macOS 15 or newer, Go 1.26 and Xcode Command Line Tools. Node.js runs the frontend tests, and Python 3 runs the release and native smoke tooling. Run commands from the repository root. The Go build uses the committed module checksums, and the frontend assets are embedded in the executable.
+Use Go 1.26, Node.js for frontend tests and Python 3 for repository and packaging checks. Run commands from the repository root. The Go build uses the committed module checksums and embeds the frontend assets in the executable.
+
+The macOS commands below require Apple Silicon, macOS 15 or newer, and Xcode Command Line Tools. The Windows Beta targets Windows 11 x64 with the Evergreen WebView2 Runtime. Its release job builds and exercises the native Wails executable on a Windows x64 runner. [WebView2 Runtime distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 ```sh
 make run
@@ -27,13 +29,13 @@ Open `http://127.0.0.1:18765/research`. Open the macOS app to exercise PDFKit, E
 | Area | Entry points | Responsibility |
 | --- | --- | --- |
 | Executable | [cmd/sci-station/](../cmd/sci-station/) | Start the shared host in desktop or headless builds. |
-| Desktop host and API | [internal/desktop/](../internal/desktop/), including [desktop_darwin.go](../internal/desktop/desktop_darwin.go), [workspace_shell.go](../internal/desktop/workspace_shell.go) and [api.go](../internal/desktop/api.go) | Coordinate Wails and AppKit, the active workspace, validated navigation, loopback origins and API routes. |
+| Desktop host and API | [internal/desktop/](../internal/desktop/), including [workspace_shell.go](../internal/desktop/workspace_shell.go) and [api.go](../internal/desktop/api.go) | Coordinate the native Wails adapters, active workspace, validated navigation, loopback origins and API routes. |
 | Frontend | [web/static/](../web/static/) | Store the embedded HTML, CSS, JavaScript and assets. The host serves assets at `/static/`. Update shared interface text through the interface catalog. |
 | Research records | [internal/research/](../internal/research/), [internal/workspace/](../internal/workspace/) | Workspace and project identity, domain records, versions, revisions, papers, Wiki, material paths, tasks and reviewed writes. |
 | AI Lab, meetings and reports | [internal/meeting/](../internal/meeting/), [internal/deliberation/](../internal/deliberation/), [internal/sessionstore/](../internal/sessionstore/) | Shared meeting engine supports single-seat runs and multi-seat Roundtable, stable evidence references, turn history and resumable results. |
-| Models, CLI access and credentials | [internal/gateway/](../internal/gateway/), [internal/cliedit/](../internal/cliedit/), [internal/credentials/](../internal/credentials/) | Provider connections, session-specific CLI decisions and macOS Keychain. |
+| Models, CLI access and credentials | [internal/gateway/](../internal/gateway/), [internal/cliedit/](../internal/cliedit/), [internal/credentials/](../internal/credentials/) | Provider connections, session-specific CLI decisions and platform-protected credential storage. |
 | Plugins | [internal/plugins/](../internal/plugins/) | Load and check versioned plugins. |
-| Packaging and verification | [packaging/macos/](../packaging/macos/), [tests/](../tests/), [Tools/](../Tools/) | Build and verify the signed arm64 bundle, exercise frontend behavior and native workflows, and run repository and release checks. |
+| Packaging and verification | [packaging/](../packaging/), [tests/](../tests/), [Tools/](../Tools/) | Build and verify platform packages, exercise frontend behavior and native workflows, and run repository and release checks. |
 
 ## Desktop layout and AI navigation
 
@@ -109,7 +111,7 @@ Roundtable (`studio.html`) and Research (`research.html`) load feature-split nat
 - Put persistence and validation in the owning service or repository. The shell coordinates navigation and dispatch, and the frontend presents state. Share one paper and PDF, with per-project state kept as an association. Use test fixtures with conflicting revisions, missing references or partially completed operations when changing state transitions.
 - Route project file actions through the current root, stable project ID, and current directory grant. Recheck grants at the point of use, including on cancellation, revoke, directory replacement or root switch. The hardened runtime is a bundle signing setting. The workspace grant is enforced by the application. Apple Calendar and Reminders have their own OS prompts.
 - Project AI file edits are delegated to a supported local CLI running with its configured permission policy. Sci-Station presents the CLI's proposed action and forwards a one-time decision to the same live request. App-owned reviewed notes and tasks use the domain repository's revision and operation IDs. Cover refusal, cancellation, conflicts, restart and stale approvals when editing those paths.
-- Keep PDF/Markdown evidence addressable by identity and revision. Add providers through the domain and gateway interfaces. Treat synthetic context as test fixtures, and keep provider keys in macOS Keychain. Use [workspaces](workspaces.md) and [versioning](VERSIONING.md) when changing storage or recovery behavior.
+- Keep PDF/Markdown evidence addressable by identity and revision. Add providers through the domain and gateway interfaces. Use isolated fixtures and keep provider keys in the platform credential store. Use [workspaces](workspaces.md) and [versioning](VERSIONING.md) when changing storage or recovery behavior.
 
 ## Verify a change
 
@@ -143,7 +145,11 @@ The shutdown smoke checks the signed app process and uses a separate test driver
 
 ## Package and install
 
-[Public Release](../.github/workflows/release.yml) uses the same Go/Wails build. For explicit packaging validation from the repository root:
+Every public release publishes the macOS arm64 and Windows x64 packages together under one tag after both platform gates pass. Both sets of assets include SHA-256 checksums and provenance. Download the Beta from the release list. [Release workflow](../.github/workflows/release.yml) · [GitHub Releases](https://github.com/Funyday-k/Sci-Station/releases)
+
+### macOS
+
+Run these commands from the repository root to verify packaging locally.
 
 ```sh
 Tools/scripts/package-release.sh --app build/Sci-Station.app
@@ -154,6 +160,14 @@ Tools/scripts/test-release-install.sh --native-ui path/to/previous.zip path/to/c
 
 Installer smokes require two archives with the same app version and a lower build number on the first. Put their SHA-256 sidecars beside the archives. CI makes the lower build from the same checkout and tests both formats on macOS 15 using disposable application and research directories. The fixture verifies install, overwrite, persistent data reopening and rollback for those builds. The `--native-ui` option adds an independent Xcode test target that launches the exact installed bundle and clicks between Home and Library after the initial install and upgrade. It requires a graphical macOS session. CI always enables it for both archive formats. Record any specific historical release upgrade test separately.
 
-The distribution model uses ad-hoc code signing with hardened runtime. The verifier checks the expected signature, app layout, arm64 and macOS deployment target, plus archive integrity and checksum. Developer ID and Apple notarization are outside the distribution model. This preview stores credentials in the user's file-based login keychain. Enforcing device-only accessibility requires a provisioned access group and the macOS data protection keychain. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) describes the two implementations. GitHub releases provide SHA-256 and build provenance. Downloaders may verify that provenance with `gh attestation verify path/to/Sci-Station.dmg --repo Funyday-k/Sci-Station`. If macOS blocks first launch after download, check the download source and hash before explicitly choosing **Open Anyway** for Sci-Station in **System Settings → Privacy & Security**.
+The macOS DMG and ZIP contain an ad-hoc signed app with hardened runtime. The verifier checks the expected signature, app layout, arm64 and macOS deployment target, plus archive integrity and checksum. This build stores credentials in the user's file-based login keychain. Enforcing device-only accessibility requires a provisioned access group and the macOS data protection keychain. Downloaders may verify provenance with `gh attestation verify path/to/Sci-Station.dmg --repo Funyday-k/Sci-Station`. If macOS blocks first launch after download, check the download source and hash before explicitly choosing **Open Anyway** for Sci-Station in **System Settings → Privacy & Security**. [Apple keychain implementations](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)
 
-See [versioning](VERSIONING.md) for tag and build number rules. Daily builds and published previews use the same application source and separate acceptance steps.
+### Windows
+
+Use an NTFS directory for the Windows Beta workspace and external project folders. The current grant format records 64-bit file identities and rejects filesystems with wider identifiers, including some ReFS volumes. The app uses an embedded offline PDF parser for import and WebView2 for displaying originals.
+
+Use the Windows x64 package attached to the same release. Verify the package checksum and exercise the actual packaged native window using a disposable profile and workspace. Core checks cover launch and relaunch, workspace and project navigation, library import, opening the original PDF, and a basic chat and Roundtable flow. Document the Windows version and test mode. Native Windows Server runner results, browser-only checks, and cross-compilation each record a different level of evidence from hands-on Windows 11 client validation.
+
+PDFKit passage selection, page annotations, OCR and local PDF conversion remain macOS features. Apple Calendar and Reminders use the macOS EventKit integration. Review those controls separately from the shared library, project and task data.
+
+See [versioning](VERSIONING.md) for tag, macOS bundle version and build number rules. Daily builds and published releases use the same application source and separate acceptance steps.

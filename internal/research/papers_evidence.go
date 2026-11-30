@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode/utf16"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -83,7 +83,7 @@ func (s *PaperLibrary) verifiedPDFBytes(ctx context.Context, p Paper) ([]byte, e
 		return nil, err
 	}
 	defer root.Close()
-	f, err := root.OpenFile(filepath.Join("pdf", p.ID+".pdf"), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := platformfs.OpenFile(root, filepath.Join("pdf", p.ID+".pdf"), os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}

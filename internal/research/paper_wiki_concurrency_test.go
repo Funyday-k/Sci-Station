@@ -74,11 +74,11 @@ func TestProjectArchiveSerializesWithPaperMembershipCommit(t *testing.T) {
 	project := createResearchProject(t, s, "Archive during paper import fixture")
 	base := "/projects/" + project.ID
 	// Delay the actual paper record replacement, after membership validation.
-	records, err := s.papers.lockRecords()
+	unlock, err := s.papers.lockRecords()
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := sync.OnceFunc(func() { records.Close() })
+	release := sync.OnceFunc(unlock)
 	defer release()
 
 	send := func(method, path, body string) <-chan *httptest.ResponseRecorder {

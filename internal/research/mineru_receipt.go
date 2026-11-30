@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -43,7 +43,7 @@ func (s *Service) OpenMinerReceipt(sourceID string) (*MinerReceipt, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := platformfs.Lock(lock, true, true); err != nil {
 		lock.Close()
 		return nil, err
 	}
@@ -69,7 +69,10 @@ func (s *Service) OpenMinerReceipt(sourceID string) (*MinerReceipt, error) {
 	return r, nil
 }
 
-func (r *MinerReceipt) Close() { r.lock.Close() }
+func (r *MinerReceipt) Close() {
+	_ = platformfs.Unlock(r.lock)
+	_ = r.lock.Close()
+}
 
 func (r minerReceiptRecord) valid() bool {
 	if r.Version != 1 || !validID(r.Attempt) {

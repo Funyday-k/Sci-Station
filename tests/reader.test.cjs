@@ -112,7 +112,7 @@ async function mount(suffix = "", options = {}) {
       } else if(url.endsWith("/reading-position")) {
         paper.reading_position = JSON.parse(opts.body);
         return {ok:true,status:204};
-      } else if(url.endsWith("/pages")) data={pages:2};
+      } else if(url.endsWith("/pages")) data=options.pages || {pages:2};
       else if(url.endsWith("/pages/1") || url.endsWith("/pages/2")) {
         const box = y => ({x:.1,y,width:.2,height:.1});
         data={width:250,height:350,text:"Evidence Evidence",words:[
@@ -466,4 +466,31 @@ test("reader More menu supports arrow-key navigation, Escape restore, and native
   await nextTurn();
   assert.deepEqual(dispatchedCommands, ["bibtex", "externalPDF"]);
   assert.ok(calls.some(c => c.url.endsWith("/native-file") && c.opts.method === "POST"));
+});
+
+test("a non-PDFKit build shows the local original and keeps library return", async () => {
+  const {get, calls} = await mount("&page=2", {
+    pages: {renderer: "browser", pages: 0, textLayer: false, ocr: false, search: false, annotations: false}
+  });
+  assert.equal(get("home").href, "/research?view=papers&project=project");
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").hidden, false);
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").getAttribute("referrerpolicy"), "no-referrer");
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").src, "/api/research/papers/P1/pdf#page=2&zoom=page-width");
+  assert.equal(get("viewport").dataset.browserPdf, "1");
+  assert.equal(get("pageSurface").hidden, true);
+  assert.equal(calls.some(call => /\/pages\/[0-9]/.test(call.url)), false);
+  assert.match(get("pageStatus").textContent, /浏览器内置阅读器/);
+  assert.match(get("pageStatus").textContent, /不会上传/);
+  get("prev").onclick();
+  assert.equal(get("viewport").children.find(child => child.className === "browser-pdf").src, "/api/research/papers/P1/pdf#page=1&zoom=page-width");
+  assert.match(get("home").href, /\/research\?view=papers/);
+  get("regionButton").onclick();
+  assert.match(get("message").textContent, /区域批注需要 macOS PDFKit/);
+  get("findButton").onclick();
+  assert.match(get("message").textContent, /全文查找和高亮需要 macOS PDFKit/);
+  const exportEvent = new Event("click", {cancelable: true});
+  get("exportMarkdown").dispatchEvent(exportEvent);
+  assert.equal(exportEvent.defaultPrevented, true);
+  assert.match(get("message").textContent, /Markdown 导出需要 macOS PDFKit/);
+  assert.equal(calls.some(call => call.url.includes("http://") || call.url.includes("https://")), false);
 });

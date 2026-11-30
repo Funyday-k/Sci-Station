@@ -9,11 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"scistation.local/desktop/internal/workspace"
@@ -23,6 +20,7 @@ type Scope struct {
 	ProjectID, MeetingID, Directory, Prompt string
 	MeetingRound                            int
 	Paths                                   []string
+	projectDirectory                        func(func(*os.Root) error) error
 }
 type Change struct {
 	Path string `json:"path"`
@@ -57,13 +55,12 @@ type State struct {
 	Pending      *Request `json:"pending,omitempty"`
 	Paths        []string `json:"paths"`
 }
-type Guard func(Scope) error
+type ProjectAccess func(Scope, func(*os.Root) error) error
 type Run struct {
 	mu       sync.Mutex
 	scope    Scope
 	state    State
 	cancel   context.CancelFunc
-	check    Guard
 	reply    chan bool
 	seen     map[string]bool
 	versions map[string]string
@@ -78,64 +75,61 @@ type Manager struct {
 }
 
 func key() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
-func newCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, executable, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	return cmd
+
+// Standalone adapters operate on an explicitly selected directory. Desktop
+// scopes instead obtain each read handle from the current meeting grant.
+func (s Scope) selectedFile(path string) (workspace.File, error) {
+	access := s.projectDirectory
+	if access == nil {
+		access = func(use func(*os.Root) error) error { return workspace.WithProjectRoot(s.Directory, use) }
+	}
+	var file workspace.File
+	err := access(func(root *os.Root) error {
+		var err error
+		file, err = workspace.ReadForCLIAt(root, path)
+		return err
+	})
+	return file, err
 }
 
-// CLI editors can write in place. A hard link could therefore change a
-// different name outside the selected project, even when its path is valid.
-func selectedFile(dir, path string) (workspace.File, error) {
-	f, err := workspace.Read(dir, path)
-	if err != nil {
-		return f, err
-	}
-	info, err := os.Lstat(filepath.Join(dir, path))
-	if f.Version == workspace.MissingVersion && errors.Is(err, os.ErrNotExist) {
-		return f, nil
-	}
-	if err != nil || !info.Mode().IsRegular() {
-		return f, errors.New("所选文件已改变")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Nlink != 1 {
-		return f, errors.New("不支持编辑具有其他硬链接的文件")
-	}
-	return f, nil
-}
-func (m *Manager) Start(scope Scope, provider, executable string, adapter Adapter, guard Guard) (*Run, error) {
+func (m *Manager) Start(scope Scope, provider, executable string, adapter Adapter, access ProjectAccess) (*Run, error) {
 	m.admission.RLock()
 	defer m.admission.RUnlock()
-	if err := guard(scope); err != nil {
-		return nil, err
+	if access == nil {
+		return nil, os.ErrPermission
 	}
-	directory, err := os.Lstat(scope.Directory)
-	if err != nil || !directory.IsDir() {
-		return nil, errors.New("项目目录不可用")
-	}
-	check := func(current Scope) error {
-		if err := guard(current); err != nil {
+	var directory os.FileInfo
+	versions := map[string]string{}
+	err := access(scope, func(root *os.Root) error {
+		var err error
+		directory, err = root.Stat(".")
+		if err != nil {
 			return err
 		}
-		info, err := os.Lstat(current.Directory)
-		if err != nil || !os.SameFile(directory, info) {
-			return errors.New("项目目录已被替换，请重新发起编辑")
+		for _, path := range scope.Paths {
+			file, err := workspace.ReadForCLIAt(root, path)
+			if err != nil {
+				return err
+			}
+			if _, ok := versions[path]; ok {
+				return errors.New("编辑范围包含重复文件")
+			}
+			versions[path] = file.Version
 		}
 		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	versions := map[string]string{}
-	for _, path := range scope.Paths {
-		file, err := selectedFile(scope.Directory, path)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := versions[path]; ok {
-			return nil, errors.New("编辑范围包含重复文件")
-		}
-		versions[path] = file.Version
+	reviewedScope := scope
+	scope.projectDirectory = func(use func(*os.Root) error) error {
+		return access(reviewedScope, func(root *os.Root) error {
+			info, err := root.Stat(".")
+			if err != nil || !os.SameFile(directory, info) {
+				return errors.New("项目目录已被替换，请重新发起编辑")
+			}
+			return use(root)
+		})
 	}
 	if len(versions) == 0 || len(versions) > 24 {
 		return nil, errors.New("请选择 1–24 个项目文本文件")
@@ -156,7 +150,7 @@ func (m *Manager) Start(scope Scope, provider, executable string, adapter Adapte
 		m.runs = map[string]*Run{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-	r := &Run{scope: scope, cancel: cancel, check: check, seen: map[string]bool{}, versions: versions, done: make(chan struct{}), state: State{Prompt: scope.Prompt, ID: key(), ProjectID: scope.ProjectID, MeetingID: scope.MeetingID, MeetingRound: scope.MeetingRound, Provider: provider, Paths: slices.Clone(scope.Paths), Status: "starting"}}
+	r := &Run{scope: scope, cancel: cancel, seen: map[string]bool{}, versions: versions, done: make(chan struct{}), state: State{Prompt: scope.Prompt, ID: key(), ProjectID: scope.ProjectID, MeetingID: scope.MeetingID, MeetingRound: scope.MeetingRound, Provider: provider, Paths: slices.Clone(scope.Paths), Status: "starting"}}
 	m.runs[scope.MeetingID] = r
 	go func() {
 		defer close(r.done)
@@ -248,29 +242,28 @@ func (r *Run) checkPaths(changes []Change) error {
 	if len(changes) == 0 || len(changes) > len(r.versions) {
 		return errors.New("CLI 提交的文件范围无效")
 	}
-	used := map[string]bool{}
-	size := 0
-	for _, c := range changes {
-		base, ok := r.versions[c.Path]
-		if !ok || used[c.Path] || c.Diff == "" || !(c.Kind == "add" || c.Kind == "update" || c.Kind == "delete") {
-			return errors.New("CLI 的路径或变更不在所选范围内")
+	return r.scope.projectDirectory(func(root *os.Root) error {
+		used := map[string]bool{}
+		size := 0
+		for _, c := range changes {
+			base, ok := r.versions[c.Path]
+			if !ok || used[c.Path] || c.Diff == "" || !(c.Kind == "add" || c.Kind == "update" || c.Kind == "delete") {
+				return errors.New("CLI 的路径或变更不在所选范围内")
+			}
+			used[c.Path] = true
+			size += len(c.Diff)
+			if size > 2<<20 {
+				return errors.New("CLI 变更过大，无法完整审核")
+			}
+			f, err := workspace.ReadForCLIAt(root, c.Path)
+			if err != nil || f.Version != base {
+				return fmt.Errorf("文件 %s 的版本已经改变，请重新发起编辑", c.Path)
+			}
 		}
-		used[c.Path] = true
-		size += len(c.Diff)
-		if size > 2<<20 {
-			return errors.New("CLI 变更过大，无法完整审核")
-		}
-		f, err := selectedFile(r.scope.Directory, c.Path)
-		if err != nil || f.Version != base {
-			return fmt.Errorf("文件 %s 的版本已经改变，请重新发起编辑", c.Path)
-		}
-	}
-	return nil
+		return nil
+	})
 }
 func (r *Run) Approval(ctx context.Context, req Request) (bool, error) {
-	if err := r.check(r.scope); err != nil {
-		return false, err
-	}
 	if err := r.checkPaths(req.Changes); err != nil {
 		return false, err
 	}
@@ -293,9 +286,6 @@ func (r *Run) Approval(ctx context.Context, req Request) (bool, error) {
 			return false, ctx.Err()
 		}
 		if accepted {
-			if err := r.check(r.scope); err != nil {
-				return false, err
-			}
 			if err := r.checkPaths(req.Changes); err != nil {
 				return false, err
 			}
@@ -315,9 +305,7 @@ func (r *Run) Decide(thread, turn, item, id string, accept bool) error {
 	// the run mutex: a root switch or process exit must still cancel the CLI.
 	var err error
 	if accept {
-		if err = r.check(r.scope); err == nil {
-			err = r.checkPaths(p.Changes)
-		}
+		err = r.checkPaths(p.Changes)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

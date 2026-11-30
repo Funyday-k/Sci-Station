@@ -4,9 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -16,8 +14,8 @@ func (a *apiServer) openLibraryPDF(w http.ResponseWriter, r *http.Request) {
 		reject(w, http.StatusMethodNotAllowed, "请从文献库打开 PDF")
 		return
 	}
-	if runtime.GOOS != "darwin" || !a.desktop || !strings.Contains(r.UserAgent(), desktopUserAgent) {
-		reject(w, http.StatusNotImplemented, "此操作需要 macOS 桌面应用")
+	if !supportedNativeDesktop() || !a.desktop || !strings.Contains(r.UserAgent(), desktopUserAgent) {
+		reject(w, http.StatusNotImplemented, "此操作需要 macOS 或 Windows 桌面应用")
 		return
 	}
 	library := a.research
@@ -44,13 +42,9 @@ func (a *apiServer) openLibraryPDF(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	args := []string{path}
-	if input.Action == "reveal" {
-		args = []string{"-R", path}
-	}
-	// The command receives one resolved library resource and no caller-supplied
+	// The helper receives one resolved library resource and no caller-supplied
 	// path, application, or option.
-	if err = exec.CommandContext(r.Context(), "/usr/bin/open", args...).Run(); err != nil {
+	if err = openNativePath(r.Context(), path, input.Action == "reveal"); err != nil {
 		if r.Context().Err() == nil {
 			reject(w, http.StatusInternalServerError, "无法在系统中打开 PDF")
 		}

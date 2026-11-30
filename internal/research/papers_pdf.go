@@ -143,6 +143,8 @@ func (s *PaperLibrary) paperPDF(w http.ResponseWriter, r *http.Request, p Paper)
 		return
 	}
 	defer f.Close()
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'; base-uri 'none'")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

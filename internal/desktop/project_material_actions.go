@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -66,8 +67,8 @@ func (a *apiServer) serveProjectMaterial(w http.ResponseWriter, r *http.Request)
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		project := r.URL.Query().Get("project")
 		caps := projectMaterialCapabilities{Native: native}
-		err := lab.WithProjectDirectory(project, func(dir string) error {
-			_, err := environmentPython(filepath.Join(dir, ".venv"))
+		err := lab.WithProjectDirectory(project, func(dir *os.Root) error {
+			_, err := environmentPython(dir, ".venv/bin")
 			caps.LocalEnv = err == nil
 			if native {
 				caps.Chosen = actions.chosenPython(project) != ""
@@ -127,7 +128,7 @@ func (a *projectMaterialActions) perform(ctx context.Context, lab *research.Serv
 		return a.selectVenv(ctx, lab, input.Project)
 	}
 	var target materialLaunch
-	err := lab.WithProjectDirectory(input.Project, func(dir string) error {
+	err := lab.WithProjectDirectory(input.Project, func(dir *os.Root) error {
 		var err error
 		target, err = a.resolve(dir, input)
 		return err
@@ -139,7 +140,7 @@ func (a *projectMaterialActions) perform(ctx context.Context, lab *research.Serv
 	if !a.confirm(ctx, title, description) {
 		return false, nil
 	}
-	err = lab.WithProjectDirectory(input.Project, func(dir string) error {
+	err = lab.WithProjectDirectory(input.Project, func(dir *os.Root) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -157,9 +158,9 @@ func (a *projectMaterialActions) perform(ctx context.Context, lab *research.Serv
 
 func (a *projectMaterialActions) selectVenv(ctx context.Context, lab *research.Service, project string) (bool, error) {
 	var before research.DirectoryGrant
-	err := lab.WithProjectDirectory(project, func(dir string) error {
+	err := lab.WithProjectDirectory(project, func(dir *os.Root) error {
 		var err error
-		before, err = research.IdentifyDirectory(dir)
+		before, err = research.DirectoryIdentity(dir)
 		return err
 	})
 	if err != nil {
@@ -175,19 +176,24 @@ func (a *projectMaterialActions) selectVenv(ctx context.Context, lab *research.S
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	err = lab.WithProjectDirectory(project, func(dir string) error {
-		current, err := research.IdentifyDirectory(dir)
+	err = lab.WithProjectDirectory(project, func(dir *os.Root) error {
+		current, err := research.DirectoryIdentity(dir)
 		if err != nil {
 			return err
 		}
 		if current != before {
 			return workspace.ErrConflict
 		}
-		grant, err := research.IdentifyDirectory(chosen)
+		env, err := workspace.OpenProject(chosen)
 		if err != nil {
 			return err
 		}
-		if _, err := environmentPython(chosen); err != nil {
+		defer env.Close()
+		grant, err := research.DirectoryIdentity(env)
+		if err != nil {
+			return err
+		}
+		if _, err := environmentPython(env, "bin"); err != nil {
 			return err
 		}
 		a.envs.Store(project, materialEnvironment{directory: chosen, grant: grant})
@@ -202,23 +208,29 @@ func (a *projectMaterialActions) chosenPython(project string) string {
 		return ""
 	}
 	env := value.(materialEnvironment)
-	grant, err := research.IdentifyDirectory(env.directory)
+	root, err := workspace.OpenProject(env.directory)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	grant, err := research.DirectoryIdentity(root)
 	if err != nil || grant != env.grant {
 		return ""
 	}
-	python, _ := environmentPython(env.directory)
+	python, _ := environmentPython(root, "bin")
 	return python
 }
 
-func (a *projectMaterialActions) resolve(directory string, input projectMaterialInput) (materialLaunch, error) {
+func (a *projectMaterialActions) resolve(root *os.Root, input projectMaterialInput) (materialLaunch, error) {
+	directory := root.Name()
 	target := materialLaunch{action: input.Action, project: directory}
-	grant, err := research.IdentifyDirectory(directory)
+	grant, err := research.DirectoryIdentity(root)
 	if err != nil {
 		return target, err
 	}
 	target.grant = grant
 	if input.Path != "" {
-		path, item, err := workspace.MaterialLocation(directory, input.Path)
+		path, item, err := workspace.MaterialLocationAt(root, input.Path)
 		if err != nil {
 			return target, err
 		}
@@ -235,7 +247,7 @@ func (a *projectMaterialActions) resolve(directory string, input projectMaterial
 		if target.file != "" {
 			return target, errors.New("只能为项目文件夹创建环境")
 		}
-		_, err := os.Lstat(filepath.Join(directory, ".venv"))
+		_, err := root.Lstat(".venv")
 		if !errors.Is(err, os.ErrNotExist) {
 			return target, errors.New("项目中已有 .venv 路径")
 		}
@@ -248,7 +260,7 @@ func (a *projectMaterialActions) resolve(directory string, input projectMaterial
 		case "system":
 			target.interpreter = "/usr/bin/python3"
 		case "local":
-			python, err := environmentPython(filepath.Join(directory, ".venv"))
+			python, err := environmentPython(root, ".venv/bin")
 			if err != nil {
 				return target, err
 			}
@@ -274,15 +286,22 @@ func (a *projectMaterialActions) resolve(directory string, input projectMaterial
 	return target, nil
 }
 
-func environmentPython(directory string) (string, error) {
+func environmentPython(root *os.Root, binPath string) (string, error) {
 	invalid := errors.New("所选环境目录需要包含可执行的 bin/python")
-	if _, err := workspace.Validate(filepath.Join(directory, "bin")); err != nil {
+	bin, err := platformfs.OpenDirectoryAt(root, binPath)
+	if err != nil {
 		return "", invalid
 	}
+	defer bin.Close()
 	// A standard venv's bin/python is often a symlink to the base interpreter.
-	exe := filepath.Join(directory, "bin", "python")
+	exe := filepath.Join(bin.Name(), "python")
 	info, err := os.Stat(exe)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return "", invalid
+	}
+	opened, err := bin.Stat(".")
+	current, currentErr := os.Lstat(bin.Name())
+	if err != nil || currentErr != nil || !os.SameFile(opened, current) {
 		return "", invalid
 	}
 	return exe, nil

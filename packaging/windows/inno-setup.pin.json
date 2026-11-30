@@ -1,0 +1,7 @@
+{
+  "name": "Inno Setup",
+  "version": "6.7.1",
+  "compiler": "ISCC.exe",
+  "privileges": "per-user",
+  "note": "The portable ZIP is the required release asset. The per-user installer is built only when this exact compiler is already installed. The workflow does not download a compiler."
+}

@@ -1,5 +1,7 @@
 # Sci-Station 中文说明
 
-中文主文档见 [../README.md](../README.md)。
+[下载安装（GitHub Releases）](https://github.com/Funyday-k/Sci-Station/releases) · [反馈问题（GitHub Issues）](https://github.com/Funyday-k/Sci-Station/issues)
 
-英文专用文档见 [README.en.md](README.en.md)。完整中文教程见 [TUTORIAL.zh-CN.md](TUTORIAL.zh-CN.md)。
+支持 Apple Silicon Mac（macOS 15 或更新版本）和 Windows 11 x64。 [中文主文档与平台差异](../README.md)
+
+[English](README.en.md) · [macOS 中文教程](TUTORIAL.zh-CN.md)

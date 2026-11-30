@@ -1,6 +1,14 @@
 "use strict";
 (() => {
   const welcome = () => document.body.classList.contains("root-welcome");
+  // This object belongs to one rendered document, including a restored page.
+  // Only the native WebView2 window can answer its readiness message.
+  if (window.top === window && window.chrome?.webview && (welcome() || document.body.hasAttribute("data-native-workspace"))) {
+    const binding = {challenge: ""};
+    Object.defineProperty(document, "sciStationWebView", {value: binding});
+    window.addEventListener("pageshow", () => window.chrome.webview.postMessage("scistation:window-ready"));
+    window.addEventListener("pagehide", () => { binding.challenge = ""; });
+  }
   const en = () => String(globalThis.SciStationI18n?.language || document.documentElement.lang).startsWith("en");
   const label = (zh, english) => en() ? english : zh;
   const el = (tag, text) => {

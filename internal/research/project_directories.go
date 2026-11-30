@@ -6,10 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -21,21 +22,37 @@ type DirectoryGrant struct {
 }
 
 func IdentifyDirectory(path string) (DirectoryGrant, error) {
-	if path == "" || filepath.Clean(path) != path {
-		return DirectoryGrant{}, os.ErrPermission
-	}
-	if _, err := workspace.Validate(path); err != nil {
-		return DirectoryGrant{}, fmt.Errorf("%w: %v", os.ErrPermission, err)
-	}
-	info, err := os.Lstat(path)
+	root, err := openGrantDirectory(path)
 	if err != nil {
 		return DirectoryGrant{}, err
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() {
-		return DirectoryGrant{}, os.ErrPermission
+	defer root.Close()
+	return DirectoryIdentity(root)
+}
+
+func openGrantDirectory(path string) (*os.Root, error) {
+	if path == "" || filepath.Clean(path) != path {
+		return nil, os.ErrPermission
 	}
-	return DirectoryGrant{Device: uint64(st.Dev), Inode: uint64(st.Ino)}, nil
+	root, err := workspace.OpenProject(path)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", os.ErrPermission, err)
+	}
+	return root, nil
+}
+
+// DirectoryIdentity reads the identity of an already-open directory.
+func DirectoryIdentity(root *os.Root) (DirectoryGrant, error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return DirectoryGrant{}, err
+	}
+	defer dir.Close()
+	id, err := platformfs.Identity(dir)
+	if err != nil {
+		return DirectoryGrant{}, err
+	}
+	return DirectoryGrant{Device: id.Device, Inode: id.Inode}, nil
 }
 
 func (s *Service) managedDirectory(id string, trashed bool) string {
@@ -50,7 +67,17 @@ func (s *Service) isManaged(p Project) bool {
 }
 
 func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
-	grant, err := IdentifyDirectory(path)
+	selected, err := openGrantDirectory(path)
+	if err != nil {
+		return DirectoryGrant{}, err
+	}
+	defer selected.Close()
+	return s.checkExternalDirectory(selected)
+}
+
+func (s *Service) checkExternalDirectory(selected *os.Root) (DirectoryGrant, error) {
+	path := selected.Name()
+	grant, err := DirectoryIdentity(selected)
 	if err != nil {
 		return DirectoryGrant{}, err
 	}
@@ -58,15 +85,29 @@ func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
 	if filepath.Base(s.dir) == "research" {
 		root = filepath.Dir(s.dir)
 	}
-	// A grant must not include a workspace's private database or include an
-	// ancestor of this active root. This also protects other marked roots.
-	if path == root || strings.HasPrefix(root, path+string(filepath.Separator)) {
+	// Compare Windows paths using their physical volume so mapped drive letters
+	// cannot hide a workspace or its markers during an ancestor scan.
+	if runtime.GOOS == "windows" {
+		path, err = finalDirectoryPath(selected)
+		if err != nil {
+			return DirectoryGrant{}, err
+		}
+		active, err := workspace.ManagedOpenDirectory(root)
+		if err != nil {
+			return DirectoryGrant{}, err
+		}
+		defer active.Close()
+		root, err = finalDirectoryPath(active)
+		if err != nil {
+			return DirectoryGrant{}, err
+		}
+	}
+	// A grant must exclude managed workspace data, its ancestors and other
+	// marked workspaces.
+	if pathContains(root, path) || pathContains(path, root) {
 		return DirectoryGrant{}, os.ErrPermission
 	}
 	for curr := path; ; curr = filepath.Dir(curr) {
-		if curr == root {
-			return DirectoryGrant{}, os.ErrPermission
-		}
 		for _, marker := range []string{workspace.RootMarker, ".sci-station"} {
 			if _, err := os.Lstat(filepath.Join(curr, marker)); !os.IsNotExist(err) {
 				return DirectoryGrant{}, os.ErrPermission
@@ -79,47 +120,75 @@ func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
 	return grant, nil
 }
 
-func (s *Service) directory(d projectData) (string, error) {
-	if d.Project.ConversationResetPending {
-		return "", errResetPending
-	}
-	if s.isManaged(d.Project) {
-		path := s.managedDirectory(d.Project.ID, false)
-		if _, err := IdentifyDirectory(path); err != nil {
-			return "", err
-		}
-		return path, nil
-	}
-	if d.Project.DirectoryGrant == nil {
-		return "", os.ErrPermission
-	}
-	grant, err := s.externalDirectory(d.Project.Path)
+func finalDirectoryPath(root *os.Root) (string, error) {
+	dir, err := root.Open(".")
 	if err != nil {
 		return "", err
 	}
-	if grant != *d.Project.DirectoryGrant {
-		return "", os.ErrPermission
-	}
-	return d.Project.Path, nil
+	defer dir.Close()
+	return platformfs.FinalPath(dir)
 }
 
-func (s *Service) WithProjectDirectory(id string, operation func(string) error) error {
+func pathContains(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func (s *Service) openProjectRoot(d projectData) (*os.Root, error) {
+	if d.Project.ConversationResetPending {
+		return nil, errResetPending
+	}
+	if s.isManaged(d.Project) {
+		return openGrantDirectory(s.managedDirectory(d.Project.ID, false))
+	}
+	if d.Project.DirectoryGrant == nil {
+		return nil, os.ErrPermission
+	}
+	selected, err := openGrantDirectory(d.Project.Path)
+	if err != nil {
+		return nil, err
+	}
+	grant, err := s.checkExternalDirectory(selected)
+	if err == nil && grant != *d.Project.DirectoryGrant {
+		err = os.ErrPermission
+	}
+	if err != nil {
+		selected.Close()
+		return nil, err
+	}
+	return selected, nil
+}
+
+// directory checks scope for callers that only need a project identity or path.
+func (s *Service) directory(d projectData) (string, error) {
+	root, err := s.openProjectRoot(d)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	return root.Name(), nil
+}
+
+// WithProjectDirectory lends the verified directory handle to the operation
+// while the project grant is current. The handle must not escape the callback.
+func (s *Service) WithProjectDirectory(id string, operation func(*os.Root) error) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.projects[id]
 	if !ok || d.Archived {
 		return os.ErrNotExist
 	}
-	path, err := s.directory(d)
+	root, err := s.openProjectRoot(d)
 	if err != nil {
 		return err
 	}
-	return operation(path)
+	defer root.Close()
+	return operation(root)
 }
 
 func (s *Service) ProjectDirectory(id string) (string, error) {
 	var path string
-	err := s.WithProjectDirectory(id, func(dir string) error { path = dir; return nil })
+	err := s.WithProjectDirectory(id, func(root *os.Root) error { path = root.Name(); return nil })
 	return path, err
 }
 
@@ -191,17 +260,16 @@ func (s *Service) WithRuleImportDirectory(path, id string, read func(*os.Root, s
 	if err != nil {
 		return err
 	}
-	root, err := workspace.ManagedOpenDirectory(path)
+	root, err := openGrantDirectory(path)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	info, err := root.Stat(".")
+	identity, err := DirectoryIdentity(root)
 	if err != nil {
 		return err
 	}
-	stat := info.Sys().(*syscall.Stat_t)
-	if grant.Device != uint64(stat.Dev) || grant.Inode != uint64(stat.Ino) {
+	if grant != identity {
 		return os.ErrPermission
 	}
 	return read(root, d.Project.ID, grant, slices.Clone(d.RoundtableRules))
@@ -249,7 +317,7 @@ func (s *Service) recoverManagedDirectory(d *projectData) error {
 	target := s.managedDirectory(p.ID, d.Trashed)
 	other := s.managedDirectory(p.ID, !d.Trashed)
 	info, err := os.Lstat(target)
-	if err == nil && !info.IsDir() {
+	if err == nil && (!info.IsDir() || platformfs.IsLink(info)) {
 		return fmt.Errorf("invalid managed directory for %s", p.ID)
 	}
 	if os.IsNotExist(err) {
@@ -257,7 +325,7 @@ func (s *Service) recoverManagedDirectory(d *projectData) error {
 		if issue != nil {
 			return fmt.Errorf("cannot recover managed directory: %w", issue)
 		}
-		if !old.IsDir() {
+		if !old.IsDir() || platformfs.IsLink(old) {
 			return os.ErrPermission
 		}
 		if err = workspace.ManagedRename(other, target); err != nil {
@@ -275,7 +343,7 @@ func (s *Service) moveLifecycle(w http.ResponseWriter, d projectData, trash bool
 	if s.isManaged(d.Project) && d.Trashed != trash {
 		from, to := s.managedDirectory(d.Project.ID, d.Trashed), s.managedDirectory(d.Project.ID, trash)
 		src, err := os.Lstat(from)
-		if err != nil || !src.IsDir() {
+		if err != nil || !src.IsDir() || platformfs.IsLink(src) {
 			jsonFail(w, 409, "无法找到项目的受管文件夹")
 			return false
 		}

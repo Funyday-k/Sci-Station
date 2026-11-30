@@ -63,7 +63,7 @@ expect_failure "must be greater than v0.1.0 build 1" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.2.0 1
 expect_failure "CFBundleVersion must be a positive decimal integer" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.2.0 0
-expect_failure "expected a stable release tag" \
+expect_failure "expected a release tag" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0-rc.1 3
 expect_failure "CFBundleVersion must be a positive decimal integer" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 two
@@ -73,6 +73,20 @@ expect_failure "must be greater than v0.2.0 build 2" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 2
 expect_failure "CFBundleVersion must be a positive decimal integer" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 03
+
+write_build_number 3
+commit_and_tag "Restart the release series as beta" v0.1.0-beta
+SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.1.0-beta 3
+expect_failure "must be greater than v0.2.0 build 2" \
+  env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.1.0-beta 2
+# A later beta does not invalidate an older release's own build-number check.
+SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.2.0 2
+
+write_build_number 4
+commit_and_tag "Next beta with an unused final version" v0.3.0-beta
+expect_failure "must be greater than v0.3.0-beta build 4" \
+  env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 4
+SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 5
 
 write_build_number 9
 commit_and_tag "Ninth minor release" v0.9.0

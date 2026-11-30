@@ -7,13 +7,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"scistation.local/desktop/internal/cli"
+	"scistation.local/desktop/internal/platformproc"
 )
 
 type clientHealth struct {
@@ -71,7 +72,7 @@ func (a *apiServer) cliHealth(w http.ResponseWriter, r *http.Request) {
 // Unlike the compatibility inventory, a runnable candidate needs evidence
 // from a recognized installation layout or a matching installed package.
 func installedCLIIdentity(def clientDefinition, home, path, resolved string) bool {
-	if !slices.Contains(def.commands, filepath.Base(path)) {
+	if !slices.Contains(def.commands, commandBase(path)) {
 		return false
 	}
 	if hasInstalledNPMPackage(resolved, def.packages) {
@@ -198,21 +199,57 @@ func (check clientVersionCheck) parse(raw string) string {
 	return ""
 }
 
+func commandBase(path string) string {
+	base := filepath.Base(path)
+	if runtime.GOOS != "windows" {
+		return base
+	}
+	base = strings.ToLower(base)
+	switch strings.ToLower(filepath.Ext(base)) {
+	case ".exe", ".cmd", ".bat", ".com":
+		return strings.TrimSuffix(base, strings.ToLower(filepath.Ext(base)))
+	}
+	return base
+}
+
 func versionRuntimePath(home, executable string) string {
-	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"}
-	prefix, _, insideNode := strings.Cut(executable, string(filepath.Separator)+"lib"+string(filepath.Separator)+"node_modules"+string(filepath.Separator))
+	dirs := versionRuntimeDirs()
+	needle := string(filepath.Separator) + "lib" + string(filepath.Separator) + "node_modules" + string(filepath.Separator)
+	prefix, _, insideNode := strings.Cut(executable, needle)
+	if !insideNode && runtime.GOOS == "windows" {
+		prefix, _, insideNode = strings.Cut(executable, string(filepath.Separator)+"node_modules"+string(filepath.Separator))
+	}
 	if realHome, err := filepath.EvalSymlinks(home); err == nil {
 		home = realHome
 	}
 	if insideNode && home != "" {
-		for _, pattern := range []string{".nvm/versions/node/*", ".fnm/node-versions/*/installation", "Library/Application Support/fnm/node-versions/*/installation", ".local/share/fnm/node-versions/*/installation", ".local/share/mise/installs/node/*"} {
+		patterns := []string{".nvm/versions/node/*", ".fnm/node-versions/*/installation", "Library/Application Support/fnm/node-versions/*/installation", ".local/share/fnm/node-versions/*/installation", ".local/share/mise/installs/node/*"}
+		if runtime.GOOS == "windows" {
+			patterns = append(patterns, filepath.Join("AppData", "Roaming", "nvm", "*"), filepath.Join("AppData", "Local", "fnm", "node-versions", "*", "installation"), filepath.Join("scoop", "apps", "nodejs", "*"))
+		}
+		for _, pattern := range patterns {
 			if matchesCLIPath(home, pattern, prefix) {
-				dirs = append([]string{filepath.Join(prefix, "bin")}, dirs...)
+				nodePath := []string{filepath.Join(prefix, "bin")}
+				if runtime.GOOS == "windows" {
+					nodePath = append(nodePath, prefix)
+				}
+				dirs = append(nodePath, dirs...)
 				break
 			}
 		}
 	}
 	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
+func versionRuntimeDirs() []string {
+	if runtime.GOOS == "windows" {
+		system := os.Getenv("SystemRoot")
+		if !filepath.IsAbs(system) {
+			return nil
+		}
+		return []string{filepath.Join(system, "System32")}
+	}
+	return []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"}
 }
 
 func runClientVersion(parent context.Context, executable, arg string) (string, error) {
@@ -236,15 +273,13 @@ func runClientVersion(parent context.Context, executable, arg string) (string, e
 	}
 	if home != "" {
 		cmd.Env = append(cmd.Env, "HOME="+home)
+		if runtime.GOOS == "windows" {
+			cmd.Env = append(cmd.Env, "USERPROFILE="+home)
+		}
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
-	cmd.WaitDelay = time.Second
 	var out diagnosticBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	if err := platformproc.Run(cmd); err != nil {
 		return "", err
 	}
 	if out.overflow {

@@ -40,7 +40,7 @@
         <section id="settings-panel-models" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-models">
           <header class="settings-panel-header">
             <h1 class="settings-panel-title" data-en="Model sources">模型来源</h1>
-            <p class="settings-panel-description" data-en="Connect local gateway models through Magpie or configure direct OpenAI-compatible provider profiles stored in macOS Keychain.">通过本机 Magpie 网关管理可用模型，或配置直连的 OpenAI 兼容模型（密钥保存在 macOS 钥匙串）。</p>
+            <p class="settings-panel-description" data-en="Connect local gateway models through Magpie or configure direct OpenAI-compatible provider profiles stored in the system credential store.">通过本机 Magpie 网关管理可用模型，或配置直连的 OpenAI 兼容模型（密钥保存在系统凭据库）。</p>
           </header>
           <section class="settings-section" aria-labelledby="model-source-heading">
             <h2 id="model-source-heading" data-en="Local gateway">本机网关</h2>
@@ -90,7 +90,7 @@
               <p id="provider-key-status" class="settings-note" role="status"></p>
               <div class="settings-footer">
                 <button id="provider-clear-key" class="button secondary small" type="button">清除已保存的 Key</button>
-                <button id="provider-save-key" class="button secondary small" type="button">保存 Key 到钥匙串</button>
+                <button id="provider-save-key" class="button secondary small" type="button">保存 Key 到系统凭据库</button>
                 <button id="provider-test" class="button secondary small" type="button">测试连接</button>
               </div>
               <p id="provider-status" class="settings-note" role="status"></p>
@@ -346,7 +346,7 @@
         </header>
         <div class="settings-card settings-card-padded">
           <label class="settings-check-row"><input type="checkbox" id="sync-new-apple-reminders" disabled> <span data-en="Sync new tasks to Apple Reminders">将新任务自动同步到 Apple 提醒事项</span></label>
-          <p class="quiet" data-en="Automatic sync requires existing macOS permission. You can connect Apple Calendar and Reminders from the system calendar page.">自动同步使用已有的 macOS 授权。在系统日历页面连接 Apple 日历与提醒事项。</p>
+          <p class="quiet" data-en="Automatic sync requires existing macOS permission. Apple Calendar and Reminders are unavailable on Windows; research tasks stay on this computer and are not uploaded.">自动同步使用已有的 macOS 授权。Windows 上不能连接 Apple 日历与提醒事项，科研任务只保存在本机，不会上传。</p>
           <p id="calendar-preference-status" class="quiet" role="status"></p>
           <a class="button secondary" href="/tools?tab=calendar" data-en="Open system calendar">打开系统日历</a>
         </div>

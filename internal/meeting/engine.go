@@ -15,11 +15,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"scistation.local/desktop/internal/deliberation"
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/sessionstore"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -265,7 +265,7 @@ type Engine struct {
 	readReviews         readReviewQueue
 	presence            boardPresenceHub
 	projectRuleSnapshot func(ProjectScope) (ProjectRuleSnapshot, error)
-	projectAccess       func(string, func(string) error) error
+	projectAccess       func(string, func(*os.Root) error) error
 	pluginGuidance      func() ([]PluginGuidance, error)
 	dir                 string
 	call                func(context.Context, string, string, string, string) (string, error)
@@ -296,7 +296,7 @@ func New(dir string, call func(context.Context, string, string, string, string) 
 }
 
 // NewWithProjectAccess installs workspace authority before examining saved sessions.
-func NewWithProjectAccess(dir string, call func(context.Context, string, string, string, string) (string, error), settings func() Settings, access func(string, func(string) error) error) (*Engine, error) {
+func NewWithProjectAccess(dir string, call func(context.Context, string, string, string, string) (string, error), settings func() Settings, access func(string, func(*os.Root) error) error) (*Engine, error) {
 	if call == nil || settings == nil {
 		return nil, errors.New("model call and settings getter are required")
 	}
@@ -322,10 +322,10 @@ func (e *Engine) locked(fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(f, true, false); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer platformfs.Unlock(f)
 	return fn()
 }
 
@@ -334,9 +334,9 @@ func (e *Engine) lease(id string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = platformfs.Lock(f, true, true); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, platformfs.ErrLockBusy) {
 			return nil, nil
 		}
 		return nil, err
@@ -345,7 +345,7 @@ func (e *Engine) lease(id string) (*os.File, error) {
 }
 func release(f *os.File) {
 	if f != nil {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		platformfs.Unlock(f)
 		f.Close()
 	}
 }
@@ -581,7 +581,7 @@ func (e *Engine) create(topic string, scope ProjectScope, seats []string, member
 			return err
 		}
 		if !scope.Global {
-			return e.WithProjectDirectory(s, func(string) error { return e.save(s) })
+			return e.WithProjectDirectory(s, func(*os.Root) error { return e.save(s) })
 		}
 		return e.save(s)
 	})
@@ -957,7 +957,7 @@ func (e *Engine) loadRoundRules(s *Session) (ProjectRuleSnapshot, error) {
 	if s.isGlobal() {
 		return ProjectRuleSnapshot{}, nil
 	}
-	if err := e.WithProjectDirectory(s, func(string) error { return nil }); err != nil {
+	if err := e.WithProjectDirectory(s, func(*os.Root) error { return nil }); err != nil {
 		return ProjectRuleSnapshot{}, err
 	}
 	if e.projectRuleSnapshot == nil {
@@ -1115,13 +1115,9 @@ func (e *Engine) checkedSnapshot(ctx context.Context, id string, onRead func(*Se
 	}
 	var snapshot *Session
 	err := e.locked(func() error {
-		s, err := e.load(id)
+		s, err := e.loadCheckedSession(id)
 		if err != nil {
 			return err
-		}
-		e.presence.sync(s)
-		if s.CancelRequested {
-			return context.Canceled
 		}
 		if onRead != nil {
 			onRead(s)
@@ -1131,6 +1127,20 @@ func (e *Engine) checkedSnapshot(ctx context.Context, id string, onRead func(*Se
 	})
 	return snapshot, err
 }
+
+// The caller holds the storage lock while checking the current session.
+func (e *Engine) loadCheckedSession(id string) (*Session, error) {
+	s, err := e.load(id)
+	if err != nil {
+		return nil, err
+	}
+	e.presence.sync(s)
+	if s.CancelRequested {
+		return nil, context.Canceled
+	}
+	return s, nil
+}
+
 func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel context.CancelFunc, importedGuidance string, requireSubagent bool) {
 	defer e.workers.Done()
 	done := make(chan struct{})
@@ -1478,8 +1488,11 @@ func relative(path string) (string, error) {
 	}
 	return path, nil
 }
-func readFile(project, path string) (workspace.File, error) {
-	f, err := workspace.Read(project, path)
+func readFile(project *os.Root, path string) (workspace.File, error) {
+	if project == nil {
+		return workspace.File{}, os.ErrPermission
+	}
+	f, err := workspace.ReadAt(project, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return workspace.File{Path: path, Text: "", Version: "missing"}, nil
 	}
@@ -1518,10 +1531,10 @@ func (e *Engine) SetProjectRuleSnapshot(f func(ProjectScope) (ProjectRuleSnapsho
 
 func (e *Engine) context(s *Session, index int, importedGuidance string) (map[string]any, error) {
 	if s.isGlobal() {
-		return e.projectContext(s, index, importedGuidance, "")
+		return e.projectContext(s, index, importedGuidance, nil)
 	}
 	var data map[string]any
-	err := e.WithProjectDirectory(s, func(project string) error {
+	err := e.WithProjectDirectory(s, func(project *os.Root) error {
 		var err error
 		data, err = e.projectContext(s, index, importedGuidance, project)
 		return err
@@ -1529,7 +1542,7 @@ func (e *Engine) context(s *Session, index int, importedGuidance string) (map[st
 	return data, err
 }
 
-func (e *Engine) projectContext(s *Session, index int, importedGuidance, project string) (map[string]any, error) {
+func (e *Engine) projectContext(s *Session, index int, importedGuidance string, project *os.Root) (map[string]any, error) {
 	r := &s.Rounds[len(s.Rounds)-1]
 	t := &r.Turns[index]
 	model := r.catalogTurnModel(*t)
@@ -1543,8 +1556,8 @@ func (e *Engine) projectContext(s *Session, index int, importedGuidance, project
 		return nil, err
 	}
 	catalog := []string{}
-	if project != "" {
-		catalog, err = workspace.Catalog(project)
+	if project != nil {
+		catalog, err = workspace.CatalogAt(project)
 		if err != nil {
 			return nil, err
 		}
@@ -2297,9 +2310,9 @@ func (e *Engine) UserWrite(id, path, text, version string) (workspace.Change, er
 		if err = e.save(s); err != nil {
 			return err
 		}
-		err = e.WithProjectDirectory(s, func(project string) error {
+		err = e.WithProjectDirectory(s, func(project *os.Root) error {
 			var err error
-			result, err = workspace.Write(project, path, text, version)
+			result, err = workspace.WriteAt(project, path, text, version)
 			return err
 		})
 		if err != nil {

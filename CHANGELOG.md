@@ -6,6 +6,19 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+## [0.1.0-beta] - 2026-11-30
+
+This beta targets Apple Silicon Macs running macOS 15 or later and Windows 11 x64. The Windows Beta focuses on workspaces, projects, the paper library, opening original PDFs, single-seat chat, and multi-seat Roundtable. PDFKit passage selection, page annotations, OCR, local PDF conversion, and integration with Apple Calendar and Reminders belong to the macOS app. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
+
+Choose the macOS or Windows package on the release page. On macOS, download the DMG or ZIP and move `Sci-Station.app` to Applications. Both platforms ship under the same tag after their release checks pass. [GitHub Releases](https://github.com/Funyday-k/Sci-Station/releases) · [Report a problem](https://github.com/Funyday-k/Sci-Station/issues)
+
+请在发布页按系统选择安装包。macOS 用户下载 DMG 或 ZIP，将 `Sci-Station.app` 放入「应用程序」。Windows 用户可解压 `windows-amd64` ZIP，然后运行 `Sci-Station.exe`。 [下载安装](https://github.com/Funyday-k/Sci-Station/releases) · [反馈问题](https://github.com/Funyday-k/Sci-Station/issues)
+
+- Keep project previews, Roundtable file reads and reviewed file saves tied to the selected directory throughout each operation.
+
+<details>
+<summary>Full beta changelog</summary>
+
 ### Added
 
 - Restore the wooden Roundtable tabletop illustration via theme-aware palette tokens, place discussion presets at the top of Roundtable setup, center **Add model** with one-click cross-provider suggestions until a seat is added, group models by provider with a logo rail in the model selector, prompt a single-seat chair to seek a private check when steps and tool budget allow, fold project file access and continuous progress into **Advanced**, and consolidate duplicate composer attachment/plugin buttons into the `+` menu. The chair can finish with the available evidence if the private check fails or the budget runs out.
@@ -68,7 +81,7 @@ Development, validation, versioning, and release conventions are maintained in `
 - Remember each workspace by its folder identity. If a different folder occupies its saved location, Sci-Station returns to the workspace chooser. Re-selecting a moved workspace retains its existing settings and credential scope.
 
 - Sci-Station now builds from one Go/Wails module at the repository root. The single macOS executable retains the launch animation and uses the Roundtable icon.
-- A first launch uses a separately chosen research workspace. Keep the previous app’s files and follow the [workspace recovery guide](docs/workspaces.md) to verify a Go prototype backup and restore it into a separate workspace.
+- A first launch uses a separately chosen research workspace. Keep the previous app’s files and follow the [workspace recovery guide](https://github.com/Funyday-k/Sci-Station/blob/v0.1.0-beta/docs/workspaces.md) to verify a Go prototype backup and restore it into a separate workspace.
 - Roundtable discussions and continuous runs use read-only project file access. AI-file changes go through a host-initiated CLI session and its review controls. Existing meeting histories retain old edit records.
 
 ### Fixed
@@ -88,7 +101,9 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - When switching workspaces, the previous workspace stays locked until its final meeting, CLI edit and local request writes finish.
 - Close the desktop window during an active meeting or a native folder picker. Pending operations are cancelled, committed records are preserved and the next process can immediately reopen the workspace.
-- Reopen meetings under their original project after a folder changes. Verify the active folder grant whenever a project file is accessed.
+- Verify the active folder grant whenever a meeting accesses a project file.
+
+</details>
 
 ## [0.2.0] - 2026-10-16
 
@@ -153,6 +168,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Certificate-free distribution requires users to confirm the first launch through Finder or macOS Privacy & Security because the app is not Developer ID signed or notarized.
 
-[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.2.0
-[0.1.0]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.1.0-beta...HEAD
+[0.1.0-beta]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.1.0-beta
+[0.2.0]: https://github.com/Funyday-k/Sci-Station/commit/5fa221683aef9750ba308d024227354f7ac07a8a
+[0.1.0]: https://github.com/Funyday-k/Sci-Station/commit/d80d43ee706fdf5179772f326cc1dc390a43a723

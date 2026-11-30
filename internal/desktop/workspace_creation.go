@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 	"scistation.local/desktop/web"
@@ -115,7 +116,7 @@ func seedNewWorkspace(dir string, draft rootSetup) error {
 	}
 	defer root.Close()
 	stage := ".setup-" + rand.Text()
-	if err := root.Mkdir(stage, 0700); err != nil {
+	if err := platformfs.Mkdir(root, stage, 0700); err != nil {
 		return err
 	}
 	defer root.RemoveAll(stage)
@@ -147,12 +148,22 @@ func seedNewWorkspace(dir string, draft rootSetup) error {
 		return err
 	}
 	defer fd.Close()
+	staging, err := platformfs.OpenDirectoryAt(root, stage)
+	if err != nil {
+		return err
+	}
+	defer staging.Close()
+	source, err := staging.Open(".")
+	if err != nil {
+		return err
+	}
+	defer source.Close()
 	published := []string{}
 	for _, name := range []string{"research", setupFile, rootMarker} {
-		if err := renameRootExclusive(int(fd.Fd()), filepath.Join(stage, name), name); err != nil {
+		if err := platformfs.RenameNoReplaceAt(source, name, fd, name); err != nil {
 			for i := len(published) - 1; i >= 0; i-- {
 				old := published[i]
-				err = errors.Join(err, root.Rename(old, filepath.Join(stage, old)))
+				err = errors.Join(err, platformfs.RenameNoReplaceAt(fd, old, source, old))
 			}
 			return err
 		}

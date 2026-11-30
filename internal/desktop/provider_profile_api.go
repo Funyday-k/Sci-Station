@@ -15,7 +15,7 @@ import (
 func setupProviderProfiles(prefs *settingsStore, data, identity string) {
 	_, keys, err := credentials.WorkspaceStores(identity)
 	if err != nil {
-		log.Print("无法为此数据目录启用直接模型钥匙串")
+		log.Print("无法为此数据目录启用直接模型系统凭据库")
 		return
 	}
 	if keys == nil {
@@ -42,7 +42,7 @@ func (a *apiServer) manageProviderProfiles(w http.ResponseWriter, r *http.Reques
 	}
 	store := a.prefs.providerProfiles
 	if store == nil {
-		reject(w, http.StatusServiceUnavailable, "直接模型配置暂不可用，请检查应用数据目录和 macOS 钥匙串")
+		reject(w, http.StatusServiceUnavailable, "直接模型配置暂不可用，请检查应用数据目录和系统凭据库")
 		return
 	}
 	switch r.Method {

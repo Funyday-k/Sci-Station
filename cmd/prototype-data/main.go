@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 // prototype-data makes offline backups and isolated restores of the Go desktop prototype.
 package main
 

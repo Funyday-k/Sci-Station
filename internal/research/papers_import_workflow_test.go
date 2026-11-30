@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -316,8 +317,8 @@ func TestPDFImportKeepsExactArxivRevisionOnLinkRecord(t *testing.T) {
 }
 
 func TestPDFImportRollsBackAssetWhenRecordCannotPublish(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("fixture requires a non-root process to enforce directory permissions")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("fixture requires POSIX directory permissions enforced for the test user")
 	}
 	lib := testPaperLib(t)
 	records := filepath.Join(lib.dir, "records")

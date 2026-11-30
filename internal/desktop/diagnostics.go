@@ -13,14 +13,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"scistation.local/desktop/internal/cli"
 	"scistation.local/desktop/internal/magpieconfig"
+	"scistation.local/desktop/internal/platformproc"
 )
 
 // diagnosticStore belongs to one apiServer. Its zero value is ready to use.
@@ -479,12 +480,21 @@ func diagnosticEnvironment(seat string) []string {
 	if home != "" {
 		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
 	}
-	dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+	if runtime.GOOS == "windows" {
+		if system := os.Getenv("SystemRoot"); filepath.IsAbs(system) {
+			dirs = append(dirs, filepath.Join(system, "System32"))
+		}
+	} else {
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
+	}
 	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator)), "NO_COLOR=1", "NO_OPEN_BROWSER=1"}
 
 	// Status checks use the CLI's locally saved login. Inherit only runtime
 	// settings and paths needed to find that login.
 	keys := []string{"HOME", "CFFIXED_USER_HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"}
+	if runtime.GOOS == "windows" {
+		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TEMP", "TMP", "PATHEXT", "HOMEDRIVE", "HOMEPATH")
+	}
 	switch seat {
 	case "codex":
 		keys = append(keys, "CODEX_HOME")
@@ -512,30 +522,28 @@ func diagnosticCommand(parent context.Context, seat, executable string, args ...
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.Command(executable, args...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
 	cmd.Dir = dir
 	cmd.Env = diagnosticEnvironment(seat)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = time.Second
 	var out diagnosticBuffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out // os/exec serializes copies to the same comparable writer.
-	if err = cmd.Start(); err != nil {
+	if err = platformproc.Start(cmd); err != nil {
 		return "", err
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- platformproc.Wait(cmd) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		_ = platformproc.Stop(cmd)
 		finished := false
 		select {
 		case <-done:
 			finished = true
 		case <-time.After(150 * time.Millisecond):
 		}
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = platformproc.Cancel(cmd)
 		// WaitDelay closes inherited output pipes when descendants keep them open.
 		if !finished {
 			select {

@@ -5,16 +5,57 @@ package research
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+
+	"scistation.local/desktop/internal/workspace"
 	"strconv"
-	"strings"
 )
 
+// browserPDFInfo tells the reader to embed the local original. Page geometry,
+// text search, and OCR stay unavailable without PDFKit.
+type browserPDFInfo struct {
+	Renderer    string `json:"renderer"`
+	Pages       int    `json:"pages"`
+	TextLayer   bool   `json:"textLayer"`
+	OCR         bool   `json:"ocr"`
+	Search      bool   `json:"search"`
+	Annotations bool   `json:"annotations"`
+}
+
 func nativePDFPage(path, operation string, page int, query string) ([]byte, error) {
-	return nil, errors.New("当前构建未启用 macOS PDFKit；仍可打开 PDF 原件")
+	switch operation {
+	case "info":
+		if err := browserPDFReadable(path); err != nil {
+			return nil, err
+		}
+		return json.Marshal(browserPDFInfo{Renderer: "browser"})
+	case "import-metadata":
+		return nil, errors.New("当前构建未启用 macOS PDFKit，未从 PDF 提取题名或首页文字")
+	default:
+		return nil, errors.New("页级文字层、检索、页面图像和 OCR 需要 macOS PDFKit。请使用阅读器中的 PDF 原件")
+	}
+}
+
+func browserPDFReadable(path string) error {
+	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
+	if err != nil {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() < 5 || info.Size() > maxPaperPDF {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	header := make([]byte, 5)
+	if _, err := io.ReadFull(f, header); err != nil || string(header) != "%PDF-" {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	return nil
 }
 
 // PDFKit ranges and Vision OCR cannot be replayed against Poppler's text
@@ -50,30 +91,6 @@ func readPDFEvidenceText(ctx context.Context, pdf []byte, evidence Evidence) (st
 		return "", fmt.Errorf("%w：无法读取指定页的文字", errInvalidPaper)
 	}
 	return string(text), nil
-}
-
-// Headless builds without PDFKit can validate with Poppler's PDF parser.
-func validatePaperPDF(ctx context.Context, path string) error {
-	executable, err := exec.LookPath("pdfinfo")
-	if err != nil {
-		return fmt.Errorf("%w：请安装 Poppler 的 pdfinfo", errPDFReaderUnavailable)
-	}
-	cmd := exec.CommandContext(ctx, executable, "-f", "1", "-l", "1", path)
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	output, err := cmd.Output()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err == nil {
-		for _, line := range strings.Split(string(output), "\n") {
-			if pages, ok := strings.CutPrefix(line, "Pages:"); ok {
-				if n, e := strconv.Atoi(strings.TrimSpace(pages)); e == nil && n > 0 {
-					return nil
-				}
-			}
-		}
-	}
-	return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
 }
 
 func findPDFEvidenceText(pdf []byte, query string) ([]byte, error) {

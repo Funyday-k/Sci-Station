@@ -3,6 +3,7 @@ package meeting
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"unicode/utf8"
 
 	"scistation.local/desktop/internal/workspace"
@@ -145,7 +146,7 @@ func newProjectEvidence() *projectEvidence {
 	}
 }
 
-func (e *projectEvidence) read(project, path string) (promptFile, error) {
+func (e *projectEvidence) read(project *os.Root, path string) (promptFile, error) {
 	if previous, ok := e.files[path]; ok {
 		view := previous.view
 		if view.Text != "" {

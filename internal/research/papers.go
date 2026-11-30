@@ -11,14 +11,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -106,7 +107,7 @@ type Paper struct {
 }
 type PaperLibrary struct {
 	dir             string
-	dirInfo         os.FileInfo
+	dirIdentity     DirectoryGrant
 	mu              sync.RWMutex
 	records         map[string]Paper
 	projectReadLock sync.Locker
@@ -129,17 +130,18 @@ func paperID() string {
 }
 func NewPaperLibrary(dir string) (*PaperLibrary, error) {
 	p := &PaperLibrary{dir: dir, records: make(map[string]Paper)}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := workspace.ManagedMkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(dir)
+	root, err := workspace.ManagedOpenDirectory(dir)
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("文献库目录不可用")
+	p.dirIdentity, err = DirectoryIdentity(root)
+	root.Close()
+	if err != nil {
+		return nil, err
 	}
-	p.dirInfo = info
 	for _, sub := range []string{"records", "pdf", "markdown"} {
 		if err := workspace.ManagedMkdirAll(filepath.Join(dir, sub), 0700); err != nil {
 			return nil, err
@@ -327,21 +329,30 @@ func mergeRecordArray(disk, before, after json.RawMessage, key string) json.RawM
 	return merged
 }
 
-func (s *PaperLibrary) lockRecords() (*os.File, error) {
+func (s *PaperLibrary) lockRecords() (func(), error) {
 	root, err := workspace.ManagedOpenDirectory(filepath.Join(s.dir, "records"))
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	dir, err := root.Open(".")
+	var lock *os.File
+	if runtime.GOOS == "windows" {
+		lock, err = platformfs.OpenFile(root, ".records.lock", os.O_CREATE|os.O_RDWR, 0600)
+	} else {
+		// Keep the directory lock used by existing Unix releases.
+		lock, err = root.Open(".")
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
-		dir.Close()
+	if err = platformfs.Lock(lock, true, false); err != nil {
+		lock.Close()
 		return nil, err
 	}
-	return dir, nil // closing the descriptor releases the lock
+	return func() {
+		_ = platformfs.Unlock(lock)
+		_ = lock.Close()
+	}, nil
 }
 
 func (s *PaperLibrary) currentRecord(id string) ([]byte, error) {
@@ -373,11 +384,11 @@ func (s *PaperLibrary) currentRecord(id string) ([]byte, error) {
 }
 
 func (s *PaperLibrary) saveLocked(p Paper) error {
-	lock, err := s.lockRecords()
+	unlock, err := s.lockRecords()
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer unlock()
 	return s.saveWithRecordLock(p)
 }
 
