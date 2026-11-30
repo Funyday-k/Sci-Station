@@ -10,6 +10,13 @@ Development, validation, versioning, and release conventions are maintained in `
 
 This beta packages the Go/Wails research workstation for Apple Silicon and macOS 15 or later. It includes the shared paper library and PDF Reader, single-seat chat and multi-seat Roundtable. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
 
+Download the DMG or ZIP below and move Sci-Station.app to Applications. [Report a problem](https://github.com/Funyday-k/Sci-Station/issues).
+
+安装请下载下方的 DMG 或 ZIP，将 Sci-Station.app 拖入「应用程序」。遇到问题请到 [GitHub Issues](https://github.com/Funyday-k/Sci-Station/issues) 反馈。
+
+<details>
+<summary>Full beta changelog</summary>
+
 ### Added
 
 - Restore the wooden Roundtable tabletop illustration via theme-aware palette tokens, place discussion presets at the top of Roundtable setup, center **Add model** with one-click cross-provider suggestions until a seat is added, group models by provider with a logo rail in the model selector, prompt a single-seat chair to seek a private check when steps and tool budget allow, fold project file access and continuous progress into **Advanced**, and consolidate duplicate composer attachment/plugin buttons into the `+` menu. The chair can finish with the available evidence if the private check fails or the budget runs out.
@@ -72,7 +79,7 @@ This beta packages the Go/Wails research workstation for Apple Silicon and macOS
 - Remember each workspace by its folder identity. If a different folder occupies its saved location, Sci-Station returns to the workspace chooser. Re-selecting a moved workspace retains its existing settings and credential scope.
 
 - Sci-Station now builds from one Go/Wails module at the repository root. The single macOS executable retains the launch animation and uses the Roundtable icon.
-- A first launch uses a separately chosen research workspace. Keep the previous app’s files and follow the [workspace recovery guide](docs/workspaces.md) to verify a Go prototype backup and restore it into a separate workspace.
+- A first launch uses a separately chosen research workspace. Keep the previous app’s files and follow the [workspace recovery guide](https://github.com/Funyday-k/Sci-Station/blob/v0.1.0-beta/docs/workspaces.md) to verify a Go prototype backup and restore it into a separate workspace.
 - Roundtable discussions and continuous runs use read-only project file access. AI-file changes go through a host-initiated CLI session and its review controls. Existing meeting histories retain old edit records.
 
 ### Fixed
@@ -93,6 +100,8 @@ This beta packages the Go/Wails research workstation for Apple Silicon and macOS
 - When switching workspaces, the previous workspace stays locked until its final meeting, CLI edit and local request writes finish.
 - Close the desktop window during an active meeting or a native folder picker. Pending operations are cancelled, committed records are preserved and the next process can immediately reopen the workspace.
 - Verify the active folder grant whenever a meeting accesses a project file.
+
+</details>
 
 ## [0.2.0] - 2026-10-16
 
