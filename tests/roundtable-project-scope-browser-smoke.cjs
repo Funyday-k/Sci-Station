@@ -61,7 +61,9 @@ async function main() {
       await eventually(async () => (await ui.evaluate(() => document.querySelector("#create-project")?.value)) === expected,
         "selected optional project " + expected);
       assert.equal((await ui.visible(composer)).value, draft);
-      await ui.evaluate(() => { const adv = document.querySelector("#setup-advanced"); if (adv) adv.open = true; });
+      if (!await ui.evaluate(() => document.getElementById("setup-advanced").open)) {
+        await ui.click("#setup-advanced > summary");
+      }
       assert.match((await ui.visible(access)).text, protect ? /仅读取项目文件|read-only/ : /无项目文件权限|no project file access/);
     };
 
@@ -133,7 +135,8 @@ async function main() {
     const stored = await app.request(sessions);
     assert.deepEqual(Object.fromEntries(stored.sessions.map(room => [room.id,room.project_id || ""])),
       {[unscoped.id]:"", [roomA.id]:a.id, [roomB.id]:b.id});
-    await ui.visible("#history", "未关联项目的会话");
+    await ui.click("#workspace-session-toggle");
+    await ui.visible("#workspace-session-sidebar #history", "未关联项目的会话");
 
     // A saved Roundtable keeps its original messages and pending follow-up when context moves both ways.
     const aSaved = sessions+"/"+roomA.id, aSession = aRoute+"&session="+roomA.id;
