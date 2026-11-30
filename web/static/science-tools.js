@@ -60,7 +60,7 @@
 
   function showMinerCredential(configured) {
     minerConfigured = configured;
-    $("minerCredentialState").textContent = configured ? "此工作区的 Token 已保存在 macOS 钥匙串。输入框留空时使用已保存的 Token。" : "尚未在 macOS 钥匙串保存 Token。";
+    $("minerCredentialState").textContent = configured ? "此工作区的 Token 已保存在系统凭据库。输入框留空时使用已保存的 Token。" : "尚未在系统凭据库保存 Token。";
   }
 
   async function updateMinerCredential(input) {
@@ -86,7 +86,7 @@
     if (minerSession || typeof window.sciStationCredentialSession !== "string" || !window.sciStationCredentialSession) return;
     minerSession = window.sciStationCredentialSession;
     $("minerCredentialActions").hidden = false;
-    $("minerCredentialState").textContent = "正在检查钥匙串…";
+    $("minerCredentialState").textContent = "正在检查系统凭据库…";
     return updateMinerCredential();
   }
 
@@ -387,7 +387,7 @@
     });
     $("minerSave").onclick = () => updateMinerCredential({action: "save", token: $("token").value});
     $("minerClear").onclick = () => {
-      if (confirm("清除此工作区保存在 macOS 钥匙串中的 MinerU Token？")) {
+      if (confirm("清除此工作区保存在系统凭据库中的 MinerU Token？")) {
         return updateMinerCredential({action: "clear"});
       }
     };

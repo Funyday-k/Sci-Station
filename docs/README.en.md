@@ -15,7 +15,7 @@ Sci-Station is a local-first research workstation. Its Go/Wails desktop app brin
 Select `v0.1.0-beta` on GitHub Releases and choose the package for your system.
 
 - **macOS** Download the DMG or ZIP and move `Sci-Station.app` to Applications. The macOS Beta uses ad-hoc signing. macOS may ask you to approve the app on first launch. [First-launch instructions](DEVELOPER.md#macos)
-- **Windows 11 x64** Follow the Windows package instructions on the release page. The first Windows Beta focuses on workspaces, projects, the paper library, reading original PDFs, AI chat, and Roundtable. Installation and native workflows on Windows 11 still need to be tested. Both platforms ship together after their release checks pass.
+- **Windows 11 x64** Extract the `windows-amd64` ZIP and run `Sci-Station.exe`, or use the matching `setup.exe` when available. The desktop window uses Microsoft Edge WebView2.
 
 Use **Workspace → Create Workspace** and select an empty folder. You can reopen it from the same menu. Create a project, import a PDF into the library, and add the paper to the project. On macOS, select a passage in the reader to save an annotation or send it to a project Roundtable.
 

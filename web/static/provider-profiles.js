@@ -43,9 +43,9 @@
     $("max-tokens").value = input?.max_tokens || "";
     $("vision").checked = Boolean(input?.vision);
     $("key").value = typedKey;
-    $("key-status").textContent = profile?.key_unavailable ? "暂时无法访问钥匙串。" :
-      profile?.configured ? "API Key 已保存在 macOS 钥匙串中。更改地址前请清除 Key。" :
-      "配置保存后可将 Key 存入 macOS 钥匙串。本机 HTTP 服务可以留空。";
+    $("key-status").textContent = profile?.key_unavailable ? "暂时无法访问系统凭据库。" :
+      profile?.configured ? "API Key 已保存在系统凭据库中。更改地址前请清除 Key。" :
+      "配置保存后可将 Key 存入系统凭据库。本机 HTTP 服务可以留空。";
     controlState();
   }
 

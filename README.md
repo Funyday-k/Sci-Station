@@ -13,7 +13,7 @@
 在发布页选择 `v0.1.0-beta`，按系统下载。
 
 - **macOS** 下载 DMG 或 ZIP，将 `Sci-Station.app` 放入「应用程序」。安装包采用 ad-hoc 签名，首次打开可能需要在系统中批准。 [首次打开说明](docs/DEVELOPER.md#macos)
-- **Windows 11 x64** 按发布说明选择 Windows 安装包。首版验收覆盖工作区、项目、文献库、PDF 原件阅读、AI 对话和圆桌。Windows 11 的安装与原生操作仍待实测，两端通过发布检查后同步提供。
+- **Windows 11 x64** 解压名称含 `windows-amd64` 的 ZIP，双击 `Sci-Station.exe`。若使用安装程序，选择同版本的 `setup.exe`。首次启动需要 Microsoft Edge WebView2。
 
 PDFKit 的选段批注、OCR 和本地 PDF 转换，以及 Apple 日历和提醒事项连接，属于 macOS 功能。
 

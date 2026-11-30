@@ -12,7 +12,7 @@ import (
 )
 
 const desktopCredentialHeader = "X-Sci-Station-Credential-Session"
-const minerCredentialUnavailable = "无法访问 macOS 钥匙串，请检查权限后重试。"
+const minerCredentialUnavailable = "无法访问系统凭据库，请检查权限后重试。"
 
 type minerCredentials struct {
 	store       credentials.Store

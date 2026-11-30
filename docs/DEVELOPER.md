@@ -164,6 +164,8 @@ The macOS DMG and ZIP contain an ad-hoc signed app with hardened runtime. The ve
 
 ### Windows
 
+Use an NTFS directory for the Windows Beta workspace and external project folders. The current grant format records 64-bit file identities and rejects filesystems with wider identifiers, including some ReFS volumes. The app uses an embedded offline PDF parser for import and WebView2 for displaying originals.
+
 Use the Windows x64 package attached to the same release. Verify the package checksum and exercise the actual packaged native window using a disposable profile and workspace. Core checks cover launch and relaunch, workspace and project navigation, library import, opening the original PDF, and a basic chat and Roundtable flow. Document the Windows version and test mode. Native Windows Server runner results, browser-only checks, and cross-compilation each record a different level of evidence from hands-on Windows 11 client validation.
 
 PDFKit passage selection, page annotations, OCR and local PDF conversion remain macOS features. Apple Calendar and Reminders use the macOS EventKit integration. Review those controls separately from the shared library, project and task data.

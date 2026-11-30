@@ -192,7 +192,7 @@
   <div class="disclosure-body">
     <div id="connector-https-advanced">
       <label for="connector-bearer"><input id="connector-bearer" type="checkbox" aria-describedby="connector-bearer-help"><span data-en="Bearer token required">此连接需要 Bearer 令牌</span></label>
-      <small id="connector-bearer-help" class="hint" data-en="Tokens are stored as macOS Keychain references and are never shown in plain text.">令牌以 macOS 钥匙串引用保存，绝不回显明文。</small>
+      <small id="connector-bearer-help" class="hint" data-en="Tokens are stored in the system credential store and are never shown in plain text.">令牌保存在系统凭据库中。</small>
     </div>
     <div id="connector-stdio" hidden>
       <label for="connector-program"><span data-en="Absolute path to local MCP program">本机 MCP 程序绝对路径</span><input id="connector-program" autocomplete="off" aria-describedby="connector-stdio-help"></label>
@@ -207,8 +207,8 @@
     </div>
     <label for="connector-tools"><span data-en="Allowed read-only tools (one name per line)">允许的只读工具（逐行填写服务中的工具名）</span><textarea id="connector-tools" rows="2" aria-describedby="connector-tools-help"></textarea><small id="connector-tools-help" class="hint" data-en="Leave empty to allow resource reads only. Listed tools still require per-call confirmation.">留空则仅允许读取资料；列出的工具每次调用仍需逐次确认。</small></label>
     <div id="connector-token-panel" hidden>
-      <label for="connector-token"><span data-en="Bearer token (saved to Keychain)">Bearer 令牌（存入钥匙串）</span><input id="connector-token" type="password" autocomplete="new-password" aria-describedby="connector-token-help"><small id="connector-token-help" class="hint" data-en="Write-only input. Saved tokens stay in macOS Keychain and are never echoed back.">只写输入框；保存后仅保留在 macOS 钥匙串中，不回显明文。</small></label>
-      <div class="actions"><button id="connector-set-token" type="button">存入钥匙串</button><button id="connector-clear-token" type="button" data-en="Remove token">清除令牌</button></div>
+      <label for="connector-token"><span data-en="Bearer token (saved to the system credential store)">Bearer 令牌（存入系统凭据库）</span><input id="connector-token" type="password" autocomplete="new-password" aria-describedby="connector-token-help"><small id="connector-token-help" class="hint" data-en="Write-only input. Saved tokens stay in the system credential store and are never echoed back.">只写输入框；保存后仅保留在系统凭据库中，不回显明文。</small></label>
+      <div class="actions"><button id="connector-set-token" type="button">存入系统凭据库</button><button id="connector-clear-token" type="button" data-en="Remove token">清除令牌</button></div>
     </div>
   </div>
 </details>
