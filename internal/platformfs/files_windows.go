@@ -17,7 +17,14 @@ import (
 const ErrLockBusy = windows.ERROR_LOCK_VIOLATION
 
 func validOSName(name string) bool {
-	return !strings.ContainsAny(name, `<>:"|?*`) && !strings.HasSuffix(name, " ") && !strings.HasSuffix(name, ".")
+	if strings.ContainsAny(name, `<>:"|?*`) || strings.HasSuffix(name, " ") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	// IsLocal checks reserved names with extensions against the running OS.
+	// Check the bare stem too so names such as CON.txt stay excluded on Win11.
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.TrimRight(stem, " ")
+	return stem == "" || filepath.IsLocal(stem)
 }
 
 func IsLink(info fs.FileInfo) bool {

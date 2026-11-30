@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -34,9 +35,14 @@ func TestWindowsJunctionAndReservedNames(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(outside, "keep.txt")); string(got) != "keep" || err != nil {
 		t.Fatalf("lost destination: %s %v", got, err)
 	}
-	for _, name := range []string{"doc.md:stream.txt", "CON.txt", "base./note.txt", "cache /note.txt"} {
+	for _, name := range []string{"doc.md:stream.txt", "CON.txt", "nUl.more.txt", "AUX .txt", "cOm¹.txt", "LPT9.txt", "base./note.txt", "cache /note.txt"} {
 		if _, err := cleanPath(name); err == nil {
 			t.Fatalf("accepted %q", name)
+		}
+	}
+	for _, name := range []string{"console.txt", "auxiliary.md", "COM10.txt"} {
+		if _, err := cleanPath(name); err != nil {
+			t.Fatalf("rejected ordinary file %q: %v", name, err)
 		}
 	}
 	if _, err := Validate(filepath.VolumeName(project) + `\`); err == nil {
@@ -52,7 +58,7 @@ func TestWindowsAtomicWritePreservesProtectedDACL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")")
+	sd, err := windows.SecurityDescriptorFromString("D:P(D;;FW;;;BG)(A;;FA;;;" + user.User.Sid.String() + ")(A;;FR;;;SY)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,12 +69,30 @@ func TestWindowsAtomicWritePreservesProtectedDACL(t *testing.T) {
 	if err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
 		t.Fatal(err)
 	}
-	readDACL := func() string {
+	type fileDACL struct {
+		control windows.SECURITY_DESCRIPTOR_CONTROL
+		aces    string
+	}
+	readDACL := func() fileDACL {
 		current, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return current.String()
+		control, _, err := current.Control()
+		if err != nil {
+			t.Fatal(err)
+		}
+		const required = windows.SE_DACL_PRESENT | windows.SE_DACL_PROTECTED
+		if control&required != required {
+			t.Fatalf("expected a present, protected DACL: %s", current.String())
+		}
+		_, aces, ok := strings.Cut(current.String(), "(")
+		if !ok {
+			t.Fatalf("missing access entries: %s", current.String())
+		}
+		// AUTO_INHERITED describes propagation to child objects. This is a
+		// protected regular file. Match every other flag and every ordered ACE.
+		return fileDACL{control: control &^ windows.SE_DACL_AUTO_INHERITED, aces: aces}
 	}
 	before := readDACL()
 	doc, err := Read(project, "write.txt")
@@ -79,6 +103,6 @@ func TestWindowsAtomicWritePreservesProtectedDACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := readDACL(); got != before {
-		t.Fatalf("DACL changed: %s -> %s", before, got)
+		t.Fatalf("DACL changed: %+v -> %+v", before, got)
 	}
 }
