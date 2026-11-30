@@ -72,6 +72,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ### Fixed
 
+- Keep the PDF Reader controls and More menu on one toolbar row in compact English windows, leaving two header rows above the paper.
 - When you confirm a different project directory, single chats, Roundtables and their drafts start fresh. Shared papers, project notes and files in the old and new folders stay available in their original locations.
 - Roundtable checks every selected project's combined rule limits before starting a batch import. If a later write fails, the import identifies the projects already completed.
 - Roundtable uses the research project ID and its current directory for project operations. Project and paper records adopt version 1 on a normal save.

@@ -161,6 +161,7 @@
   "readerNotePlaceholder": {"en": "Record ideas, results, and questions to check.", "zh-Hans": "记录想法、结果和待核对的问题。"},
   "readerTextRecognition": {"en": "Recognize page text", "zh-Hans": "识别此页文字"},
   "readerRegionAnnotation": {"en": "Region annotation", "zh-Hans": "区域批注"},
+  "readerAnnotationsAndNotes": {"en": "Annotations and notes", "zh-Hans": "批注与笔记"},
   "readerRegionHelp": {"en": "Select a figure or equation and add a note", "zh-Hans": "框选图表或公式并附上便签"},
   "readerSelectedPassage": {"en": "Selected passage", "zh-Hans": "当前选段"},
   "readerSendSelection": {"en": "Discuss selection", "zh-Hans": "选段入会"},

@@ -490,7 +490,10 @@ async function waitForScreenReady(session, step, fixtures) {
           }
           if (screen === "reader") {
             const title = document.querySelector("#title");
-            return Boolean(title && title.textContent.includes(paperTitle));
+            const surface = document.querySelector("#pageSurface");
+            const image = document.querySelector("#pageImage");
+            return Boolean(title?.textContent.includes(paperTitle) && !surface?.hidden &&
+              image?.complete && image.naturalWidth > 0);
           }
           if (screen === "settings-storage") {
             const tab = document.querySelector("#settings-tab-storage");
@@ -572,12 +575,75 @@ function checksWorkspaceLayout(step, readerComparison) {
     ["home", "project-overview", "roundtable-room", "reader"].includes(step.screen);
 }
 
-async function measureReader(session) {
-  await eventually(() => session.evaluate(() => {
-    const image = document.querySelector("#pageImage");
-    return !document.querySelector("#pageSurface").hidden && image.complete && image.naturalWidth > 0;
-  }), "first synthetic PDF page rendered", 15000);
+async function checkReaderRows(session, step) {
+  const layout = await session.evaluate(async () => {
+    await document.fonts.ready;
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    const controls = selector => Array.from(document.querySelectorAll(selector))
+      .filter(node => node.checkVisibility({opacityProperty: true, visibilityProperty: true}))
+      .map(node => ({id: node.id, ...node.getBoundingClientRect().toJSON()}))
+      .filter(rect => rect.width > 0 && rect.height > 0);
+    const scrollport = document.querySelector(".reader-tools");
+    return {
+      globalBar: bounds(".workspace-bar"),
+      toolbar: bounds(".viewer > .toolbar"),
+      viewport: bounds("#viewport"),
+      footer: bounds(".viewer > .foot"),
+      tools: controls(".viewer > .toolbar :is(button, input):not(#readerMoreMenu *)"),
+      status: controls(".viewer > .foot :is(button, [role=status])"),
+      scrollport: scrollport?.getBoundingClientRect().toJSON(),
+      horizontalOverflow: scrollport ? scrollport.scrollWidth - scrollport.clientWidth : null,
+    };
+  });
+  assert.ok(layout.globalBar.bottom <= layout.toolbar.top + 1 &&
+    layout.toolbar.bottom <= layout.viewport.top + 1 &&
+    layout.viewport.bottom <= layout.footer.top + 1,
+    `Reader bars must surround the PDF in order: ${step.file}`);
+  assert.deepEqual(layout.tools.map(({id}) => id), [
+    "prev", "pageNo", "next", "smaller", "fit", "larger", "regionButton", "findButton",
+    "reader-inspect", "handoff", "readerMoreButton",
+  ], `Reader toolbar controls must all be visible in order: ${step.file}`);
+  assert.ok(layout.status.some(({id}) => id === "pageStatus"), `Reader page status must be visible: ${step.file}`);
+  for (const [bar, controls] of [[layout.toolbar, layout.tools], [layout.footer, layout.status]]) {
+    const center = (controls[0].top + controls[0].bottom) / 2;
+    let right = bar.left;
+    for (const item of controls) {
+      assert.ok(Math.abs((item.top + item.bottom) / 2 - center) <= 1,
+        `Reader ${item.id} is outside its single row: ${step.file}`);
+      assert.ok(item.left >= right - 1 && item.right <= bar.right + 1,
+        `Reader ${item.id} overlaps another control or is clipped by its bar: ${step.file}`);
+      right = item.right;
+    }
+  }
+  assert.ok(layout.scrollport && layout.horizontalOverflow <= 1,
+    `Reader tools require horizontal scrolling (${layout.horizontalOverflow}px): ${step.file}`);
+  for (const item of layout.tools.filter(({id}) => id !== "readerMoreButton")) {
+    assert.ok(item.left >= layout.scrollport.left - 1 && item.right <= layout.scrollport.right + 1,
+      `Reader ${item.id} is clipped by the toolbar scrollport: ${step.file}`);
+  }
+}
 
+async function checkReaderMenuFocus(session, step) {
+  const focus = await session.evaluate(() => {
+    const trigger = document.getElementById("readerMoreButton");
+    const menu = document.getElementById("readerMoreMenu");
+    const key = (node, key) => node.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+    trigger.focus();
+    key(trigger, "ArrowDown");
+    const opened = !menu.hidden && trigger.getAttribute("aria-expanded") === "true";
+    const focusedItem = document.activeElement.id;
+    key(document.activeElement, "Escape");
+    return {
+      opened, focusedItem,
+      closed: menu.hidden && trigger.getAttribute("aria-expanded") === "false",
+      restoredFocus: document.activeElement === trigger,
+    };
+  });
+  assert.deepEqual(focus, {opened: true, focusedItem: "citation", closed: true, restoredFocus: true},
+    `Reader More must open with ArrowDown and restore focus on Escape: ${step.file}`);
+}
+
+async function measureReader(session) {
   return session.evaluate(async () => {
     await document.fonts.ready;
     const viewport = document.querySelector("#viewport").getBoundingClientRect();
@@ -678,6 +744,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       const route = screenRoute(step.screen, fixtures);
       await session.goto(host.origin + route);
       await waitForScreenReady(session, step, fixtures);
+      if (step.screen === "reader" && readerComparison !== "historical") await checkReaderRows(session, step);
       if (step.screen === "roundtable-room" && step.width === 1380 && step.theme === "light" && step.locale === "zh") {
         await checkRoomMotion(session, step.theme);
       }
@@ -750,6 +817,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
 
       const dest = path.join(outputDir, step.file);
       await session.screenshot(dest);
+      if (step.screen === "reader" && readerComparison !== "historical") await checkReaderMenuFocus(session, step);
       manifestEntries.push({
         file: step.file,
         screen: step.screen,
