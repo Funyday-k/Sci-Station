@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -206,8 +207,8 @@ func TestRepairModuleDirectoryStaysWithinResearchRoot(t *testing.T) {
 }
 
 func TestFailedModuleSavePreservesThePreviousConfig(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("directory mode does not restrict root")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("fixture requires POSIX directory permissions enforced for the test user")
 	}
 	dir := t.TempDir()
 	s := newResearch(t, dir)

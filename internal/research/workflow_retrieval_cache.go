@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"scistation.local/desktop/internal/workspace"
 )
@@ -38,7 +37,7 @@ func newRetrievalCache(project string) retrievalCache {
 
 func readRetrievalCache(path, project string) (retrievalCache, string) {
 	blank := newRetrievalCache(project)
-	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return blank, "new"
 	}

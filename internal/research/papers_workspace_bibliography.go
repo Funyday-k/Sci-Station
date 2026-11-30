@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"syscall"
+
+	"scistation.local/desktop/internal/platformfs"
+	"scistation.local/desktop/internal/workspace"
 )
 
 const libraryBibliographyName = "library.bib"
@@ -20,13 +22,13 @@ var errBibliographyConflict = errors.New("工作区书目已在其他位置修�
 // bibliography may be edited by the user, so follow neither directory nor
 // file symlinks, and check its bytes again just before replacement.
 func (s *PaperLibrary) bibliographyDirectory(create bool) (*os.Root, error) {
-	library, err := os.OpenRoot(s.dir)
+	library, err := workspace.ManagedOpenDirectory(s.dir)
 	if err != nil {
 		return nil, err
 	}
 	defer library.Close()
-	opened, err := library.Stat(".")
-	if err != nil || !os.SameFile(s.dirInfo, opened) {
+	opened, err := directoryIdentity(library)
+	if err != nil || s.dirIdentity != opened {
 		return nil, errBibliographyConflict
 	}
 	if create {
@@ -38,10 +40,10 @@ func (s *PaperLibrary) bibliographyDirectory(create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
+	if !info.IsDir() || platformfs.IsLink(info) {
 		return nil, errUnreadableBibliography
 	}
-	dir, err := library.OpenRoot("refs")
+	dir, err := platformfs.OpenDirectoryAt(library, "refs")
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +63,7 @@ type bibliographySnapshot struct {
 
 func readLibraryBibliography(dir *os.Root) (bibliographySnapshot, error) {
 	var snapshot bibliographySnapshot
-	file, err := dir.OpenFile(libraryBibliographyName, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platformfs.OpenFile(dir, libraryBibliographyName, os.O_RDONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return snapshot, nil
 	}
@@ -84,7 +86,7 @@ func replaceLibraryBibliography(dir *os.Root, before, after bibliographySnapshot
 	staged := ""
 	if after.existed {
 		staged = ".bibliography-" + makeID()
-		file, err := dir.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+		file, err := platformfs.OpenFile(dir, staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return err
 		}
@@ -117,7 +119,7 @@ func replaceLibraryBibliography(dir *os.Root, before, after bibliographySnapshot
 	}
 	if err == nil {
 		if parent, openErr := dir.Open("."); openErr == nil {
-			_ = parent.Sync()
+			_ = platformfs.SyncDirectory(parent)
 			_ = parent.Close()
 		}
 	}

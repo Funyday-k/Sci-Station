@@ -69,6 +69,10 @@ func TestWorkspaceBibliographyPreservesUserBytesAndRejectsMalformedImport(t *tes
 	if err := os.WriteFile(path, user, 0640); err != nil {
 		t.Fatal(err)
 	}
+	initialInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	first := testPaperRequest(t, lib, http.MethodPost, "", `{"title":"Must not replace the title","citekey":"UserKey"}`)
 	if first.Code != http.StatusCreated {
 		t.Fatal(first.Code, first.Body.String())
@@ -85,7 +89,7 @@ func TestWorkspaceBibliographyPreservesUserBytesAndRejectsMalformedImport(t *tes
 	if err != nil || !bytes.HasPrefix(before, user) || !bytes.Contains(before[len(user):], []byte("@misc{NewKey,")) {
 		t.Fatal(string(before), err)
 	}
-	if mode, err := os.Stat(path); err != nil || mode.Mode().Perm() != 0640 {
+	if mode, err := os.Stat(path); err != nil || mode.Mode().Perm() != initialInfo.Mode().Perm() {
 		t.Fatal(mode, err)
 	}
 	for _, malformed := range [][]byte{append(bytes.Clone(before), []byte("@article{incomplete,")...), {0xff}} {

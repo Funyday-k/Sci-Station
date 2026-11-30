@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -119,23 +120,27 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 	if string(readModuleTestFile(t, file)) != string(broken) {
 		t.Fatal("damaged layout was overwritten")
 	}
-	// A failed write leaves the previous valid state intact.
-	validBeforeFailure := []byte(`{"version":1,"language":"en","shellLayout":{"mode":"hidden","width":360,"treeExpanded":true,"sessionSidebar":true}}`)
-	if err := os.WriteFile(file, validBeforeFailure, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
-	callResearch(t, s, "PATCH", route, map[string]any{"sessionSidebar": false}, 500)
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if string(readModuleTestFile(t, file)) != string(validBeforeFailure) {
-		t.Fatal("failed write modified previous layout state")
-	}
-	if !get(newResearch(t, dir)).SessionSidebar {
-		t.Fatal("previous valid layout state was not retained after failed write")
-	}
+	t.Run("failed write preserves previous layout", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("fixture requires POSIX directory permissions enforced for the test user")
+		}
+		validBeforeFailure := []byte(`{"version":1,"language":"en","shellLayout":{"mode":"hidden","width":360,"treeExpanded":true,"sessionSidebar":true}}`)
+		if err := os.WriteFile(file, validBeforeFailure, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+		callResearch(t, s, "PATCH", route, map[string]any{"sessionSidebar": false}, 500)
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if string(readModuleTestFile(t, file)) != string(validBeforeFailure) {
+			t.Fatal("failed write modified previous layout state")
+		}
+		if !get(newResearch(t, dir)).SessionSidebar {
+			t.Fatal("previous valid layout state was not retained after failed write")
+		}
+	})
 }

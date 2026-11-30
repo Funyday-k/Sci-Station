@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -252,7 +252,7 @@ func (s *Service) readInspireGraph(key string) (inspireCacheRecord, bool) {
 		return inspireCacheRecord{}, false
 	}
 	defer root.Close()
-	file, err := root.OpenFile(inspireCacheName(key), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platformfs.OpenFile(root, inspireCacheName(key), os.O_RDONLY, 0)
 	if err != nil {
 		return inspireCacheRecord{}, false
 	}

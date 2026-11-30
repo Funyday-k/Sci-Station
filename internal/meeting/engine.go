@@ -15,11 +15,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"scistation.local/desktop/internal/deliberation"
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/sessionstore"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -322,10 +322,10 @@ func (e *Engine) locked(fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(f, true, false); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer platformfs.Unlock(f)
 	return fn()
 }
 
@@ -334,9 +334,9 @@ func (e *Engine) lease(id string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = platformfs.Lock(f, true, true); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, platformfs.ErrLockBusy) {
 			return nil, nil
 		}
 		return nil, err
@@ -345,7 +345,7 @@ func (e *Engine) lease(id string) (*os.File, error) {
 }
 func release(f *os.File) {
 	if f != nil {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		platformfs.Unlock(f)
 		f.Close()
 	}
 }

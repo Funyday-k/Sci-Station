@@ -329,12 +329,12 @@ func (s *Service) ServeMeetingReview(w http.ResponseWriter, r *http.Request, pro
 		if slices.ContainsFunc(v.Evidence, func(e Evidence) bool { return e.linkedPaperID() != "" }) {
 			s.papers.mu.Lock()
 			defer s.papers.mu.Unlock()
-			records, err := s.papers.lockRecords()
+			unlock, err := s.papers.lockRecords()
 			if err != nil {
 				jsonFail(w, 500, "无法锁定论文记录")
 				return
 			}
-			defer records.Close()
+			defer unlock()
 		}
 		if err := s.checkReviewEvidence(r.Context(), d, v); err != nil {
 			jsonFail(w, 409, err.Error())

@@ -156,11 +156,11 @@ func (s *PaperLibrary) storeBody(id string, revision int, data []byte, origin, p
 	if !ok {
 		return Paper{}, os.ErrNotExist
 	}
-	lock, err := s.lockRecords()
+	unlock, err := s.lockRecords()
 	if err != nil {
 		return Paper{}, err
 	}
-	defer lock.Close()
+	defer unlock()
 	if _, err := s.currentRecord(id); err != nil {
 		return Paper{}, err
 	}

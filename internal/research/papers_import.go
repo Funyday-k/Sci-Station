@@ -346,11 +346,11 @@ func (s *PaperLibrary) findImportLocked(incoming Paper) (Paper, error) {
 // Hold the record lock before publishing a staged file so an outdated writer
 // cannot replace or remove a PDF committed by another instance.
 func (s *PaperLibrary) saveImportLocked(p *Paper, tempFile, digest string, collectionExplicit bool) (resultErr error) {
-	lock, err := s.lockRecords()
+	unlock, err := s.lockRecords()
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer unlock()
 	if _, err := s.currentRecord(p.ID); err != nil {
 		return err
 	}

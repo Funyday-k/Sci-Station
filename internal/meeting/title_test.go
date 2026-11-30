@@ -9,9 +9,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
@@ -405,7 +406,7 @@ func TestTitleLeaseWaitCanBeCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platformfs.Lock(lock, true, false); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
@@ -414,7 +415,7 @@ func TestTitleLeaseWaitCanBeCancelled(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 0 {
 		t.Fatal("blocked title lease was not cancellable")
 	}
-	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	_ = platformfs.Unlock(lock)
 	if _, err = e.GenerateTitle(context.Background(), s.ID); err != nil || calls.Load() != 1 {
 		t.Fatal("lease cancellation prevented a later explicit retry")
 	}

@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/sessionstore"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -159,10 +159,13 @@ func requireIdleLease(path string) error {
 		return err
 	}
 	defer f.Close()
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+	if err = platformfs.Lock(f, true, true); errors.Is(err, platformfs.ErrLockBusy) {
 		return fmt.Errorf("%w: 此项目仍有会话任务正在运行，请在任务结束后重试", ErrConflict)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return platformfs.Unlock(f)
 }
 
 func removeIfPresent(path string) error {
@@ -187,7 +190,7 @@ func syncExistingDirectory(path string) error {
 		return err
 	}
 	defer f.Close()
-	return f.Sync()
+	return platformfs.SyncDirectory(f)
 }
 
 func (e *Engine) removeProjectMaterial(projectID, id string) error {
