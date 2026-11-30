@@ -239,23 +239,27 @@ try {
     }
 
     function Get-NamedElements {
-        param($Scope, [string[]]$Names)
+        param($Scope, [string[]]$Names, [switch]$IncludeOffscreen)
         $all = $Scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $hits = New-Object System.Collections.Generic.List[object]
         foreach ($element in $all) {
             $name = $element.Current.Name
-            if ($Names -contains $name -and -not $element.Current.IsOffscreen) {
-                $hits.Add($element)
+            if (-not $IncludeOffscreen -and $element.Current.IsOffscreen) { continue }
+            foreach ($pattern in $Names) {
+                if ($name -like $pattern) {
+                    $hits.Add($element)
+                    break
+                }
             }
         }
         return $hits
     }
 
     function Wait-NamedElement {
-        param($Scope, [string[]]$Names, [string]$Step)
+        param($Scope, [string[]]$Names, [string]$Step, [switch]$IncludeOffscreen)
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         while ([DateTime]::UtcNow -lt $deadline) {
-            $hits = @(Get-NamedElements $Scope $Names | Sort-Object { $_.Current.BoundingRectangle.Top })
+            $hits = @(Get-NamedElements $Scope $Names -IncludeOffscreen:$IncludeOffscreen | Sort-Object { $_.Current.BoundingRectangle.Top })
             if ($hits.Count -gt 0) {
                 return $hits[0]
             }
@@ -288,7 +292,7 @@ try {
         [SciStationWindowProbe]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
     }
 
-    $home = Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch'
+    [void](Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch')
     $libraryControls = @(Get-NamedElements $windowElement @('Table columns', '表格列'))
     if ($libraryControls.Count -gt 0) {
         Write-SmokeFailure 'Library columns were visible before navigation.'
@@ -309,19 +313,37 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $dataDir '.sci-station-desktop'))) {
         Write-SmokeFailure 'The isolated workspace was not created by the packaged executable.'
     }
+    Invoke-Element (Wait-NamedElement $windowElement @('Settings', '设置') 'Settings link')
+    Invoke-Element (Wait-NamedElement $windowElement @('Model sources', '模型来源') 'Model sources')
+    # This section is hidden until the native window delivers its capability.
+    [void](Wait-NamedElement $windowElement @('Direct models', '直接模型') 'Native provider settings' -IncludeOffscreen)
+    # The empty-profile status is rendered only after the authenticated GET
+    # succeeds. It can be below the fold on a small runner display.
+    [void](Wait-NamedElement $windowElement @('*本机 HTTP 服务可以留空。') 'Authenticated provider list' -IncludeOffscreen)
+    Write-Output 'PASS native WebView2 document received its capability and read the isolated provider list.'
+
+    $process.Refresh()
+    if ($process.HasExited -or -not $process.CloseMainWindow()) {
+        Write-SmokeFailure 'The running workstation did not accept the native close request.'
+    }
+    if (-not $process.WaitForExit(15000)) {
+        Write-SmokeFailure 'The workstation did not finish shutting down within 15 seconds.'
+    }
+    if ($process.ExitCode -ne 0) {
+        Write-SmokeFailure "Closing the workstation returned exit code $($process.ExitCode)."
+    }
+    Write-Output 'PASS closing the window drained the workstation and returned exit code 0.'
     Write-Output 'PASS native window and Home/Library navigation from the extracted package.'
     Write-Output "package=$packagePath"
     Write-Output "executable=$resolvedExe"
     Write-Output "profile=$profileRoot"
 } finally {
     if ($process -and -not $process.HasExited) {
-        [void]$process.CloseMainWindow()
-        if (-not $process.WaitForExit(15000)) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id)" -ErrorAction SilentlyContinue | ForEach-Object {
-                Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-            }
+        # A process still running here belongs to a failed smoke.
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id)" -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
         }
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     }
 }
 
