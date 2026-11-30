@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"scistation.local/desktop/internal/deliberation"
 )
@@ -160,5 +161,107 @@ func TestSingleSeatRoundtableRequiresSubagentDelegation(t *testing.T) {
 	tightSettled := settled(t, twoStepEngine, tight.ID)
 	if tightSettled.Status != "ready" || twoStepCalls != 1 || tightSettled.Rounds[0].Turns[0].Text != "completed within two-step ceiling" {
 		t.Fatalf("MaxSteps=2 blocked completion: calls=%d session=%+v", twoStepCalls, tightSettled)
+	}
+}
+
+func TestSingleSeatRoundtableRejectsSayAfterInvalidDelegate(t *testing.T) {
+	var steps int
+	e, project := engine(t, func(_ context.Context, _, _, prompt, _ string) (string, error) {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
+			if strings.Contains(prompt, `"require_child_delegation":true`) {
+				return "", errors.New("private child was asked to delegate")
+			}
+			return say("independent review"), nil
+		}
+		steps++
+		switch steps {
+		case 1:
+			return `{"action":"delegate","task":" "}`, nil
+		case 2:
+			return say("unreviewed"), nil
+		case 3:
+			return `{"action":"delegate","task":"review the conclusion"}`, nil
+		default:
+			return say("reviewed"), nil
+		}
+	})
+	created, err := e.CreateConfigured("Check a proposal", project, []Member{{Model: "codex/test"}}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.StartRound(created.ID, "", "", 0, RoundOptions{RequireSubagent: true}); err != nil {
+		t.Fatal(err)
+	}
+	turn := settled(t, e, created.ID).Rounds[0].Turns[0]
+	if turn.Status != "done" || turn.Text != "reviewed" || len(turn.Children) != 1 || turn.Children[0].Status != "done" {
+		t.Fatalf("an invalid delegate must not satisfy the requirement: %+v", turn)
+	}
+}
+
+func TestSingleSeatRoundtableKeepsRejectedSayOutOfContext(t *testing.T) {
+	var steps int
+	firstStatement := strings.Repeat("Unreviewed idea. ", 1500)
+	e, project := engine(t, func(_ context.Context, _, _, prompt, _ string) (string, error) {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
+			return say("independent review"), nil
+		}
+		steps++
+		switch steps {
+		case 1:
+			return say(firstStatement), nil
+		case 2:
+			return `{"action":"delegate","task":"review the conclusion"}`, nil
+		default:
+			return say("reviewed within budget"), nil
+		}
+	})
+	e.settings = func() Settings {
+		s := testSettings()
+		s.ToolBudget = &ToolBudget{MaxCalls: 1, ContextChars: 16_000, TotalResults: 1000, PerResult: 1000}
+		return s
+	}
+	created, err := e.CreateConfigured("Check a proposal", project, []Member{{Model: "codex/test"}}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.StartRound(created.ID, "", "", 0, RoundOptions{RequireSubagent: true}); err != nil {
+		t.Fatal(err)
+	}
+	turn := settled(t, e, created.ID).Rounds[0].Turns[0]
+	if turn.Status != "done" || turn.Text != "reviewed within budget" || len(turn.Children) != 1 {
+		t.Fatalf("the rejected statement should not exhaust context: status=%s text=%q error=%s", turn.Status, turn.Text, turn.Error)
+	}
+}
+
+func TestSingleSeatRoundtableLeavesRoomForPublicStatement(t *testing.T) {
+	var baseContextSize int
+	e, project := engine(t, func(ctx context.Context, _, _, prompt, _ string) (string, error) {
+		instructions := deliberation.InstructionsFrom(ctx)
+		if strings.Contains(instructions, "SINGLE_SEAT_ROUNDTABLE") || strings.Contains(prompt, `"require_child_delegation":true`) {
+			return "", errors.New("private review overruns the available context")
+		}
+		baseContextSize = utf8.RuneCountInString(instructions) + utf8.RuneCountInString(prompt)
+		return say("public statement"), nil
+	})
+	for _, requireSubagent := range []bool{false, true} {
+		if requireSubagent {
+			budget := baseContextSize + 32
+			e.settings = func() Settings {
+				s := testSettings()
+				s.ToolBudget = &ToolBudget{MaxCalls: 1, ContextChars: budget, TotalResults: 1000, PerResult: 1000}
+				return s
+			}
+		}
+		created, err := e.CreateConfigured("Check a proposal", project, []Member{{Model: "codex/test"}}, "review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = e.StartRound(created.ID, "", "", 0, RoundOptions{RequireSubagent: requireSubagent}); err != nil {
+			t.Fatal(err)
+		}
+		turn := settled(t, e, created.ID).Rounds[0].Turns[0]
+		if turn.Status != "done" || turn.Text != "public statement" || len(turn.Children) != 0 {
+			t.Fatalf("public statement should fit with requireSubagent=%t: %+v", requireSubagent, turn)
+		}
 	}
 }

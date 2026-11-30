@@ -124,6 +124,54 @@ func TestContinuousModesAdvanceToCompletion(t *testing.T) {
 	}
 }
 
+func TestContinuousSingleSeatKeepsPrivateDelegationAcrossRounds(t *testing.T) {
+	e, project := engine(t, func(ctx context.Context, _, _, prompt, _ string) (string, error) {
+		instructions := deliberation.InstructionsFrom(ctx)
+		switch {
+		case strings.Contains(instructions, "CONTINUOUS_REVIEW"):
+			round, err := continuousTestReviewRound(prompt)
+			if err != nil {
+				return "", err
+			}
+			decision := "continue"
+			if round == 2 {
+				decision = "complete"
+			}
+			return fmt.Sprintf(`{"decision":%q,"reason":"Review finished.","next":"Check the next step.","evidence":[{"id":"R%d-T1","quote":"Public evidence"}],"progress":true}`, decision, round), nil
+		case strings.HasPrefix(prompt, "PRIVATE TASK:"):
+			return "", fmt.Errorf("synthetic private child unavailable")
+		case !strings.Contains(instructions, "SINGLE_SEAT_ROUNDTABLE"):
+			return "", fmt.Errorf("continuous round lost the delegation guidance")
+		case strings.Contains(prompt, "synthetic private child unavailable"):
+			return say("Public evidence"), nil
+		default:
+			return `{"action":"delegate","task":"check the available evidence"}`, nil
+		}
+	})
+	s, err := e.Create("Check the target", project, []string{"codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := RoundOptions{
+		Preset:          "work",
+		Continuous:      &ContinuousConfig{Goal: "Verify a result", MaxRounds: 4, SummaryEvery: 4},
+		RequireSubagent: true,
+	}
+	if _, err := e.StartRound(s.ID, "", "", 0, options); err != nil {
+		t.Fatal(err)
+	}
+	final := settled(t, e, s.ID)
+	if final.Status != "ready" || final.Continuous.Status != "completed" || len(final.Rounds) != 2 || !final.Rounds[1].Auto {
+		t.Fatalf("continuous single-seat round did not complete: status=%s continuous=%+v rounds=%d", final.Status, final.Continuous, len(final.Rounds))
+	}
+	for _, round := range final.Rounds {
+		turn := round.Turns[0]
+		if turn.Text != "Public evidence" || len(turn.Children) != 1 || turn.Children[0].Status != "error" {
+			t.Fatalf("round %d did not synthesize after one attempted private review: %+v", round.Number, turn)
+		}
+	}
+}
+
 func TestContinuousNilKeepsManualOneRoundWorkflow(t *testing.T) {
 	var reviews atomic.Int32
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {

@@ -1742,7 +1742,11 @@ func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, setting
 	return output, err
 }
 
-const singleSeatSubagentInstructions = `SINGLE_SEAT_ROUNDTABLE: You are the only public seat in this roundtable. Before returning your final public {"action":"say",...}, you MUST call {"action":"delegate","task":"..."} at least once so a private sub-agent independently examines assumptions, counter-arguments, or alternatives, and then incorporate or rebut its findings in your public statement.`
+const singleSeatSubagentInstructions = `SINGLE_SEAT_ROUNDTABLE: You are the only public seat in this roundtable. When steps and tool budget allow, call {"action":"delegate","task":"..."} before your final public {"action":"say",...} so a private sub-agent can independently check assumptions, counter-arguments, or alternatives. Incorporate or rebut any findings. If the child fails or the budget is exhausted, finish from the available evidence.`
+
+func actionPrompt(base string, stepsRemaining int, history []map[string]any) string {
+	return base + fmt.Sprintf("\nSTEPS REMAINING: %d\nACTION HISTORY:\n", stepsRemaining) + marshal(history)
+}
 
 func (e *Engine) parent(ctx context.Context, id string, index int, importedGuidance string, requireSubagent bool) (resultErr error) {
 	var snapshot *Session
@@ -1799,9 +1803,6 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	}
 	ctx = context.WithValue(ctx, sessionKey{}, requestSession)
 	instructions := protocol(false) + "\n" + positionInstructions + "\n" + plan.Instructions() + "\n" + agendaInstructions + "\n" + agendaUpdateInstructions + "\n" + boardInstructions + "\n" + publicBoardContextInstructions
-	if mustDelegate {
-		instructions += "\n" + singleSeatSubagentInstructions
-	}
 	if e.researchReads != nil && snapshot.ProjectID != "" {
 		connections := e.researchReads.ResearchConnections(ProjectScope{ID: snapshot.ProjectID, Directory: snapshot.Project})
 		if len(connections) > 0 {
@@ -1832,6 +1833,10 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 		}
 	}
 	ctx = withPromptOverride(ctx, r.PromptOverride)
+	baseInstructions := deliberation.InstructionsFrom(ctx)
+	if mustDelegate {
+		ctx = deliberation.WithInstructions(ctx, baseInstructions+"\n"+singleSeatSubagentInstructions)
+	}
 	if r.LabRun != nil {
 		if err := e.recordLabPromptDigest(id, index, ctx); err != nil {
 			return err
@@ -1853,7 +1858,6 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	statements := newStatementReader(visibleStatements, inlineStatements)
 	history := []map[string]any{}
 	protocolFailures := 0
-	delegated := false
 	subagentNudged := false
 	blindRound := 0
 	if plan.Independent() {
@@ -1876,10 +1880,22 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 		includeBoardPrompt(contextData, requestSnapshot, blindRound)
 		includeLiveAgenda(contextData, requestSnapshot, r.AgendaItemID)
 		base := "CONTEXT:\n" + marshal(contextData)
-		prompt := base + fmt.Sprintf("\nSTEPS REMAINING: %d\nACTION HISTORY:\n", settings.MaxSteps-step) + marshal(history)
-		if err := budget.checkContext(callCtx, prompt); err != nil {
+		stepsRemaining := settings.MaxSteps - step
+		prompt := actionPrompt(base, stepsRemaining, history)
+		contextErr := budget.checkContext(callCtx, prompt)
+		if contextErr != nil && mustDelegate {
+			// A private review is optional when its guidance would exhaust the context budget.
+			mustDelegate = false
+			delete(contextData, "require_child_delegation")
+			ctx = deliberation.WithInstructions(ctx, baseInstructions)
+			callCtx = deliberation.WithInstructions(callCtx, baseInstructions)
+			base = "CONTEXT:\n" + marshal(contextData)
+			prompt = actionPrompt(base, stepsRemaining, history)
+			contextErr = budget.checkContext(callCtx, prompt)
+		}
+		if contextErr != nil {
 			finishPreview()
-			return err
+			return contextErr
 		}
 		raw, err := e.invoke(callCtx, turn.Seat, turn.Model, prompt, settings)
 		finishPreview()
@@ -1910,14 +1926,17 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 			if a.Text == nil || strings.TrimSpace(*a.Text) == "" {
 				return errors.New("say 动作需要非空 text。")
 			}
-			if mustDelegate && !delegated && !subagentNudged && settings.MaxSteps-step >= 3 && budget.canCall() {
-				subagentNudged = true
-				history = append(history, map[string]any{
-					"action": a,
-					"ok":     false,
-					"error":  `单模型圆桌在最终公开发言前必须至少调用一次 {"action":"delegate","task":"..."} 让子代理独立核对或提出异议，再综合结果返回 say。`,
+			currentRound := &requestSnapshot.Rounds[len(requestSnapshot.Rounds)-1]
+			if mustDelegate && len(currentRound.Turns[index].Children) == 0 && !subagentNudged && stepsRemaining >= 3 && budget.canCall() {
+				withCorrection := append(history, map[string]any{
+					"ok":    false,
+					"error": `单模型圆桌在最终公开发言前必须至少调用一次 {"action":"delegate","task":"..."} 让子代理独立核对或提出异议，再综合结果返回 say。`,
 				})
-				continue
+				if budget.checkContext(callCtx, actionPrompt(base, stepsRemaining-1, withCorrection)) == nil {
+					history = withCorrection
+					subagentNudged = true
+					continue
+				}
 			}
 			return e.mutate(id, index, func(s *Session, t *Turn) error {
 				if s.CancelRequested || ctx.Err() != nil {
@@ -1975,7 +1994,6 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 				a.Text = nil
 				err = errors.New(modelFileEditUnavailable)
 			case "delegate":
-				delegated = true
 				result, err = e.delegate(ctx, snapshot, index, a.Task, contextData, visibleStatements, settings, r.PromptOverride, budget)
 			default:
 				err = errors.New("unknown action: " + a.Action)
@@ -2068,6 +2086,7 @@ func (e *Engine) child(ctx context.Context, room *Session, index int, childID, s
 	}
 	delete(childData, "plugin_guidance")
 	delete(childData, "research_connections")
+	delete(childData, "require_child_delegation")
 	childData["allow_edits"], childData["max_children"] = false, 0
 	evidence := newProjectEvidence()
 	paths := make([]string, 0, len(selected))
@@ -2093,7 +2112,7 @@ func (e *Engine) child(ctx context.Context, room *Session, index int, childID, s
 		if err := e.check(ctx, id); err != nil {
 			return "", err
 		}
-		prompt := base + fmt.Sprintf("\nSTEPS REMAINING: %d\nACTION HISTORY:\n", settings.MaxSteps-step) + marshal(history)
+		prompt := actionPrompt(base, settings.MaxSteps-step, history)
 		if err := budget.checkContext(ctx, prompt); err != nil {
 			return "", err
 		}
