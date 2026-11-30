@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -446,4 +447,37 @@ func TestLabConnectorRejectsRevokedProjectBeforeDispatch(t *testing.T) {
 	}
 	f.post("execute", staged, 403)
 	f.post("prepare", op, 403)
+}
+
+func TestLabConnectorLaunchesVerifiedTargetsOfSelectedAliases(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := "python"
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	for _, file := range []string{binary, "service.py"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("fixture"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher, script := filepath.Join(dir, "launcher"), filepath.Join(dir, "alias.py")
+	for path, target := range map[string]string{launcher: binary, script: "service.py"} {
+		if err := os.Symlink(target, path); err != nil {
+			t.Skip(err)
+		}
+	}
+	c := research.LabConnector{Program: launcher, Arguments: []string{script, "argument"}}
+	argv, err := inspectLabProgram(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(argv, []string{filepath.Join(dir, binary), filepath.Join(dir, "service.py"), "argument"}) {
+		t.Fatalf("launch arguments: %v", argv)
+	}
+	if c.Program != launcher || c.Arguments[0] != script || c.ProgramHash == "" || c.ScriptHash == "" {
+		t.Fatal("lost selected names or content pins")
+	}
 }

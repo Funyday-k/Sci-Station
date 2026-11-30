@@ -30,10 +30,14 @@ type labStdio struct {
 	dir  string
 }
 
-func labFileDigest(path string, executable bool) (string, error) {
+func resolveLabFile(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 2048 {
 		return "", errors.New("请选择本机文件的完整绝对路径")
 	}
+	return filepath.EvalSymlinks(path)
+}
+
+func labFileDigest(path string, executable bool) (string, error) {
 	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", errors.New("无法打开已配置的 MCP 程序文件")
@@ -51,17 +55,18 @@ func labFileDigest(path string, executable bool) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func inspectLabProgram(c *research.LabConnector) error {
+func inspectLabProgram(c *research.LabConnector) ([]string, error) {
 	// Interpret only explicit Python/Node script files. Shell expressions and
 	// command-mode flags never serve as protocol launchers.
-	path, err := filepath.EvalSymlinks(c.Program)
+	path, err := resolveLabFile(c.Program)
 	if err != nil {
-		return errors.New("无法找到本地 MCP 程序")
+		return nil, errors.New("无法找到本地 MCP 程序")
 	}
+	argv := append([]string{path}, c.Arguments...)
 	name := programBaseName(path)
 	switch name {
 	case "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "env", "osascript", "open", "sudo", "xargs", "perl", "ruby", "swift", "npm", "npx", "uv", "uvx", "bun", "deno", "dash", "busybox", "make", "java", "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32":
-		return errors.New("请选择已安装的 MCP 服务程序，或通过 Python / Node 指定本机脚本文件")
+		return nil, errors.New("请选择已安装的 MCP 服务程序，或通过 Python / Node 指定本机脚本文件")
 	}
 	c.ScriptHash = ""
 	python := name == "python"
@@ -71,32 +76,38 @@ func inspectLabProgram(c *research.LabConnector) error {
 	}
 	if !python && name != "node" && name != "nodejs" {
 		if rejectedSystemProgram(path) {
-			return errors.New("请选择已安装的科研 MCP 服务程序")
+			return nil, errors.New("请选择已安装的科研 MCP 服务程序")
 		}
 		if len(c.Arguments) > 0 && !(len(c.Arguments) == 1 && c.Arguments[0] == "--stdio") {
-			return errors.New("独立 MCP 服务支持无参数启动或 --stdio。Python / Node 服务可指定脚本文件及参数")
+			return nil, errors.New("独立 MCP 服务支持无参数启动或 --stdio。Python / Node 服务可指定脚本文件及参数")
 		}
 	}
 	if python || name == "node" || name == "nodejs" {
 		if len(c.Arguments) == 0 {
-			return errors.New("脚本解释器需要以本地 MCP 脚本的绝对路径为首个参数")
+			return nil, errors.New("脚本解释器需要以本地 MCP 脚本的绝对路径为首个参数")
 		}
-		ext := strings.ToLower(filepath.Ext(c.Arguments[0]))
-		if python && ext != ".py" || !python && ext != ".js" && ext != ".cjs" && ext != ".mjs" {
-			return errors.New("MCP 启动脚本类型无效")
-		}
-		c.ScriptHash, err = labFileDigest(c.Arguments[0], false)
+		script, err := resolveLabFile(c.Arguments[0])
 		if err != nil {
-			return err
+			return nil, err
+		}
+		argv[1] = script
+		ext := strings.ToLower(filepath.Ext(script))
+		if python && ext != ".py" || !python && ext != ".js" && ext != ".cjs" && ext != ".mjs" {
+			return nil, errors.New("MCP 启动脚本类型无效")
+		}
+		c.ScriptHash, err = labFileDigest(script, false)
+		if err != nil {
+			return nil, err
 		}
 	}
-	c.ProgramHash, err = labFileDigest(c.Program, true)
-	return err
+	c.ProgramHash, err = labFileDigest(path, true)
+	return argv, err
 }
 
 func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, error) {
 	pinnedProgram, pinnedScript := c.ProgramHash, c.ScriptHash
-	if err := inspectLabProgram(&c); err != nil {
+	argv, err := inspectLabProgram(&c)
+	if err != nil {
 		return nil, err
 	}
 	if pinnedProgram != c.ProgramHash || pinnedScript != c.ScriptHash {
@@ -111,7 +122,7 @@ func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, err
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, c.Program, c.Arguments...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.WaitDelay = time.Second

@@ -117,7 +117,7 @@ func cleanLabConnector(c research.LabConnector) (research.LabConnector, error) {
 		if c.Endpoint != "" || c.Bearer {
 			return c, errors.New("本机 stdio 连接不接受远程地址或令牌")
 		}
-		if err := inspectLabProgram(&c); err != nil {
+		if _, err := inspectLabProgram(&c); err != nil {
 			return c, err
 		}
 	default:
