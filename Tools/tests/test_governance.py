@@ -6,6 +6,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+import subprocess
 import tempfile
 from types import ModuleType
 import unittest
@@ -62,6 +63,30 @@ class VersionGateTests(unittest.TestCase):
         (self.root / "CHANGELOG.md").write_text("## [Unreleased]\n")
         self.assertEqual(versions.check_versions(self.root), [])
         self.assertTrue(versions.check_versions(self.root, "v0.2.0"))
+
+    def test_beta_notes_use_only_the_exact_dated_section(self) -> None:
+        (self.root / "VERSION").write_text("0.1.0-beta\n")
+        (self.root / "README.md").write_text("> 当前版本：0.1.0-beta\n")
+        (self.root / "docs/README.en.md").write_text("> Current version: 0.1.0-beta\n")
+        (self.root / "CHANGELOG.md").write_text(
+            "## [Unreleased]\n\nUpcoming work\n\n"
+            "## [0.1.0-beta] - 2026-11-30\n\n### Added\n\n- Current beta changes.\n\n"
+            "## [0.2.0] - 2026-09-10\n\nHistorical release notes.\n"
+        )
+        self.assertEqual(versions.check_versions(self.root, "v0.1.0-beta"), [])
+        self.assertTrue(versions.check_versions(self.root, "v0.1.0"))
+        self.assertEqual(versions.release_notes(self.root, "0.1.0-beta"), "### Added\n\n- Current beta changes.")
+
+    def test_macos_bundle_version_strips_only_the_supported_beta_suffix(self) -> None:
+        script = ROOT / "Tools/scripts/release-version.sh"
+        for version, expected in [("0.1.0-beta", "0.1.0"), ("0.2.0", "0.2.0"), ("0.1.0-beta.1", None), ("00.1.0", None)]:
+            with self.subTest(version=version):
+                output = subprocess.run(
+                    ["bash", "-c", 'source "$1"; macos_bundle_version "$2"', "bash", str(script), version],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(output.returncode == 0, expected is not None)
+                self.assertEqual(output.stdout.strip(), expected or "")
 
 
 class TraceabilityGateTests(unittest.TestCase):
@@ -133,6 +158,16 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertIn('if gh release view "$RELEASE_TAG"', publish)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--clobber", publish)
+
+    def test_beta_is_gated_as_prerelease_and_publish_uses_tagged_notes(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        package, publish = workflow.split("  publish:", 1)
+        self.assertIn('[[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]', package)
+        self.assertIn('check-version-consistency.py --tag "$RELEASE_TAG" --release-notes', package)
+        self.assertIn("PRERELEASE: ${{ needs.release-package.outputs.prerelease }}", publish)
+        self.assertIn('[[ "$RELEASE_TAG" != *-beta || "$PRERELEASE" == true ]]', publish)
+        self.assertIn('--notes-file "$notes"', publish)
+        self.assertNotIn("--generate-notes", publish)
 
 
 if __name__ == "__main__":

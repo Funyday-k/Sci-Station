@@ -8,6 +8,7 @@ if [[ $# -ne 1 || ! -d "$1" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/../Tools/scripts/release-version.sh"
 APP="$1"
 PLIST="$APP/Contents/Info.plist"
 EXECUTABLE="$APP/Contents/MacOS/sci-station"
@@ -29,7 +30,12 @@ require_plist_string CFBundleDisplayName Sci-Station
 require_plist_string CFBundleExecutable sci-station
 require_plist_string CFBundlePackageType APPL
 require_plist_string CFBundleIconFile roundtable.icns
-require_plist_string CFBundleShortVersionString "$(cat "$ROOT/../VERSION")"
+VERSION="$(cat "$ROOT/../VERSION")"
+BUNDLE_VERSION="$(macos_bundle_version "$VERSION")"
+require_plist_string CFBundleShortVersionString "$BUNDLE_VERSION"
+if [[ "$VERSION" != "$BUNDLE_VERSION" ]] || /usr/libexec/PlistBuddy -c 'Print :CFBundleGetInfoString' "$PLIST" >/dev/null 2>&1; then
+	require_plist_string CFBundleGetInfoString "Sci-Station $VERSION"
+fi
 BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 EXPECTED_BUILD_NUMBER="${SCI_STATION_BUILD_NUMBER-$(cat "$ROOT/../BUILD_NUMBER")}"
 if [[ ! "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ || ( -n "$EXPECTED_BUILD_NUMBER" && "$BUILD_NUMBER" != "$EXPECTED_BUILD_NUMBER" ) ]]; then

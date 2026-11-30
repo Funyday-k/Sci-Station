@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (for example v0.2.0)
+        description: Existing release tag (for example v0.2.0 or v0.2.0-beta)
         required: true
         type: string
       prerelease:
-        description: Publish as a prerelease
+        description: Publish as a prerelease (required for beta tags)
         required: true
         default: true
         type: boolean
@@ -30,8 +30,10 @@ jobs:
     timeout-minutes: 120
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      PRERELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.prerelease }}
     outputs:
       build_number: ${{ steps.version.outputs.build_number }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -48,13 +50,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          source Tools/scripts/release-version.sh
+          [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN ]]
+          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
+            echo "Beta tags must be published as prereleases." >&2
+            exit 1
+          fi
           [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
           git merge-base --is-ancestor HEAD origin/main
           python3 Tools/scripts/check-version-consistency.py --tag "$RELEASE_TAG"
           build_number="$(cat BUILD_NUMBER)"
           Tools/scripts/check-release-build-number.sh "$RELEASE_TAG" "$build_number"
           echo "build_number=$build_number" >>"$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >>"$GITHUB_OUTPUT"
 
       - name: Run governance and build-number gates
         run: |
@@ -94,6 +102,18 @@ jobs:
           node tests/workstation-workflow-smoke.cjs --native "$APP_PATH"
           node tests/workstation-native-menu-smoke.cjs "$APP_PATH"
 
+      - name: Write release notes from the tagged changelog
+        id: notes
+        shell: bash
+        env:
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+        run: |
+          set -euo pipefail
+          release_notes="$(dirname "$ZIP_PATH")/RELEASE_NOTES.md"
+          python3 Tools/scripts/check-version-consistency.py --tag "$RELEASE_TAG" --release-notes "$release_notes"
+          printf '\n%s\n' 'Certificate-free macOS distribution. The app is ad-hoc signed and is not Apple-notarized. On first launch macOS may require explicit approval in Privacy & Security. Verify the published SHA-256 or GitHub provenance before opening.' >>"$release_notes"
+          echo "release_notes_path=$release_notes" >>"$GITHUB_OUTPUT"
+
       - name: Package the lower-build-number rollback fixture from this checkout
         id: prior
         env:
@@ -123,6 +143,7 @@ jobs:
             ${{ steps.package.outputs.dmg_checksum_path }}
             ${{ steps.package.outputs.zip_path }}
             ${{ steps.package.outputs.zip_checksum_path }}
+            ${{ steps.notes.outputs.release_notes_path }}
 
   minimum-macos-gate:
     name: Verify final ZIP and DMG on macOS 15
@@ -219,7 +240,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      PRERELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.prerelease }}
+      PRERELEASE: ${{ needs.release-package.outputs.prerelease }}
     steps:
       - name: Download gated release artifacts
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
@@ -241,12 +262,14 @@ jobs:
             \( -name '*.dmg' -o -name '*.zip' -o -name '*.sha256' \) \
             -print | sort)
           [[ "${#artifacts[@]}" -eq 4 ]]
-          release_notes="Certificate-free macOS distribution. The app is ad-hoc signed and is not Apple-notarized. On first launch macOS may require explicit approval in Privacy & Security. Verify the published SHA-256 or GitHub provenance before opening."
+          notes="release-artifacts/RELEASE_NOTES.md"
+          [[ -s "$notes" && "$PRERELEASE" =~ ^(true|false)$ ]]
+          [[ "$RELEASE_TAG" != *-beta || "$PRERELEASE" == true ]]
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "A GitHub release already exists for $RELEASE_TAG. Use a new tag to publish a new build." >&2
             exit 1
           fi
-          release_args=(--verify-tag --generate-notes --title "Sci-Station ${RELEASE_TAG#v}" --notes "$release_notes")
+          release_args=(--verify-tag --title "Sci-Station ${RELEASE_TAG#v}" --notes-file "$notes")
           if [[ "$PRERELEASE" == "true" ]]; then
             release_args+=(--prerelease)
           fi
