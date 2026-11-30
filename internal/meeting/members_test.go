@@ -265,3 +265,76 @@ func TestSingleSeatRoundtableLeavesRoomForPublicStatement(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleSeatRoundtableFitsLongPrivateResultBeforePublicStatement(t *testing.T) {
+	const childPrefix = "Independent evidence: "
+	childText := childPrefix + strings.Repeat(`界 < & " `, 200)
+	var baseContextSize, parentCalls int
+	var requireSubagent bool
+	e, project := engine(t, func(ctx context.Context, _, _, prompt, _ string) (string, error) {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
+			return say(childText), nil
+		}
+		if !requireSubagent {
+			baseContextSize = utf8.RuneCountInString(deliberation.InstructionsFrom(ctx)) + utf8.RuneCountInString(prompt)
+			return say("public baseline"), nil
+		}
+		parentCalls++
+		switch parentCalls {
+		case 1:
+			return say("premature conclusion"), nil
+		case 2:
+			return `{"action":"delegate","task":"check the conclusion"}`, nil
+		default:
+			if !strings.Contains(prompt, `"action":"delegate"`) || !strings.Contains(prompt, childPrefix) || !strings.Contains(prompt, `"truncated":true`) {
+				return "", errors.New("parent did not receive a bounded private child result")
+			}
+			return say("public conclusion after private review"), nil
+		}
+	})
+	for _, usePrivateReview := range []bool{false, true} {
+		requireSubagent = usePrivateReview
+		if requireSubagent {
+			limit := baseContextSize + 660
+			e.settings = func() Settings {
+				s := testSettings()
+				s.ToolBudget = &ToolBudget{MaxCalls: 1, ContextChars: limit, TotalResults: 5000, PerResult: 5000}
+				return s
+			}
+		}
+		created, err := e.CreateConfigured("Check a proposal", project, []Member{{Model: "codex/test"}}, "review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.StartRound(created.ID, "", "", 0, RoundOptions{RequireSubagent: requireSubagent}); err != nil {
+			t.Fatal(err)
+		}
+		turn := settled(t, e, created.ID).Rounds[0].Turns[0]
+		if turn.Status != "done" {
+			t.Fatalf("requireSubagent=%t: status=%s error=%s", requireSubagent, turn.Status, turn.Error)
+		}
+		if requireSubagent && (parentCalls != 3 || turn.Text != "public conclusion after private review" || len(turn.Children) != 1 || turn.Children[0].Text != childText) {
+			t.Fatalf("bounded feedback altered the completed public or private record: parentCalls=%d status=%s children=%d", parentCalls, turn.Status, len(turn.Children))
+		}
+	}
+}
+
+func TestCompactPrivateReviewPromptKeepsOrdinaryHistoryAndExplainsOmittedFeedback(t *testing.T) {
+	ctx := deliberation.WithInstructions(context.Background(), "Finish with say.")
+	const base = "CONTEXT:\n{}"
+	ordinary := map[string]any{"action": action{Action: "read"}, "result": "ordinary evidence"}
+	private := map[string]any{"action": action{Action: "delegate"}, "ok": false, "error": strings.Repeat("private child error", 100)}
+	history := []map[string]any{ordinary, private}
+	withoutReview := actionPrompt(base, 1, history[:1])
+	budget := &runningToolBudget{settings: &ToolBudget{ContextChars: contextSize(ctx, withoutReview)}}
+	privateReviewHistory := map[int]bool{1: true}
+	if got := compactPrivateReviewPrompt(ctx, budget, base, 1, history, privateReviewHistory); got != withoutReview {
+		t.Fatalf("expected to retain just the ordinary history, got %s", got)
+	}
+	budget.settings.ContextChars += 120
+	prompt := compactPrivateReviewPrompt(ctx, budget, base, 1, history, privateReviewHistory)
+	if !strings.Contains(prompt, "ordinary evidence") || !strings.Contains(prompt, `"action":"delegate"`) ||
+		!strings.Contains(prompt, `"reason":"context budget"`) || !strings.Contains(prompt, `"result_omitted":true`) {
+		t.Fatalf("expected an omission notice identifying private delegation and the budget, got %s", prompt)
+	}
+}

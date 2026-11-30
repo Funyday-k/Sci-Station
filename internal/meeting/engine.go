@@ -1748,6 +1748,57 @@ func actionPrompt(base string, stepsRemaining int, history []map[string]any) str
 	return base + fmt.Sprintf("\nSTEPS REMAINING: %d\nACTION HISTORY:\n", stepsRemaining) + marshal(history)
 }
 
+func compactPrivateReviewPrompt(ctx context.Context, budget *runningToolBudget, base string, stepsRemaining int, history []map[string]any, privateReviewHistory map[int]bool) string {
+	ordinary := make([]map[string]any, 0, len(history))
+	var review map[string]any
+	reviewPosition := 0
+	for i, entry := range history {
+		if !privateReviewHistory[i] {
+			ordinary = append(ordinary, entry)
+		} else if entry["action"] != nil && (review == nil || review["result"] == nil || entry["result"] != nil) {
+			review, reviewPosition = entry, len(ordinary)
+		}
+	}
+	withoutReview := actionPrompt(base, stepsRemaining, ordinary)
+	if review == nil || budget.checkContext(ctx, withoutReview) != nil {
+		return withoutReview
+	}
+
+	feedback := map[string]any{"action": action{Action: "delegate"}, "ok": review["ok"]}
+	for _, key := range []string{"result", "error", "result_omitted"} {
+		if value, ok := review[key]; ok {
+			feedback[key] = value
+		}
+	}
+	ordinary = slices.Insert(ordinary, reviewPosition, feedback)
+	prompt := actionPrompt(base, stepsRemaining, ordinary)
+	if budget.checkContext(ctx, prompt) == nil {
+		return prompt
+	}
+	result := feedback["result"]
+	delete(feedback, "error")
+	if result != nil {
+		preview := map[string]any{"truncated": true, "preview": ""}
+		feedback["result"] = preview
+		space := budget.settings.ContextChars - contextSize(ctx, actionPrompt(base, stepsRemaining, ordinary))
+		encoded := []rune(marshal(result))
+		// Escaping a JSON preview can take more characters than its raw prefix.
+		for size := min(space, len(encoded)-1); size > 0; size /= 2 {
+			preview["preview"] = string(encoded[:size])
+			prompt = actionPrompt(base, stepsRemaining, ordinary)
+			if budget.checkContext(ctx, prompt) == nil {
+				return prompt
+			}
+		}
+	}
+	delete(feedback, "result")
+	feedback["result_omitted"], feedback["reason"] = true, "context budget"
+	if prompt = actionPrompt(base, stepsRemaining, ordinary); budget.checkContext(ctx, prompt) == nil {
+		return prompt
+	}
+	return withoutReview
+}
+
 func (e *Engine) parent(ctx context.Context, id string, index int, importedGuidance string, requireSubagent bool) (resultErr error) {
 	var snapshot *Session
 	err := e.mutate(id, index, func(s *Session, t *Turn) error {
@@ -1859,6 +1910,7 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	history := []map[string]any{}
 	protocolFailures := 0
 	subagentNudged := false
+	var privateReviewHistory map[int]bool
 	blindRound := 0
 	if plan.Independent() {
 		blindRound = r.Number
@@ -1893,9 +1945,16 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 			prompt = actionPrompt(base, stepsRemaining, history)
 			contextErr = budget.checkContext(callCtx, prompt)
 		}
+		if contextErr != nil && len(privateReviewHistory) > 0 {
+			prompt = compactPrivateReviewPrompt(callCtx, budget, base, stepsRemaining, history, privateReviewHistory)
+			contextErr = budget.checkContext(callCtx, prompt)
+		}
 		if contextErr != nil {
 			finishPreview()
 			return contextErr
+		}
+		if mustDelegate && privateReviewHistory == nil {
+			privateReviewHistory = make(map[int]bool)
 		}
 		raw, err := e.invoke(callCtx, turn.Seat, turn.Model, prompt, settings)
 		finishPreview()
@@ -1933,6 +1992,7 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 					"error": `单模型圆桌在最终公开发言前必须至少调用一次 {"action":"delegate","task":"..."} 让子代理独立核对或提出异议，再综合结果返回 say。`,
 				})
 				if budget.checkContext(callCtx, actionPrompt(base, stepsRemaining-1, withCorrection)) == nil {
+					privateReviewHistory[len(history)] = true
 					history = withCorrection
 					subagentNudged = true
 					continue
@@ -2014,6 +2074,9 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 			} else {
 				feedback["result_omitted"] = true
 			}
+		}
+		if privateReviewHistory != nil && a.Action == "delegate" {
+			privateReviewHistory[len(history)] = true
 		}
 		history = append(history, feedback)
 	}

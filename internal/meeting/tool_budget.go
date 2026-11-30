@@ -38,8 +38,12 @@ type runningToolBudget struct {
 	results  int
 }
 
+func contextSize(ctx context.Context, prompt string) int {
+	return utf8.RuneCountInString(prompt) + utf8.RuneCountInString(deliberation.InstructionsFrom(ctx))
+}
+
 func (b *runningToolBudget) checkContext(ctx context.Context, prompt string) error {
-	if b.settings != nil && utf8.RuneCountInString(prompt)+utf8.RuneCountInString(deliberation.InstructionsFrom(ctx)) > b.settings.ContextChars {
+	if b.settings != nil && contextSize(ctx, prompt) > b.settings.ContextChars {
 		return errors.New("本轮文本上下文超过工具预算。请减少材料或调整设置后开始新一轮。")
 	}
 	return nil
