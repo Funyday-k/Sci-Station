@@ -7,12 +7,12 @@ import (
 	"runtime"
 )
 
-func RenameNoReplace(dir *os.File, old, next string) error {
+func RenameNoReplaceAt(from *os.File, old string, to *os.File, next string) error {
 	if !ValidName(old) || !ValidName(next) {
 		return fs.ErrInvalid
 	}
-	fd := int(dir.Fd())
-	err := unix.Renameat2(fd, old, fd, next, unix.RENAME_NOREPLACE)
-	runtime.KeepAlive(dir)
+	err := unix.Renameat2(int(from.Fd()), old, int(to.Fd()), next, unix.RENAME_NOREPLACE)
+	runtime.KeepAlive(from)
+	runtime.KeepAlive(to)
 	return err
 }

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -81,7 +82,7 @@ func inspectRoot(path string, create bool) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if platformfs.IsLink(fi) {
 			return "", false, fmt.Errorf("工作区的受管路径是符号链接：%s", name)
 		}
 	}
@@ -94,7 +95,11 @@ func inspectRoot(path string, create bool) (string, bool, error) {
 			if err != nil {
 				return err
 			}
-			if entry.Type()&os.ModeSymlink != 0 || !entry.IsDir() && !entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if platformfs.IsLink(info) || !info.IsDir() && !info.Mode().IsRegular() {
 				return fmt.Errorf("受管记录类型异常：%s", entry.Name())
 			}
 			if entry.IsDir() && (filepath.Dir(loc) == filepath.Join(path, "research", "workspaces") || filepath.Dir(loc) == filepath.Join(path, "research", "trash")) {
@@ -143,7 +148,7 @@ func (r desktopRoots) reserve(binding rootBinding, requested int) (int, error) {
 		return 0, err
 	}
 	defer lock.Close()
-	if err = lockFile(lock, true, false); err != nil {
+	if err = platformfs.Lock(lock, true, false); err != nil {
 		return 0, err
 	}
 	key := binding.ID + "\n"
@@ -332,7 +337,7 @@ func (r desktopRoots) withRecentLock(operation func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err = lockFile(f, true, false); err != nil {
+	if err = platformfs.Lock(f, true, false); err != nil {
 		return err
 	}
 	return operation()

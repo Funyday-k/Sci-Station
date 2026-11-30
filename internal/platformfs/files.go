@@ -115,3 +115,7 @@ func OpenFile(root *os.Root, path string, flags int, mode fs.FileMode) (*os.File
 	}
 	return f, nil
 }
+
+func RenameNoReplace(dir *os.File, old, next string) error {
+	return RenameNoReplaceAt(dir, old, dir, next)
+}

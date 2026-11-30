@@ -19,6 +19,7 @@ import (
 
 	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/plugins"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
@@ -199,7 +200,7 @@ func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding,
 	if err != nil {
 		return nil, err
 	}
-	if err = lockFile(guard, true, true); err != nil {
+	if err = platformfs.Lock(guard, true, true); err != nil {
 		guard.Close()
 		return nil, fmt.Errorf("此工作区已在其他进程中打开：%w", err)
 	}

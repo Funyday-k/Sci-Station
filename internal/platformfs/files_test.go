@@ -58,6 +58,15 @@ func TestPinnedFilesAndAtomicRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rootDir.Close()
+	if err := r.WriteFile("published", []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameNoReplaceAt(d, "moved", rootDir, "published"); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("cross-directory collision: %v", err)
+	}
+	if data, err := r.ReadFile("published"); err != nil || string(data) != "keep" {
+		t.Fatalf("cross-directory destination changed: %q %v", data, err)
+	}
 	if err := Rename(d, "moved", rootDir, "published"); err != nil {
 		t.Fatal(err)
 	}

@@ -307,8 +307,8 @@ func Unlock(f *os.File) error {
 // file before publishing it with a single filesystem rename.
 func SyncDirectory(f *os.File) error { return nil }
 
-func RenameNoReplace(dir *os.File, old, next string) error {
-	return renameAt(dir, old, dir, next, false)
+func RenameNoReplaceAt(from *os.File, old string, to *os.File, next string) error {
+	return renameAt(from, old, to, next, false)
 }
 
 func Rename(from *os.File, old string, to *os.File, next string) error {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -97,45 +98,49 @@ func folderIdentity(path string) (rootBinding, error) {
 	if err != nil {
 		return rootBinding{}, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+	if platformfs.IsLink(info) || !info.IsDir() {
 		return rootBinding{}, os.ErrPermission
 	}
-	directory, err := openIdentityHandle(path)
+	root, err := workspace.ManagedOpenDirectory(path)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	defer root.Close()
+	directory, err := root.Open(".")
 	if err != nil {
 		return rootBinding{}, err
 	}
 	defer directory.Close()
 	opened, err := directory.Stat()
-	if err != nil || !opened.IsDir() || !os.SameFile(info, opened) {
+	if err != nil || !os.SameFile(info, opened) {
 		return rootBinding{}, os.ErrPermission
 	}
-	id, err := fileIdentity(directory)
-	if err != nil || id.Inode == 0 {
+	id, err := platformfs.Identity(directory)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	if id.Inode == 0 {
 		return rootBinding{}, os.ErrPermission
 	}
 	identity := rootBinding{Device: id.Device, Directory: id.Inode}
-	markerPath := filepath.Join(path, rootMarker)
-	marker, err := os.Lstat(markerPath)
+	marker, err := platformfs.OpenFile(root, rootMarker, os.O_RDONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return identity, nil
 	}
 	if err != nil {
 		return rootBinding{}, err
 	}
-	if marker.Mode()&os.ModeSymlink != 0 || !marker.Mode().IsRegular() {
-		return rootBinding{}, os.ErrPermission
-	}
-	markerFile, err := openIdentityHandle(markerPath)
+	defer marker.Close()
+	markerID, err := platformfs.Identity(marker)
 	if err != nil {
 		return rootBinding{}, err
 	}
-	defer markerFile.Close()
-	openedMarker, err := markerFile.Stat()
-	if err != nil || !openedMarker.Mode().IsRegular() || !os.SameFile(marker, openedMarker) {
+	if markerID.Device != identity.Device || markerID.Inode == 0 {
 		return rootBinding{}, os.ErrPermission
 	}
-	markerID, err := fileIdentity(markerFile)
-	if err != nil || markerID.Device != identity.Device || markerID.Inode == 0 {
+	openedMarker, err := marker.Stat()
+	current, checkErr := root.Lstat(rootMarker)
+	if err != nil || checkErr != nil || platformfs.IsLink(current) || !os.SameFile(openedMarker, current) {
 		return rootBinding{}, os.ErrPermission
 	}
 	identity.Marker = markerID.Inode
@@ -300,7 +305,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 		return err
 	}
 	defer guard.Close()
-	if err = lockFile(guard, true, true); err != nil {
+	if err = platformfs.Lock(guard, true, true); err != nil {
 		return err
 	}
 	return r.withRecentLock(func() error {
@@ -342,7 +347,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 			return err
 		}
 		defer fd.Close()
-		return renameRootExclusive(fd, filepath.Base(from), filepath.Base(to))
+		return platformfs.RenameNoReplace(fd, filepath.Base(from), filepath.Base(to))
 	})
 }
 func (a *apiServer) rootIdentity() string {

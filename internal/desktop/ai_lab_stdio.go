@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"scistation.local/desktop/internal/research"
+	"scistation.local/desktop/internal/workspace"
 )
 
 // The local registration is entered by the desktop user. The protocol never
@@ -33,13 +34,13 @@ func labFileDigest(path string, executable bool) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 2048 {
 		return "", errors.New("请选择本机文件的完整绝对路径")
 	}
-	f, err := openReadableRegular(path)
+	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", errors.New("无法打开已配置的 MCP 程序文件")
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || executable && info.Mode().Perm()&0111 == 0 || info.Size() > 256<<20 {
+	if err != nil || !info.Mode().IsRegular() || executable && !isExecutableFile(path, info) || info.Size() > 256<<20 {
 		return "", errors.New("MCP 程序文件无效或超过 256 MiB")
 	}
 	h := sha256.New()
@@ -181,19 +182,6 @@ func (s *labStdio) close() {
 	_ = s.cmd.Wait()
 	releaseCommandTree(s.cmd)
 	_ = os.RemoveAll(s.dir)
-}
-
-func openReadableRegular(path string) (*os.File, error) {
-	f, err := openIdentityHandle(path)
-	if err != nil {
-		return nil, err
-	}
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		f.Close()
-		return nil, os.ErrPermission
-	}
-	return f, nil
 }
 
 func programBaseName(path string) string {

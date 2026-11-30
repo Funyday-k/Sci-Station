@@ -201,7 +201,11 @@ func detectClientsBy(home string, dirs []string, overrides map[string]string, di
 
 func inventoryExecutable(path string) bool {
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	return err == nil && isExecutableFile(path, info)
+}
+
+func isExecutableFile(path string, info os.FileInfo) bool {
+	if !info.Mode().IsRegular() {
 		return false
 	}
 	if runtime.GOOS == "windows" {

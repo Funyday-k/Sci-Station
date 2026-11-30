@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 func TestFolderIdentityStable(t *testing.T) {
@@ -55,7 +57,7 @@ func TestLockFileBusyIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	if err := lockFile(first, true, true); err != nil {
+	if err := platformfs.Lock(first, true, true); err != nil {
 		t.Fatal(err)
 	}
 	second, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -63,17 +65,17 @@ func TestLockFileBusyIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	err = lockFile(second, true, true)
-	if !errors.Is(err, errLockBusy) {
+	err = platformfs.Lock(second, true, true)
+	if !errors.Is(err, platformfs.ErrLockBusy) {
 		t.Fatalf("busy lock = %v", err)
 	}
 	if runtime.GOOS != "windows" && !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
 		t.Fatalf("busy lock lost the historical errno: %v", err)
 	}
-	if err := unlockFile(first); err != nil {
+	if err := platformfs.Unlock(first); err != nil {
 		t.Fatal(err)
 	}
-	if err := lockFile(second, true, true); err != nil {
+	if err := platformfs.Lock(second, true, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,11 +93,11 @@ func TestOpenRootFileDoesNotFollowFinalSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if file, err := openRootFile(root, "link", os.O_RDONLY, 0); err == nil {
+	if file, err := platformfs.OpenFile(root, "link", os.O_RDONLY, 0); err == nil {
 		file.Close()
 		t.Fatal("followed a final symlink")
 	}
-	file, err := openRootFile(root, "target", os.O_RDONLY, 0)
+	file, err := platformfs.OpenFile(root, "target", os.O_RDONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestOpenRootFileDoesNotFollowFinalSymlink(t *testing.T) {
 	if err != nil || string(data) != "secret" {
 		t.Fatalf("read = %q, %v", data, err)
 	}
-	if _, err := openRootFile(root, filepath.Join("..", "outside"), os.O_RDONLY, 0); err == nil {
+	if _, err := platformfs.OpenFile(root, filepath.Join("..", "outside"), os.O_RDONLY, 0); err == nil {
 		t.Fatal("opened a path outside the final component")
 	}
 }
@@ -127,7 +129,7 @@ func TestRenameRootExclusiveDoesNotReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	if err := renameRootExclusive(dir, "from", "to"); err == nil {
+	if err := platformfs.RenameNoReplace(dir, "from", "to"); err == nil {
 		t.Fatal("rename replaced an existing directory")
 	}
 	if _, err := os.Stat(filepath.Join(parent, "from")); err != nil {
@@ -136,7 +138,7 @@ func TestRenameRootExclusiveDoesNotReplace(t *testing.T) {
 	if err := os.Remove(filepath.Join(parent, "to")); err != nil {
 		t.Fatal(err)
 	}
-	if err := renameRootExclusive(dir, "from", "to"); err != nil {
+	if err := platformfs.RenameNoReplace(dir, "from", "to"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "from")); !errors.Is(err, os.ErrNotExist) {
