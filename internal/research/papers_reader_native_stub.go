@@ -11,8 +11,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+
+	"scistation.local/desktop/internal/workspace"
 	"strconv"
-	"strings"
 )
 
 // browserPDFInfo tells the reader to embed the local original. Page geometry,
@@ -41,15 +42,15 @@ func nativePDFPage(path, operation string, page int, query string) ([]byte, erro
 }
 
 func browserPDFReadable(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 5 || info.Size() > maxPaperPDF {
-		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
-	}
-	f, err := os.Open(path)
+	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() < 5 || info.Size() > maxPaperPDF {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
 	header := make([]byte, 5)
 	if _, err := io.ReadFull(f, header); err != nil || string(header) != "%PDF-" {
 		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
@@ -90,30 +91,6 @@ func readPDFEvidenceText(ctx context.Context, pdf []byte, evidence Evidence) (st
 		return "", fmt.Errorf("%w：无法读取指定页的文字", errInvalidPaper)
 	}
 	return string(text), nil
-}
-
-// Headless builds without PDFKit can validate with Poppler's PDF parser.
-func validatePaperPDF(ctx context.Context, path string) error {
-	executable, err := exec.LookPath("pdfinfo")
-	if err != nil {
-		return fmt.Errorf("%w：请安装 Poppler 的 pdfinfo", errPDFReaderUnavailable)
-	}
-	cmd := exec.CommandContext(ctx, executable, "-f", "1", "-l", "1", path)
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	output, err := cmd.Output()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err == nil {
-		for _, line := range strings.Split(string(output), "\n") {
-			if pages, ok := strings.CutPrefix(line, "Pages:"); ok {
-				if n, e := strconv.Atoi(strings.TrimSpace(pages)); e == nil && n > 0 {
-					return nil
-				}
-			}
-		}
-	}
-	return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
 }
 
 func findPDFEvidenceText(pdf []byte, query string) ([]byte, error) {
