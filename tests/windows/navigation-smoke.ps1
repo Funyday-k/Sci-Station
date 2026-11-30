@@ -395,5 +395,15 @@ foreach ($path in $realPaths) {
         Write-SmokeFailure "The packaged app wrote outside the isolated profile: $path"
     }
 }
-Remove-Item -LiteralPath $profileRoot -Recurse -Force
+# WebView2 closes its per-profile cache handles after the GUI process exits.
+$cleanupDeadline = [DateTime]::UtcNow.AddSeconds(30)
+while (Test-Path -LiteralPath $profileRoot) {
+    try {
+        Remove-Item -LiteralPath $profileRoot -Recurse -Force -ErrorAction Stop
+    } catch {
+        if (-not (Test-Path -LiteralPath $profileRoot)) { break }
+        if ([DateTime]::UtcNow -ge $cleanupDeadline) { throw }
+        Start-Sleep -Milliseconds 400
+    }
+}
 exit $coreExit
