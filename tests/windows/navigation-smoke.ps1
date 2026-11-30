@@ -243,10 +243,13 @@ try {
     }
 
     function Wait-NamedElement {
-        param($Scope, [string[]]$Names, [string]$Step, [switch]$IncludeOffscreen)
+        param($Scope, [string[]]$Names, [string]$Step, [switch]$IncludeOffscreen, [string]$ControlType)
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         while ([DateTime]::UtcNow -lt $deadline) {
             $hits = @(Get-NamedElements $Scope $Names -IncludeOffscreen:$IncludeOffscreen | Sort-Object { $_.Current.BoundingRectangle.Top })
+            if ($ControlType) {
+                $hits = @($hits | Where-Object { $_.Current.ControlType.ProgrammaticName -eq $ControlType })
+            }
             if ($hits.Count -gt 0) {
                 return $hits[0]
             }
@@ -305,6 +308,11 @@ try {
             $invoke.Invoke()
             return
         }
+        $selection = $null
+        if ($Element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+            $selection.Select()
+            return
+        }
         $rect = $Element.Current.BoundingRectangle
         $x = [int]($rect.Left + ($rect.Width / 2))
         $y = [int]($rect.Top + ($rect.Height / 2))
@@ -344,8 +352,8 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $dataDir '.sci-station-desktop'))) {
         Write-SmokeFailure 'The isolated workspace was not created by the packaged executable.'
     }
-    Invoke-Element (Wait-NamedElement $windowElement @('Settings', '设置') 'Settings link')
-    Invoke-Element (Wait-NamedElement $windowElement @('Model sources', '模型来源') 'Model sources')
+    Invoke-Element (Wait-NamedElement $windowElement @('Settings', '设置') 'Settings link' -ControlType 'ControlType.Hyperlink')
+    Invoke-Element (Wait-NamedElement $windowElement @('Model sources', '模型来源') 'Model sources' -ControlType 'ControlType.TabItem')
     # This section is hidden until the native window delivers its capability.
     [void](Wait-NamedElement $windowElement @('Direct models', '直接模型') 'Native provider settings' -IncludeOffscreen)
     # The empty-profile status is rendered only after the authenticated GET
