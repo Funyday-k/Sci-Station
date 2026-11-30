@@ -16,19 +16,12 @@ func runDesktop(explicit string, port int) error {
 		return err
 	}
 	h := &desktopHost{roots: roots}
+	shouldQuit := func() bool { return h.drainWindowsSession(func() { h.app.Quit() }) }
 	h.app = application.New(application.Options{Name: "Sci-Station", Description: "A local workspace for research conversations",
-		OnShutdown: h.session.shutdown,
-		ShouldQuit: func() bool {
-			if h.drained.Load() {
-				return true
-			}
-			if h.closing.CompareAndSwap(false, true) {
-				prepareNativeQuit()
-				go func() { h.session.shutdown(); h.drained.Store(true); h.app.Quit() }()
-			}
-			return false
-		},
-		Windows: application.WindowsOptions{AdditionalBrowserArgs: []string{"--user-agent=Mozilla/5.0 " + desktopUserAgent}},
+		OnShutdown:        h.session.shutdown,
+		ShouldQuit:        shouldQuit,
+		RawMessageHandler: h.handleWindowMessage,
+		Windows:           application.WindowsOptions{AdditionalBrowserArgs: []string{"--user-agent=Mozilla/5.0 " + desktopUserAgent}},
 	})
 	choice, issue := roots.desktopInitial(explicit)
 	options := application.WebviewWindowOptions{Hidden: true, Name: "Sci-Station", Title: "Sci-Station", Width: 1380, Height: 900, MinWidth: 900, MinHeight: 620,
@@ -67,10 +60,14 @@ func runDesktop(explicit string, port int) error {
 		h.installPickers(h.session.active.api)
 	}
 	h.window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
-		h.onNavigated()
+		go h.refreshMenu()
 	})
-	h.window.OnWindowEvent(events.Windows.WindowClosing, func(*application.WindowEvent) {
-		h.closing.Store(true)
+	// Intercept the title-bar close before Wails destroys the last window.
+	// Both this path and Quit drain the workspace and then re-enter Quit.
+	h.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !shouldQuit() {
+			event.Cancel()
+		}
 	})
 	h.window.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
 		go h.refreshMenu()
@@ -79,6 +76,20 @@ func runDesktop(explicit string, port int) error {
 	h.menu(language, h.session.active.globalAIEnabled())
 	defer h.session.shutdown()
 	return h.app.Run()
+}
+
+func (h *desktopHost) drainWindowsSession(quit func()) bool {
+	if h.drained.Load() {
+		return true
+	}
+	if h.closing.CompareAndSwap(false, true) {
+		go func() {
+			h.session.shutdown()
+			h.drained.Store(true)
+			quit()
+		}()
+	}
+	return false
 }
 
 func installApplicationMenu(h *desktopHost, menu *application.Menu) {

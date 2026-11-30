@@ -19,13 +19,13 @@ import (
 // The workstation serves its own loopback documents, which don't initialize
 // the Wails frontend runtime. Its queued ExecJS cannot deliver native window
 // capabilities or menu commands to those pages.
-func evaluateWorkstationScript(window *application.WebviewWindow, address, script string) {
-	origin, guarded, ok := workstationScript(address, script)
+func (h *desktopHost) evaluateWorkstationScript(current *workspaceInstance, script string) {
+	origin, guarded, ok := workstationScript(current.address, script)
 	if !ok {
 		return
 	}
 	application.InvokeAsync(func() {
-		native := window.NativeWindow()
+		native := h.window.NativeWindow()
 		if native == nil {
 			return
 		}

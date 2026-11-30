@@ -20,5 +20,3 @@ func configureNativeLaunch(_ *application.App, window *application.WebviewWindow
 		})
 	})
 }
-
-func prepareNativeQuit() {}

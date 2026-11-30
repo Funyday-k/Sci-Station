@@ -20,6 +20,7 @@ import (
 
 type desktopHost struct {
 	closing, drained atomic.Bool
+	windowDocument   webViewDocument // Windows main thread only
 	panelMu          sync.Mutex
 	app              *application.App
 	window           *application.WebviewWindow
@@ -35,14 +36,9 @@ func (h *desktopHost) onNavigated() {
 	current := h.session.active
 	h.session.mu.Unlock()
 	go h.refreshMenu()
-	if current != nil && current.dir != "" && current.api != nil {
-		if script := current.api.cliEditWindowScript(current.address); script != "" {
-			evaluateWorkstationScript(h.window, current.address, script)
-		}
-		if script := current.api.desktopCredentialSessionScript(current.address); script != "" {
-			evaluateWorkstationScript(h.window, current.address, script)
-		}
-	}
+	current.deliverWindowCapabilities(func(script string) {
+		h.evaluateWorkstationScript(current, script)
+	})
 }
 
 func (h *desktopHost) start(choice rootChoice, port int, setup ...rootSetup) (*workspaceInstance, error) {
@@ -322,7 +318,7 @@ func (h *desktopHost) menuCommand(command string) {
 		return
 	}
 	encoded, _ := json.Marshal(command)
-	evaluateWorkstationScript(h.window, current.address, `window.SciStationNav?.command(`+string(encoded)+`)`)
+	h.evaluateWorkstationScript(current, `window.SciStationNav?.command(`+string(encoded)+`)`)
 }
 
 func (h *desktopHost) rename(expected *apiServer, name string) error {

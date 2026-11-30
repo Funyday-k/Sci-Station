@@ -7,15 +7,6 @@ import (
 	"slices"
 )
 
-// ICoreWebView2 vtable slots from the WebView2 IDL, after IUnknown.
-// ExecuteScript runs in the top-level document. AddScriptToExecuteOnDocumentCreated
-// runs in every frame of every later document, so capability injection must not use it.
-const (
-	webViewSourceSlot          = 4
-	webViewDocumentCreatedSlot = 27
-	webViewMainFrameScriptSlot = 29
-)
-
 // Wails compares Windows MessageBox results with these exact labels.
 func wailsWindowsQuestionButtons() (confirm, cancel string) {
 	return "Yes", "No"
@@ -35,25 +26,32 @@ func workstationScript(address, script string) (origin, guarded string, ok bool)
 	return origin, guarded, true
 }
 
-func loadedDocumentAllowed(loadedURL, origin string) bool {
-	current, err := url.Parse(loadedURL)
-	trusted, trustedErr := url.Parse(origin)
-	if err != nil || trustedErr != nil || trusted.Scheme != "http" || trusted.Hostname() != "127.0.0.1" || trusted.Port() == "" || trusted.User != nil {
+// WebView2 supplies both URLs from its native WebMessageReceived event.
+// The sender and top-level document must identify the same workstation route.
+func webViewMessageAllowed(address, sender, top string) bool {
+	if sender == "" || sender != top {
 		return false
 	}
-	return current.Scheme == "http" && current.Hostname() == trusted.Hostname() && current.Port() == trusted.Port() && current.User == nil
+	trusted, err := url.Parse(address)
+	if err != nil || trusted.Scheme != "http" || trusted.Hostname() != "127.0.0.1" || trusted.Port() == "" || trusted.User != nil {
+		return false
+	}
+	u, err := url.Parse(sender)
+	if err != nil || u.Scheme != trusted.Scheme || u.Host != trusted.Host || u.User != nil || u.RawPath != "" {
+		return false
+	}
+	_, known := workspaceSurfaces[u.Path]
+	return known || u.Path == "/" || u.Path == "/welcome"
 }
 
-// authorizeWorkstationInjection delivers a capability script only when the
-// navigation that just finished is the session's loopback origin and the
-// target is that window's main frame. A foreign document receives nothing.
-func authorizeWorkstationInjection(address, script, loadedURL string, mainFrame, succeeded bool) (string, bool) {
-	if !succeeded || !mainFrame {
-		return "", false
+func (current *workspaceInstance) deliverWindowCapabilities(evaluate func(string)) {
+	if current == nil || current.dir == "" || current.api == nil {
+		return
 	}
-	origin, guarded, ok := workstationScript(address, script)
-	if !ok || !loadedDocumentAllowed(loadedURL, origin) {
-		return "", false
+	if script := current.api.cliEditWindowScript(current.address); script != "" {
+		evaluate(script)
 	}
-	return guarded, true
+	if script := current.api.desktopCredentialSessionScript(current.address); script != "" {
+		evaluate(script)
+	}
 }
