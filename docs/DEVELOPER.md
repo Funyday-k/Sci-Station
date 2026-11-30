@@ -47,7 +47,7 @@ The sidebar and native Workspace menu open one AI destination. The shared switch
 
 ## Workbench layout rules
 
-UI changes and reviews apply these layout and interaction rules across all desktop surfaces:
+UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and visual grammar ("Quiet Chrome, Rich Content") defined in the [UI Design System](UI-DESIGN-SYSTEM.md), alongside these layout and interaction rules across all desktop surfaces:
 
 - **Three AI concepts, one entry point each:**
   - *Ask* — quick assistance scoped to the current object (paper, note, task or meeting), opened in the context rail;
@@ -67,7 +67,7 @@ UI changes and reviews apply these layout and interaction rules across all deskt
 
 ## Shared UI components
 
-`web/static/components.css` owns base element styles (`button`, `input`, `select`, `textarea`, `dialog`) and shared workbench primitives using semantic tokens from `web/static/tokens.css`. Page stylesheets must not declare bare base-element rules for these controls; `Tools/scripts/check-frontend-metrics.py` enforces this through `base_control_allowlist`. All interactive controls share one focus ring (`2px solid var(--focus-ring)` with `2px` offset), one disabled state (`opacity: 0.48; cursor: not-allowed`), one radius per size (`--radius-sm` controls, `--radius-md` cards/menus, `--radius-lg` dialogs), and honor `prefers-reduced-motion: reduce`.
+`web/static/components.css` owns base element styles (`button`, `input`, `select`, `textarea`, `dialog`) and shared workbench primitives using semantic tokens from `web/static/tokens.css`. Page stylesheets must not declare bare base-element rules for these controls; `Tools/scripts/check-frontend-metrics.py` enforces this through `base_control_allowlist` and tracks HTML component contracts (`unclassed_buttons`, `button_variants_without_base`, `nonstandard_dialog_footers`, `raw_preference_checkboxes`) against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json). All interactive controls share one focus ring (`2px solid var(--focus-ring)` with `2px` offset), one disabled state (`opacity: 0.48; cursor: not-allowed`), one radius per size (`--radius-sm` controls, `--radius-md` cards/menus, `--radius-lg` dialogs), and honor `prefers-reduced-motion: reduce`. See [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md) for the full design system and how to preview all canonical primitives on the dev-only Living UI Kit route (`/dev/ui-kit` when `SCI_STATION_DEV_UI_KIT=1`).
 
 | Component | Markup contract | Localization attributes | Keyboard behaviour |
 | --- | --- | --- | --- |

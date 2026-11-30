@@ -53,6 +53,23 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	if path == "/" {
 		path = "/research"
 	}
+	if path == "/dev/ui-kit" {
+		if os.Getenv("SCI_STATION_DEV_UI_KIT") != "1" {
+			http.NotFound(w, r)
+			return true
+		}
+		body, err := web.ReadAsset("static/ui-kit.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return true
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(body)
+		}
+		return true
+	}
 	if strings.HasPrefix(path, "/static/") && strings.HasSuffix(path, ".html") {
 		for dest, surface := range workspaceSurfaces {
 			if path == "/static/"+surface.name+".html" {

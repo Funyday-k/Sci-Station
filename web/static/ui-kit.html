@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Living UI Kit · Sci-Station</title>
+  <link rel="icon" href="/static/roundtable-mark.png">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/ui-kit.css">
+  <script defer src="/static/ui-icons.js"></script>
+  <script defer src="/static/ui-kit.js"></script>
+</head>
+<body class="ui-kit-page">
+  <div class="ui-kit-root">
+    <header class="ui-kit-bar" aria-label="预览控制" data-zh-aria-label="预览控制" data-en-aria-label="Preview controls">
+      <div class="ui-kit-bar__title">
+        <span class="status-badge status-badge--accent" data-zh="开发预览 · 静态样例" data-en="Dev Preview · Static Samples">开发预览 · 静态样例</span>
+        <strong data-zh="Sci-Station Living UI Kit" data-en="Sci-Station Living UI Kit">Sci-Station Living UI Kit</strong>
+      </div>
+      <div class="ui-kit-controls">
+        <label class="ui-kit-control" for="ui-kit-theme">
+          <span data-zh="明暗" data-en="Theme">明暗</span>
+          <select id="ui-kit-theme">
+            <option value="light" data-zh="浅色" data-en="Light">浅色</option>
+            <option value="dark" data-zh="深色" data-en="Dark">深色</option>
+          </select>
+        </label>
+        <label class="ui-kit-control" for="ui-kit-color-theme">
+          <span data-zh="主题色" data-en="Accent">主题色</span>
+          <select id="ui-kit-color-theme">
+            <option value="iris" data-zh="Iris" data-en="Iris">Iris</option>
+            <option value="teal" data-zh="Teal" data-en="Teal">Teal</option>
+            <option value="amber" data-zh="Amber" data-en="Amber">Amber</option>
+            <option value="blue" data-zh="Blue" data-en="Blue">Blue</option>
+          </select>
+        </label>
+        <label class="ui-kit-control" for="ui-kit-text-size">
+          <span data-zh="字号" data-en="Text size">字号</span>
+          <select id="ui-kit-text-size">
+            <option value="default" data-zh="标准" data-en="Default">标准</option>
+            <option value="large" data-zh="较大" data-en="Large">较大</option>
+            <option value="extra-large" data-zh="特大" data-en="Extra large">特大</option>
+          </select>
+        </label>
+        <label class="ui-kit-control" for="ui-kit-locale">
+          <span data-zh="语言" data-en="Language">语言</span>
+          <select id="ui-kit-locale">
+            <option value="zh-CN">中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <main class="ui-kit-main">
+      <section class="ui-kit-section" aria-labelledby="uk-header-heading">
+        <header class="page-header">
+          <div>
+            <h1 id="uk-header-heading" class="page-header__title" data-zh="工作台组件规范图谱" data-en="Workbench Component Gallery">工作台组件规范图谱</h1>
+            <p class="page-header__subtitle" data-zh="以“安静界面、突出研究内容”为准则，集中展示 tokens.css 与 components.css 的标准原语。" data-en="Canonical tokens.css and components.css primitives assembled under the Quiet Chrome, Rich Content design grammar.">以“安静界面、突出研究内容”为准则，集中展示 tokens.css 与 components.css 的标准原语。</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="button secondary" id="ui-kit-open-dialog" data-zh="打开标准弹窗" data-en="Open standard dialog">打开标准弹窗</button>
+            <button type="button" class="button primary" data-zh="唯一主操作" data-en="Single primary action">唯一主操作</button>
+          </div>
+        </header>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-tokens-heading">
+        <h2 id="uk-tokens-heading" class="ui-kit-heading" data-zh="1. 语义令牌与字阶" data-en="1. Semantic Tokens & Type Ramp">1. 语义令牌与字阶</h2>
+        <div class="ui-kit-grid">
+          <article class="card card--secondary ui-kit-panel">
+            <h3 class="ui-kit-subheading" data-zh="表面与语义色彩" data-en="Surfaces & Semantic Colors">表面与语义色彩</h3>
+            <div class="ui-kit-swatches">
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--canvas"></span><code>--bg-canvas</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--surface"></span><code>--bg-surface</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--subtle"></span><code>--bg-subtle</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--accent"></span><code>--accent</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--success"></span><code>--success</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--warning"></span><code>--warning</code></div>
+              <div class="ui-kit-swatch"><span class="ui-kit-chip ui-kit-chip--danger"></span><code>--danger</code></div>
+            </div>
+          </article>
+          <article class="card card--secondary ui-kit-panel">
+            <h3 class="ui-kit-subheading" data-zh="6 级响应式字阶" data-en="6-Step Responsive Type Ramp">6 级响应式字阶</h3>
+            <div class="ui-kit-type-ramp">
+              <p class="ui-kit-type-2xl" data-zh="--text-2xl · 页面主标题" data-en="--text-2xl · Page title">--text-2xl · 页面主标题</p>
+              <p class="ui-kit-type-xl" data-zh="--text-xl · 分区标题" data-en="--text-xl · Section heading">--text-xl · 分区标题</p>
+              <p class="ui-kit-type-lg" data-zh="--text-lg · 卡片标题" data-en="--text-lg · Card title">--text-lg · 卡片标题</p>
+              <p class="ui-kit-type-md" data-zh="--text-md · 正文与表单基线" data-en="--text-md · Body & form baseline">--text-md · 正文与表单基线</p>
+              <p class="ui-kit-type-sm" data-zh="--text-sm · 次级说明与控件标签" data-en="--text-sm · Secondary copy & control labels">--text-sm · 次级说明与控件标签</p>
+              <p class="ui-kit-type-xs" data-zh="--text-xs · 徽标、代码差分与辅助提示" data-en="--text-xs · Badges, diffs & helper text">--text-xs · 徽标、代码差分与辅助提示</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-buttons-heading">
+        <h2 id="uk-buttons-heading" class="ui-kit-heading" data-zh="2. 按钮、图标按钮与操作链接" data-en="2. Buttons, Icon Controls & Action Links">2. 按钮、图标按钮与操作链接</h2>
+        <div class="card card--secondary ui-kit-panel">
+          <div class="ui-kit-row">
+            <button type="button" class="button primary" data-zh="Primary 主按钮" data-en="Primary">Primary 主按钮</button>
+            <button type="button" class="button secondary" data-zh="Secondary 次按钮" data-en="Secondary">Secondary 次按钮</button>
+            <button type="button" class="button ghost" data-zh="Ghost 幽灵按钮" data-en="Ghost">Ghost 幽灵按钮</button>
+            <button type="button" class="button danger" data-zh="Danger 危险操作" data-en="Danger">Danger 危险操作</button>
+            <button type="button" class="button secondary" disabled data-zh="禁用状态" data-en="Disabled">禁用状态</button>
+          </div>
+          <div class="ui-kit-row">
+            <button type="button" class="btn-icon" aria-label="搜索" data-zh-aria-label="搜索" data-en-aria-label="Search"><svg class="ui-icon" data-ui-icon="search" aria-hidden="true"></svg></button>
+            <button type="button" class="icon-button" aria-label="设置" data-zh-aria-label="设置" data-en-aria-label="Settings"><svg class="ui-icon" data-ui-icon="settings" aria-hidden="true"></svg></button>
+            <button type="button" class="workspace-icon" aria-label="新建" data-zh-aria-label="新建" data-en-aria-label="Add"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
+            <a class="action-link" href="#uk-cards-heading" data-zh="查看卡片规范" data-en="Jump to card variants">查看卡片规范</a>
+            <button type="button" class="action-link" data-zh="触发内联操作" data-en="Trigger inline action">触发内联操作</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-forms-heading">
+        <h2 id="uk-forms-heading" class="ui-kit-heading" data-zh="3. 开关、设置行与表单控件" data-en="3. Switches, Setting Rows & Form Controls">3. 开关、设置行与表单控件</h2>
+        <div class="ui-kit-grid">
+          <article class="card card--secondary ui-kit-settings-card">
+            <div class="setting-row">
+              <div>
+                <label for="uk-switch-instant" data-zh="自动读取已授权项目附件" data-en="Auto-read authorized project files">自动读取已授权项目附件</label>
+                <p class="setting-help" data-zh="布尔偏好必须使用 role=&quot;switch&quot; 并即时生效。" data-en="Boolean preferences use role=&quot;switch&quot; with instant-apply feedback.">布尔偏好必须使用 role="switch" 并即时生效。</p>
+              </div>
+              <input id="uk-switch-instant" type="checkbox" role="switch" checked>
+            </div>
+            <div class="setting-row">
+              <div>
+                <label for="uk-switch-secondary" data-zh="持续推进多轮圆桌" data-en="Continue multi-round Roundtable">持续推进多轮圆桌</label>
+                <p class="setting-help" data-zh="关闭状态对比与键盘 Space 切换演示。" data-en="Off state contrast and Space-key toggle demonstration.">关闭状态对比与键盘 Space 切换演示。</p>
+              </div>
+              <input id="uk-switch-secondary" type="checkbox" role="switch">
+            </div>
+            <div class="setting-row">
+              <label for="uk-select-sample" data-zh="默认工作区视图" data-en="Default workspace view">默认工作区视图</label>
+              <select id="uk-select-sample">
+                <option value="overview" data-zh="项目总览" data-en="Project Overview">项目总览</option>
+                <option value="library" data-zh="论文库" data-en="Paper Library">论文库</option>
+              </select>
+            </div>
+            <div class="ui-kit-status-line">
+              <span id="ui-kit-switch-status" class="quiet" role="status" aria-live="polite" data-zh="偏好更改会即时保存并在此播报。" data-en="Preference changes apply immediately and announce here.">偏好更改会即时保存并在此播报。</span>
+            </div>
+          </article>
+
+          <article class="card card--secondary ui-kit-panel">
+            <div class="ui-kit-field">
+              <label for="uk-input-sample" data-zh="显式保存输入字段" data-en="Explicit-save text input">显式保存输入字段</label>
+              <input id="uk-input-sample" type="text" value="Quantum Thermodynamics Note" placeholder="输入标题">
+            </div>
+            <div class="ui-kit-field">
+              <label for="uk-textarea-sample" data-zh="摘要备注" data-en="Summary notes">摘要备注</label>
+              <textarea id="uk-textarea-sample" rows="2" placeholder="输入科研摘要...">Source-backed summary with explicit evidence locator [S1].</textarea>
+            </div>
+            <div class="model-effort-control">
+              <label for="uk-effort-slider" data-zh="思考强度" data-en="Reasoning effort">思考强度</label>
+              <input id="uk-effort-slider" type="range" min="0" max="3" step="1" value="2">
+              <output id="uk-effort-output" for="uk-effort-slider">medium</output>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-cards-heading">
+        <h2 id="uk-cards-heading" class="ui-kit-heading" data-zh="4. 卡片变体、紧凑空行与快速添加" data-en="4. Cards, Compact Empty Rows & Quick Add">4. 卡片变体、紧凑空行与快速添加</h2>
+        <div class="ui-kit-grid">
+          <section class="card card--primary ui-kit-panel">
+            <div class="ui-kit-card-head">
+              <strong data-zh="card--primary · 核心焦点卡片" data-en="card--primary · Focus Card">card--primary · 核心焦点卡片</strong>
+              <span class="status-badge status-badge--success" data-zh="已验证" data-en="Verified">已验证</span>
+            </div>
+            <p class="quiet" data-zh="用于页面核心工作流，最多保留 2–3 个可见操作。" data-en="Reserved for primary focus; limit direct visible actions to 2–3.">用于页面核心工作流，最多保留 2–3 个可见操作。</p>
+          </section>
+          <section class="card card--secondary ui-kit-panel">
+            <div class="ui-kit-card-head">
+              <strong data-zh="card--secondary · 标准内容卡" data-en="card--secondary · Standard Card">card--secondary · 标准内容卡</strong>
+              <span class="badge" data-zh="3 篇引用" data-en="3 citations">3 篇引用</span>
+            </div>
+            <p class="quiet" data-zh="常规模块容器，避免盒中套盒的多层重边框。" data-en="Standard surface container without nested border noise.">常规模块容器，避免盒中套盒的多层重边框。</p>
+          </section>
+          <section class="card card--compact">
+            <strong data-zh="card--compact · 紧凑摘要" data-en="card--compact · Compact Summary">card--compact · 紧凑摘要</strong>
+            <p class="quiet" data-zh="用于侧栏或次级状态摘要。" data-en="Used for compact summary blocks.">用于侧栏或次级状态摘要。</p>
+          </section>
+          <section class="card card--empty ui-kit-panel">
+            <strong data-zh="card--empty · 首次引导空状态" data-en="card--empty · Onboarding Empty Card">card--empty · 首次引导空状态</strong>
+            <p class="quiet" data-zh="每屏最多出现 1 个完整空状态卡，用于首次导入引导。" data-en="At most one full empty card per screen for onboarding.">每屏最多出现 1 个完整空状态卡，用于首次导入引导。</p>
+          </section>
+        </div>
+
+        <section class="empty-row" aria-label="空模块行示例">
+          <span class="empty-row__title" data-zh="AI 审阅建议" data-en="AI Review">AI 审阅建议</span>
+          <span class="empty-row__meta" data-zh="暂无待审核草稿（<= 56px 紧凑空行）" data-en="No pending drafts (compact <= 56px row)">暂无待审核草稿（<= 56px 紧凑空行）</span>
+          <a class="action-link" href="#uk-forms-heading" data-zh="发起新对话" data-en="Start chat">发起新对话</a>
+        </section>
+
+        <section class="quick-add-row" aria-label="快速添加空模块" data-zh-aria-label="快速添加空模块" data-en-aria-label="Quick add modules">
+          <span class="quick-add-row__label" data-zh="快速启用：" data-en="Quick add:">快速启用：</span>
+          <div class="quick-add-row__items">
+            <button type="button" class="action-link" data-zh="实验记录" data-en="Experiments">实验记录</button>
+            <button type="button" class="action-link" data-zh="数据集" data-en="Datasets">数据集</button>
+            <button type="button" class="action-link" data-zh="理论推导" data-en="Theory notes">理论推导</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-disclosure-heading">
+        <h2 id="uk-disclosure-heading" class="ui-kit-heading" data-zh="5. 状态徽标、渐进披露与菜单" data-en="5. Status Badges, Disclosures & Menus">5. 状态徽标、渐进披露与菜单</h2>
+        <div class="ui-kit-grid">
+          <article class="card card--secondary ui-kit-panel">
+            <div class="ui-kit-row">
+              <span class="badge" data-zh="中性徽标" data-en="Neutral">中性徽标</span>
+              <span class="status-badge status-badge--accent" data-zh="进行中" data-en="Active">进行中</span>
+              <span class="status-badge status-badge--success" data-zh="证据新鲜" data-en="Fresh">证据新鲜</span>
+              <span class="status-badge status-badge--warning" data-zh="需确认" data-en="Needs review">需确认</span>
+              <span class="status-badge status-badge--danger" data-zh="来源失效" data-en="Missing">来源失效</span>
+            </div>
+            <details class="disclosure">
+              <summary data-zh="高级选项（默认折叠）" data-en="Advanced (collapsed by default)">高级选项（默认折叠）</summary>
+              <p class="quiet" data-zh="低频参数、预算上限与回退策略折叠在此处，出现非默认值或校验错误时自动展开。" data-en="Low-frequency options live here and auto-open on non-default values or errors.">低频参数、预算上限与回退策略折叠在此处，出现非默认值或校验错误时自动展开。</p>
+            </details>
+            <details class="disclosure" open>
+              <summary data-zh="高级选项（展开示例）" data-en="Advanced (expanded example)">高级选项（展开示例）</summary>
+              <p class="quiet" data-zh="展开状态遵循统一的边框与 4px 间距节律。" data-en="Expanded state preserves uniform border and 4px spacing rhythm.">展开状态遵循统一的边框与 4px 间距节律。</p>
+            </details>
+          </article>
+
+          <article class="card card--secondary ui-kit-panel">
+            <div class="ui-kit-menu-wrap">
+              <button id="ui-kit-menu-trigger" type="button" class="button secondary" aria-haspopup="menu" aria-expanded="false" aria-controls="ui-kit-sample-menu" data-zh="更多操作菜单" data-en="Overflow menu">更多操作菜单</button>
+              <div id="ui-kit-sample-menu" class="menu ui-kit-menu-box" role="menu" aria-labelledby="ui-kit-menu-trigger" hidden>
+                <button type="button" class="menu-item" role="menuitem" data-zh="复制来源定位" data-en="Copy source locator">复制来源定位</button>
+                <button type="button" class="menu-item" role="menuitem" data-zh="导出 Markdown 记录" data-en="Export Markdown">导出 Markdown 记录</button>
+                <button type="button" class="menu-item" role="menuitem" data-zh="归档示例条目" data-en="Archive sample">归档示例条目</button>
+              </div>
+            </div>
+            <p id="ui-kit-menu-status" class="quiet" role="status" aria-live="polite" data-zh="支持 ArrowUp/ArrowDown/Home/End/Escape 键盘导航。" data-en="Supports ArrowUp/ArrowDown/Home/End/Escape keyboard navigation.">支持 ArrowUp/ArrowDown/Home/End/Escape 键盘导航。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="ui-kit-section" aria-labelledby="uk-diff-heading">
+        <h2 id="uk-diff-heading" class="ui-kit-heading" data-zh="6. CLI 变更差异视图与标准弹窗" data-en="6. Diff View & Standard Dialog Contract">6. CLI 变更差异视图与标准弹窗</h2>
+        <div class="diff-view" role="region" aria-label="示例代码差异" data-zh-aria-label="示例代码差异" data-en-aria-label="Sample diff preview">
+          <div class="diff-line diff-header"><span class="diff-gutter"> </span><span class="diff-text">--- a/notes/method.md</span></div>
+          <div class="diff-line diff-header"><span class="diff-gutter"> </span><span class="diff-text">+++ b/notes/method.md</span></div>
+          <div class="diff-line diff-hunk"><span class="diff-gutter">@</span><span class="diff-text">@@ -12,3 +12,4 @@</span></div>
+          <div class="diff-line diff-context"><span class="diff-gutter"> </span><span class="diff-text">Verify source digest before writing claim.</span></div>
+          <div class="diff-line diff-remove"><span class="diff-gutter">−</span><span class="diff-text">Status: draft</span></div>
+          <div class="diff-line diff-add"><span class="diff-gutter">+</span><span class="diff-text">Status: reviewed (sha256:8f3c...a19b)</span></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="ui-kit-sample-dialog" aria-labelledby="ui-kit-dialog-title">
+    <div class="ui-kit-dialog-shell">
+      <header class="ui-kit-dialog-header">
+        <h2 id="ui-kit-dialog-title" class="ui-kit-dialog-title" data-zh="确认标准弹窗操作" data-en="Confirm Standard Dialog">确认标准弹窗操作</h2>
+        <button id="ui-kit-dialog-close" type="button" class="btn-icon" aria-label="关闭弹窗" data-zh-aria-label="关闭弹窗" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+      </header>
+      <div class="ui-kit-dialog-body">
+        <p data-zh="所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。" data-en="Every dialog uses a shared header, scrollable body, and .dialog-footer with at most one .button.primary action.">所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。</p>
+      </div>
+      <footer class="dialog-footer">
+        <div class="dialog-footer-leading">
+          <button id="ui-kit-dialog-reset" type="button" class="button ghost" data-zh="重置样例" data-en="Reset sample">重置样例</button>
+        </div>
+        <div class="dialog-footer-trailing">
+          <button id="ui-kit-dialog-cancel" type="button" class="button secondary" data-zh="取消" data-en="Cancel">取消</button>
+          <button id="ui-kit-dialog-confirm" type="button" class="button primary" data-zh="确认" data-en="Confirm">确认</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+</body>
+</html>
