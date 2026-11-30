@@ -68,12 +68,21 @@ func (e *Engine) checkRevision(ctx context.Context, id string, previous *string)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	current, err := e.diskRevision(id)
-	if err != nil || current == *previous {
-		return err
-	}
-	if err = e.check(ctx, id); err == nil {
+	// Open the revision under the same lock as publication. In particular,
+	// Windows verifies the opened handle's name, which can change if the
+	// writer replaces the journal between opening it and inspecting it.
+	return e.locked(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		current, err := e.diskRevision(id)
+		if err != nil || current == *previous {
+			return err
+		}
+		if _, err := e.loadCheckedSession(id); err != nil {
+			return err
+		}
 		*previous = current
-	}
-	return err
+		return nil
+	})
 }

@@ -1115,13 +1115,9 @@ func (e *Engine) checkedSnapshot(ctx context.Context, id string, onRead func(*Se
 	}
 	var snapshot *Session
 	err := e.locked(func() error {
-		s, err := e.load(id)
+		s, err := e.loadCheckedSession(id)
 		if err != nil {
 			return err
-		}
-		e.presence.sync(s)
-		if s.CancelRequested {
-			return context.Canceled
 		}
 		if onRead != nil {
 			onRead(s)
@@ -1131,6 +1127,20 @@ func (e *Engine) checkedSnapshot(ctx context.Context, id string, onRead func(*Se
 	})
 	return snapshot, err
 }
+
+// The caller holds the storage lock while checking the current session.
+func (e *Engine) loadCheckedSession(id string) (*Session, error) {
+	s, err := e.load(id)
+	if err != nil {
+		return nil, err
+	}
+	e.presence.sync(s)
+	if s.CancelRequested {
+		return nil, context.Canceled
+	}
+	return s, nil
+}
+
 func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel context.CancelFunc, importedGuidance string, requireSubagent bool) {
 	defer e.workers.Done()
 	done := make(chan struct{})
