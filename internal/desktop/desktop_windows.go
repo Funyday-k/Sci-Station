@@ -1,0 +1,111 @@
+//go:build windows && !nogui
+
+package desktop
+
+import (
+	"context"
+	"os/exec"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+func runDesktop(explicit string, port int) error {
+	roots, err := rootRegistry()
+	if err != nil {
+		return err
+	}
+	h := &desktopHost{roots: roots}
+	h.app = application.New(application.Options{Name: "Sci-Station", Description: "A local workspace for research conversations",
+		OnShutdown: h.session.shutdown,
+		ShouldQuit: func() bool {
+			if h.drained.Load() {
+				return true
+			}
+			if h.closing.CompareAndSwap(false, true) {
+				prepareNativeQuit()
+				go func() { h.session.shutdown(); h.drained.Store(true); h.app.Quit() }()
+			}
+			return false
+		},
+		Windows: application.WindowsOptions{AdditionalBrowserArgs: []string{"--user-agent=Mozilla/5.0 " + desktopUserAgent}},
+	})
+	choice, issue := roots.desktopInitial(explicit)
+	options := application.WebviewWindowOptions{Hidden: true, Name: "Sci-Station", Title: "Sci-Station", Width: 1380, Height: 900, MinWidth: 900, MinHeight: 620,
+		BackgroundColour: application.NewRGB(246, 247, 249),
+		Permissions: map[application.PermissionType]application.Permission{
+			application.PermissionMicrophone:    application.PermissionDeny,
+			application.PermissionCamera:        application.PermissionDeny,
+			application.PermissionGeolocation:   application.PermissionDeny,
+			application.PermissionNotifications: application.PermissionDeny,
+			application.PermissionClipboardRead: application.PermissionDeny,
+		}}
+	if issue == nil && choice.dir != "" {
+		var instance *workspaceInstance
+		instance, issue = h.start(choice, port)
+		if issue == nil {
+			h.session.active = instance
+			options.URL = instance.address + "/resume"
+			options.Title = roots.windowTitle(instance)
+		}
+	}
+	language := resolveInterfaceLanguage(h.session.active.interfaceChoice(), preferredSystemLanguage())
+	if options.URL == "" {
+		message := ""
+		if issue != nil {
+			message = issue.Error()
+		}
+		welcome, err := startWorkspaceWelcome(roots, language, message)
+		if err != nil {
+			return err
+		}
+		h.session.active = welcome
+		options.URL = welcome.address + "/welcome"
+	}
+	h.window = h.app.Window.NewWithOptions(options)
+	if h.session.active != nil {
+		h.installPickers(h.session.active.api)
+	}
+	h.window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+		h.onNavigated()
+	})
+	h.window.OnWindowEvent(events.Windows.WindowClosing, func(*application.WindowEvent) {
+		h.closing.Store(true)
+	})
+	h.window.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+		go h.refreshMenu()
+	})
+	configureNativeLaunch(h.app, h.window)
+	h.menu(language, h.session.active.globalAIEnabled())
+	defer h.session.shutdown()
+	return h.app.Run()
+}
+
+func installApplicationMenu(h *desktopHost, menu *application.Menu) {
+	if h.window != nil {
+		h.window.SetMenu(menu)
+	}
+	h.app.Menu.Set(menu)
+}
+
+func configureDesktopMaterials(*desktopHost, *apiServer) {}
+
+func revealWorkspaceDirectory(dir string) error {
+	return exec.Command("explorer.exe", "/select,"+dir).Start()
+}
+
+func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
+	confirm, cancel := wailsWindowsQuestionButtons()
+	answer := make(chan bool, 1)
+	panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title)
+	panel.SetMessage(message + "\n\n" + confirm + " — " + confirmLabel + "\n" + cancel + " — " + cancelLabel)
+	panel.AddButton(cancel).SetAsCancel().OnClick(func() { answer <- false })
+	panel.AddButton(confirm).SetAsDefault().OnClick(func() { answer <- true })
+	panel.Show()
+	select {
+	case confirmed := <-answer:
+		return confirmed
+	case <-ctx.Done():
+		return false
+	}
+}
