@@ -263,8 +263,14 @@ jobs:
             -print | sort)
           [[ "${#artifacts[@]}" -eq 4 ]]
           notes="release-artifacts/RELEASE_NOTES.md"
-          [[ -s "$notes" && "$PRERELEASE" =~ ^(true|false)$ ]]
-          [[ "$RELEASE_TAG" != *-beta || "$PRERELEASE" == true ]]
+          if [[ ! -s "$notes" || ! "$PRERELEASE" =~ ^(true|false)$ ]]; then
+            echo "Tagged release notes and a validated prerelease decision are required." >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
+            echo "Beta tags must be published as prereleases." >&2
+            exit 1
+          fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "A GitHub release already exists for $RELEASE_TAG. Use a new tag to publish a new build." >&2
             exit 1

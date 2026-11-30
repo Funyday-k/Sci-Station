@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 from types import ModuleType
 import unittest
 
@@ -165,9 +167,29 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertIn('[[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]', package)
         self.assertIn('check-version-consistency.py --tag "$RELEASE_TAG" --release-notes', package)
         self.assertIn("PRERELEASE: ${{ needs.release-package.outputs.prerelease }}", publish)
-        self.assertIn('[[ "$RELEASE_TAG" != *-beta || "$PRERELEASE" == true ]]', publish)
         self.assertIn('--notes-file "$notes"', publish)
         self.assertNotIn("--generate-notes", publish)
+
+    def test_publish_shell_rejects_beta_with_stable_flag(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = textwrap.dedent(workflow.split("  publish:", 1)[1].split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifacts = root / "release-artifacts"
+            artifacts.mkdir()
+            for name in ("app.zip", "app.dmg", "app.zip.sha256", "app.dmg.sha256"):
+                (artifacts / name).touch()
+            (artifacts / "RELEASE_NOTES.md").write_text("Beta notes.\n")
+            fake_gh = root / "gh"
+            fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n")
+            fake_gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", publish], cwd=root, capture_output=True, text=True,
+                env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", RELEASE_TAG="v0.1.0-beta", PRERELEASE="false"),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Beta tags must be published as prereleases.", result.stderr)
+            self.assertFalse((root / "gh-was-called").exists())
 
 
 if __name__ == "__main__":
