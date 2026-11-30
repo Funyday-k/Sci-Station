@@ -148,7 +148,10 @@ if (-not $resolvedExe.StartsWith($resolvedExtract, [StringComparison]::OrdinalIg
 $profileRoot = Join-Path $env:LOCALAPPDATA ('SciStationSmoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $profileRoot | Out-Null
 & node (Join-Path $Root 'tests/windows-workstation-core.cjs') $resolvedExe $profileRoot
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$coreExit = $LASTEXITCODE
+if ($coreExit -ne 0) {
+    Write-Warning "Core checks failed with exit $coreExit. Continuing the independent native-window checks."
+}
 
 $roaming = Join-Path $profileRoot 'AppData\Roaming'
 $localAppData = Join-Path $profileRoot 'AppData\Local'
@@ -392,4 +395,5 @@ foreach ($path in $realPaths) {
         Write-SmokeFailure "The packaged app wrote outside the isolated profile: $path"
     }
 }
-exit 0
+Remove-Item -LiteralPath $profileRoot -Recurse -Force
+exit $coreExit
