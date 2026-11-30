@@ -33,9 +33,12 @@ WEBVIEW_MARKERS = (
 )
 STUB_MARKER = b"native desktop is unavailable"
 GUI_SUBSYSTEM = 2
+NOTICES_SOURCE = Path("packaging/windows/THIRD-PARTY-NOTICES.txt")
+NOTICES_ENTRY = f"Sci-Station/{NOTICES_SOURCE.name}"
 ZIP_ENTRIES = {
     "Sci-Station/Sci-Station.exe",
     "Sci-Station/release-metadata.json",
+    NOTICES_ENTRY,
 }
 VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta)?")
 
@@ -151,7 +154,24 @@ def assert_desktop_executable(blob: bytes) -> None:
         )
 
 
-def assert_buildinfo(executable: Path, identity: dict[str, str]) -> None:
+def assert_module_notices(buildinfo: str, notices: bytes) -> None:
+    dependencies = set(re.findall(r"^\tdep\t(\S+)[\t ]", buildinfo, re.M))
+    listed = set(re.findall(rb"^Go module: (\S+)[\t ]", notices, re.M))
+    missing = dependencies - {module.decode("ascii") for module in listed}
+    if missing:
+        raise PackageRejected("Windows notices are missing linked Go modules: " + ", ".join(sorted(missing)))
+
+
+def read_notices(root: Path) -> bytes:
+    notices = (root / NOTICES_SOURCE).read_bytes()
+    normalized = notices.replace(b"\r\n", b"\n")
+    license_text = (root / "LICENSE").read_bytes().replace(b"\r\n", b"\n").strip()
+    if not license_text or license_text not in normalized or b"Go standard library / LICENSE\n" not in normalized:
+        raise PackageRejected("Windows notices must contain the Sci-Station and Go licenses")
+    return notices
+
+
+def assert_buildinfo(executable: Path, identity: dict[str, str], notices: bytes) -> None:
     result = subprocess.run(
         ["go", "version", "-m", str(executable)],
         check=False,
@@ -179,6 +199,7 @@ def assert_buildinfo(executable: Path, identity: dict[str, str]) -> None:
         missing.append(identity["build_id"])
     if missing:
         raise PackageRejected("Build info does not match the release: " + ", ".join(missing))
+    assert_module_notices(info, notices)
 
 
 def assert_metadata(document: object, identity: dict[str, str], executable: bytes) -> None:
@@ -212,37 +233,42 @@ def assert_zip_members(archive: zipfile.ZipFile) -> None:
     names = zip_members(archive)
     if names != ZIP_ENTRIES:
         raise PackageRejected(
-            "Windows ZIP must contain only Sci-Station/Sci-Station.exe and Sci-Station/release-metadata.json"
+            "Unexpected Windows ZIP contents. Expected: " + ", ".join(sorted(ZIP_ENTRIES))
         )
 
 
 def verify_zip(artifact: Path, root: Path, *, check_buildinfo: bool = True) -> None:
     verify_checksum(artifact)
     identity = read_identity(root)
+    notices = read_notices(root)
     if artifact.name != archive_name(identity):
         raise PackageRejected(f"Unexpected archive name {artifact.name}")
     with zipfile.ZipFile(artifact) as archive:
         assert_zip_members(archive)
         executable = archive.read("Sci-Station/Sci-Station.exe")
         document = json.loads(archive.read("Sci-Station/release-metadata.json"))
+        if archive.read(NOTICES_ENTRY) != notices:
+            raise PackageRejected("Windows ZIP notices do not match the checked-in notice file")
     assert_metadata(document, identity, executable)
     assert_desktop_executable(executable)
     if check_buildinfo:
         with tempfile.TemporaryDirectory() as directory:
             extracted = Path(directory) / "Sci-Station.exe"
             extracted.write_bytes(executable)
-            assert_buildinfo(extracted, identity)
+            assert_buildinfo(extracted, identity, notices)
 
 
 def assemble(root: Path, executable: Path, dest: Path) -> Path:
     identity = read_identity(root)
+    notices = read_notices(root)
     blob = executable.read_bytes()
     assert_desktop_executable(blob)
-    assert_buildinfo(executable, identity)
+    assert_buildinfo(executable, identity, notices)
     dest.mkdir(parents=True, exist_ok=True)
     archive_path = dest / archive_name(identity)
     payload = {
         "Sci-Station/Sci-Station.exe": blob,
+        NOTICES_ENTRY: notices,
         "Sci-Station/release-metadata.json": (
             json.dumps(metadata_document(identity, blob), indent=2, sort_keys=True) + "\n"
         ).encode("utf-8"),

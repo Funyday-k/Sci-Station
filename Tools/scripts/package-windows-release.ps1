@@ -129,6 +129,7 @@ function Copy-InnoSetupPackage {
     $stage = Join-Path $Destination 'installer-source'
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     Copy-Item -LiteralPath $Executable -Destination (Join-Path $stage 'Sci-Station.exe') -Force
+    Copy-Item -LiteralPath (Join-Path $Repository 'packaging/windows/THIRD-PARTY-NOTICES.txt') -Destination $stage -Force
     $outputBase = ([System.IO.Path]::GetFileNameWithoutExtension($Build['ARCHIVE_NAME'])) + '-setup'
     $iss = Join-Path $Repository 'packaging/windows/sci-station.iss'
     & $compiler `

@@ -85,6 +85,21 @@ class WindowsPackageContractTests(unittest.TestCase):
             with self.assertRaises(verifier.PackageRejected):
                 verifier.verify_checksum(artifact)
 
+    def test_notices_cover_linked_modules_without_pinning_build_patch_versions(self) -> None:
+        notices = verifier.read_notices(ROOT)
+        buildinfo = "Sci-Station.exe: go1.26.1\n\tdep\tgithub.com/pdfcpu/pdfcpu\tv0.16.5\th1:example\n"
+        verifier.assert_module_notices(buildinfo, notices)
+        with self.assertRaisesRegex(verifier.PackageRejected, "example.org/new-module"):
+            verifier.assert_module_notices(buildinfo + "\tdep\texample.org/new-module\tv1.0.0\t\n", notices)
+        self.assertIn(b"Embedded Roboto Regular", notices)
+        self.assertIn(b"internal/webview2/webviewloader/LICENSE", notices)
+
+    def test_installer_stages_and_installs_the_same_notices(self) -> None:
+        stage = (ROOT / "Tools/scripts/package-windows-release.ps1").read_text(encoding="utf-8")
+        installer = (ROOT / "packaging/windows/sci-station.iss").read_text(encoding="utf-8")
+        self.assertIn(f"Copy-Item -LiteralPath (Join-Path $Repository '{verifier.NOTICES_SOURCE.as_posix()}')", stage)
+        self.assertIn(f'Source: "{{#SourceDir}}\\{verifier.NOTICES_SOURCE.name}"; DestDir: "{{app}}"', installer)
+
     def test_archive_rejects_path_escape_and_bundled_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             slipped = Path(directory) / "slipped.zip"
@@ -106,13 +121,21 @@ class WindowsPackageContractTests(unittest.TestCase):
         document = verifier.metadata_document(identity, blob)
         with tempfile.TemporaryDirectory() as directory:
             archive_path = Path(directory) / verifier.archive_name(identity)
-            with zipfile.ZipFile(archive_path, "w") as archive:
-                archive.writestr("Sci-Station/Sci-Station.exe", blob)
-                archive.writestr(
-                    "Sci-Station/release-metadata.json",
-                    json.dumps(document, indent=2, sort_keys=True) + "\n",
-                )
-            verifier.write_checksum(archive_path)
+            def write_archive(notices: bytes | None) -> None:
+                with zipfile.ZipFile(archive_path, "w") as archive:
+                    archive.writestr("Sci-Station/Sci-Station.exe", blob)
+                    archive.writestr("Sci-Station/release-metadata.json", json.dumps(document))
+                    if notices is not None:
+                        archive.writestr(verifier.NOTICES_ENTRY, notices)
+                verifier.write_checksum(archive_path)
+
+            write_archive(None)
+            with self.assertRaisesRegex(verifier.PackageRejected, "THIRD-PARTY-NOTICES.txt"):
+                verifier.verify_zip(archive_path, ROOT, check_buildinfo=False)
+            write_archive(b"corrupt notices")
+            with self.assertRaisesRegex(verifier.PackageRejected, "notices do not match"):
+                verifier.verify_zip(archive_path, ROOT, check_buildinfo=False)
+            write_archive(verifier.read_notices(ROOT))
             verifier.verify_zip(archive_path, ROOT, check_buildinfo=False)
             archive_path.with_name(archive_path.name + ".sha256").write_bytes(
                 hashlib.sha256(b"other").hexdigest().encode() + b"  " + archive_path.name.encode() + b"\n"
@@ -140,7 +163,12 @@ class WindowsPackageContractTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             verifier.assert_desktop_executable(executable.read_bytes())
-            verifier.assert_buildinfo(executable, identity)
+            archive = verifier.assemble(ROOT, executable, Path(directory) / "package")
+            extracted = verifier.extract(archive, ROOT, Path(directory) / "extracted")
+            self.assertEqual(extracted.read_bytes(), executable.read_bytes())
+            self.assertEqual(
+                extracted.with_name(verifier.NOTICES_SOURCE.name).read_bytes(), verifier.read_notices(ROOT)
+            )
 
 
 if __name__ == "__main__":

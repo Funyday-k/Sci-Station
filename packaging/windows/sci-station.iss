@@ -36,6 +36,7 @@ SetupMutex=SciStationSetup
 
 [Files]
 Source: "{#SourceDir}\Sci-Station.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Sci-Station"; Filename: "{app}\Sci-Station.exe"
