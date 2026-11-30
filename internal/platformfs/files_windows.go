@@ -330,18 +330,30 @@ func renameAt(from *os.File, old string, to *os.File, next string, replace bool)
 	defer windows.CloseHandle(h)
 	// FILE_RENAME_INFORMATION stores the target relative to RootDirectory.
 	var data struct {
-		Replace uint32
-		Root    windows.Handle
-		Length  uint32
-		Name    [256]uint16
+		Flags  uint32
+		Root   windows.Handle
+		Length uint32
+		Name   [256]uint16
 	}
+	class := uint32(windows.FileRenameInformation)
 	if replace {
-		data.Replace = 1
+		// An app-owned document may already be read-only or open in a viewer.
+		// The kernel checks the target's DELETE and WRITE_ATTRIBUTES rights.
+		// Existing delete-sharing handles retain their old contents.
+		const fileRenameInformationEx = 65
+		class = fileRenameInformationEx
+		data.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS | windows.FILE_RENAME_IGNORE_READONLY_ATTRIBUTE
 	}
 	data.Root = windows.Handle(to.Fd())
 	data.Length = uint32(len(target)-1) * 2
 	copy(data.Name[:], target)
-	err = windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&data)), uint32(unsafe.Sizeof(data)), windows.FileRenameInformation)
+	err = windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&data)), uint32(unsafe.Sizeof(data)), class)
+	// Older filesystem drivers may only implement the original atomic rename.
+	// Do not change attributes or delete the destination to force publication.
+	if replace && (err == windows.STATUS_INVALID_INFO_CLASS || err == windows.STATUS_NOT_SUPPORTED || err == windows.STATUS_INVALID_PARAMETER) {
+		data.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS
+		err = windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&data)), uint32(unsafe.Sizeof(data)), windows.FileRenameInformation)
+	}
 	runtime.KeepAlive(to)
 	return ntError(err)
 }
