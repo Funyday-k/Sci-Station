@@ -198,6 +198,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     env:
+      # The source checked out at an existing tag may predate explicit UTF-8 reads.
+      PYTHONUTF8: "1"
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       PRERELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.prerelease }}
     steps:
