@@ -39,7 +39,7 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 
 - Domain services own state, validity and persistence. The Wails shell coordinates native lifecycle and navigation. Frontend code should use the same workspace and project identity as native menus and routes.
 - Recheck the current workspace and project grant at the point of file access. Use operation IDs and revisions for app-owned reviewed writes. Route local AI file editing through the selected CLI's permission policy and forward the decision to its original live request.
-- Keep persistent credentials in macOS Keychain. Keep research roots, papers, environment files, local CLI/MCP and tool configuration, tokens, generated bundles and `.tmp/` out of Git.
+- Keep persistent credentials in the OS-protected credential store, using macOS Keychain or Windows Credential Manager. Keep research roots, papers, environment files, local CLI/MCP and tool configuration, tokens, generated bundles and `.tmp/` out of Git.
 - Use isolated temporary roots, clearly labelled fixtures and production data paths. For persistence changes cover supported older inputs, unknown fields, failed writes and recovery. Keep CI, coverage and release enforcement intact.
 
 ## Minimum local validation
