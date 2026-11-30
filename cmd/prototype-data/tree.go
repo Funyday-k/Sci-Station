@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 package main
 
 import (
@@ -12,8 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"scistation.local/desktop/internal/platformfs"
+	"syscall"
 )
 
 type treeEntry struct {
@@ -38,10 +39,11 @@ func runtimeLock(path string) bool {
 }
 
 func scanTree(source, destination *os.Root, skipLocks bool) (map[string]treeEntry, error) {
-	device, err := directoryDevice(source)
+	info, err := source.Stat(".")
 	if err != nil {
 		return nil, err
 	}
+	device := info.Sys().(*syscall.Stat_t).Dev
 	result := make(map[string]treeEntry)
 	err = fs.WalkDir(source.FS(), ".", func(path string, e fs.DirEntry, err error) error {
 		if err != nil || path == "." {
@@ -51,41 +53,24 @@ func scanTree(source, destination *os.Root, skipLocks bool) (map[string]treeEntr
 		if err != nil {
 			return err
 		}
-		if platformfs.IsLink(info) {
-			return fmt.Errorf("refusing a link at %q", path)
+		stat := info.Sys().(*syscall.Stat_t)
+		if stat.Dev != device {
+			return fmt.Errorf("refusing to cross a mounted filesystem at %q", path)
 		}
 		if info.IsDir() {
-			dir, err := platformfs.OpenDirectoryAt(source, path)
-			if err != nil {
-				return err
-			}
-			childDevice, err := directoryDevice(dir)
-			dir.Close()
-			if err != nil || childDevice != device {
-				return fmt.Errorf("refusing to cross a mounted filesystem at %q", path)
-			}
 			result[path] = treeEntry{Directory: true}
 			if destination != nil {
 				return destination.Mkdir(path, 0700)
 			}
 			return nil
 		}
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || stat.Nlink != 1 {
 			return fmt.Errorf("refusing a symlink, hard link, or special file at %q", path)
-		}
-		src, err := openRegular(source, path, info)
-		if err != nil {
-			return err
-		}
-		defer src.Close()
-		id, err := platformfs.Identity(src)
-		if err != nil || id.Device != device {
-			return fmt.Errorf("refusing to cross a mounted filesystem at %q", path)
 		}
 		if skipLocks && runtimeLock(path) {
 			return nil
 		}
-		record, err := hashFile(src, destination, path, info)
+		record, err := hashFile(source, destination, path, info)
 		if err != nil {
 			return fmt.Errorf("%q: %w", path, err)
 		}
@@ -95,9 +80,13 @@ func scanTree(source, destination *os.Root, skipLocks bool) (map[string]treeEntr
 	return result, err
 }
 
-func hashFile(src *os.File, destination *os.Root, path string, info fs.FileInfo) (treeEntry, error) {
+func hashFile(source, destination *os.Root, path string, info fs.FileInfo) (treeEntry, error) {
 	var entry treeEntry
-	var err error
+	src, err := openRegular(source, path, info)
+	if err != nil {
+		return entry, err
+	}
+	defer src.Close()
 	h := sha256.New()
 	writer := io.Writer(h)
 	var dst *os.File
@@ -150,7 +139,7 @@ func syncDirectories(root *os.Root) error {
 		if err != nil {
 			return err
 		}
-		return errors.Join(platformfs.SyncDirectory(f), f.Close())
+		return errors.Join(f.Sync(), f.Close())
 	})
 }
 
@@ -162,16 +151,15 @@ func openRegular(root *os.Root, path string, info fs.FileInfo) (*os.File, error)
 			return nil, err
 		}
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return nil, fmt.Errorf("%q must be a regular file without links", path)
 	}
-	f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
+	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	opened, err := f.Stat()
-	id, idErr := platformfs.Identity(f)
-	if err != nil || idErr != nil || !os.SameFile(info, opened) || id.Links != 1 {
+	if err != nil || !os.SameFile(info, opened) || opened.Sys().(*syscall.Stat_t).Nlink != 1 {
 		f.Close()
 		return nil, fmt.Errorf("%q changed while opening", path)
 	}
@@ -179,7 +167,7 @@ func openRegular(root *os.Root, path string, info fs.FileInfo) (*os.File, error)
 }
 
 func writePrivate(root *os.Root, path string, data []byte) error {
-	f, err := platformfs.OpenFile(root, path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	f, err := root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
 	}

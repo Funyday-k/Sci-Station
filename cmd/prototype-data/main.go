@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 // prototype-data makes offline backups and isolated restores of the Go desktop prototype.
 package main
 
@@ -11,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
-	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -94,7 +96,7 @@ func backup(source, destination string) error {
 		return fmt.Errorf("expected the prototype's existing process lock: %w", err)
 	}
 	defer guard.Close()
-	if err = platformfs.Lock(guard, true, true); err != nil {
+	if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("cannot take the process lock; quit the prototype and wait for it to exit: %w", err)
 	}
 	if _, err = root.Lstat(workspace.RootMarker); !errors.Is(err, os.ErrNotExist) {
@@ -188,7 +190,7 @@ func restore(source, destination string) error {
 }
 
 func absoluteDirectoryName(path string) bool {
-	return filepath.IsAbs(path) && filepath.Clean(path) == path && filepath.Dir(path) != path
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && path != string(filepath.Separator)
 }
 
 func within(parent, child string) bool {
@@ -211,27 +213,25 @@ func openDirectory(path string) (*os.Root, error) {
 }
 
 func openSubdirectory(root *os.Root, path string) (*os.Root, error) {
-	dir, err := platformfs.OpenDirectoryAt(root, path)
+	info, err := root.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	opened, err := directoryDevice(dir)
-	parent, parentErr := directoryDevice(root)
-	if err != nil || parentErr != nil || opened != parent {
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%q is not a real directory", path)
+	}
+	dir, err := root.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	parentInfo, parentErr := root.Stat(".")
+	if err != nil || parentErr != nil || !os.SameFile(info, opened) ||
+		info.Sys().(*syscall.Stat_t).Dev != parentInfo.Sys().(*syscall.Stat_t).Dev {
 		dir.Close()
 		return nil, fmt.Errorf("%q changed while opening", path)
 	}
 	return dir, nil
-}
-
-func directoryDevice(root *os.Root) (uint64, error) {
-	f, err := root.Open(".")
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	id, err := platformfs.Identity(f)
-	return id.Device, err
 }
 
 func publish(path string, sources []string, work func(*os.Root, string) error) error {
@@ -277,10 +277,10 @@ func publish(path string, sources []string, work func(*os.Root, string) error) e
 		return err
 	}
 	defer parentFile.Close()
-	if err = platformfs.RenameNoReplace(parentFile, stageName, name); err != nil {
+	if err = renameExclusive(int(parentFile.Fd()), stageName, name); err != nil {
 		return err
 	}
-	if err := platformfs.SyncDirectory(parentFile); err != nil {
+	if err := parentFile.Sync(); err != nil {
 		return fmt.Errorf("published verified destination, but could not sync its parent directory: %w", err)
 	}
 	return nil
