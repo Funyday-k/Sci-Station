@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import textwrap
 from types import ModuleType
@@ -43,6 +44,22 @@ class VersionGateTests(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+
+    def test_release_notes_remain_utf8_under_a_legacy_locale(self) -> None:
+        script = self.root / "Tools/scripts/check-version-consistency.py"
+        script.parent.mkdir(parents=True)
+        script.write_bytes((ROOT / "Tools/scripts/check-version-consistency.py").read_bytes())
+        note = "安装说明 · 科研工作台"
+        (self.root / "CHANGELOG.md").write_text(f"## [0.2.0] - 2026-11-30\n\n{note}\n", encoding="utf-8")
+        output = self.root / "notes.md"
+        result = subprocess.run(
+            [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning", str(script),
+             "--tag", "v0.2.0", "--release-notes", str(output)],
+            env={**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"},
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_text(encoding="utf-8"), note + "\n")
 
     def test_version_sources_pass(self) -> None:
         self.assertEqual(versions.check_versions(self.root, "v0.2.0"), [])
