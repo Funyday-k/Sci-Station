@@ -21,7 +21,6 @@
 #reader-inspector .rail-heading {padding-top:12px;}
 body[data-workspace-surface=reader] #message {margin:0;padding:8px 26px;}
 body[data-workspace-surface=reader] #message:empty {display:none;}
-body[data-workspace-surface=reader] .toolbar {flex-wrap:wrap;}
 #rail-context, #rail-status {overflow-wrap:anywhere;}
 #rail-context {font-weight:600;}
 #context-rail button, #context-rail select, #context-rail textarea, #rail-inspect a {

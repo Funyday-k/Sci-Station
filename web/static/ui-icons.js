@@ -29,6 +29,7 @@
       ["circle", { cx: "10", cy: "10", r: "6.3" }],
       ["path", { d: "m15 15 5.5 5.5" }],
     ],
+    scan: [["path", { d: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" }]],
     tools: [["path", { d: "m9 3 6 0m-4 0v6l-6 9a2 2 0 0 0 1.5 3h11a2 2 0 0 0 1.5-3l-6-9V3m-4 12h7" }]],
     // Lucide pin: https://github.com/lucide-icons/lucide/blob/main/icons/pin.svg
     // ISC license and copyright: research-vendor/LICENSE-Lucide.txt.

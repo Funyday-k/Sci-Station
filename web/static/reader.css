@@ -129,6 +129,7 @@ a:hover {
 .viewer {
   display:flex;
   flex-flow:column;
+  container:reader-viewer / inline-size;
   min-width:0;
   overflow:hidden;
   background:var(--bg-surface);
@@ -144,7 +145,44 @@ a:hover {
 
 .toolbar {
   position:relative;
+  flex-wrap:nowrap;
   border-bottom:1px solid var(--edge);
+}
+
+.reader-tools {
+  display:flex;
+  align-items:center;
+  flex:1;
+  min-width:0;
+  gap:inherit;
+  margin:calc(-1 * var(--space-1));
+  padding:var(--space-1);
+  overflow-x:auto;
+  scrollbar-width:thin;
+}
+
+.reader-tools > :not(.spacer) {
+  flex:none;
+}
+
+.reader-tools .ui-icon {
+  display:none;
+}
+
+#reader-inspect .ui-icon {
+  transform:scaleX(-1);
+}
+
+@container reader-viewer (max-width: 1100px) {
+  .reader-tools .ui-icon {
+    display:block;
+    width:16px;
+    height:16px;
+  }
+
+  .reader-tool-label {
+    display:none;
+  }
 }
 
 .foot {
@@ -172,7 +210,9 @@ a:hover {
   inset-inline-end:0;
   inset-block-start:calc(100% + 4px);
   z-index: var(--z-modal);
-  min-width:190px;
+  width:max-content;
+  min-width:min(190px, calc(100cqi - 2 * var(--space-4)));
+  max-width:calc(100cqi - 2 * var(--space-4));
   padding:4px;
   display:flex;
   flex-direction:column;
@@ -197,7 +237,7 @@ a:hover {
   font-size: var(--text-sm);
   text-align:start;
   text-decoration:none;
-  white-space:nowrap;
+  white-space:normal;
 }
 
 .reader-more-menu > :is(button, a):hover,

@@ -572,6 +572,40 @@ function checksWorkspaceLayout(step, readerComparison) {
     ["home", "project-overview", "roundtable-room", "reader"].includes(step.screen);
 }
 
+async function checkReaderRows(session, step) {
+  const layout = await session.evaluate(async () => {
+    await document.fonts.ready;
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    const controls = selector => Array.from(document.querySelectorAll(selector))
+      .filter(node => node.getClientRects().length)
+      .map(node => ({id: node.id, ...node.getBoundingClientRect().toJSON()}));
+    return {
+      globalBar: bounds(".workspace-bar"),
+      toolbar: bounds(".viewer > .toolbar"),
+      viewport: bounds("#viewport"),
+      footer: bounds(".viewer > .foot"),
+      tools: controls(".viewer > .toolbar :is(button, input):not(#readerMoreMenu *)"),
+      status: controls(".viewer > .foot :is(button, [role=status])"),
+    };
+  });
+  assert.ok(layout.globalBar.bottom <= layout.toolbar.top + 1 &&
+    layout.toolbar.bottom <= layout.viewport.top + 1 &&
+    layout.viewport.bottom <= layout.footer.top + 1,
+    `Reader bars must surround the PDF in order: ${step.file}`);
+  assert.ok(layout.tools.some(({id}) => id === "readerMoreButton"), `Reader More must be visible: ${step.file}`);
+  for (const [bar, controls] of [[layout.toolbar, layout.tools], [layout.footer, layout.status]]) {
+    const center = (controls[0].top + controls[0].bottom) / 2;
+    let right = bar.left;
+    for (const item of controls) {
+      assert.ok(Math.abs((item.top + item.bottom) / 2 - center) <= 1,
+        `Reader ${item.id} is outside its single row: ${step.file}`);
+      assert.ok(item.left >= right - 1 && item.right <= bar.right + 1,
+        `Reader ${item.id} overlaps another control or is clipped by its bar: ${step.file}`);
+      right = item.right;
+    }
+  }
+}
+
 async function measureReader(session) {
   await eventually(() => session.evaluate(() => {
     const image = document.querySelector("#pageImage");
@@ -678,6 +712,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       const route = screenRoute(step.screen, fixtures);
       await session.goto(host.origin + route);
       await waitForScreenReady(session, step, fixtures);
+      if (step.screen === "reader" && readerComparison !== "historical") await checkReaderRows(session, step);
       if (step.screen === "roundtable-room" && step.width === 1380 && step.theme === "light" && step.locale === "zh") {
         await checkRoomMotion(session, step.theme);
       }
