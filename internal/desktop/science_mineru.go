@@ -1,90 +1,29 @@
 package desktop
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
+	"scistation.local/desktop/internal/mineru"
 	"scistation.local/desktop/internal/research"
 )
 
-type minerReply struct {
-	Code int    `json:"code"`
-	Msg  string `json:"msg"`
-	Data struct {
-		Batch   string   `json:"batch_id"`
-		Files   []string `json:"file_urls"`
-		Results []struct {
-			DataID string `json:"data_id"`
-			Name   string `json:"file_name"`
-			State  string `json:"state"`
-			ZipURL string `json:"full_zip_url"`
-		} `json:"extract_result"`
-	} `json:"data"`
+func writeMinerOutcome(w http.ResponseWriter, outcome mineru.Outcome) {
+	if outcome.Zip != nil {
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="mineru-result.zip"`)
+		_, _ = w.Write(outcome.Zip)
+		return
+	}
+	if outcome.Error != "" {
+		reject(w, outcome.Status, outcome.Error)
+		return
+	}
+	reply(w, outcome.Status, outcome.Body)
 }
 
-// These HTTP responses explicitly reject the request. Provider error codes
-// with undocumented commit semantics leave the submission unresolved.
-type minerRejection struct{ error }
-
-// Only requests to the fixed API origin carry the token.
-func minerAPI(ctx context.Context, token, method, suffix string, in any) (minerReply, error) {
-	var result minerReply
-	var reader io.Reader
-	if in != nil {
-		b, e := json.Marshal(in)
-		if e != nil {
-			return result, e
-		}
-		reader = bytes.NewReader(b)
-	}
-	req, e := http.NewRequestWithContext(ctx, method, "https://mineru.net/api/v4/"+suffix, reader)
-	if e != nil {
-		return result, e
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	res, e := scientificHTTP.Do(req)
-	if e != nil {
-		return result, errors.New("无法连接 MinerU")
-	}
-	defer res.Body.Close()
-	if res.StatusCode/100 != 2 {
-		err := fmt.Errorf("MinerU 返回 HTTP %d", res.StatusCode)
-		switch res.StatusCode {
-		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
-			return result, minerRejection{err}
-		}
-		return result, err
-	}
-	if e = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&result); e != nil {
-		return result, errors.New("MinerU 的响应无法解析")
-	}
-	if result.Code != 0 {
-		return result, fmt.Errorf("MinerU 返回错误码 %d", result.Code)
-	}
-	return result, nil
-}
-func trustedMinerFile(raw string) bool {
-	u, e := url.Parse(raw)
-	if e != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
-		return false
-	}
-	for _, suffix := range []string{"mineru.net", "aliyuncs.com", "openxlab.org.cn", "openxlab.com", "amazonaws.com", "mineru.org.cn"} {
-		if u.Hostname() == suffix || strings.HasSuffix(u.Hostname(), "."+suffix) {
-			return true
-		}
-	}
-	return false
-}
 func (a *apiServer) mineruTool(lab *research.Service, w http.ResponseWriter, r *http.Request, route string) {
 	if r.Method != "POST" {
 		reject(w, 405, "请使用转换工具")
@@ -108,123 +47,30 @@ func (a *apiServer) mineruTool(lab *research.Service, w http.ResponseWriter, r *
 		return
 	}
 	paper, exists := lab.ConversionPaper(input.Paper)
-	var e error
+	var err error
 	if !exists || !paper.HasPDF {
 		reject(w, 404, "论文缺少本地 PDF")
 		return
 	}
 	token := strings.TrimSpace(input.Token)
 	if token == "" && a.canUseDesktopCredentials(r) {
-		token, e = a.minerCreds.store.Resolve()
-		if e != nil {
+		token, err = a.minerCreds.store.Resolve()
+		if err != nil {
 			reject(w, http.StatusServiceUnavailable, minerCredentialUnavailable)
 			return
 		}
 	}
-	if !validStoredToken(token) {
+	if !mineru.ValidToken(token) {
 		reject(w, 400, "请输入 MinerU Token 或在桌面应用中保存后重试。")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	if route == "mineru/start" {
-		a.startMinerConversion(ctx, lab, w, paper, token, input.Batch, input.Recovery)
+		writeMinerOutcome(w, a.mineru.Start(ctx, scientificHTTP, lab, paper, token, input.Batch, input.Recovery))
 		return
 	}
-	res, e := minerAPI(ctx, token, "GET", "extract-results/batch/"+input.Batch, nil)
-	if e != nil {
-		reject(w, 502, e.Error())
-		return
-	}
-	for _, item := range res.Data.Results {
-		bound := item.DataID == minerSourceID(input.Paper, paper.FileSHA256)
-		if !bound && item.DataID != input.Paper && item.Name != input.Paper+".pdf" {
-			continue
-		}
-		status := map[string]string{"state": item.State}
-		if route == "mineru/status" && bound {
-			if err := lab.RememberMinerBatch(item.DataID, input.Batch); err != nil {
-				status["notice"] = "未能保存本机回执，请保留此任务编号。"
-			}
-		}
-		switch item.State {
-		case "failed":
-			reject(w, 422, "MinerU 转换失败，请在 MinerU 中查看错误详情。")
-			return
-		case "pending", "running", "converting", "waiting-file":
-			reply(w, 200, status)
-			return
-		case "done":
-		default:
-			status["state"] = "pending"
-			reply(w, 200, status)
-			return
-		}
-		if route == "mineru/status" {
-			reply(w, 200, status)
-			return
-		}
-		if !trustedMinerFile(item.ZipURL) {
-			reject(w, 502, "MinerU 结果地址无效")
-			return
-		}
-		req, e := http.NewRequestWithContext(ctx, "GET", item.ZipURL, nil)
-		if e != nil {
-			reject(w, 502, "MinerU 结果地址无效")
-			return
-		}
-		remote, e := scientificHTTP.Do(req)
-		if e != nil {
-			reject(w, 502, "无法下载转换结果")
-			return
-		}
-		defer remote.Body.Close()
-		if remote.StatusCode/100 != 2 {
-			reject(w, 502, "结果尚不可下载")
-			return
-		}
-		read, e := io.ReadAll(io.LimitReader(remote.Body, (64<<20)+1))
-		if e != nil || len(read) > 64<<20 {
-			reject(w, 413, "转换包超出 64 MiB 或下载中断")
-			return
-		}
-		if r.URL.Query().Get("format") == "zip" {
-			w.Header().Set("Content-Type", "application/zip")
-			w.Header().Set("Content-Disposition", `attachment; filename="mineru-result.zip"`)
-			w.Write(read)
-			return
-		}
-		output, e := research.ReadMinerMarkdown(read)
-		if e != nil {
-			reject(w, 422, e.Error())
-			return
-		}
-		if input.SaveSource {
-			if !bound || input.ExpectedHash != output.SHA256 || input.ExpectedAssetsHash != output.AssetsHash || input.Revision < 1 {
-				reject(w, 409, "转换输出无法与当前论文指纹和已预览正文及图片匹配。旧转换稿可下载、核对后导入")
-				return
-			}
-			rec, err := lab.SaveMinerMarkdown(ctx, paper.ID, input.Revision, paper.FileSHA256, output)
-			if err != nil {
-				reject(w, 409, err.Error())
-				return
-			}
-			reply(w, 200, rec)
-			return
-		}
-		reply(w, 200, struct {
-			State string `json:"state"`
-			Bound bool   `json:"bound"`
-			research.MinerMarkdown
-		}{"done", bound, output})
-		return
-	}
-	reply(w, 200, map[string]string{"state": "pending"})
-}
-
-// Keep the provider data ID the same length as the original library ID while
-// binding the result to the precise PDF uploaded for this paper.
-func minerSourceID(paperID, hash string) string {
-	sum := sha256.Sum256([]byte("sci-station/mineru/v1/" + paperID + "/" + hash))
-	return fmt.Sprintf("%x", sum[:16])
+	wantResult := route == "mineru/result"
+	wantZip := wantResult && r.URL.Query().Get("format") == "zip"
+	writeMinerOutcome(w, a.mineru.StatusOrResult(ctx, scientificHTTP, lab, paper, token, input.Batch, wantResult, wantZip, input.SaveSource, input.Revision, input.ExpectedHash, input.ExpectedAssetsHash))
 }

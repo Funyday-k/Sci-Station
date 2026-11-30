@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/research"
 )
@@ -44,7 +45,7 @@ func setupConnector(t *testing.T) *connectorFixture {
 	}
 	return &connectorFixture{t, a, p.ID, q.ID, dir, nil}
 }
-func (f *connectorFixture) request(path string, in labConnectorRequest, proof string, code int) []byte {
+func (f *connectorFixture) request(path string, in connectors.Request, proof string, code int) []byte {
 	f.t.Helper()
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -59,21 +60,21 @@ func (f *connectorFixture) request(path string, in labConnectorRequest, proof st
 	}
 	return w.Body.Bytes()
 }
-func (f *connectorFixture) post(path string, in labConnectorRequest, code int) []byte {
+func (f *connectorFixture) post(path string, in connectors.Request, code int) []byte {
 	f.t.Helper()
 	return f.request(path, in, f.api.minerCreds.labProof, code)
 }
-func (f *connectorFixture) configure(c research.LabConnector) labConnectorRequest {
+func (f *connectorFixture) configure(c research.LabConnector) connectors.Request {
 	f.t.Helper()
-	in := labConnectorRequest{ProjectID: f.project, ID: c.ID, Connection: &c, Revision: 1, Confirmed: true}
+	in := connectors.Request{ProjectID: f.project, ID: c.ID, Connection: &c, Revision: 1, Confirmed: true}
 	f.request("save", in, f.api.minerCreds.proof, 403)
 	cfg := scienceWorkflowDecode[labContextResponse](f.t, f.post("save", in, 200))
 	if len(cfg.Connections) != 1 {
 		f.t.Fatal(cfg)
 	}
-	return labConnectorRequest{ProjectID: f.project, ID: c.ID, Revision: cfg.Revision}
+	return connectors.Request{ProjectID: f.project, ID: c.ID, Revision: cfg.Revision}
 }
-func (f *connectorFixture) prepare(in labConnectorRequest) labConnectorRequest {
+func (f *connectorFixture) prepare(in connectors.Request) connectors.Request {
 	f.t.Helper()
 	v := scienceWorkflowDecode[map[string]string](f.t, f.post("prepare", in, 200))
 	if v["ticket"] == "" || !strings.Contains(v["summary"], in.ID) {
@@ -142,7 +143,7 @@ func TestLabConnectorRealStdioScopedConsentAndVersion(t *testing.T) {
 	f.post("execute", pending, 403)
 	pending = f.prepare(query)
 	result := scienceWorkflowDecode[struct {
-		Data    []labToolView
+		Data    []connectors.ToolView
 		Receipt map[string]string
 	}](t, f.post("execute", pending, 200))
 	if len(result.Data) != 1 || result.Data[0].Name != "lookup" || result.Receipt["projectId"] != f.project {
@@ -158,7 +159,7 @@ func TestLabConnectorRealStdioScopedConsentAndVersion(t *testing.T) {
 	f.post("execute", pending, 403)
 	pending = f.prepare(query)
 	out := scienceWorkflowDecode[struct{ Data, Receipt map[string]string }](t, f.post("execute", pending, 200))
-	if out.Data["text"] != "one" || out.Receipt["argumentsHash"] != labJSONDigest(query.Arguments) {
+	if out.Data["text"] != "one" || out.Receipt["argumentsHash"] != connectors.JSONDigest(query.Arguments) {
 		t.Fatal(out)
 	}
 	bad := query
@@ -292,7 +293,7 @@ func TestLabConnectorAuthenticatedTLSAndFailure(t *testing.T) {
 	if !status["configured"] || !status["trusted"] {
 		t.Fatal(status)
 	}
-	got := scienceWorkflowDecode[struct{ Data []labToolView }](t, f.post("execute", f.prepare(list), 200))
+	got := scienceWorkflowDecode[struct{ Data []connectors.ToolView }](t, f.post("execute", f.prepare(list), 200))
 	if len(got.Data) != 1 {
 		t.Fatal(got)
 	}
@@ -339,13 +340,13 @@ func TestLabConnectorProtocolAndConfigBoundaries(t *testing.T) {
 		{ID: "?name", Transport: "stdio"}, {ID: "bad", Transport: "stdio", Endpoint: "https://example.com"},
 		{ID: "bad", Transport: "stdio", Program: "/usr/bin/python3", Arguments: []string{"-c", "pass"}}, {ID: "bad", Transport: "https", Tools: []string{"bad tool"}},
 	} {
-		if _, err := cleanLabConnector(c); err == nil {
+		if _, err := connectors.Clean(c); err == nil {
 			t.Fatalf("accepted %+v", c)
 		}
 	}
 	c := research.LabConnector{ID: "ok", Transport: "https", Endpoint: "https://example.com", Tools: []string{"read"}}
-	for _, in := range []labConnectorRequest{{Action: "shell"}, {Action: "tools/call", Target: "write"}, {Action: "resources/read"}, {Action: "tools/list", Target: "a"}, {Action: "tools/list", Connection: &c}} {
-		if _, err := connectorActionSummary(in, c); err == nil {
+	for _, in := range []connectors.Request{{Action: "shell"}, {Action: "tools/call", Target: "write"}, {Action: "resources/read"}, {Action: "tools/list", Target: "a"}, {Action: "tools/list", Connection: &c}} {
+		if _, err := connectors.ActionSummary(in, c); err == nil {
 			t.Fatal(in)
 		}
 	}
@@ -362,18 +363,13 @@ func TestLabConnectorProtocolAndConfigBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = research.LabConnector{ID: "slow", Transport: "stdio", Program: py, Arguments: []string{script}}
-	c, err := cleanLabConnector(c)
+	c, err := connectors.Clean(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := startLabStdio(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = m.call([]byte(`{"jsonrpc":"2.0","method":"initialize","id":1}`), 1, &c); err == nil {
+	if _, err := connectors.Execute(ctx, nil, connectors.Request{Action: "tools/list"}, c, nil, nil); err == nil {
 		t.Fatal("unresponsive server yielded result")
 	}
-	m.close()
 }
 
 func TestLabConnectorUnknownFieldsAndStaleDisk(t *testing.T) {
@@ -470,7 +466,7 @@ func TestLabConnectorLaunchesVerifiedTargetsOfSelectedAliases(t *testing.T) {
 		}
 	}
 	c := research.LabConnector{Program: launcher, Arguments: []string{script, "argument"}}
-	argv, err := inspectLabProgram(&c)
+	argv, err := connectors.InspectProgram(&c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"scistation.local/desktop/internal/discovery"
 	"scistation.local/desktop/internal/gateway"
 	"scistation.local/desktop/internal/research"
 )
@@ -21,7 +22,7 @@ func TestDailyDiscoveryReopensOfflineWithScopedDefaultsAndFeedback(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := discoveryDependencies{search: func(context.Context, string, int) ([]research.DiscoveryCandidate, error) {
+	deps := discovery.Dependencies{Search: func(context.Context, string, int) ([]research.DiscoveryCandidate, error) {
 		t.Fatal("offline feed must not contact arXiv")
 		return nil, nil
 	}}
@@ -45,26 +46,26 @@ func TestDailyDiscoveryReopensOfflineWithScopedDefaultsAndFeedback(t *testing.T)
 	scope := "?project=" + project.ID
 	defaults := `{"source":"daily","cross_list":false,"top_k":4,"max_daily_candidates":45,"library_recent_days":12,"categories":["ASTRO-PH.HE"]}`
 	call("POST", "discovery-defaults", scope, defaults, 200)
-	global := scienceWorkflowDecode[discoveryView](t, call("GET", "discover", "", "", 200))
+	global := scienceWorkflowDecode[discovery.View](t, call("GET", "discover", "", "", 200))
 	if global.Defaults.Source != "arxiv" {
 		t.Fatalf("project preference leaked into global scope: %+v", global.Defaults)
 	}
 	feed := `{"source":"arxiv","id":"2404.00001v3","title":"Fixture matches primary","categories":["astro-ph.HE"],"published":"2026-05-01T08:00:00Z"}
 {"source":"arxiv","id":"2404.00002v2","title":"Fixture matches crosslist","primary_category":"hep-ph","category":"astro-ph.HE","published_year":2026}`
-	body, err := json.Marshal(map[string]any{"daily_feed": discoveryFeedInput{Name: "/private/fixture/papers.jsonl", Text: feed}})
+	body, err := json.Marshal(map[string]any{"daily_feed": discovery.FeedInput{Name: "/private/fixture/papers.jsonl", Text: feed}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := scienceWorkflowDecode[discoveryView](t, call("POST", "discover", scope, string(body), 200))
+	run := scienceWorkflowDecode[discovery.View](t, call("POST", "discover", scope, string(body), 200))
 	if len(run.Items) != 1 || run.Items[0].Arxiv != "2404.00001v3" || !run.Items[0].FirstCategory || run.Feed == nil ||
 		run.Feed.Name != "papers.jsonl" || len(run.Feed.SHA256) != 64 || run.Items[0].MetadataSource != "daily-feed" {
 		t.Fatalf("candidate or provenance missing: %+v", run)
 	}
-	repeated := scienceWorkflowDecode[discoveryView](t, call("POST", "discover", scope, string(body), 200))
+	repeated := scienceWorkflowDecode[discovery.View](t, call("POST", "discover", scope, string(body), 200))
 	if repeated.ID != run.ID || len(repeated.History) != 1 {
 		t.Fatalf("unchanged source duplicated the run: %+v", repeated.History)
 	}
-	bad, _ := json.Marshal(map[string]any{"daily_feed": discoveryFeedInput{Name: "bad.jsonl", Text: feed + "\ninvalid"}})
+	bad, _ := json.Marshal(map[string]any{"daily_feed": discovery.FeedInput{Name: "bad.jsonl", Text: feed + "\ninvalid"}})
 	call("POST", "discover", scope, string(bad), 400)
 	edit := func(state string) string {
 		return fmt.Sprintf(`{"run":%q,"key":"2404.00001","state":%q}`, run.ID, state)
@@ -76,12 +77,12 @@ func TestDailyDiscoveryReopensOfflineWithScopedDefaultsAndFeedback(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened := scienceWorkflowDecode[discoveryView](t, call("GET", "discover", scope, "", 200))
+	reopened := scienceWorkflowDecode[discovery.View](t, call("GET", "discover", scope, "", 200))
 	if reopened.ID != run.ID || len(reopened.Items) != 1 || reopened.Feedback["2404.00001"] != "" ||
 		reopened.Defaults.LibraryDays != 12 || reopened.Feed.SHA256 != run.Feed.SHA256 {
 		t.Fatalf("offline reopen lost the run: %+v", reopened)
 	}
-	stored, err := loadDiscovery(filepath.Join(dir, "discovery."+project.ID+".json"))
+	stored, err := discovery.Load(filepath.Join(dir, "discovery."+project.ID+".json"))
 	if err != nil || len(stored.FeedbackEvents) != 3 || stored.FeedbackEvents[0].State != "liked" ||
 		stored.FeedbackEvents[2].State != "" || stored.FeedbackEvents[2].Run != run.ID {
 		t.Fatalf("feedback history lost or duplicated: %+v (%v)", stored.FeedbackEvents, err)
@@ -128,9 +129,9 @@ func TestDiscoveryCombinesManualAndScopedStrategiesWithVersionProvenance(t *test
 		p := research.DiscoveryCandidate{PrimaryCategory: "astro-ph.HE", PaperMetadata: research.PaperMetadata{Title: "Fixture", Arxiv: version}}
 		return []research.DiscoveryCandidate{p}, nil
 	}
-	options := discoveryOptions{Query: "solar", Source: "arxiv", TopK: 3, AIModel: "fixture", Categories: []string{"astro-ph.he"}}
+	options := discovery.Options{Query: "solar", Source: "arxiv", TopK: 3, AIModel: "fixture", Categories: []string{"astro-ph.he"}}
 	sources := research.DiscoveryContext{Refs: []research.Paper{{PaperMetadata: research.PaperMetadata{Title: "Reference fixture"}}}}
-	result, err := buildDiscoveryRun(context.Background(), options, sources, discoveryState{}, discoveryDependencies{search: search, ai: fixture})
+	result, err := discovery.BuildRun(context.Background(), options, sources, discovery.State{}, discovery.Dependencies{Search: search, AI: fixture})
 	if err != nil || len(requested) != 4 || len(result.Items) != 2 || len(result.AtomQueries) != 3 || result.Notice == "" {
 		t.Fatalf("expected partial success across strategies and fallback: %+v; requests %v (%v)", result, requested, err)
 	}
