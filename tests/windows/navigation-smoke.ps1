@@ -1,5 +1,5 @@
 # Launch the extracted Windows package in an isolated user profile and exercise
-# the native window's Home and Library navigation.
+# Home, Library, the original PDF viewer, native settings and clean shutdown.
 # Requires PowerShell 7 on Windows. This script does not install WebView2 or claim
 # that a Windows Server runner is a Windows 11 client.
 
@@ -265,6 +265,11 @@ try {
             }
             Start-Sleep -Milliseconds 400
         }
+        Write-WindowFailure $Scope $Step
+    }
+
+    function Write-WindowFailure {
+        param($Scope, [string]$Step)
         $dump = New-Object System.Text.StringBuilder
         $all = $Scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $limit = [Math]::Min(200, $all.Count)
@@ -275,6 +280,35 @@ try {
         $dumpPath = Join-Path $Diagnostics ("{0}.txt" -f ($Step -replace '[^A-Za-z0-9]+', '-'))
         [System.IO.File]::WriteAllText($dumpPath, $dump.ToString())
         Write-SmokeFailure "The installed window did not show $Step. Diagnostics: $dumpPath"
+    }
+
+    function Wait-ReaderPassage {
+        param($Window, [string]$Passage)
+        $documents = [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)
+        $deadline = [DateTime]::UtcNow.AddSeconds(35)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            try {
+                # Chromium may expose the paragraph as a named static text
+                # element or through a document's text provider.
+                $textNodes = @(Get-NamedElements $Window @("*$Passage*"))
+                if ($textNodes.Count -gt 0) { return 'accessible text' }
+                foreach ($element in $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $documents)) {
+                    $text = $null
+                    if ($element.Current.IsOffscreen -or
+                        -not $element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$text)) { continue }
+                    foreach ($range in $text.GetVisibleRanges()) {
+                        if (($range.GetText(16384) -replace '\s+', ' ').Contains($Passage)) {
+                            return 'visible document text'
+                        }
+                    }
+                }
+            } catch [System.Windows.Automation.ElementNotAvailableException] {
+                # The embedded viewer can replace its document while loading.
+            }
+            Start-Sleep -Milliseconds 400
+        }
+        Write-WindowFailure $Window "Visible PDF body - $Passage"
     }
 
     function Invoke-Element {
@@ -293,6 +327,9 @@ try {
     }
 
     [void](Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch')
+    $fixtureOutput = & node (Join-Path $ScriptDirectory 'import-reader-fixture.cjs') $registry
+    if ($LASTEXITCODE -ne 0) { Write-SmokeFailure 'Could not seed the native window with the local PDF.' }
+    $readerFixture = $fixtureOutput | ConvertFrom-Json
     $libraryControls = @(Get-NamedElements $windowElement @('Table columns', '表格列'))
     if ($libraryControls.Count -gt 0) {
         Write-SmokeFailure 'Library columns were visible before navigation.'
@@ -304,6 +341,13 @@ try {
     if ($homeAfterLibrary.Count -gt 0) {
         Write-SmokeFailure 'Home layout controls remained visible on Library.'
     }
+    Invoke-Element (Wait-NamedElement $windowElement @($readerFixture.title) 'Fixture paper link')
+    [void](Wait-NamedElement $windowElement @('Next page', '下一页') 'Reader toolbar')
+    [void](Wait-NamedElement $windowElement @('The local PDF is shown in the browser*', '正在用浏览器内置阅读器显示本地 PDF 原件*') 'Original PDF mode' -IncludeOffscreen)
+    $readerEvidence = Wait-ReaderPassage $windowElement $readerFixture.passage
+    Write-Output "PASS packaged WebView2 displayed paper $($readerFixture.id) via $readerEvidence. PDF body: $($readerFixture.passage)"
+    Invoke-Element (Wait-NamedElement $windowElement @('Back to Library', '返回论文库', '返回文献库') 'Reader back to Library')
+    [void](Wait-NamedElement $windowElement @('Table columns', '表格列') 'Library after reading')
     Invoke-Element (Wait-NamedElement $windowElement @('Home', '首页') 'Home link')
     [void](Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after return')
     $libraryAfterHome = @(Get-NamedElements $windowElement @('Table columns', '表格列'))
