@@ -1,8 +1,10 @@
 # Sci-Station
 
-> Current version: 0.2.0
+> Current version: 0.1.0-beta
+>
 > Platform: Apple Silicon Mac, macOS 15 or later
-> Release stage: Developer Preview
+
+[Download and install (GitHub Releases)](https://github.com/Funyday-k/Sci-Station/releases) · [Report an issue (GitHub Issues)](https://github.com/Funyday-k/Sci-Station/issues)
 
 Sci-Station is a local-first research workstation. One Go/Wails desktop app brings together a shared paper library, PDF reading and annotation, project Wiki and materials, tasks and calendars, AI Lab, and a multi-seat Roundtable. Papers, notes, tasks, and meeting history live in a research workspace you choose. You can grant individual projects access to their existing folders.
 
@@ -10,15 +12,11 @@ Sci-Station is a local-first research workstation. One Go/Wails desktop app brin
 
 ## Get started
 
-Install Go 1.26 and Xcode Command Line Tools. From the repository root, build and open the app:
-
-```sh
-make run
-```
+Select `v0.1.0-beta` on GitHub Releases, download the DMG or ZIP, and move `Sci-Station.app` to Applications. The Beta uses ad-hoc signing. macOS may ask you to approve the app on first launch. [First-launch instructions](DEVELOPER.md#package-and-install)
 
 Use **Workspace → Create Workspace** and select an empty folder. You can reopen it from the same menu. Create a project, import a PDF into the library, and add the paper to the project. Select a passage in the reader to save an annotation or send it to a project Roundtable. After review, save a proposed note or task and follow its citation back to the paper.
 
-A source build contains the current Go/Wails development line. [GitHub Releases](https://github.com/Funyday-k/Sci-Station/releases) contains published previews. If you are switching from an older app, follow the [workspace and recovery guide](workspaces.md) to start a new workspace and preserve your original research and backups.
+If you are switching from an older app, start a new workspace and keep your original research and backups. [Workspace and recovery guide](workspaces.md)
 
 ## What you can do
 
@@ -31,6 +29,7 @@ Local papers, annotations, Wiki, tasks, materials, and local PDF text conversion
 
 ## Contribute
 
+- To build and open the app from source, install Go 1.26 and Xcode Command Line Tools, then run `make run` from the repository root.
 - [`cmd/sci-station`](../cmd/sci-station/) starts the app. [`internal/desktop`](../internal/desktop/) implements the desktop host and API, [`web/static`](../web/static/) contains the embedded frontend, and [`internal/research`](../internal/research/) owns research records.
 - [Developer guide](DEVELOPER.md) for architecture, builds and tests.
 - [Contributing](../CONTRIBUTING.md) and [repository governance](GOVERNANCE.md) for review and release policy.

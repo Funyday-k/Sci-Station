@@ -4,8 +4,8 @@ Release identifiers, workspace formats and extension contracts advance independe
 
 | Component | Authoritative source / contract | Change rule |
 | --- | --- | --- |
-| App marketing version | Root [VERSION](../VERSION) supplies the macOS bundle version. The Chinese and English README headers mirror it. | Numeric `MAJOR.MINOR.PATCH`. A release tag is exactly `v` plus this value. |
-| App build number | Root [BUILD_NUMBER](../BUILD_NUMBER) supplies the bundle build number. | Positive integer, strictly increasing across tagged releases. A local or CI build can use `SCI_STATION_BUILD_NUMBER` for an isolated install fixture. Published builds use the committed value. |
+| App version | Root [VERSION](../VERSION) supplies the full public version. The Chinese and English README headers mirror it. | Use `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-beta`. The release tag is `v` plus the full value. macOS `CFBundleShortVersionString` uses only the numeric part, such as `0.1.0` for `0.1.0-beta`. |
+| App build number | Root [BUILD_NUMBER](../BUILD_NUMBER) supplies the bundle build number. | Use a positive integer greater than the build numbers of supported release tags in the commit's ancestry and of the preceding supported version. A local or CI build can use `SCI_STATION_BUILD_NUMBER` for an isolated install fixture. Published builds use the committed value. |
 | Workspace format | `.sci-station-desktop` version 1 identifies an explicitly opened desktop research root. | The host rejects unmarked nonempty directories and unsupported markers before opening records. Commit format changes with supported-input and independent recovery tests. |
 | Navigation | `workspace-navigation.json` version 1 records the latest route and selectors. | A missing, unsupported or corrupt record opens Home or the nearest valid route. Preserve research data outside navigation state. |
 | Research tasks | `tasks.json` version 1 stores unassigned tasks and optional `tagDefinitions` and `tagRevision` fields for the workspace task tag catalog. Project-owned tasks stay in their original project record. | Preserve task IDs, Apple Reminders links, string tag assignments, and unknown fields. Restore a verified copy if malformed or unsupported input prevents loading. |
@@ -49,11 +49,11 @@ MinerU receipts live in `research/library/mineru/<data_id>.json` under the works
 
 ## Preparing a release
 
-1. Update `VERSION`, the Chinese and English README version headers and the `CHANGELOG.md` release entry together. Commit a positive `BUILD_NUMBER` greater than the latest lower release's build number.
-2. Run `python3 Tools/scripts/check-version-consistency.py` and all required CI checks. For a prepared release, also run `python3 Tools/scripts/check-version-consistency.py --tag vX.Y.Z`.
+1. Update `VERSION`, the Chinese and English README version headers and the `CHANGELOG.md` release entry together. Advance `BUILD_NUMBER` according to the release-history rule above.
+2. Run `python3 Tools/scripts/check-version-consistency.py` and all required CI checks. For a prepared release, also run `python3 Tools/scripts/check-version-consistency.py --tag "v$(cat VERSION)"`.
 3. Merge the release preparation PR through protected `main`. Create a new immutable tag on the reviewed commit. [Public Release](../.github/workflows/release.yml) validates the tag, version, build number, artifacts and installation before publication.
 
-`0.x` releases are Developer Previews. Describe breaking workflows, storage changes, verification and ways to recover even before `1.0.0`. Preserve unknown data where the affected format supports it, and fail explicitly on incompatible input. The [changelog](../CHANGELOG.md) records the status of previously published downloads.
+Versions ending in `-beta` publish as GitHub prereleases. Describe breaking workflows, storage changes, verification and ways to recover even before `1.0.0`. Preserve unknown data where the affected format supports it, and fail explicitly on incompatible input. The [changelog](../CHANGELOG.md) records the status of previously published downloads.
 
 ## Workstation discovery records
 

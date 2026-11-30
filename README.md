@@ -4,11 +4,15 @@
 
 读论文、记笔记、开 AI 圆桌的本地科研工作台。
 
-> 当前版本：0.2.0
+> 当前版本：0.1.0-beta
 >
-> 开发预览版 · Apple Silicon Mac · macOS 15 或更新版本
+> Beta 测试版 · Apple Silicon Mac · macOS 15 或更新版本
 
-[已发布版本](https://github.com/Funyday-k/Sci-Station/releases) · [中文教程](docs/TUTORIAL.zh-CN.md) · [English](docs/README.en.md)
+[下载安装（GitHub Releases）](https://github.com/Funyday-k/Sci-Station/releases) · [反馈问题（GitHub Issues）](https://github.com/Funyday-k/Sci-Station/issues)
+
+在发布页选择 `v0.1.0-beta`，下载 DMG 或 ZIP，将 `Sci-Station.app` 放入「应用程序」。Beta 安装包采用 ad-hoc 签名，首次打开可能需要在 macOS 中批准。 [首次打开说明](docs/DEVELOPER.md#package-and-install)
+
+[中文教程](docs/TUTORIAL.zh-CN.md) · [English](docs/README.en.md)
 
 ## 从源码运行
 

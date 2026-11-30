@@ -143,7 +143,9 @@ The shutdown smoke checks the signed app process and uses a separate test driver
 
 ## Package and install
 
-[Public Release](../.github/workflows/release.yml) uses the same Go/Wails build. For explicit packaging validation from the repository root:
+The public release workflow uses the same Go/Wails build and publishes a DMG, a ZIP and their SHA-256 checksums. Download the Beta from the release list. [Release workflow](../.github/workflows/release.yml) · [GitHub Releases](https://github.com/Funyday-k/Sci-Station/releases)
+
+Run these commands from the repository root to verify packaging locally.
 
 ```sh
 Tools/scripts/package-release.sh --app build/Sci-Station.app
@@ -156,4 +158,4 @@ Installer smokes require two archives with the same app version and a lower buil
 
 The distribution model uses ad-hoc code signing with hardened runtime. The verifier checks the expected signature, app layout, arm64 and macOS deployment target, plus archive integrity and checksum. Developer ID and Apple notarization are outside the distribution model. This preview stores credentials in the user's file-based login keychain. Enforcing device-only accessibility requires a provisioned access group and the macOS data protection keychain. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) describes the two implementations. GitHub releases provide SHA-256 and build provenance. Downloaders may verify that provenance with `gh attestation verify path/to/Sci-Station.dmg --repo Funyday-k/Sci-Station`. If macOS blocks first launch after download, check the download source and hash before explicitly choosing **Open Anyway** for Sci-Station in **System Settings → Privacy & Security**.
 
-See [versioning](VERSIONING.md) for tag and build number rules. Daily builds and published previews use the same application source and separate acceptance steps.
+See [versioning](VERSIONING.md) for tag, macOS bundle version and build number rules. Daily builds and published releases use the same application source and separate acceptance steps.
