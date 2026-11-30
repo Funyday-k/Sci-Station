@@ -278,8 +278,13 @@ func Identity(f *os.File) (FileID, error) {
 	return FileID{Device: id.Volume, Inode: inode, Links: uint64(info.NumberOfLinks)}, nil
 }
 
-// The one-byte range may extend past EOF. All lock files are opened for
-// synchronous I/O. Closing the handle also releases the lock.
+// Windows locks are mandatory. Reserve a byte past all application data so
+// metadata reads (including a snapshot's read of its own lock file) can
+// still open and read the file. All participants lock this same byte.
+func lockOffset() *windows.Overlapped {
+	return &windows.Overlapped{OffsetHigh: 0x7fffffff, Offset: 0xfffffffe}
+}
+
 func Lock(f *os.File, exclusive, nonblocking bool) error {
 	var flags uint32
 	if exclusive {
@@ -288,12 +293,12 @@ func Lock(f *os.File, exclusive, nonblocking bool) error {
 	if nonblocking {
 		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
 	}
-	err := windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, 1, 0, &windows.Overlapped{})
+	err := windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, 1, 0, lockOffset())
 	runtime.KeepAlive(f)
 	return err
 }
 func Unlock(f *os.File) error {
-	err := windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{})
+	err := windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, lockOffset())
 	runtime.KeepAlive(f)
 	return err
 }

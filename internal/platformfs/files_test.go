@@ -107,8 +107,14 @@ func TestFileLockReadersAndExclusiveWriter(t *testing.T) {
 	if err := Unlock(first); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := first.Write([]byte("snapshot")); err != nil {
+		t.Fatal(err)
+	}
 	if err := Lock(second, true, true); err != nil {
 		t.Fatal(err)
+	}
+	if data, err := r.ReadFile("lock"); err != nil || string(data) != "snapshot" {
+		t.Fatalf("metadata read under lock: %q %v", data, err)
 	}
 	if err := Lock(first, false, true); !errors.Is(err, ErrLockBusy) {
 		t.Fatalf("reader contention: %v", err)
