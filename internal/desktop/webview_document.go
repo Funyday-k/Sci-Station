@@ -55,12 +55,12 @@ func (d *webViewDocument) execute(current *workspaceInstance, script string, exe
 	if d.workspace != current || d.path == "" {
 		return
 	}
+	origin, _ := json.Marshal(current.address)
 	nonce, _ := json.Marshal(d.challenge)
 	path, _ := json.Marshal(d.path)
 	// Navigation can happen after the native checks, even to the same URL.
-	guard := `if(location.pathname!==` + string(path) + `||document.sciStationWebView?.challenge!==` + string(nonce) + `)return;`
-	_, guarded, ok := workstationScript(current.address, guard+script)
-	if ok {
-		exec(guarded)
-	}
+	// Compare the exact trusted location before accessing a document property.
+	exec(`(()=>{"use strict";if(window.top!==window||location.origin!==` + string(origin) +
+		`||location.username||location.password||location.pathname!==` + string(path) +
+		`||document.sciStationWebView?.challenge!==` + string(nonce) + `)return;` + script + `})()`)
 }
