@@ -103,12 +103,7 @@ func TestLabEvidenceIsProjectAndRoundScopedAndFormalAdmissionUsesReviewedBody(t 
 	}
 	note, fingerprint, first := attach("Recorded premise", original)
 	_, _, second := attach("Later experiment", later)
-	engine.SetProjectAccess(func(id string, work func(string) error) error {
-		if id != p.ID {
-			return fmt.Errorf("unbound project")
-		}
-		return work(p.Path)
-	})
+	engine.SetProjectAccess(lab.WithProjectDirectory)
 	room, err := engine.CreateScopedConfiguredWithMaterials("科研工作流 · 研究空缺\n工作流 ID：gap-planning\n\n研究问题\nWhich assumptions are in evidence?", meeting.ProjectScope{ID: p.ID, Directory: p.Path}, []meeting.Member{{Model: "fixture/research", Effort: "auto"}}, "review", nil, []string{first.ID})
 	if err != nil {
 		t.Fatal(err)

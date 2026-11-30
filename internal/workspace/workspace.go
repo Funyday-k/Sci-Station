@@ -53,12 +53,12 @@ func invalid(format string, args ...any) error {
 // Validate requires an explicit absolute directory, excluding filesystem roots,
 // the whole home directory, and ancestors of home. Symlink components are refused.
 func Validate(project string) (string, error) {
-	root, canonical, err := openProject(project)
+	root, err := OpenProject(project)
 	if err != nil {
 		return "", err
 	}
 	root.Close()
-	return canonical, nil
+	return root.Name(), nil
 }
 
 func containsDirectory(parent, child string) bool {
@@ -115,33 +115,44 @@ func cleanPath(path string) (string, error) {
 	return path, nil
 }
 
-func openProject(project string) (*os.Root, string, error) {
+// OpenProject pins the validated directory. The caller owns the returned handle.
+func OpenProject(project string) (*os.Root, error) {
 	if project == "" || !filepath.IsAbs(project) || strings.ContainsRune(project, 0) {
-		return nil, "", invalid("select an absolute project directory")
+		return nil, invalid("select an absolute project directory")
 	}
 	canonical := filepath.Clean(project)
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if filepath.Dir(canonical) == canonical || containsDirectory(canonical, home) {
-		return nil, "", invalid("select one project, not a filesystem root or the whole home directory")
+		return nil, invalid("select one project, not a filesystem root or the whole home directory")
 	}
 	root, err := openDirectoryNoLinks(canonical)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := checkGrantLocation(root, home); err != nil {
 		root.Close()
-		return nil, "", err
+		return nil, err
 	}
 	info, err := root.Stat(".")
 	current, checkErr := os.Lstat(canonical)
 	if err != nil || checkErr != nil || platformfs.IsLink(current) || !os.SameFile(info, current) {
 		root.Close()
-		return nil, "", invalid("project directory changed while opening")
+		return nil, invalid("project directory changed while opening")
 	}
-	return root, canonical, nil
+	return root, nil
+}
+
+// WithProjectRoot opens a standalone project and releases it after use.
+func WithProjectRoot(project string, use func(*os.Root) error) error {
+	root, err := OpenProject(project)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return use(root)
 }
 
 // Start at the filesystem volume and walk each component using pinned handles.
@@ -225,7 +236,7 @@ func version(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func readAt(root *os.Root, path string) (File, fs.FileMode, error) {
+func readAt(root *os.Root, path string, singleLink bool) (File, fs.FileMode, error) {
 	result := File{Path: path, Version: MissingVersion}
 	if err := checkPath(root, path, true); err != nil {
 		return result, 0, err
@@ -244,6 +255,14 @@ func readAt(root *os.Root, path string) (File, fs.FileMode, error) {
 	}
 	if !info.Mode().IsRegular() || info.Size() > MaxFileBytes {
 		return result, 0, invalid("file is not regular UTF-8 text within the 2 MiB limit")
+	}
+	// Local CLI editors can write in place. Check the actual input handle for
+	// other hard links before this file can be selected or approved for a CLI.
+	if singleLink {
+		id, err := platformfs.Identity(f)
+		if err != nil || id.Links != 1 {
+			return result, 0, invalid("CLI editing requires a file with a single hard link")
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 	if err != nil {
@@ -268,28 +287,44 @@ func readAt(root *os.Root, path string) (File, fs.FileMode, error) {
 }
 
 func Read(project, path string) (File, error) {
+	root, err := OpenProject(project)
+	if err != nil {
+		return File{}, err
+	}
+	defer root.Close()
+	return ReadAt(root, path)
+}
+
+func ReadAt(root *os.Root, path string) (File, error) {
+	return readTextAt(root, path, false)
+}
+
+func ReadForCLIAt(root *os.Root, path string) (File, error) {
+	return readTextAt(root, path, true)
+}
+
+func readTextAt(root *os.Root, path string, singleLink bool) (File, error) {
 	path, err := cleanPath(path)
 	if err != nil {
 		return File{}, err
 	}
-	root, _, err := openProject(project)
-	if err != nil {
-		return File{}, err
-	}
-	defer root.Close()
-	file, _, err := readAt(root, path)
+	file, _, err := readAt(root, path, singleLink)
 	return file, err
 }
 
 func Catalog(project string) ([]string, error) {
-	root, _, err := openProject(project)
+	root, err := OpenProject(project)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	return CatalogAt(root)
+}
+
+func CatalogAt(root *os.Root) ([]string, error) {
 	files := make([]string, 0)
 	visited := 0
-	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -319,7 +354,7 @@ func Catalog(project string) ([]string, error) {
 		if !editableName(entry.Name()) {
 			return nil
 		}
-		file, _, readErr := readAt(root, path)
+		file, _, readErr := readAt(root, path, false)
 		if readErr != nil || file.Version == MissingVersion {
 			return nil
 		}
@@ -361,6 +396,15 @@ func lockProject(project string, root *os.Root) (func(), error) {
 // Write atomically replaces a file only if its current SHA256 version matches.
 // New files require expectedVersion="missing" and an already existing parent.
 func Write(project, path, text, expectedVersion string) (Change, error) {
+	root, err := OpenProject(project)
+	if err != nil {
+		return Change{}, err
+	}
+	defer root.Close()
+	return WriteAt(root, path, text, expectedVersion)
+}
+
+func WriteAt(root *os.Root, path, text, expectedVersion string) (Change, error) {
 	path, err := cleanPath(path)
 	if err != nil {
 		return Change{}, err
@@ -374,17 +418,12 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 			return Change{}, invalid("expected version must be the version returned by Read")
 		}
 	}
-	root, canonical, err := openProject(project)
-	if err != nil {
-		return Change{}, err
-	}
-	defer root.Close()
-	unlock, err := lockProject(canonical, root)
+	unlock, err := lockProject(root.Name(), root)
 	if err != nil {
 		return Change{}, err
 	}
 	defer unlock()
-	before, mode, err := readAt(root, path)
+	before, mode, err := readAt(root, path, false)
 	if err != nil {
 		return Change{}, err
 	}
@@ -437,7 +476,7 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 	if closeErr != nil {
 		return Change{}, closeErr
 	}
-	current, _, err := readAt(root, path)
+	current, _, err := readAt(root, path, false)
 	if err != nil {
 		return Change{}, err
 	}
@@ -448,7 +487,7 @@ func Write(project, path, text, expectedVersion string) (Change, error) {
 	if err != nil || platformfs.IsLink(currentParent) || !os.SameFile(parentInfo, currentParent) {
 		return Change{}, fmt.Errorf("%w: file parent changed before save", ErrConflict)
 	}
-	currentProject, err := os.Lstat(canonical)
+	currentProject, err := os.Lstat(root.Name())
 	openedProject, statErr := root.Stat(".")
 	if err != nil || statErr != nil || platformfs.IsLink(currentProject) || !os.SameFile(currentProject, openedProject) {
 		return Change{}, fmt.Errorf("%w: selected project changed before save", ErrConflict)

@@ -85,22 +85,22 @@ func (e *Engine) CheckAI(scope ProjectScope) error {
 
 // SetProjectAccess installs the project authorization service before serving
 // requests. Its callback holds the grant while performing local file I/O.
-func (e *Engine) SetProjectAccess(access func(string, func(string) error) error) {
+func (e *Engine) SetProjectAccess(access func(string, func(*os.Root) error) error) {
 	e.projectAccess = access
 }
 
-func (e *Engine) WithProjectDirectory(s *Session, use func(string) error) error {
+func (e *Engine) WithProjectDirectory(s *Session, use func(*os.Root) error) error {
 	if s.isGlobal() {
 		return fmt.Errorf("%w: 全局圆桌没有项目目录", os.ErrPermission)
 	}
 	if e.projectAccess == nil && s.ProjectID == "" {
-		return use(s.Project)
+		return workspace.WithProjectRoot(s.Project, use)
 	}
 	if e.projectAccess == nil || s.ProjectID == "" {
 		return fmt.Errorf("%w: 此圆桌没有有效的科研项目授权", os.ErrPermission)
 	}
-	return e.projectAccess(s.ProjectID, func(dir string) error {
-		if dir != s.Project {
+	return e.projectAccess(s.ProjectID, func(dir *os.Root) error {
+		if dir.Name() != s.Project {
 			return fmt.Errorf("%w: 项目目录已更改，请为当前目录创建新的圆桌", os.ErrPermission)
 		}
 		return use(dir)
@@ -109,7 +109,7 @@ func (e *Engine) WithProjectDirectory(s *Session, use func(string) error) error 
 
 func (e *Engine) readProjectFile(s *Session, path string) (workspace.File, error) {
 	var file workspace.File
-	err := e.WithProjectDirectory(s, func(dir string) error {
+	err := e.WithProjectDirectory(s, func(dir *os.Root) error {
 		var err error
 		file, err = readFile(dir, path)
 		return err

@@ -137,7 +137,7 @@ func NewPaperLibrary(dir string) (*PaperLibrary, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.dirIdentity, err = directoryIdentity(root)
+	p.dirIdentity, err = DirectoryIdentity(root)
 	root.Close()
 	if err != nil {
 		return nil, err

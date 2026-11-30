@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/workspace"
 )
 
 func TestProjectResetRemovesOnlyConfirmedHistory(t *testing.T) {
@@ -20,7 +22,7 @@ func TestProjectResetRemovesOnlyConfirmedHistory(t *testing.T) {
 	e, firstDir := engine(t, call)
 	currentDir, otherDir := tempDir(t), tempDir(t)
 	dirs := map[string]string{"alpha": firstDir, "beta": otherDir}
-	e.SetProjectAccess(func(id string, use func(string) error) error { return use(dirs[id]) })
+	e.SetProjectAccess(func(id string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dirs[id], use) })
 	store := func(text string) Material {
 		t.Helper()
 		m, err := e.StoreMaterial("fixture.txt", strings.NewReader(text))
@@ -135,7 +137,7 @@ func TestProjectResetRemovesOnlyConfirmedHistory(t *testing.T) {
 func TestProjectResetFailureRetainsRetryIndexAndFencesStaleWrites(t *testing.T) {
 	e, dir := engine(t, func(context.Context, string, string, string, string) (string, error) { return "", nil })
 	scope := ProjectScope{ID: "project", Directory: dir}
-	e.SetProjectAccess(func(_ string, use func(string) error) error { return use(dir) })
+	e.SetProjectAccess(func(_ string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dir, use) })
 	generation := uint64(0)
 	var pending bool
 	e.SetConversationAccessCheck(func(id string) error {
@@ -231,7 +233,7 @@ func TestProjectResetDetectsWorkerInAnotherEngine(t *testing.T) {
 				}
 				return say("Synthetic response"), nil
 			})
-			e.SetProjectAccess(func(_ string, use func(string) error) error { return use(dir) })
+			e.SetProjectAccess(func(_ string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dir, use) })
 			scope := ProjectScope{ID: "project", Directory: dir}
 			s, err := e.CreateScopedWithMaterials("Fixture work", scope, []string{"codex"}, nil)
 			if err != nil {
@@ -278,7 +280,7 @@ func TestProjectResetDetectsWorkerInAnotherEngine(t *testing.T) {
 
 func TestProjectResetPreservesUnreadableArchives(t *testing.T) {
 	e, dir := engine(t, func(context.Context, string, string, string, string) (string, error) { return "", nil })
-	e.SetProjectAccess(func(_ string, use func(string) error) error { return use(dir) })
+	e.SetProjectAccess(func(_ string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dir, use) })
 	m, err := e.StoreMaterial("fixture.txt", strings.NewReader(ProjectExcerptMarker+`{"projectId":"project"}`+"\n\nfixture"))
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +317,7 @@ func TestRestoredProjectHistoryIncludesDraftWithoutSessions(t *testing.T) {
 		t.Fatal("probing restored history called a model")
 		return "", nil
 	})
-	e.SetProjectAccess(func(_ string, use func(string) error) error { return use(dir) })
+	e.SetProjectAccess(func(_ string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dir, use) })
 	check := func(want bool) {
 		t.Helper()
 		called := false

@@ -105,7 +105,7 @@ type cliEditAction struct {
 	RequestID    string   `json:"requestId"`
 }
 
-func (a *apiServer) checkEditScope(scope cliedit.Scope) error {
+func (a *apiServer) withEditScope(scope cliedit.Scope, use func(*os.Root) error) error {
 	s, err := a.meetings.Get(scope.MeetingID)
 	if err != nil || s.ProjectID != scope.ProjectID || s.Project != scope.Directory || s.Status == "closed" || s.Status == "running" || len(s.Rounds) != scope.MeetingRound {
 		return errors.New("会议、项目或回合已经改变")
@@ -113,11 +113,11 @@ func (a *apiServer) checkEditScope(scope cliedit.Scope) error {
 	if err := a.meetings.CheckAI(meeting.ProjectScope{ID: s.ProjectID}); err != nil {
 		return err
 	}
-	return a.meetings.WithProjectDirectory(s, func(path string) error {
-		if path != scope.Directory {
+	return a.meetings.WithProjectDirectory(s, func(root *os.Root) error {
+		if root.Name() != scope.Directory {
 			return errors.New("项目目录已改变")
 		}
-		return nil
+		return use(root)
 	})
 }
 func (a *apiServer) serveCLIEdits(w http.ResponseWriter, r *http.Request, id string) {
@@ -161,7 +161,8 @@ func (a *apiServer) serveCLIEdits(w http.ResponseWriter, r *http.Request, id str
 				reject(w, 409, "该 CLI 无可用的文件审批适配器")
 				return
 			}
-			run, err = a.cliEdits.jobs.Start(cliedit.Scope{ProjectID: s.ProjectID, MeetingID: id, MeetingRound: *in.MeetingRound, Directory: s.Project, Prompt: prompt, Paths: in.Paths}, in.Provider, p.path, p.run, a.checkEditScope)
+			scope := cliedit.Scope{ProjectID: s.ProjectID, MeetingID: id, MeetingRound: *in.MeetingRound, Directory: s.Project, Prompt: prompt, Paths: in.Paths}
+			run, err = a.cliEdits.jobs.Start(scope, in.Provider, p.path, p.run, a.withEditScope)
 		case "accept", "decline", "cancel":
 			if run == nil || run.Snapshot().ID != in.RunID {
 				reject(w, 409, "CLI 运行已失效")

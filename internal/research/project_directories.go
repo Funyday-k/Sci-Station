@@ -27,20 +27,22 @@ func IdentifyDirectory(path string) (DirectoryGrant, error) {
 		return DirectoryGrant{}, err
 	}
 	defer root.Close()
-	return directoryIdentity(root)
+	return DirectoryIdentity(root)
 }
 
 func openGrantDirectory(path string) (*os.Root, error) {
 	if path == "" || filepath.Clean(path) != path {
 		return nil, os.ErrPermission
 	}
-	if _, err := workspace.Validate(path); err != nil {
+	root, err := workspace.OpenProject(path)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", os.ErrPermission, err)
 	}
-	return workspace.ManagedOpenDirectory(path)
+	return root, nil
 }
 
-func directoryIdentity(root *os.Root) (DirectoryGrant, error) {
+// DirectoryIdentity reads the identity of an already-open directory.
+func DirectoryIdentity(root *os.Root) (DirectoryGrant, error) {
 	dir, err := root.Open(".")
 	if err != nil {
 		return DirectoryGrant{}, err
@@ -70,7 +72,12 @@ func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
 		return DirectoryGrant{}, err
 	}
 	defer selected.Close()
-	grant, err := directoryIdentity(selected)
+	return s.checkExternalDirectory(selected)
+}
+
+func (s *Service) checkExternalDirectory(selected *os.Root) (DirectoryGrant, error) {
+	path := selected.Name()
+	grant, err := DirectoryIdentity(selected)
 	if err != nil {
 		return DirectoryGrant{}, err
 	}
@@ -127,47 +134,61 @@ func pathContains(parent, child string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func (s *Service) directory(d projectData) (string, error) {
+func (s *Service) openProjectRoot(d projectData) (*os.Root, error) {
 	if d.Project.ConversationResetPending {
-		return "", errResetPending
+		return nil, errResetPending
 	}
 	if s.isManaged(d.Project) {
-		path := s.managedDirectory(d.Project.ID, false)
-		if _, err := IdentifyDirectory(path); err != nil {
-			return "", err
-		}
-		return path, nil
+		return openGrantDirectory(s.managedDirectory(d.Project.ID, false))
 	}
 	if d.Project.DirectoryGrant == nil {
-		return "", os.ErrPermission
+		return nil, os.ErrPermission
 	}
-	grant, err := s.externalDirectory(d.Project.Path)
+	selected, err := openGrantDirectory(d.Project.Path)
+	if err != nil {
+		return nil, err
+	}
+	grant, err := s.checkExternalDirectory(selected)
+	if err == nil && grant != *d.Project.DirectoryGrant {
+		err = os.ErrPermission
+	}
+	if err != nil {
+		selected.Close()
+		return nil, err
+	}
+	return selected, nil
+}
+
+// directory checks scope for callers that only need a project identity or path.
+func (s *Service) directory(d projectData) (string, error) {
+	root, err := s.openProjectRoot(d)
 	if err != nil {
 		return "", err
 	}
-	if grant != *d.Project.DirectoryGrant {
-		return "", os.ErrPermission
-	}
-	return d.Project.Path, nil
+	defer root.Close()
+	return root.Name(), nil
 }
 
-func (s *Service) WithProjectDirectory(id string, operation func(string) error) error {
+// WithProjectDirectory lends the verified directory handle to the operation
+// while the project grant is current. The handle must not escape the callback.
+func (s *Service) WithProjectDirectory(id string, operation func(*os.Root) error) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.projects[id]
 	if !ok || d.Archived {
 		return os.ErrNotExist
 	}
-	path, err := s.directory(d)
+	root, err := s.openProjectRoot(d)
 	if err != nil {
 		return err
 	}
-	return operation(path)
+	defer root.Close()
+	return operation(root)
 }
 
 func (s *Service) ProjectDirectory(id string) (string, error) {
 	var path string
-	err := s.WithProjectDirectory(id, func(dir string) error { path = dir; return nil })
+	err := s.WithProjectDirectory(id, func(root *os.Root) error { path = root.Name(); return nil })
 	return path, err
 }
 
@@ -239,12 +260,12 @@ func (s *Service) WithRuleImportDirectory(path, id string, read func(*os.Root, s
 	if err != nil {
 		return err
 	}
-	root, err := workspace.ManagedOpenDirectory(path)
+	root, err := openGrantDirectory(path)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	identity, err := directoryIdentity(root)
+	identity, err := DirectoryIdentity(root)
 	if err != nil {
 		return err
 	}

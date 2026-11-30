@@ -76,12 +76,7 @@ func TestLabRunRecoveryUsesCurrentSettingsAndFreshPermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		engine.SetProjectAccess(func(id string, work func(string) error) error {
-			if id != project.ID {
-				return os.ErrPermission
-			}
-			return work(project.Path)
-		})
+		engine.SetProjectAccess(lab.WithProjectDirectory)
 		t.Cleanup(func() { _ = engine.Shutdown(context.Background()) })
 		handler = (&apiServer{prefs: prefs, research: lab, meetings: engine}).serve(8765)
 		return engine

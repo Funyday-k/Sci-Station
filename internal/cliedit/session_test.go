@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/workspace"
 )
 
 func TestSingleDecisionScopeAndShutdown(t *testing.T) {
@@ -37,11 +39,11 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 				}
 				return err
 			}
-			run, err := manager.Start(scope, "fixture", "", adapter, func(Scope) error {
+			run, err := manager.Start(scope, "fixture", "", adapter, func(scope Scope, use func(*os.Root) error) error {
 				if !valid {
 					return errors.New("grant revoked")
 				}
-				return nil
+				return fixtureProjectAccess(scope, use)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -50,7 +52,7 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 			if err := run.Decide("other", "turn", "item", "2", true); err == nil {
 				t.Fatal("mixed thread identity")
 			}
-			if _, err = manager.Start(scope, "fixture", "", adapter, func(Scope) error { return nil }); err == nil {
+			if _, err = manager.Start(scope, "fixture", "", adapter, fixtureProjectAccess); err == nil {
 				t.Fatal("overlapping run")
 			}
 			switch mode {
@@ -104,6 +106,10 @@ func TestSingleDecisionScopeAndShutdown(t *testing.T) {
 		})
 	}
 }
+func fixtureProjectAccess(scope Scope, use func(*os.Root) error) error {
+	return workspace.WithProjectRoot(scope.Directory, use)
+}
+
 func waitState(t *testing.T, r *Run, status string) {
 	t.Helper()
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
@@ -171,7 +177,7 @@ func TestResetProjectWaitsForItsOwnCLIAndClearsOnlyCompletedTranscripts(t *testi
 			case <-finish:
 				return nil
 			}
-		}, func(Scope) error { return nil })
+		}, fixtureProjectAccess)
 		if err != nil {
 			t.Fatal(err)
 		}

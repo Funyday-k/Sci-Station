@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Keep project previews, Roundtable file reads and reviewed file saves tied to the selected directory throughout each operation.
+
 ## [0.1.0-beta] - 2026-11-30
 
 This beta targets Apple Silicon Macs running macOS 15 or later and Windows 11 x64. The Windows Beta focuses on workspaces, projects, the paper library, opening original PDFs, single-seat chat, and multi-seat Roundtable. Native validation on Windows 11 is pending. PDFKit passage selection, page annotations, OCR, local PDF conversion, and integration with Apple Calendar and Reminders belong to the macOS app. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.

@@ -83,14 +83,14 @@ func (e *Engine) CheckMaterialTransfer(sessionID, projectID string, ids []string
 			}
 			result.SourceIsSingle = len(session.Seats) == 1
 		}
-		check := func(string) error {
+		check := func(*os.Root) error {
 			materials, err := e.transferMaterials(session, projectID, ids)
 			result.Materials = materials
 			return err
 		}
 		switch {
 		case projectID == "":
-			return check("")
+			return check(nil)
 		case session != nil:
 			return e.WithProjectDirectory(session, check)
 		case e.projectAccess != nil:

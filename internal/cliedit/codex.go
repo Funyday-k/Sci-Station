@@ -351,7 +351,7 @@ func (c conn) edit(scope Scope, sink Sink) error {
 	input.WriteString(scope.Prompt)
 	input.WriteString("\n\nSelected project files (UTF-8):\n")
 	for _, p := range scope.Paths {
-		file, err := selectedFile(scope.Directory, p)
+		file, err := scope.selectedFile(p)
 		if err != nil {
 			return err
 		}

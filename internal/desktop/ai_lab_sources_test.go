@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -123,12 +122,7 @@ func TestLabSourceReviewAndSingleSeatRun(t *testing.T) {
 	}
 	call("PATCH", notes+"/"+n.ID, map[string]any{"revision": n.Revision, "body": "edited later"}, 200)
 	call("POST", base+"prepare", in, 409)
-	engine.SetProjectAccess(func(id string, use func(string) error) error {
-		if id != p.ID {
-			return fmt.Errorf("unbound project")
-		}
-		return use(p.Path)
-	})
+	engine.SetProjectAccess(lab.WithProjectDirectory)
 	sess, err := engine.CreateScopedConfiguredWithMaterials("Plan next steps", meeting.ProjectScope{ID: p.ID, Directory: p.Path}, []meeting.Member{{Model: "fixture/research", Effort: "auto"}}, "prioritize", nil, []string{mats[0].ID})
 	if err != nil {
 		t.Fatal(err)

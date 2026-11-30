@@ -17,9 +17,9 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("view") {
 		case "materials":
 			var materials []workspace.MaterialFile
-			err := s.WithProjectDirectory(project, func(directory string) error {
+			err := s.WithProjectDirectory(project, func(directory *os.Root) error {
 				var err error
-				materials, err = workspace.MaterialCatalog(directory)
+				materials, err = workspace.MaterialCatalogAt(directory)
 				return err
 			})
 			if err != nil {
@@ -48,8 +48,8 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 		jsonFail(w, 400, "请提供文件路径、文本和读取时的版本")
 		return
 	}
-	err := s.WithProjectDirectory(project, func(directory string) error {
-		_, err := workspace.Write(directory, in.Path, *in.Text, in.Version)
+	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
+		_, err := workspace.WriteAt(directory, in.Path, *in.Text, in.Version)
 		return err
 	})
 	if err != nil {
@@ -61,13 +61,13 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) projectTextFile(w http.ResponseWriter, project, path string) {
 	var result any
-	err := s.WithProjectDirectory(project, func(directory string) error {
+	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
 		if path == "" {
-			files, err := workspace.Catalog(directory)
+			files, err := workspace.CatalogAt(directory)
 			result = files
 			return err
 		}
-		file, err := workspace.Read(directory, path)
+		file, err := workspace.ReadAt(directory, path)
 		if err != nil {
 			return err
 		}
@@ -88,9 +88,9 @@ func (s *Service) projectMaterialPreview(w http.ResponseWriter, r *http.Request,
 	var file *os.File
 	var material workspace.MaterialFile
 	var mediaType string
-	err := s.WithProjectDirectory(project, func(directory string) error {
+	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
 		var err error
-		file, material, mediaType, err = workspace.MaterialPreview(directory, path)
+		file, material, mediaType, err = workspace.MaterialPreviewAt(directory, path)
 		return err
 	})
 	if err != nil {

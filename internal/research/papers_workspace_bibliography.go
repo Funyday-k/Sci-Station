@@ -27,7 +27,7 @@ func (s *PaperLibrary) bibliographyDirectory(create bool) (*os.Root, error) {
 		return nil, err
 	}
 	defer library.Close()
-	opened, err := directoryIdentity(library)
+	opened, err := DirectoryIdentity(library)
 	if err != nil || s.dirIdentity != opened {
 		return nil, errBibliographyConflict
 	}

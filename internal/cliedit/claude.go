@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"scistation.local/desktop/internal/workspace"
@@ -263,7 +262,7 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 				if reviewed.accepted {
 					want = reviewed.after
 				}
-				f, err := workspace.Read(scope.Directory, reviewed.path)
+				f, err := scope.selectedFile(reviewed.path)
 				if err != nil || f.Text != want || reviewed.accepted && block.IsError {
 					return errors.New("Claude Code 的文件结果与审核内容不一致")
 				}
@@ -303,18 +302,11 @@ func selectedClaudeFile(scope Scope, raw json.RawMessage) (string, workspace.Fil
 		return "", workspace.File{}, bad
 	}
 	rel, err := filepath.Rel(scope.Directory, in.Path)
+	rel = filepath.ToSlash(rel)
 	if err != nil || !slices.Contains(scope.Paths, rel) {
 		return "", workspace.File{}, bad
 	}
-	info, err := os.Lstat(in.Path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", workspace.File{}, bad
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Nlink != 1 {
-		return "", workspace.File{}, bad
-	}
-	f, err := workspace.Read(scope.Directory, rel)
+	f, err := scope.selectedFile(rel)
 	if err != nil || f.Version == workspace.MissingVersion {
 		return "", workspace.File{}, bad
 	}

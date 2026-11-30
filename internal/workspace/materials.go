@@ -71,11 +71,15 @@ func materialInfo(path string, info fs.FileInfo) MaterialFile {
 // MaterialCatalog describes the real project collections without reading their
 // contents. It shares the workspace exclusions and never follows symlinks.
 func MaterialCatalog(project string) ([]MaterialFile, error) {
-	root, _, err := openProject(project)
+	root, err := OpenProject(project)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	return MaterialCatalogAt(root)
+}
+
+func MaterialCatalogAt(root *os.Root) ([]MaterialFile, error) {
 	files := []MaterialFile{}
 	visited := 0
 	for _, group := range materialDirectories {
@@ -120,17 +124,12 @@ func MaterialCatalog(project string) ([]MaterialFile, error) {
 	return files, nil
 }
 
-func openMaterial(project, path string) (*os.File, string, MaterialFile, error) {
+func openMaterial(root *os.Root, path string) (*os.File, string, MaterialFile, error) {
 	var item MaterialFile
 	if !materialPath(path) {
 		return nil, "", item, invalid("file is outside the project material collections")
 	}
-	root, canonical, err := openProject(project)
-	if err != nil {
-		return nil, "", item, err
-	}
-	defer root.Close()
-	if err = checkPath(root, path, false); err != nil {
+	if err := checkPath(root, path, false); err != nil {
 		return nil, "", item, err
 	}
 	f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
@@ -147,12 +146,21 @@ func openMaterial(project, path string) (*os.File, string, MaterialFile, error) 
 		f.Close()
 		return nil, "", item, err
 	}
-	return f, filepath.Join(canonical, path), materialInfo(path, info), nil
+	return f, filepath.Join(root.Name(), path), materialInfo(path, info), nil
 }
 
 // MaterialPreview exposes only inert UTF-8, raster images and PDF bytes.
 func MaterialPreview(project, path string) (*os.File, MaterialFile, string, error) {
-	f, _, item, err := openMaterial(project, path)
+	root, err := OpenProject(project)
+	if err != nil {
+		return nil, MaterialFile{}, "", err
+	}
+	defer root.Close()
+	return MaterialPreviewAt(root, path)
+}
+
+func MaterialPreviewAt(root *os.Root, path string) (*os.File, MaterialFile, string, error) {
+	f, _, item, err := openMaterial(root, path)
 	if err != nil {
 		return nil, item, "", err
 	}
@@ -215,7 +223,16 @@ func materialMediaType(header []byte) string {
 // MaterialLocation resolves a single regular file immediately before a
 // user-initiated handoff to a desktop application.
 func MaterialLocation(project, path string) (string, MaterialFile, error) {
-	f, target, item, err := openMaterial(project, path)
+	root, err := OpenProject(project)
+	if err != nil {
+		return "", MaterialFile{}, err
+	}
+	defer root.Close()
+	return MaterialLocationAt(root, path)
+}
+
+func MaterialLocationAt(root *os.Root, path string) (string, MaterialFile, error) {
+	f, target, item, err := openMaterial(root, path)
 	if err != nil {
 		return "", item, err
 	}

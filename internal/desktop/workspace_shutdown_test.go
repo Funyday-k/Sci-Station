@@ -14,6 +14,7 @@ import (
 	"scistation.local/desktop/internal/cliedit"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/platformfs"
+	"scistation.local/desktop/internal/workspace"
 )
 
 func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
@@ -95,7 +96,9 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 				_, err := api.cliEdits.jobs.Start(scope, "fixture", "", func(ctx context.Context, _ string, _ cliedit.Scope, _ cliedit.Sink) error {
 					waitForRelease(ctx)
 					return persist()
-				}, func(cliedit.Scope) error { return nil })
+				}, func(scope cliedit.Scope, use func(*os.Root) error) error {
+					return workspace.WithProjectRoot(scope.Directory, use)
+				})
 				if err != nil {
 					t.Fatal(err)
 				}

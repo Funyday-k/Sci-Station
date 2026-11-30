@@ -131,6 +131,48 @@ func TestExternalDirectoryGrantIdentityAndRevocation(t *testing.T) {
 	}
 }
 
+func TestProjectFilesUseTheBorrowedDirectory(t *testing.T) {
+	service := newResearch(t, filepath.Join(t.TempDir(), "research"))
+	project := createResearchProject(t, service, "Scope fixture")
+	if err := os.Mkdir(filepath.Join(project.Path, "code"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var borrowed *os.Root
+	err := service.WithProjectDirectory(project.ID, func(root *os.Root) error {
+		borrowed = root
+		if root.Name() != project.Path {
+			t.Fatalf("directory name = %q, want %q", root.Name(), project.Path)
+		}
+		_, err := workspace.WriteAt(root, "code/example.txt", "sample", workspace.MissingVersion)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Even though the project and file still exist, every consumer must use
+	// the borrowed handle. Its authorization ended when the callback returned.
+	if _, err := workspace.ReadAt(borrowed, "code/example.txt"); err == nil {
+		t.Fatal("read through a released handle")
+	}
+	if _, err := workspace.CatalogAt(borrowed); err == nil {
+		t.Fatal("catalog through a released handle")
+	}
+	if _, err := workspace.MaterialCatalogAt(borrowed); err == nil {
+		t.Fatal("material catalog through a released handle")
+	}
+	if f, _, _, err := workspace.MaterialPreviewAt(borrowed, "code/example.txt"); err == nil {
+		f.Close()
+		t.Fatal("preview through a released handle")
+	}
+	if _, _, err := workspace.MaterialLocationAt(borrowed, "code/example.txt"); err == nil {
+		t.Fatal("native handoff through a released handle")
+	}
+	if _, err := workspace.WriteAt(borrowed, "code/second.txt", "sample", workspace.MissingVersion); err == nil {
+		t.Fatal("write through a released handle")
+	}
+}
+
 func TestProjectUpdateRefusesReplacedRecordsDirectory(t *testing.T) {
 	s := newResearch(t, filepath.Join(t.TempDir(), "research"))
 	p := createResearchProject(t, s, "Before")
