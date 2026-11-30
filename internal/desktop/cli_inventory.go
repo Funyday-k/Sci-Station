@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -86,6 +87,17 @@ func inventoryDirectories(home, inherited string, getenv func(string) string) []
 	for _, p := range filepath.SplitList(inherited) {
 		add(p)
 	}
+	if runtime.GOOS == "windows" {
+		if home != "" {
+			add(filepath.Join(home, ".local", "bin"))
+			add(filepath.Join(home, ".cargo", "bin"))
+		}
+		if local := getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+			add(filepath.Join(local, "Microsoft", "WinGet", "Links"))
+		}
+		add(getenv("PNPM_HOME"))
+		return out
+	}
 	for _, p := range []string{".local/bin", ".npm-global/bin", ".npm/bin", ".yarn/bin", ".volta/bin", ".bun/bin", ".cargo/bin", ".local/share/pnpm", ".opencode/bin", ".amp/bin", ".factory/bin", ".kimi/bin", ".local/share/mise/shims"} {
 		if home != "" {
 			add(filepath.Join(home, p))
@@ -148,6 +160,9 @@ func detectClientsBy(home string, dirs []string, overrides map[string]string, di
 		} else {
 			for _, dir := range dirs {
 				for _, command := range def.commands {
+					if runtime.GOOS == "windows" {
+						command += ".exe"
+					}
 					candidates = append(candidates, filepath.Join(dir, command))
 				}
 			}
@@ -186,7 +201,13 @@ func detectClientsBy(home string, dirs []string, overrides map[string]string, di
 
 func inventoryExecutable(path string) bool {
 	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return info.Mode().Perm()&0111 != 0
 }
 
 func clientIdentity(def clientDefinition, home, path, resolved string) bool {
@@ -194,6 +215,9 @@ func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 		home = canonicalHome
 	}
 	base := filepath.Base(path)
+	if runtime.GOOS == "windows" {
+		base = strings.TrimSuffix(strings.ToLower(base), ".exe")
+	}
 	// agent, pi and amp are shared by unrelated software. A name alone is not
 	// enough; use installation layout or nearby *package* metadata, never auth.
 	strict := def.id == "pi" || def.id == "amp" || (def.id == "cursor" && base == "agent")
