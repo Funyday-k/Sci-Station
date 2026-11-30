@@ -6,6 +6,10 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+## [0.1.0-beta] - 2026-11-30
+
+This beta packages the Go/Wails research workstation for Apple Silicon and macOS 15 or later. It includes the shared paper library and PDF Reader, single-seat chat and multi-seat Roundtable. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
+
 ### Added
 
 - Restore the wooden Roundtable tabletop illustration via theme-aware palette tokens, place discussion presets at the top of Roundtable setup, center **Add model** with one-click cross-provider suggestions until a seat is added, group models by provider with a logo rail in the model selector, prompt a single-seat chair to seek a private check when steps and tool budget allow, fold project file access and continuous progress into **Advanced**, and consolidate duplicate composer attachment/plugin buttons into the `+` menu. The chair can finish with the available evidence if the private check fails or the budget runs out.
@@ -153,6 +157,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Certificate-free distribution requires users to confirm the first launch through Finder or macOS Privacy & Security because the app is not Developer ID signed or notarized.
 
-[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.2.0
-[0.1.0]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.1.0-beta...HEAD
+[0.1.0-beta]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.1.0-beta
+[0.2.0]: https://github.com/Funyday-k/Sci-Station/commit/5fa221683aef9750ba308d024227354f7ac07a8a
+[0.1.0]: https://github.com/Funyday-k/Sci-Station/commit/d80d43ee706fdf5179772f326cc1dc390a43a723
