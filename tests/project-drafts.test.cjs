@@ -89,7 +89,10 @@ function fakeDOM() {
       setCustomValidity(message) { this.validationMessage = message; },
       reportValidity() { this.reportedValidity = true; },
       checkValidity() { return true; },
-      addEventListener(name, callback) { this.listeners[name] = callback; },
+      addEventListener(name, callback) {
+        const prior = this.listeners[name];
+        this.listeners[name] = prior ? (...args) => { prior(...args); callback(...args); } : callback;
+      },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       querySelector(selector) {
@@ -98,7 +101,7 @@ function fakeDOM() {
         return this.queries.get(selector);
       },
       add(child) { this.append(child); },
-      focus() {},
+      focus() { this.focused = true; },
     };
   }
   const $ = id => {
@@ -473,6 +476,9 @@ test("setup orders presets first, centers Add model until a seat is added, group
   assert.doesNotMatch(setupCss, /--wood-light:\s*var\(--accent\)/);
 
   const { $, document } = fakeDOM();
+  const rail = $("member-source-rail");
+  // HTMLCollection is array-like, without Array.find and Array.filter.
+  rail.replaceChildren = (...children) => { rail.children = {...children, length: children.length}; };
   const window = {
     addEventListener() {},
     RoundtableSeating: { mount: () => ({ render() {}, highlight() {}, reveal() {} }) },
@@ -485,12 +491,16 @@ test("setup orders presets first, centers Add model until a seat is added, group
     { id: "claude-sonnet-5.5", label: "Claude Sonnet 5.5", source: "group", efforts: ["auto"] },
     { id: "codex/gpt-6.2-astra", label: "GPT-6.2-Astra", source: "codex", efforts: ["auto", "high"] },
     { id: "antigravity/gemini-4-neon", label: "Gemini 4 Neon", source: "antigravity", efforts: ["auto"] },
+    { id: "other/gpt-5", label: "GPT-5", source: "other", efforts: ["auto"] },
   ];
+  let subagentsEnabled = true;
+  const storage = new Map();
   const setup = window.RoundtableSetup.mount({
     api: async () => ({ models: catalogModels, default_model: "" }),
     assetFor: src => window.RoundtableIcons.sourceMark(src),
-    storageGet: () => "",
-    storageSet() {},
+    storageGet: key => storage.get(key),
+    storageSet: (key, value) => storage.set(key, value),
+    subagentsEnabled: () => subagentsEnabled,
   });
   setup.open(one);
   await new Promise(resolve => setImmediate(resolve));
@@ -504,15 +514,25 @@ test("setup orders presets first, centers Add model until a seat is added, group
   assert.equal($("member-quick-picks").hidden, false);
   assert.equal($("single-seat-hint").hidden, true);
 
-  // Provider rail has All + divider + group + codex + antigravity, with logos on codex and antigravity.
+  // Known providers keep their logos and unknown providers get a neutral mark.
   $("member-picker").listeners.click();
-  const railButtons = $("member-source-rail").children.filter(node => node.dataset?.source !== undefined);
-  assert.deepEqual(railButtons.map(node => node.dataset.source), ["", "group", "codex", "antigravity"]);
-  assert.equal(railButtons.find(node => node.dataset.source === "codex").children[0].src, "/static/codex-avatar.svg");
-  assert.equal(railButtons.find(node => node.dataset.source === "antigravity").children[0].src, "/static/cli-antigravity.svg");
+  const railButtons = () => Array.from(rail.children).filter(node => node.dataset?.source !== undefined);
+  const provider = source => railButtons().find(node => node.dataset.source === source);
+  assert.deepEqual(railButtons().map(node => node.dataset.source), ["", "group", "codex", "antigravity", "other"]);
+  assert.equal(provider("codex").children[0].src, "/static/codex-avatar.svg");
+  assert.equal(provider("antigravity").children[0].src, "/static/cli-antigravity.svg");
+  assert.match(provider("other").children[0].className, /neutral-model/);
 
   // Filtering by codex via the sidebar rail shows only Codex models.
-  railButtons.find(node => node.dataset.source === "codex").listeners.click();
+  const key = value => rail.listeners.keydown({key: value, preventDefault() {}});
+  key("End");
+  assert.equal($("member-source").value, "other");
+  assert.equal(provider("other").focused, true);
+  key("ArrowDown");
+  assert.equal($("member-source").value, "");
+  assert.equal(provider("").focused, true);
+  provider("codex").listeners.click();
+  assert.equal(provider("codex").focused, true);
   const codexOptions = $("member-options").children.filter(node => node.className?.includes("model-option"));
   assert.equal(codexOptions.length, 1);
 
@@ -525,11 +545,25 @@ test("setup orders presets first, centers Add model until a seat is added, group
   assert.equal($("member-header-actions").children[0], $("member-picker"));
   assert.equal($("single-seat-hint").hidden, false);
   assert.equal($("member-inline-picks").hidden, false);
+  subagentsEnabled = false;
+  setup.setBusy(false);
+  assert.equal($("single-seat-hint").hidden, true);
+  subagentsEnabled = true;
 
   // Adding a second model via quick-insert hides the single-seat notice.
   $("member-inline-picks").children[0].listeners.click();
   assert.equal(setup.payload().members.length, 2);
   assert.equal($("single-seat-hint").hidden, true);
+
+  const toggle = $("create-continuous-enabled");
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal($("setup-advanced").open, true);
+  setup.open(two);
+  assert.equal($("setup-advanced").open, false);
+  setup.open(one);
+  assert.equal($("setup-advanced").open, true);
+  assert.ok(setup.payload().continuous);
 });
 
 test("project attachments and a named chief survive switching drafts", async () => {

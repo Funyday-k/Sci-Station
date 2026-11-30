@@ -61,9 +61,10 @@
     return sourceTitle(source).toUpperCase();
   }
 
-  function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange}) {
+  function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange, subagentsEnabled = () => true}) {
     const form = $("create-form");
     const continuous = window.RoundtableContinuous.mount("create", {storageGet, storageSet});
+    const continuousToggle = $("create-continuous-enabled");
     const draftsKey = "studio.setup-drafts.v1";
     function readDrafts() {
       try {
@@ -158,7 +159,7 @@
         ? text("正在读取模型…", "Loading models…")
         : issue || (unavailable ? text("已选型号或思考程度不可用，请调整席位。", "A selected model or effort is unavailable.") : "");
       $("retry-members").hidden = loading || !issue;
-      $("single-seat-hint").hidden = members.length !== 1;
+      $("single-seat-hint").hidden = members.length !== 1 || !subagentsEnabled();
       $("create-submit").disabled = writing || !canSubmit();
     }
     function setBusy(busy) {
@@ -454,15 +455,16 @@
     function selectRailSource(value) {
       $("member-source").value = value;
       paintOptions();
-      const target = $("member-source-rail").children.find(node => node.dataset?.source === value);
-      target?.focus({preventScroll:true});
+      const target = Array.from($("member-source-rail").children).find(node => node.dataset.source === value);
+      target?.focus();
     }
     function paintRail(sources, activeSource) {
       const rail = $("member-source-rail");
       const nodes = [];
-      const makeRailButton = (value, labelText, iconContent) => {
+      const makeRailButton = (value, labelText, iconContent, index) => {
         const btn = make("button", "directory-rail-item");
         btn.type = "button";
+        btn.id = `member-provider-${index}`;
         btn.dataset.source = value;
         btn.title = labelText;
         btn.setAttribute("role", "tab");
@@ -471,20 +473,20 @@
         const active = activeSource === value;
         btn.tabIndex = active ? 0 : -1;
         btn.setAttribute("aria-selected", String(active));
+        if (active) $("member-options").setAttribute("aria-labelledby", btn.id);
         btn.classList.toggle("is-active", active);
         if (iconContent) btn.append(iconContent);
         btn.addEventListener("click", () => selectRailSource(value));
         return btn;
       };
       const allIcon = window.RoundtableIcons?.iconNode?.("dashboard");
-      nodes.push(makeRailButton("", text("全部来源", "All providers"), allIcon));
+      nodes.push(makeRailButton("", text("全部来源", "All providers"), allIcon, 0));
       if (sources.length > 0) {
         const divider = make("span", "directory-rail-divider");
         divider.setAttribute("aria-hidden", "true");
         nodes.push(divider);
-        for (const src of sources) {
-          const sample = models.find(item => modelSource(item) === src);
-          nodes.push(makeRailButton(src, sourceTitle(src), modelIcon(src, sample)));
+        for (const [index, source] of sources.entries()) {
+          nodes.push(makeRailButton(source, sourceTitle(source), modelIcon(source), index + 1));
         }
       }
       rail.replaceChildren(...nodes);
@@ -505,10 +507,9 @@
         if (!groups.has(src)) groups.set(src, []);
         groups.get(src).push(model);
       }
-      const showHeadings = groups.size > 1 || (groups.size === 1 && ![...groups.keys()][0] === false);
       const nodes = [];
       for (const [src, items] of groups) {
-        if (showHeadings && src) {
+        if (src) {
           nodes.push(make("div", "directory-group-heading", sourceHeading(src)));
         }
         for (const model of items) {
@@ -651,7 +652,7 @@
         ? text("此会话无项目文件权限", "This session has no project file access")
         : text("讨论仅读取项目文件", "Discussion has read-only access to project files");
       continuous.open(key);
-      $("setup-advanced").open = Boolean($("create-continuous-enabled").checked);
+      $("setup-advanced").open = continuousToggle.checked;
       const draft = readDrafts()[key] || {};
       members = restoreMembers(draft.members, draft.lastDraftSeat);
       preset = presetDefs.some(([id]) => id === draft.preset) ? draft.preset : "work";
@@ -726,11 +727,11 @@
     });
     $("member-search").addEventListener("input", paintOptions);
     $("member-search").addEventListener("keydown", event => {
-      if (event.key === "Enter") event.preventDefault();
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
     });
     $("member-source").addEventListener("change", paintOptions);
     $("member-source-rail").addEventListener("keydown", event => {
-      const tabs = $("member-source-rail").children.filter(node => node.dataset?.source !== undefined);
+      const tabs = Array.from($("member-source-rail").children).filter(node => node.dataset.source !== undefined);
       if (!tabs.length) return;
       const current = tabs.findIndex(node => node.dataset.source === $("member-source").value);
       let next = -1;
@@ -744,6 +745,9 @@
       }
     });
     $("retry-members").addEventListener("click", refresh);
+    continuousToggle.addEventListener("change", () => {
+      if (continuousToggle.checked) $("setup-advanced").open = true;
+    });
     form.addEventListener("invalid", event => {
       if ($("setup-advanced").contains?.(event.target)) {
         $("setup-advanced").open = true;

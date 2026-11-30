@@ -49,7 +49,7 @@
                       </div>
                       <div class="directory-body">
                         <div id="member-source-rail" class="directory-rail" role="tablist" aria-orientation="vertical" aria-label="模型分类" data-en-aria-label="Model providers"></div>
-                        <div id="member-options" class="directory-list" aria-label="可用型号" data-en-aria-label="Available models"></div>
+                        <div id="member-options" class="directory-list" role="tabpanel"></div>
                       </div>
                     </div>
                     <div id="seating-empty" class="seating-empty">
@@ -71,7 +71,7 @@
                       <div class="seating-roster">
                         <div id="chosen-members"></div>
                         <div id="member-inline-picks" class="member-quick-picks" hidden></div>
-                        <p id="single-seat-hint" class="single-seat-hint" role="status" hidden><svg class="ui-icon" data-ui-icon="subagent" width="14" height="14" aria-hidden="true"></svg><span data-en="Single model: starting requires calling at least one sub-agent.">仅选 1 个模型时，开始圆桌会要求其调用至少 1 个子代理参与讨论。</span></p>
+                        <p id="single-seat-hint" class="single-seat-hint" role="status" hidden><svg class="ui-icon" data-ui-icon="subagent" width="14" height="14" aria-hidden="true"></svg><span data-en="The chair will be asked to call at least one private sub-agent.">圆桌开始后，首席将受邀调用至少一名私有子代理。</span></p>
                       </div>
                     </div>
                     <div class="catalog-status"><span id="member-status" role="status"></span><button type="button" class="text-button" id="retry-members" data-en="Reload" hidden>重新读取</button></div>

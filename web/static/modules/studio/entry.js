@@ -3163,6 +3163,7 @@ import { mountComposerCommands as mountStudioComposerCommands } from "./composer
   });
   const mountSetup = () => window.RoundtableSetup.mount({
     api, assetFor, storageGet, storageSet, materials: createMaterials,
+    subagentsEnabled: () => (state.settings?.max_children ?? 1) >= 1,
     onRosterChange() { topicMention.setContext(); topicMention.updateStatus(); },
   });
   const seatMention = window.RoundtableMention.mount({
