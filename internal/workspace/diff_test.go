@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -22,26 +23,70 @@ func numberedDiffText(n int) string {
 
 func applySystemPatch(t *testing.T, before, after, patch string) {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte(before), 0600); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte(before), 0600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/usr/bin/patch", "-s", "-p1")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(patch)
+		cmd.Env = []string{"LC_ALL=C", "LANG=C", "PATH=/usr/bin:/bin"}
+		if body, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("system patch rejected output: %v %s\n%s", err, body, patch)
+		}
+		actual, err := os.ReadFile(filepath.Join(dir, "file.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(actual) != after {
+			t.Fatalf("applied patch did not reconstruct new bytes: got=%q want=%q", actual, after)
+		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/patch", "-s", "-p1")
-	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(patch)
-	cmd.Env = []string{"LC_ALL=C", "LANG=C", "PATH=/usr/bin:/bin"}
-	if body, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("system patch rejected output: %v %s\n%s", err, body, patch)
+	// Windows has no /usr/bin/patch. Reconstruct with the same hunk parser the
+	// production counters use, and keep that reconstruction checked on Unix too.
+	if got, err := applyUnifiedPatch(before, patch); err != nil || got != after {
+		t.Fatalf("unified patch did not reconstruct new bytes: %v got=%q want=%q\n%s", err, got, after, patch)
 	}
-	actual, err := os.ReadFile(filepath.Join(dir, "file.txt"))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func applyUnifiedPatch(before, patch string) (string, error) {
+	oldLines := splitDiffLines(before)
+	var out []string
+	oldIndex := 0
+	for pos := 0; pos < len(patch); {
+		line, next := nextDiffLine(patch, pos)
+		h, ok := parseDiffRange(line)
+		if !ok {
+			pos = next
+			continue
+		}
+		target := h.oldStart - 1
+		if h.oldCount == 0 {
+			target = h.oldStart
+		}
+		if target < oldIndex || target > len(oldLines) {
+			return "", fmt.Errorf("hunk starts at old line %d after consuming %d", h.oldStart, oldIndex)
+		}
+		body, err := parseDiffHunk(patch, next, h, true)
+		if err != nil {
+			return "", err
+		}
+		if len(body.oldParts) != h.oldCount || target+len(body.oldParts) > len(oldLines) {
+			return "", fmt.Errorf("hunk old side does not match declared counts")
+		}
+		if strings.Join(body.oldParts, "") != strings.Join(oldLines[target:target+len(body.oldParts)], "") {
+			return "", fmt.Errorf("hunk context does not match the file at line %d", h.oldStart)
+		}
+		out = append(out, oldLines[oldIndex:target]...)
+		out = append(out, body.newParts...)
+		oldIndex = target + len(body.oldParts)
+		pos = body.end
 	}
-	if string(actual) != after {
-		t.Fatalf("applied patch did not reconstruct new bytes: got=%q want=%q", actual, after)
-	}
+	out = append(out, oldLines[oldIndex:]...)
+	return strings.Join(out, ""), nil
 }
 
 func TestDiffSeparatedEditsKeepUnchangedLines(t *testing.T) {
@@ -377,5 +422,183 @@ func TestMaximumUnterminatedLineIsNotCountedAsOversize(t *testing.T) {
 		if err != nil || normalized != patch {
 			t.Fatalf("valid 2 MiB unterminated line rejected: %v", err)
 		}
+	}
+}
+
+func inProcessUnifiedDiff(ctx context.Context, path, before, after string) (string, error) {
+	raw, err := renderMinimalUnifiedDiff(ctx, path, diffSnapshot(before), diffSnapshot(after))
+	if err != nil {
+		return "", err
+	}
+	if raw == "" {
+		return "", fmt.Errorf("in-process diff returned no changes for different input")
+	}
+	return formatDiffHunks(restoreDiffEOF(raw), 0, 0)
+}
+
+func TestInProcessMinimalDiffMatchesContract(t *testing.T) {
+	before := numberedDiffText(120)
+	after := strings.ReplaceAll(strings.ReplaceAll(before, "line 005\n", "changed first\n"), "line 110\n", "changed last\n")
+	patch, err := inProcessUnifiedDiff(context.Background(), "file.txt", before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(patch, "@@ -") != 2 || strings.Contains(patch, "line 050") {
+		t.Fatalf("distant edits were not two minimal hunks:\n%s", patch)
+	}
+	if !strings.Contains(patch, "@@ -2,7 +2,7 @@") || !strings.Contains(patch, "@@ -107,7 +107,7 @@") {
+		t.Fatalf("hunk offsets diverged from -U 3:\n%s", patch)
+	}
+	if added, removed := ParseLineTotals(patch); added != 2 || removed != 2 {
+		t.Fatalf("counted unchanged lines: +%d -%d", added, removed)
+	}
+	applySystemPatch(t, before, after, patch)
+	if runtime.GOOS != "windows" {
+		system, err := unifiedDiff("file.txt", before, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if system != patch {
+			t.Fatalf("in-process diff diverged from /usr/bin/diff\n--- system\n%s\n--- in-process\n%s", system, patch)
+		}
+	}
+
+	wide := numberedDiffText(600)
+	wideAfter := strings.ReplaceAll(strings.ReplaceAll(wide, "line 010\n", "first\n"), "line 590\n", "last\n")
+	widePatch, err := inProcessUnifiedDiff(context.Background(), "file.txt", wide, wideAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(widePatch, "@@ -7,7 +7,7 @@") || !strings.Contains(widePatch, "@@ -587,7 +587,7 @@") {
+		t.Fatalf("split edit offsets diverged:\n%s", widePatch)
+	}
+	if added, removed := ParseLineTotals(widePatch); added != 2 || removed != 2 {
+		t.Fatalf("split edit counts +%d -%d", added, removed)
+	}
+	applySystemPatch(t, wide, wideAfter, widePatch)
+
+	eofBefore := "重复\r\n重复\r\nb\nb\nc"
+	eofAfter := "a\nb\n重复\r\na\n重复\r\na\na\nc\n重复\r\na\n重复\r\n重复\r\nb\n"
+	eofPatch, err := inProcessUnifiedDiff(context.Background(), "file.txt", eofBefore, eofAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, removed := ParseLineTotals(eofPatch); added != 10 || removed != 2 {
+		t.Fatalf("EOF alignment regression: +%d -%d\n%s", added, removed, eofPatch)
+	}
+	if strings.Contains(eofPatch, diffEOFSentinel) {
+		t.Fatal("private EOF alignment sentinel leaked into output")
+	}
+	applySystemPatch(t, eofBefore, eofAfter, eofPatch)
+	if runtime.GOOS != "windows" {
+		sixty := numberedDiffText(60)
+		for _, tc := range []struct{ name, before, after string }{
+			{"crlf", "one\r\nold\r\nthree\r\n", "one\r\nnew\r\nthree\r\n"},
+			{"terminal newline", "same", "same\n"},
+			{"insert first", "keep\nend\n", "new\nkeep\nend\n"},
+			{"sixty", sixty, strings.ReplaceAll(strings.ReplaceAll(sixty, "line 005\n", "first change\n"), "line 055\n", "last change\n")},
+		} {
+			got, err := inProcessUnifiedDiff(context.Background(), "file.txt", tc.before, tc.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			system, err := unifiedDiff("file.txt", tc.before, tc.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != system {
+				t.Fatalf("%s diverged from /usr/bin/diff\n--- system\n%s\n--- in-process\n%s", tc.name, system, got)
+			}
+		}
+	}
+
+	random := rand.New(rand.NewSource(19))
+	for trial := 0; trial < 40; trial++ {
+		makeLines := func() []string {
+			lines := make([]string, random.Intn(40))
+			for i := range lines {
+				lines[i] = []string{"a\n", "b\n", "c\n", "重复\r\n"}[random.Intn(4)]
+			}
+			if len(lines) > 0 && random.Intn(3) == 0 {
+				last := len(lines) - 1
+				lines[last] = strings.TrimSuffix(lines[last], "\n")
+			}
+			return lines
+		}
+		oldLines, newLines := makeLines(), makeLines()
+		oldText, newText := strings.Join(oldLines, ""), strings.Join(newLines, "")
+		if oldText == newText {
+			continue
+		}
+		table := make([][]int, len(oldLines)+1)
+		for i := range table {
+			table[i] = make([]int, len(newLines)+1)
+		}
+		for i := 1; i <= len(oldLines); i++ {
+			for j := 1; j <= len(newLines); j++ {
+				if oldLines[i-1] == newLines[j-1] {
+					table[i][j] = table[i-1][j-1] + 1
+				} else {
+					table[i][j] = max(table[i-1][j], table[i][j-1])
+				}
+			}
+		}
+		patch, err := inProcessUnifiedDiff(context.Background(), "file.txt", oldText, newText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, removed := ParseLineTotals(patch)
+		common := table[len(oldLines)][len(newLines)]
+		if added != len(newLines)-common || removed != len(oldLines)-common {
+			t.Fatalf("trial %d: nonminimal +%d -%d; LCS=%d\n%s", trial, added, removed, common, patch)
+		}
+		normalized, err := NormalizePatch(patch)
+		if err != nil || normalized != patch {
+			t.Fatalf("trial %d: minimal in-process patch was rewritten: %v\n%s", trial, err, patch)
+		}
+		applySystemPatch(t, oldText, newText, patch)
+	}
+}
+
+func TestInProcessDiffSplitsLargeRepeatedEdit(t *testing.T) {
+	var before, after strings.Builder
+	for i := 0; i < 800; i++ {
+		before.WriteString("a\nb\n")
+		after.WriteString("a\nc\n")
+	}
+	patch, err := inProcessUnifiedDiff(context.Background(), "file.txt", before.String(), after.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, removed := ParseLineTotals(patch); added != 800 || removed != 800 {
+		t.Fatalf("large repeated edit was not minimal: +%d -%d", added, removed)
+	}
+	applySystemPatch(t, before.String(), after.String(), patch)
+}
+
+func TestInProcessDiffStopsWhenContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := inProcessUnifiedDiff(ctx, "file.txt", "same\nold\n", "same\nnew\n"); err == nil {
+		t.Fatal("cancelled in-process diff continued")
+	}
+	var before, after strings.Builder
+	for i := 0; i < 6000; i++ {
+		before.WriteString("a\nb\n")
+		after.WriteString("a\nc\n")
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := renderMinimalUnifiedDiff(ctx, "file.txt", before.String(), after.String())
+	elapsed := time.Since(start)
+	if elapsed > time.Second {
+		t.Fatalf("in-process diff ignored cancellation for %s", elapsed)
+	}
+	if err == nil {
+		t.Fatal("large diff finished inside the cancellation window")
+	}
+	if ctx.Err() == nil {
+		t.Fatalf("diff failed before cancellation: %v", err)
 	}
 }

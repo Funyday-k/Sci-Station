@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -199,31 +197,17 @@ func unifiedDiffContext(ctx context.Context, path, before, after string) (string
 	if err = os.WriteFile(newFile, []byte(diffSnapshot(after)), 0600); err != nil {
 		return "", errors.New("cannot stage the new diff snapshot")
 	}
-	// /usr/bin/diff is built into macOS; it is unrelated to Xcode's Git shim.
-	// -d requests a minimal edit script; -a retains all text/EOF distinctions.
-	cmd := exec.CommandContext(ctx, "/usr/bin/diff", "-a", "-d", "-U", "3", "-L", "a/"+path, "-L", "b/"+path, oldFile, newFile)
-	cmd.Dir = dir
-	cmd.Env = []string{"LC_ALL=C", "LANG=C", "PATH=/usr/bin:/bin"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 500 * time.Millisecond
-	var output diffOutput
-	cmd.Stdout = &output
-	err = cmd.Run()
+	raw, err := runMinimalDiff(ctx, dir, path, oldFile, newFile)
 	if ctx.Err() != nil {
 		return "", errors.New("line diff timed out; the project file was not written")
 	}
-	if output.overflow {
-		return "", errors.New("line diff exceeded the bounded output size")
+	if err != nil {
+		return "", err
 	}
-	var status *exec.ExitError
-	if err != nil && (!errors.As(err, &status) || status.ExitCode() != 1) {
-		return "", errors.New("the system line diff is unavailable or failed; the project file was not written")
-	}
-	if err == nil && output.Len() == 0 {
+	if raw == "" {
 		return "", errors.New("system diff returned no changes for different input")
 	}
-	return formatDiffHunks(restoreDiffEOF(output.String()), 0, 0)
+	return formatDiffHunks(restoreDiffEOF(raw), 0, 0)
 }
 
 var diffHunkHeader = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@(.*)$`)
