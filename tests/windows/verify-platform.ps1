@@ -1,0 +1,16 @@
+#Requires -Version 7
+$ErrorActionPreference = 'Stop'
+$testDir = Join-Path $env:LOCALAPPDATA ('SciStationPlatform-' + [guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $testDir)
+$previousTemp, $previousTmp = $env:TEMP, $env:TMP
+try {
+    $env:TEMP = $testDir
+    $env:TMP = $testDir
+    go test ./internal/platformfs ./internal/platformproc ./internal/credentials
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    go test ./internal/workspace ./internal/research ./internal/desktop -run '^(TestWindows|TestWebView|TestWindowCloseDrainsBeforeAllowingQuit|TestConcurrentProcessesAllowOneCommit|TestConcurrentWritersAllowOneCommit|TestMissingFileCreationAndStaleMissingVersion)'
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+} finally {
+    $env:TEMP, $env:TMP = $previousTemp, $previousTmp
+    Remove-Item -LiteralPath $testDir -Recurse -Force
+}

@@ -15,7 +15,7 @@ $Root = Resolve-SciStationPath (Join-Path $ScriptDirectory '../..')
 function Read-SciStationBuild {
     param([string]$Python, [string]$Verifier, [string]$Repository)
 
-    $spec = & $Python $Verifier print-build --root $Repository
+    $spec = & $Python $Verifier --root $Repository print-build
     $code = $LASTEXITCODE
     if ($code -ne 0) {
         exit $code
@@ -180,7 +180,7 @@ if ($primaryHash -ne $repeatHash) {
     exit 1
 }
 
-$assembled = & $python $verifier assemble --root $Root --exe $primary --dest $destination
+$assembled = & $python $verifier --root $Root assemble --exe $primary --dest $destination
 $code = $LASTEXITCODE
 if ($code -ne 0) {
     exit $code

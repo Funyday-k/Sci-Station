@@ -137,7 +137,7 @@ $extractRoot = Join-Path $Diagnostics 'extracted'
 if (Test-Path -LiteralPath $extractRoot) {
     Remove-Item -LiteralPath $extractRoot -Recurse -Force
 }
-$extracted = & $python $verifier extract --root $Root --dest $extractRoot $packagePath
+$extracted = & $python $verifier --root $Root extract --dest $extractRoot $packagePath
 $code = $LASTEXITCODE
 if ($code -ne 0) {
     exit $code
@@ -156,7 +156,13 @@ if (-not $resolvedExe.StartsWith($resolvedExtract, [StringComparison]::OrdinalIg
     Write-SmokeFailure 'The smoke must launch the executable extracted from the package.'
 }
 
-$profileRoot = Join-Path $Diagnostics 'profile'
+# Use the standard local Windows profile volume for workspace and grant tests.
+# The CI checkout and artifact staging directory may live on a ReFS dev drive.
+$profileRoot = Join-Path $env:LOCALAPPDATA ('SciStationSmoke-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $profileRoot | Out-Null
+& node (Join-Path $Root 'tests/windows-workstation-core.cjs') $resolvedExe $profileRoot
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 $roaming = Join-Path $profileRoot 'AppData\Roaming'
 $localAppData = Join-Path $profileRoot 'AppData\Local'
 $tempDir = Join-Path $profileRoot 'Temp'

@@ -161,20 +161,24 @@ def assert_buildinfo(executable: Path, identity: dict[str, str]) -> None:
     if result.returncode != 0:
         raise PackageRejected(result.stderr.strip() or "go version -m failed")
     info = result.stdout
-    expected = {
+    expected = (
         f"path\t{identity['go_module']}/cmd/sci-station",
         f"mod\t{identity['go_module']}\t",
-        f"build\t-buildid={identity['build_id']}",
         "build\tGOOS=windows",
         "build\tGOARCH=amd64",
-        f"build\tgo={identity['go_version']}",
-        "-H windowsgui",
-    }
+    )
     missing = [item for item in expected if item not in info]
-    if missing or "-H windowscui" in info:
-        raise PackageRejected(
-            "Build info does not match go.mod and the release metadata: " + ", ".join(missing)
-        )
+    compiler = re.search(r": go(\d+)\.(\d+)(?:\.(\d+))?\s*$", info.splitlines()[0]) if info else None
+    minimum = tuple(map(int, identity["go_version"].split(".")))
+    if not compiler or tuple(int(part or 0) for part in compiler.groups()) < minimum:
+        missing.append("Go version required by go.mod")
+    # Go omits linker flags from build settings for trimpath builds. The actual
+    # linker build ID is in the executable, and the GUI flag is in its PE header.
+    marker = b'\xff Go build ID: "' + identity["build_id"].encode("ascii") + b'"\n \xff'
+    if marker not in executable.read_bytes():
+        missing.append(identity["build_id"])
+    if missing:
+        raise PackageRejected("Build info does not match the release: " + ", ".join(missing))
 
 
 def assert_metadata(document: object, identity: dict[str, str], executable: bytes) -> None:

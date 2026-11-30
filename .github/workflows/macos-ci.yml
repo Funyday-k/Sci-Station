@@ -208,6 +208,9 @@ jobs:
           if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') {
             Write-Host "Windows 11 client was not directly tested on this runner."
           }
+      - name: Test Windows filesystem, credentials, PDF import and native window controls
+        shell: pwsh
+        run: ./tests/windows/verify-platform.ps1
       - name: Rebuild the Windows package from go.mod and release metadata
         id: package
         shell: pwsh

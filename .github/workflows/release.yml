@@ -242,6 +242,9 @@ jobs:
           build_number="$(tr -d '\r' < BUILD_NUMBER)"
           Tools/scripts/check-release-build-number.sh "$RELEASE_TAG" "$build_number"
 
+      - name: Test Windows filesystem, credentials, PDF import and native window controls
+        shell: pwsh
+        run: ./tests/windows/verify-platform.ps1
       - name: Rebuild the Windows package from go.mod and release metadata
         id: package
         shell: pwsh
