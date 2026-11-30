@@ -21,6 +21,7 @@ import (
 
 	"scistation.local/desktop/internal/cli"
 	"scistation.local/desktop/internal/magpieconfig"
+	"scistation.local/desktop/internal/platformproc"
 )
 
 // diagnosticStore belongs to one apiServer. Its zero value is ready to use.
@@ -521,37 +522,28 @@ func diagnosticCommand(parent context.Context, seat, executable string, args ...
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.Command(executable, args...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
 	cmd.Dir = dir
 	cmd.Env = diagnosticEnvironment(seat)
-	cmd.WaitDelay = time.Second
-	if err = prepareCommandTree(cmd); err != nil {
-		return "", err
-	}
-	defer releaseCommandTree(cmd)
 	var out diagnosticBuffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out // os/exec serializes copies to the same comparable writer.
-	if err = cmd.Start(); err != nil {
-		return "", err
-	}
-	if err = bindCommandTree(cmd); err != nil {
-		_ = cmd.Wait()
+	if err = platformproc.Start(cmd); err != nil {
 		return "", err
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- platformproc.Wait(cmd) }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
-		_ = stopCommandTree(cmd, true)
+		_ = platformproc.Stop(cmd)
 		finished := false
 		select {
 		case <-done:
 			finished = true
 		case <-time.After(150 * time.Millisecond):
 		}
-		_ = stopCommandTree(cmd, false)
+		_ = platformproc.Cancel(cmd)
 		// WaitDelay closes inherited output pipes when descendants keep them open.
 		if !finished {
 			select {

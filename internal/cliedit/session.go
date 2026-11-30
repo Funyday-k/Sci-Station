@@ -9,12 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"sync"
 	"time"
 
-	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -77,11 +75,6 @@ type Manager struct {
 }
 
 func key() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
-func newCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, executable, args...)
-	platformproc.Configure(cmd)
-	return cmd
-}
 
 // Standalone adapters operate on an explicitly selected directory. Desktop
 // scopes instead obtain each read handle from the current meeting grant.

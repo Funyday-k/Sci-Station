@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"scistation.local/desktop/internal/platformfs"
+	"scistation.local/desktop/internal/platformproc"
 )
 
 func TestFolderIdentityStable(t *testing.T) {
@@ -160,21 +161,13 @@ func TestCommandTreeCancelStopsDescendant(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, "-c", "sleep 30 & wait")
-	if err := prepareCommandTree(cmd); err != nil {
-		t.Fatal(err)
-	}
-	defer releaseCommandTree(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := bindCommandTree(cmd); err != nil {
-		_ = cmd.Wait()
+	if err := platformproc.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
 	group := strconv.Itoa(cmd.Process.Pid)
 	cancel()
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- platformproc.Wait(cmd) }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -182,14 +175,14 @@ func TestCommandTreeCancelStopsDescendant(t *testing.T) {
 	}
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for {
-		out, err := exec.Command("ps", "-ax", "-o", "pgid=,command=").Output()
+		out, err := exec.Command("ps", "-ax", "-o", "pgid=,stat=,command=").Output()
 		if err != nil {
 			t.Fatal(err)
 		}
 		alive := ""
 		for _, line := range strings.Split(string(out), "\n") {
 			fields := strings.Fields(line)
-			if len(fields) > 0 && fields[0] == group {
+			if len(fields) >= 2 && fields[0] == group && !strings.HasPrefix(fields[1], "Z") {
 				alive = line
 			}
 		}

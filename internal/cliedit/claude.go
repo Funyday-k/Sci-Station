@@ -21,7 +21,7 @@ import (
 const claudeSettings = `{"disableAllHooks":true,"autoMemoryEnabled":false,"permissions":{"ask":["Read","Edit"]}}`
 
 func claudeCommand(ctx context.Context, path string) *exec.Cmd {
-	cmd := newCommand(ctx, path, "--restricted", "--print", "--verbose", "--no-session-persistence",
+	cmd := exec.CommandContext(ctx, path, "--restricted", "--print", "--verbose", "--no-session-persistence",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
 		"--tools", "Read,Edit", "--strict-mcp-config", "--disable-slash-commands", "--settings", claudeSettings)
@@ -91,7 +91,7 @@ func withClaude(cmd *exec.Cmd, fn func(claudePipe) error) error {
 	if err = platformproc.Start(cmd); err != nil {
 		return errors.New("无法启动 Claude Code")
 	}
-	defer func() { _ = input.Close(); _ = cmd.Cancel(); _ = cmd.Wait() }()
+	defer func() { _ = input.Close(); _ = platformproc.Cancel(cmd); _ = platformproc.Wait(cmd) }()
 	scan := bufio.NewScanner(output)
 	scan.Buffer(make([]byte, 4096), 4<<20)
 	c := claudePipe{scan, json.NewEncoder(input)}

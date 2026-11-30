@@ -172,7 +172,7 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 	return "mcp_servers={" + strings.Join(entries, ",") + "}", nil
 }
 func scopedCodexCommand(ctx context.Context, path, directory string, env []string) (*exec.Cmd, error) {
-	list := newCommand(ctx, path, "mcp", "list")
+	list := exec.CommandContext(ctx, path, "mcp", "list")
 	list.Dir = directory
 	list.Env = env
 	out, err := list.StdoutPipe()
@@ -184,14 +184,14 @@ func scopedCodexCommand(ctx context.Context, path, directory string, env []strin
 	}
 	override, err := disabledMCPConfig(out)
 	if err != nil {
-		_ = list.Cancel()
-		_ = list.Wait()
+		_ = platformproc.Cancel(list)
+		_ = platformproc.Wait(list)
 		return nil, err
 	}
-	if err = list.Wait(); err != nil {
+	if err = platformproc.Wait(list); err != nil {
 		return nil, errors.New("本机 CLI 不支持安全的工具范围检查")
 	}
-	cmd := newCommand(ctx, path, append(codexArgs(), "-c", override)...)
+	cmd := exec.CommandContext(ctx, path, append(codexArgs(), "-c", override)...)
 	cmd.Dir = directory
 	cmd.Env = env
 	return cmd, nil
@@ -229,7 +229,7 @@ func withConnection(ctx context.Context, command *exec.Cmd, fn func(conn) error)
 			}
 		}
 	}()
-	defer func() { stop(); _ = stdIn.Close(); _ = command.Cancel(); _ = command.Wait() }()
+	defer func() { stop(); _ = stdIn.Close(); _ = platformproc.Cancel(command); _ = platformproc.Wait(command) }()
 	return fn(conn{ctx: ctx, out: json.NewEncoder(stdIn), messages: incoming})
 }
 func ProbeCodex(ctx context.Context, path string) error {
@@ -240,7 +240,7 @@ func ProbeCodex(ctx context.Context, path string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	cmd := newCommand(probe, path, "app-server", "generate-json-schema", "--out", dir)
+	cmd := exec.CommandContext(probe, path, "app-server", "generate-json-schema", "--out", dir)
 	cmd.Dir = dir
 	if err = platformproc.Run(cmd); err != nil {
 		return errors.New("本机 CLI 无法导出文件审批协议")

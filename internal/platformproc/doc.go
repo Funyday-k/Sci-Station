@@ -1,106 +1,150 @@
-// Package platformproc supervises CLI driver processes for the desktop root.
-//
-// Other packages, including the application root, share this contract instead
-// of setting process-group or job fields themselves. Commands must be created
-// with exec.CommandContext because Configure installs Cancel:
-//
-//	cmd := exec.CommandContext(ctx, executable, args...)
-//	cmd.Dir = projectDir
-//	cmd.Env = append([]string{"PATH=" + platformproc.ToolPath()}, platformproc.SessionEnv()...)
-//	if err := platformproc.Start(cmd); err != nil {
-//		return err
-//	}
-//	defer platformproc.Cancel(cmd)
-//
-// Start configures the command, starts it, and binds it to this controller.
-// A manual cmd.Start must be followed by Bind before the child can spawn.
-// Cancel on an unconfigured command fails closed and does not signal it.
-//
-// Darwin keeps the existing process-group SIGKILL behavior. Windows assigns
-// the started process handle to a job and terminates that job only when the
-// handle still belongs to the process this controller started. A reused PID
-// is not signaled. ExclusiveFile rejects an edit target that is not a single
-// regular directory entry, so an in-place CLI write cannot change another name.
-//
-// ToolPath and SessionEnv are the sanitized execution environment. They do
-// not copy the workstation PATH or any secret variable.
+// Package platformproc starts and reaps supervised tools without changing their
+// arguments, directory, environment or streams. Use Start and Wait together
+// with commands created by exec.CommandContext. Run combines those operations.
 package platformproc
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"sync"
 	"time"
 )
 
-// ErrNotOwned means the command is not a process this controller started.
-// Callers must not signal a process after this error.
 var ErrNotOwned = errors.New("cli process is not owned by this session")
 
-// Configurer is the small supervision surface the desktop root can hold or mock.
-// Configure is idempotent and must run before Start. Bind records ownership of
-// the live process. Owned is false when that ownership cannot be proven.
-// Cancel stops the supervised tree, or returns ErrNotOwned and does not signal.
-type Configurer interface {
-	Configure(*exec.Cmd)
-	Bind(*exec.Cmd) error
-	Owned(*exec.Cmd) bool
-	Cancel(*exec.Cmd) error
+type processTree struct {
+	mu      sync.Mutex
+	process *os.Process
+	waiting bool
+	stopped bool
+	platformTree
 }
 
-// Default is the platform implementation. It is safe for concurrent commands.
-func Default() Configurer { return platform{} }
+var processes sync.Map
 
-// Configure installs supervision on cmd. A later Start or Bind uses it.
-func Configure(cmd *exec.Cmd) { Default().Configure(cmd) }
-
-// Bind records the live process. Windows also places it in its job.
-func Bind(cmd *exec.Cmd) error { return Default().Bind(cmd) }
-
-// Owned reports whether cmd still refers to the supervised process.
-func Owned(cmd *exec.Cmd) bool {
-	if cmd == nil || cmd.Process == nil {
-		return false
+func lookup(cmd *exec.Cmd) (*processTree, bool) {
+	value, ok := processes.Load(cmd)
+	if !ok {
+		return nil, false
 	}
-	return Default().Owned(cmd)
+	return value.(*processTree), true
 }
 
-// Cancel stops a supervised process tree. It fails closed when ownership is
-// not established, and on Windows when the live PID is no longer that process.
-func Cancel(cmd *exec.Cmd) error { return Default().Cancel(cmd) }
-
-// Start configures cmd, starts it, and binds ownership before returning.
+// Start sets up process supervision before the command can run.
 func Start(cmd *exec.Cmd) error {
 	if cmd == nil {
 		return ErrNotOwned
 	}
-	Configure(cmd)
+	tree := new(processTree)
+	if _, exists := processes.LoadOrStore(cmd, tree); exists {
+		return ErrNotOwned
+	}
+	if cmd.Process != nil {
+		processes.Delete(cmd)
+		return ErrNotOwned
+	}
+	configure(cmd)
+	cmd.Cancel = func() error { return Cancel(cmd) }
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = time.Second
+	}
 	if err := cmd.Start(); err != nil {
+		processes.Delete(cmd)
 		return err
 	}
-	if err := Bind(cmd); err != nil {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_, _ = cmd.Process.Wait()
-		}
-		release(cmd)
-		return err
+
+	tree.mu.Lock()
+	tree.process = cmd.Process
+	var err error
+	if tree.stopped {
+		// exec can cancel between Start and attachment.
+		_ = tree.stop(cmd.Process, false)
+		err = ErrNotOwned
+	} else {
+		err = tree.attach(cmd.Process)
 	}
-	return nil
+	tree.mu.Unlock()
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = Wait(cmd)
+	}
+	return err
 }
 
-// Run starts cmd and waits for it. Leftover Windows job members are closed
-// after the leader exits. Darwin does not add a second signal on success.
+// Owned reports whether the command is still under this controller.
+func Owned(cmd *exec.Cmd) bool {
+	tree, ok := lookup(cmd)
+	if !ok {
+		return false
+	}
+	tree.mu.Lock()
+	defer tree.mu.Unlock()
+	return tree.process != nil && !tree.stopped && tree.owns(tree.process)
+}
+
+// Stop requests graceful Unix group shutdown. Windows stops the owned job.
+func Stop(cmd *exec.Cmd) error { return signalTree(cmd, true) }
+
+// Cancel forcibly stops the owned tree.
+func Cancel(cmd *exec.Cmd) error { return signalTree(cmd, false) }
+
+func signalTree(cmd *exec.Cmd, graceful bool) error {
+	tree, ok := lookup(cmd)
+	if !ok {
+		return ErrNotOwned
+	}
+	tree.mu.Lock()
+	defer tree.mu.Unlock()
+	if tree.stopped {
+		return ErrNotOwned
+	}
+	if !graceful {
+		tree.stopped = true
+	}
+	if tree.process == nil {
+		return nil // Start observes a pending cancellation before attachment.
+	}
+	return tree.stop(tree.process, graceful)
+}
+
+// Wait reaps the command and releases its supervision resources. Run or Wait
+// is required even after cancellation.
+func Wait(cmd *exec.Cmd) error {
+	tree, ok := lookup(cmd)
+	if !ok {
+		return ErrNotOwned
+	}
+	tree.mu.Lock()
+	if tree.waiting || tree.process == nil {
+		tree.mu.Unlock()
+		return ErrNotOwned
+	}
+	tree.waiting = true
+	process := tree.process
+	tree.mu.Unlock()
+
+	// Stop lingering descendants before exec waits on inherited pipes. Unix
+	// must do this before reaping the leader, while its group ID cannot be reused.
+	exited := waitForLeader(process)
+	tree.mu.Lock()
+	tree.stopped = true
+	if exited {
+		_ = tree.stop(process, false)
+	}
+	tree.mu.Unlock()
+
+	err := cmd.Wait()
+	tree.mu.Lock()
+	tree.close()
+	tree.mu.Unlock()
+	processes.Delete(cmd)
+	return err
+}
+
 func Run(cmd *exec.Cmd) error {
 	if err := Start(cmd); err != nil {
 		return err
 	}
-	err := cmd.Wait()
-	release(cmd)
-	return err
-}
-
-func prepare(cmd *exec.Cmd) {
-	if cmd.WaitDelay == 0 {
-		cmd.WaitDelay = time.Second
-	}
+	return Wait(cmd)
 }

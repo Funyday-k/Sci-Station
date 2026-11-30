@@ -13,8 +13,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"time"
 
+	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -125,34 +125,18 @@ func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, err
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
-	cmd.WaitDelay = time.Second
-	if err := prepareCommandTree(cmd); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, errors.New("本机 MCP 启动失败")
-	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		releaseCommandTree(cmd)
 		_ = os.RemoveAll(dir)
 		return nil, errors.New("无法连接本地 MCP 标准输入")
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		releaseCommandTree(cmd)
 		in.Close()
 		_ = os.RemoveAll(dir)
 		return nil, errors.New("无法连接本地 MCP 标准输出")
 	}
-	if err := cmd.Start(); err != nil {
-		releaseCommandTree(cmd)
-		in.Close()
-		out.Close()
-		_ = os.RemoveAll(dir)
-		return nil, errors.New("本机 MCP 启动失败")
-	}
-	if err := bindCommandTree(cmd); err != nil {
-		_ = cmd.Wait()
-		releaseCommandTree(cmd)
+	if err := platformproc.Start(cmd); err != nil {
 		in.Close()
 		out.Close()
 		_ = os.RemoveAll(dir)
@@ -189,9 +173,8 @@ func (s *labStdio) close() {
 	s.stop()
 	_ = s.out.Close()
 	_ = s.in.Close()
-	_ = s.cmd.Cancel()
-	_ = s.cmd.Wait()
-	releaseCommandTree(s.cmd)
+	_ = platformproc.Cancel(s.cmd)
+	_ = platformproc.Wait(s.cmd)
 	_ = os.RemoveAll(s.dir)
 }
 

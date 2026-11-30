@@ -256,7 +256,4 @@ func TestClaudeCommandUsesSanitizedToolPath(t *testing.T) {
 			t.Fatal(item)
 		}
 	}
-	if cmd.SysProcAttr == nil || cmd.Cancel == nil || cmd.WaitDelay == 0 {
-		t.Fatal("claude command is not supervised")
-	}
 }

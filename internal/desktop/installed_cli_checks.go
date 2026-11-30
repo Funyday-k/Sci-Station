@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"scistation.local/desktop/internal/cli"
+	"scistation.local/desktop/internal/platformproc"
 )
 
 type clientHealth struct {
@@ -276,21 +277,9 @@ func runClientVersion(parent context.Context, executable, arg string) (string, e
 			cmd.Env = append(cmd.Env, "USERPROFILE="+home)
 		}
 	}
-	cmd.WaitDelay = time.Second
-	if err := prepareCommandTree(cmd); err != nil {
-		return "", err
-	}
-	defer releaseCommandTree(cmd)
 	var out diagnosticBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	if err := bindCommandTree(cmd); err != nil {
-		_ = cmd.Wait()
-		return "", err
-	}
-	if err := cmd.Wait(); err != nil {
+	if err := platformproc.Run(cmd); err != nil {
 		return "", err
 	}
 	if out.overflow {
