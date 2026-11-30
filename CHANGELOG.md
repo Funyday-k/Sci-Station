@@ -8,11 +8,11 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [0.1.0-beta] - 2026-11-30
 
-This beta packages the Go/Wails research workstation for Apple Silicon and macOS 15 or later. It includes the shared paper library and PDF Reader, single-seat chat and multi-seat Roundtable. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
+This beta targets Apple Silicon Macs running macOS 15 or later and Windows 11 x64. The Windows Beta focuses on workspaces, projects, the paper library, opening original PDFs, single-seat chat, and multi-seat Roundtable. Native validation on Windows 11 is pending. PDFKit passage selection, page annotations, OCR, local PDF conversion, and integration with Apple Calendar and Reminders belong to the macOS app. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
 
-Download the DMG or ZIP below and move Sci-Station.app to Applications. [Report a problem](https://github.com/Funyday-k/Sci-Station/issues).
+Choose the macOS or Windows package on the release page. On macOS, download the DMG or ZIP and move `Sci-Station.app` to Applications. Both platforms ship under the same tag after their release checks pass. [GitHub Releases](https://github.com/Funyday-k/Sci-Station/releases) · [Report a problem](https://github.com/Funyday-k/Sci-Station/issues)
 
-安装请下载下方的 DMG 或 ZIP，将 Sci-Station.app 拖入「应用程序」。遇到问题请到 [GitHub Issues](https://github.com/Funyday-k/Sci-Station/issues) 反馈。
+请在发布页按系统选择安装包。macOS 用户下载 DMG 或 ZIP，将 `Sci-Station.app` 放入「应用程序」。Windows 11 x64 仍待原生实测，双平台通过发布检查后使用同一标签发布。 [下载安装](https://github.com/Funyday-k/Sci-Station/releases) · [反馈问题](https://github.com/Funyday-k/Sci-Station/issues)
 
 <details>
 <summary>Full beta changelog</summary>

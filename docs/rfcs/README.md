@@ -13,5 +13,6 @@ Use an RFC for a new domain, persistent schema, runtime promotion, permission bo
 | [RFC-0002](RFC-0002-roundtable-workstation.md) | Accepted | One Sci-Station workstation on the Roundtable desktop host |
 | [RFC-0003](RFC-0003-project-records-and-conversion-recovery.md) | Accepted | Project and paper record versions and recoverable conversion submissions |
 | [RFC-0004](RFC-0004-frontend-build-layer.md) | Accepted | Evaluate a frontend build layer or component framework |
+| [RFC-0005](RFC-0005-windows-desktop-release.md) | Accepted | Native Windows desktop Beta and simultaneous macOS and Windows releases |
 
 Status values are `Proposed`, `Accepted`, `Rejected`, and `Superseded`.
