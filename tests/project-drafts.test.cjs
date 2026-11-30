@@ -89,7 +89,10 @@ function fakeDOM() {
       setCustomValidity(message) { this.validationMessage = message; },
       reportValidity() { this.reportedValidity = true; },
       checkValidity() { return true; },
-      addEventListener(name, callback) { this.listeners[name] = callback; },
+      addEventListener(name, callback) {
+        const prior = this.listeners[name];
+        this.listeners[name] = prior ? (...args) => { prior(...args); callback(...args); } : callback;
+      },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       querySelector(selector) {
@@ -98,7 +101,7 @@ function fakeDOM() {
         return this.queries.get(selector);
       },
       add(child) { this.append(child); },
-      focus() {},
+      focus() { this.focused = true; },
     };
   }
   const $ = id => {
@@ -449,11 +452,118 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   assert.deepEqual(plain(setup.payload().members), [{model:"first", effort:"high"}]);
 
   const picker = row().children.find(node => node.className === "chosen-identity").children[0];
-  picker.value = "second";
-  picker.listeners.change();
+  picker.listeners.click();
+  const secondOption = $("member-options").children.find(node => node.dataset?.modelId === "second");
+  secondOption.listeners.click();
   assert.equal(slider().max, "0");
   assert.equal(slider().disabled, true);
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
+});
+
+test("setup orders presets first, centers Add model until a seat is added, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
+  const html = read("partials/studio-setup.html");
+  assert.ok(html.indexOf('id="preset-options"') < html.indexOf('id="create-composer"'), "presets must sit at the top");
+  assert.equal(html.includes('id="create-attach"'), false, "redundant inline attach button removed");
+  assert.equal(html.includes('id="create-plugins"'), false, "redundant inline plugins button removed");
+  const advancedStart = html.indexOf('id="setup-advanced"');
+  const advancedEnd = html.indexOf("</details>", advancedStart);
+  const advancedHtml = html.slice(advancedStart, advancedEnd);
+  assert.match(advancedHtml, /id="create-project-access"/);
+  assert.match(advancedHtml, /id="create-continuous"/);
+
+  const setupCss = read("studio-setup.css");
+  assert.match(setupCss, /--palette-table-wood-light/, "tabletop uses wooden palette tokens instead of accent block");
+  assert.doesNotMatch(setupCss, /--wood-light:\s*var\(--accent\)/);
+
+  const { $, document } = fakeDOM();
+  const rail = $("member-source-rail");
+  // HTMLCollection is array-like, without Array.find and Array.filter.
+  rail.replaceChildren = (...children) => { rail.children = {...children, length: children.length}; };
+  const window = {
+    addEventListener() {},
+    RoundtableSeating: { mount: () => ({ render() {}, highlight() {}, reveal() {} }) },
+  };
+  continuous(window, document);
+  vm.runInNewContext(read("studio-setup.js"), {
+    window, document, Option: function(text, value) { this.text = text; this.value = value; },
+  });
+  const catalogModels = [
+    { id: "claude-sonnet-5.5", label: "Claude Sonnet 5.5", source: "group", efforts: ["auto"] },
+    { id: "codex/gpt-6.2-astra", label: "GPT-6.2-Astra", source: "codex", efforts: ["auto", "high"] },
+    { id: "antigravity/gemini-4-neon", label: "Gemini 4 Neon", source: "antigravity", efforts: ["auto"] },
+    { id: "other/gpt-5", label: "GPT-5", source: "other", efforts: ["auto"] },
+  ];
+  let subagentsEnabled = true;
+  const storage = new Map();
+  const setup = window.RoundtableSetup.mount({
+    api: async () => ({ models: catalogModels, default_model: "" }),
+    assetFor: src => window.RoundtableIcons.sourceMark(src),
+    storageGet: key => storage.get(key),
+    storageSet: (key, value) => storage.set(key, value),
+    subagentsEnabled: () => subagentsEnabled,
+  });
+  setup.open(one);
+  await new Promise(resolve => setImmediate(resolve));
+
+  // Empty seats stage: Add model centered in #seating-empty-cta, quick-picks available, Advanced closed.
+  assert.equal($("setup-advanced").open, false);
+  assert.equal($("seating-empty").hidden, false);
+  assert.equal($("seating-workspace").hidden, true);
+  assert.equal($("seating-empty-cta").children[0], $("member-picker"));
+  assert.equal($("member-header-actions").children.length, 0);
+  assert.equal($("member-quick-picks").hidden, false);
+  assert.equal($("single-seat-hint").hidden, true);
+
+  // Known providers keep their logos and unknown providers get a neutral mark.
+  $("member-picker").listeners.click();
+  const railButtons = () => Array.from(rail.children).filter(node => node.dataset?.source !== undefined);
+  const provider = source => railButtons().find(node => node.dataset.source === source);
+  assert.deepEqual(railButtons().map(node => node.dataset.source), ["", "group", "codex", "antigravity", "other"]);
+  assert.equal(provider("codex").children[0].src, "/static/codex-avatar.svg");
+  assert.equal(provider("antigravity").children[0].src, "/static/cli-antigravity.svg");
+  assert.match(provider("other").children[0].className, /neutral-model/);
+
+  // Filtering by codex via the sidebar rail shows only Codex models.
+  const key = value => rail.listeners.keydown({key: value, preventDefault() {}});
+  key("End");
+  assert.equal($("member-source").value, "other");
+  assert.equal(provider("other").focused, true);
+  key("ArrowDown");
+  assert.equal($("member-source").value, "");
+  assert.equal(provider("").focused, true);
+  provider("codex").listeners.click();
+  assert.equal(provider("codex").focused, true);
+  const codexOptions = $("member-options").children.filter(node => node.className?.includes("model-option"));
+  assert.equal(codexOptions.length, 1);
+
+  // Selecting 1 model moves Add model to the header side and reveals the single-seat sub-agent notice.
+  const checkbox = codexOptions[0].children[0];
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal($("seating-empty").hidden, true);
+  assert.equal($("seating-workspace").hidden, false);
+  assert.equal($("member-header-actions").children[0], $("member-picker"));
+  assert.equal($("single-seat-hint").hidden, false);
+  assert.equal($("member-inline-picks").hidden, false);
+  subagentsEnabled = false;
+  setup.setBusy(false);
+  assert.equal($("single-seat-hint").hidden, true);
+  subagentsEnabled = true;
+
+  // Adding a second model via quick-insert hides the single-seat notice.
+  $("member-inline-picks").children[0].listeners.click();
+  assert.equal(setup.payload().members.length, 2);
+  assert.equal($("single-seat-hint").hidden, true);
+
+  const toggle = $("create-continuous-enabled");
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal($("setup-advanced").open, true);
+  setup.open(two);
+  assert.equal($("setup-advanced").open, false);
+  setup.open(one);
+  assert.equal($("setup-advanced").open, true);
+  assert.ok(setup.payload().continuous);
 });
 
 test("project attachments and a named chief survive switching drafts", async () => {

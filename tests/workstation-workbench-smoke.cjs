@@ -644,9 +644,9 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
         return {paneCenter:pane.left + scroll.clientLeft + scroll.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
           optionalProject:Array.from(document.getElementById("create-project").options).some(option => option.value === "@global")};
       });
-      check("Roundtable setup centers its composer and exposes project, file and plugin controls", roundtable.optionalProject &&
+      check("Roundtable setup centers its composer and exposes project and topic tools controls", roundtable.optionalProject &&
         Math.abs(roundtable.paneCenter - roundtable.composerCenter) <= 3 && await reachable("#create-project") &&
-        await reachable("#create-attach") && await reachable("#create-plugins"), roundtable);
+        await reachable("#create-commands"), roundtable);
       await snapshot("10f-roundtable-new-wide");
       await checkStudioResources("New meeting", ["modules/studio/entry.js", "modules/studio/composer.js", "studio-setup.css", "seating-plan.js"],
         ["studio-diff.css", "meeting-room.css", "meeting-board.js", "plugin-market.js", "cli-edit-review.js"]);
