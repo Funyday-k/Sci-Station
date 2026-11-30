@@ -12,10 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -390,7 +390,7 @@ func TestBackupRefusesInUseLinkedAndNestedData(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if err = platformfs.Lock(f, true, true); err != nil {
 			t.Fatal(err)
 		}
 		dest := filepath.Join(parent, "archive")
