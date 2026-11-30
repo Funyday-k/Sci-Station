@@ -13,7 +13,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"scistation.local/desktop/internal/meeting"
@@ -228,7 +227,7 @@ func readProjectRegular(root *os.Root, filename string, limit int) ([]byte, erro
 	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
 		return nil, errors.New("只能读取大小在限制内的普通文件")
 	}
-	file, err := root.OpenFile(filename, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := openRootFile(root, filename, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}

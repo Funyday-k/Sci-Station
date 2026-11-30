@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"scistation.local/desktop/internal/workspace"
 )
@@ -94,25 +93,52 @@ func (r desktopRoots) saveBinding(index bindingIndex, record rootBinding) error 
 	return workspace.ManagedAtomicWrite(filepath.Join(r.dir, "renamed-workspaces.json"), data)
 }
 func folderIdentity(path string) (rootBinding, error) {
-	d, err := os.Lstat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return rootBinding{}, err
 	}
-	if !d.IsDir() {
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return rootBinding{}, os.ErrPermission
 	}
-	stat := d.Sys().(*syscall.Stat_t)
-	identity := rootBinding{Device: uint64(stat.Dev), Directory: uint64(stat.Ino)}
-	m, err := os.Lstat(filepath.Join(path, rootMarker))
-	if err == nil && m.Mode().IsRegular() {
-		marker := m.Sys().(*syscall.Stat_t)
-		if uint64(marker.Dev) != identity.Device {
-			return rootBinding{}, os.ErrPermission
-		}
-		identity.Marker = uint64(marker.Ino)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	directory, err := openIdentityHandle(path)
+	if err != nil {
 		return rootBinding{}, err
 	}
+	defer directory.Close()
+	opened, err := directory.Stat()
+	if err != nil || !opened.IsDir() || !os.SameFile(info, opened) {
+		return rootBinding{}, os.ErrPermission
+	}
+	id, err := fileIdentity(directory)
+	if err != nil || id.Inode == 0 {
+		return rootBinding{}, os.ErrPermission
+	}
+	identity := rootBinding{Device: id.Device, Directory: id.Inode}
+	markerPath := filepath.Join(path, rootMarker)
+	marker, err := os.Lstat(markerPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return identity, nil
+	}
+	if err != nil {
+		return rootBinding{}, err
+	}
+	if marker.Mode()&os.ModeSymlink != 0 || !marker.Mode().IsRegular() {
+		return rootBinding{}, os.ErrPermission
+	}
+	markerFile, err := openIdentityHandle(markerPath)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	defer markerFile.Close()
+	openedMarker, err := markerFile.Stat()
+	if err != nil || !openedMarker.Mode().IsRegular() || !os.SameFile(marker, openedMarker) {
+		return rootBinding{}, os.ErrPermission
+	}
+	markerID, err := fileIdentity(markerFile)
+	if err != nil || markerID.Device != identity.Device || markerID.Inode == 0 {
+		return rootBinding{}, os.ErrPermission
+	}
+	identity.Marker = markerID.Inode
 	return identity, nil
 }
 func (b rootBinding) matches(other rootBinding) bool {
@@ -274,7 +300,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 		return err
 	}
 	defer guard.Close()
-	if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = lockFile(guard, true, true); err != nil {
 		return err
 	}
 	return r.withRecentLock(func() error {
@@ -316,7 +342,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 			return err
 		}
 		defer fd.Close()
-		return renameRootExclusive(int(fd.Fd()), filepath.Base(from), filepath.Base(to))
+		return renameRootExclusive(fd, filepath.Base(from), filepath.Base(to))
 	})
 }
 func (a *apiServer) rootIdentity() string {

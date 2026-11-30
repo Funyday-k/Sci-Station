@@ -2,12 +2,9 @@ package desktop
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"scistation.local/desktop/internal/deliberation"
@@ -17,12 +14,7 @@ import (
 const rulesFileName = "discussion-rules.md"
 
 // openRulesText is deliberately a direct argument invocation, never a shell.
-var openRulesText = func(path string) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("打开规则文件需要 macOS 桌面应用；可直接查看文件：" + path)
-	}
-	return exec.Command("/usr/bin/open", "-t", path).Run()
-}
+var openRulesText = openNativeText
 
 func rulesMarkdown(catalog []deliberation.PresetInfo) []byte {
 	var b bytes.Buffer
@@ -93,7 +85,7 @@ func (a *apiServer) openRules(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := openRulesText(path); err != nil {
 		status := http.StatusConflict
-		if runtime.GOOS != "darwin" {
+		if !supportedNativeDesktop() {
 			status = http.StatusNotImplemented
 		}
 		reply(w, status, map[string]string{"error": err.Error(), "path": path})

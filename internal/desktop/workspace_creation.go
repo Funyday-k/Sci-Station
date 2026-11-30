@@ -149,7 +149,7 @@ func seedNewWorkspace(dir string, draft rootSetup) error {
 	defer fd.Close()
 	published := []string{}
 	for _, name := range []string{"research", setupFile, rootMarker} {
-		if err := renameRootExclusive(int(fd.Fd()), filepath.Join(stage, name), name); err != nil {
+		if err := renameRootExclusive(fd, filepath.Join(stage, name), name); err != nil {
 			for i := len(published) - 1; i >= 0; i-- {
 				old := published[i]
 				err = errors.Join(err, root.Rename(old, filepath.Join(stage, old)))

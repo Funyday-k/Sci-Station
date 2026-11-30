@@ -39,9 +39,17 @@ type magpieDesktop struct {
 var magpieInstallMu sync.Mutex
 
 func findMagpieDesktop(ctx context.Context) magpieDesktop {
-	if runtime.GOOS != "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
+		return findMagpieDarwin(ctx)
+	case "windows":
+		return findMagpieWindows()
+	default:
 		return magpieDesktop{}
 	}
+}
+
+func findMagpieDarwin(ctx context.Context) magpieDesktop {
 	home, _ := os.UserHomeDir()
 	dirs := []string{"/Applications"}
 	if filepath.IsAbs(home) {
@@ -190,7 +198,7 @@ func (a *apiServer) magpieAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	switch request.Action {
 	case "open":
-		if err := exec.CommandContext(ctx, "/usr/bin/open", "-a", desktop.bundle).Run(); err != nil {
+		if err := launchNativeApp(ctx, desktop.bundle); err != nil {
 			reject(w, http.StatusBadGateway, "无法打开 Magpie 桌面应用。")
 			return
 		}
