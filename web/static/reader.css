@@ -277,6 +277,23 @@ a:hover {
   padding:20px;
 }
 
+.viewport[data-browser-pdf="1"] {
+  padding:0;
+  overflow:hidden;
+}
+
+.browser-pdf {
+  width:100%;
+  height:100%;
+  border:0;
+  background:var(--bg-surface);
+}
+
+.viewport[data-browser-pdf="1"] .browser-pdf {
+  position:absolute;
+  inset:0;
+}
+
 .page-surface {
   position:relative;
   margin:0 auto;

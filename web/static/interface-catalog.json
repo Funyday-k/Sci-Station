@@ -156,6 +156,7 @@
   "readerPagePrefix": {"en": "Page", "zh-Hans": "第"},
   "readerPageSuffix": {"en": "", "zh-Hans": "页"},
   "readerOpenExternal": {"en": "Open original PDF ↗", "zh-Hans": "打开 PDF 原件 ↗"},
+  "readerBrowserPDF": {"en": "Original PDF", "zh-Hans": "PDF 原件"},
   "readerExportMarkdown": {"en": "Export text as Markdown", "zh-Hans": "导出正文 Markdown"},
   "readerAuthorNote": {"en": "Comment", "zh-Hans": "附注"},
   "readerAnnotationPlaceholder": {"en": "Add a comment on this excerpt", "zh-Hans": "为这段原文留下一条批注"},

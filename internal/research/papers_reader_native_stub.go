@@ -5,16 +5,56 @@ package research
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 )
 
+// browserPDFInfo tells the reader to embed the local original. Page geometry,
+// text search, and OCR stay unavailable without PDFKit.
+type browserPDFInfo struct {
+	Renderer    string `json:"renderer"`
+	Pages       int    `json:"pages"`
+	TextLayer   bool   `json:"textLayer"`
+	OCR         bool   `json:"ocr"`
+	Search      bool   `json:"search"`
+	Annotations bool   `json:"annotations"`
+}
+
 func nativePDFPage(path, operation string, page int, query string) ([]byte, error) {
-	return nil, errors.New("当前构建未启用 macOS PDFKit；仍可打开 PDF 原件")
+	switch operation {
+	case "info":
+		if err := browserPDFReadable(path); err != nil {
+			return nil, err
+		}
+		return json.Marshal(browserPDFInfo{Renderer: "browser"})
+	case "import-metadata":
+		return nil, errors.New("当前构建未启用 macOS PDFKit，未从 PDF 提取题名或首页文字")
+	default:
+		return nil, errors.New("页级文字层、检索、页面图像和 OCR 需要 macOS PDFKit。请使用阅读器中的 PDF 原件")
+	}
+}
+
+func browserPDFReadable(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 5 || info.Size() > maxPaperPDF {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	defer f.Close()
+	header := make([]byte, 5)
+	if _, err := io.ReadFull(f, header); err != nil || string(header) != "%PDF-" {
+		return fmt.Errorf("%w：PDF 无法打开或没有可读页面", errInvalidPaper)
+	}
+	return nil
 }
 
 // PDFKit ranges and Vision OCR cannot be replayed against Poppler's text
