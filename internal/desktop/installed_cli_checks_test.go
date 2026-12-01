@@ -206,7 +206,8 @@ func TestWindowsNPMShimVerificationAndNegativeCases(t *testing.T) {
 		"colon-comment-marker": "@ECHO off\r\n:: \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\"\r\necho codex-cli 0.169.0\r\n",
 		"extra-command":        modernShim + "echo pwned\r\n",
 		"chained-command":      strings.Replace(modernShim, "%*", "%* & whoami", 1),
-		"undefined-prog":       "@ECHO off\r\n\"%_prog%\" \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+		"undefined-prog":       "@ECHO off\r\nSET dp0=%~dp0\r\n\"%_prog%\" \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+		"undefined-dp0":        "@ECHO off\r\nSET \"_prog=node\"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
 		"caret-continuation":   "@ECHO off\r\nREM comment ^\r\nnode \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
 		"mismatched-branches": strings.Join([]string{
 			`@IF EXIST "%~dp0\node.exe" (`,
@@ -246,14 +247,22 @@ func TestWindowsNPMShimVerificationAndNegativeCases(t *testing.T) {
 		}
 	}
 
-	// Trusted Windows npm root checks.
+	// Trusted Windows npm root checks (both existing and non-existent subdirectories
+	// must canonicalize symlinked temp roots such as macOS /var -> /private/var).
+	nvmDir := filepath.Join(home, "AppData", "Roaming", "nvm", "v22.0.0")
+	if err := os.MkdirAll(nvmDir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("NVM_SYMLINK", filepath.Join(home, "fake-nvm-without-node"))
 	if !isTrustedWindowsNPMDir(home, dir) {
 		t.Fatalf("expected trusted npm dir %q to be accepted", dir)
 	}
-	if !isTrustedWindowsNPMDir(home, filepath.Join(home, "AppData", "Roaming", "nvm", "v22.0.0")) {
-		t.Fatal("expected user nvm dir to be accepted")
+	if !isTrustedWindowsNPMDir(home, nvmDir) {
+		t.Fatal("expected existing user nvm dir to be accepted")
+	}
+	if !isTrustedWindowsNPMDir(home, filepath.Join(home, "AppData", "Roaming", "nvm", "v24.0.0")) {
+		t.Fatal("expected non-existent user nvm dir under canonicalized home to be accepted")
 	}
 	if isTrustedWindowsNPMDir(home, filepath.Join(home, "project", "bin")) {
 		t.Fatal("untrusted project/bin dir was accepted")

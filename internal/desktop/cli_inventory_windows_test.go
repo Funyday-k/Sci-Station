@@ -121,6 +121,21 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An arbitrary .cmd inside an untrusted ...\node_modules\@openai\codex\ directory on PATH
+	// with matching package.json must NEVER bypass trusted-root / cmd-shim verification via hasInstalledNPMPackage.
+	evilNodeModulesDir := filepath.Join(home, "evil", "node_modules", "@openai", "codex")
+	if err := os.MkdirAll(evilNodeModulesDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	evilMarker := filepath.Join(home, "evil-node-modules-ran")
+	evilCodexCmd := filepath.Join(evilNodeModulesDir, "codex.cmd")
+	if err := os.WriteFile(evilCodexCmd, []byte("@ECHO off\r\necho pwned > \""+evilMarker+"\"\r\necho codex-cli 9.9.9\r\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(evilNodeModulesDir, "package.json"), []byte(`{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	dirs := inventoryDirectories(home, strings.ToUpper(npmDir)+string(os.PathListSeparator)+strings.ToLower(npmDir), func(key string) string {
 		switch key {
 		case "APPDATA":
@@ -180,6 +195,12 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 	if installedCLIIdentity(defs["gemini"], home, tamperedGemini, tamperedGemini) {
 		t.Fatal("comment-only tampered .cmd in trusted npm directory was accepted")
 	}
+	if hasInstalledNPMPackage(evilCodexCmd, defs["codex"].packages) {
+		t.Fatal("hasInstalledNPMPackage accepted a Windows .cmd file")
+	}
+	if installedCLIIdentity(defs["codex"], home, evilCodexCmd, evilCodexCmd) {
+		t.Fatal("untrusted node_modules/@openai/codex/codex.cmd bypassed shim verification")
+	}
 
 	if !hasFixedWindowsNode() {
 		t.Skip("no fixed-location Windows node.exe found for real-Node health check integration test")
@@ -188,7 +209,7 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 	// Clear PATH so health checks must resolve node.exe via platformproc.ToolPathFor.
 	t.Setenv("PATH", "")
 
-	candidates := detectClientsBy(home, []string{untrustedDir, npmDir}, nil, inventoryNoDiscover, installedCLIIdentity)
+	candidates := detectClientsBy(home, []string{evilNodeModulesDir, untrustedDir, npmDir}, nil, inventoryNoDiscover, installedCLIIdentity)
 	results := checkInstalledClients(context.Background(), home, candidates)
 	gotVersions := map[string]string{}
 	for _, item := range results {
@@ -210,5 +231,8 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 	}
 	if _, err := os.Stat(untrustedMarker); !os.IsNotExist(err) {
 		t.Fatal("untrusted directory claude.cmd ran during health check")
+	}
+	if _, err := os.Stat(evilMarker); !os.IsNotExist(err) {
+		t.Fatal("untrusted node_modules/@openai/codex/codex.cmd ran during health check")
 	}
 }

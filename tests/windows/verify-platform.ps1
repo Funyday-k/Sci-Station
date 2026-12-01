@@ -6,9 +6,9 @@ $previousTemp, $previousTmp = $env:TEMP, $env:TMP
 try {
     $env:TEMP = $testDir
     $env:TMP = $testDir
-    go test ./internal/platformfs ./internal/platformproc ./internal/credentials ./internal/deliberation ./internal/sessionstore ./internal/mineru ./internal/discovery ./internal/connectors
+    go test ./internal/platformfs ./internal/platformproc ./internal/credentials ./internal/deliberation ./internal/sessionstore ./internal/mineru ./internal/discovery ./internal/connectors ./internal/cli ./internal/cliedit
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    go test ./internal/workspace ./internal/research ./internal/desktop -run '^(TestWindows|TestWebView|TestWindowCloseDrainsBeforeAllowingQuit|TestConcurrentProcessesAllowOneCommit|TestConcurrentWritersAllowOneCommit|TestMissingFileCreationAndStaleMissingVersion)'
+    go test ./internal/workspace ./internal/research ./internal/desktop -run '^(TestWindows|TestWebView|TestWindowCloseDrainsBeforeAllowingQuit|TestConcurrentProcessesAllowOneCommit|TestConcurrentWritersAllowOneCommit|TestMissingFileCreationAndStaleMissingVersion|TestLocalWorkspaceURIWindowsAndPOSIX)'
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 } finally {
     $env:TEMP, $env:TMP = $previousTemp, $previousTmp

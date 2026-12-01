@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scistation.local/desktop/internal/platformproc"
 )
 
 func TestCodexChangesForReviewSubdirectoryAndValidation(t *testing.T) {
@@ -278,4 +280,37 @@ func (callbackSink) Running(string, string) error { return nil }
 func (callbackSink) Result(string)                {}
 func (s callbackSink) Approval(ctx context.Context, req Request) (bool, error) {
 	return s.approval(ctx, req)
+}
+
+func TestCodexSessionEnvUsesConstrainedToolPathAndDropsSecrets(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-secret-key")
+	t.Setenv("CODEX_API_KEY", "fixture-codex-secret")
+	customHome := filepath.Join(t.TempDir(), "codex-home")
+	t.Setenv("CODEX_HOME", customHome)
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "untrusted-bin"))
+
+	exe := "/usr/bin/true"
+	if runtime.GOOS == "windows" {
+		exe = `C:\Users\fixture\AppData\Roaming\npm\codex.cmd`
+	}
+	env := codexSessionEnv(exe)
+	wantPath := "PATH=" + platformproc.ToolPathFor(exe)
+	if len(env) == 0 || env[0] != wantPath {
+		t.Fatalf("codexSessionEnv PATH = %v, want %q", env, wantPath)
+	}
+	foundCodexHome := false
+	for _, item := range env {
+		if strings.HasPrefix(item, "OPENAI_API_KEY=") || strings.HasPrefix(item, "CODEX_API_KEY=") {
+			t.Fatalf("secret leaked into codexSessionEnv: %q", item)
+		}
+		if strings.Contains(item, "untrusted-bin") {
+			t.Fatalf("arbitrary ambient PATH leaked into codexSessionEnv: %q", item)
+		}
+		if item == "CODEX_HOME="+customHome {
+			foundCodexHome = true
+		}
+	}
+	if !foundCodexHome {
+		t.Fatalf("codexSessionEnv dropped CODEX_HOME: %v", env)
+	}
 }

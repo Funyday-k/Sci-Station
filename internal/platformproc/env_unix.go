@@ -19,8 +19,12 @@ func ToolPath() string {
 // resolves inside a recognized user-local Node installation.
 func ToolPathFor(executable string) string {
 	base := ToolPath()
+	resolved := executable
+	if realPath, err := filepath.EvalSymlinks(executable); err == nil {
+		resolved = realPath
+	}
 	needle := "/lib/node_modules/"
-	prefix, _, insideNode := strings.Cut(executable, needle)
+	prefix, _, insideNode := strings.Cut(resolved, needle)
 	if !insideNode {
 		return base
 	}

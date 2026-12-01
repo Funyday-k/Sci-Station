@@ -171,6 +171,13 @@ func matchesCLIPath(root, pattern, executable string) bool {
 }
 
 func hasInstalledNPMPackage(executable string, names []string) bool {
+	if runtime.GOOS == "windows" {
+		switch strings.ToLower(filepath.Ext(executable)) {
+		case ".cmd", ".bat":
+			// Every Windows batch shim must pass trusted-root and cmd-shim verification.
+			return false
+		}
+	}
 	slash := filepath.ToSlash(executable)
 	if runtime.GOOS == "windows" {
 		slash = strings.ToLower(slash)
@@ -189,6 +196,33 @@ func hasInstalledNPMPackage(executable string, names []string) bool {
 	return len(candidates) > 0 && inventoryPackageMatches(executable, candidates)
 }
 
+func canonicalizeExistingPath(p string) string {
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	// Resolve the nearest existing ancestor so symlinked roots (e.g. /var -> /private/var
+	// on macOS) canonicalize consistently even when a candidate subdirectory does not exist.
+	var tail []string
+	cur := clean
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := make([]string, 0, 1+len(tail))
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+}
+
 var (
 	modernCmdShimPattern  = regexp.MustCompile(`(?i)^@?endlocal\s*&\s*goto\s+#_undefined_#\s+2>nul\s*\|\|\s*title\s+%comspec%\s*&\s*"%_prog%"\s+"([^"]+)"\s+%\*$`)
 	classicCmdShimPattern = regexp.MustCompile(`(?i)^@?(?:"%_prog%"|"%~?dp0[\\/]node\.exe"|node(?:\.exe)?)\s+"([^"]+)"\s+%\*$`)
@@ -200,18 +234,13 @@ func isTrustedWindowsNPMDir(home, dir string) bool {
 	if !filepath.IsAbs(dir) {
 		return false
 	}
-	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = realDir
-	}
+	cleanDir := canonicalizeExistingPath(dir)
 	exact := []string{}
 	addExact := func(p string) {
 		if !filepath.IsAbs(p) {
 			return
 		}
-		if realP, err := filepath.EvalSymlinks(p); err == nil {
-			p = realP
-		}
-		exact = append(exact, filepath.Clean(p))
+		exact = append(exact, canonicalizeExistingPath(p))
 	}
 	if appData := os.Getenv("APPDATA"); filepath.IsAbs(appData) {
 		addExact(filepath.Join(appData, "npm"))
@@ -221,9 +250,7 @@ func isTrustedWindowsNPMDir(home, dir string) bool {
 		addExact(filepath.Join(local, "Programs", "nodejs"))
 	}
 	if home != "" {
-		if realHome, err := filepath.EvalSymlinks(home); err == nil {
-			home = realHome
-		}
+		home = canonicalizeExistingPath(home)
 		addExact(filepath.Join(home, "AppData", "Roaming", "npm"))
 		addExact(filepath.Join(home, "AppData", "Local", "pnpm"))
 		addExact(filepath.Join(home, "AppData", "Local", "Programs", "nodejs"))
@@ -239,7 +266,6 @@ func isTrustedWindowsNPMDir(home, dir string) bool {
 			addExact(filepath.Join(base, "nodejs"))
 		}
 	}
-	cleanDir := filepath.Clean(dir)
 	for _, allowed := range exact {
 		if strings.EqualFold(cleanDir, allowed) {
 			return true
@@ -269,6 +295,7 @@ func parseWindowsNPMCmdShim(raw []byte) (string, bool) {
 	}
 	var target string
 	hasProg := false
+	hasDp0 := false
 	lines := strings.Split(string(raw), "\n")
 	for _, rawLine := range lines {
 		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
@@ -286,6 +313,11 @@ func parseWindowsNPMCmdShim(raw []byte) (string, bool) {
 			continue
 		}
 		if isKnownCmdShimBoilerplate(lower) {
+			if lower == "set dp0=%~dp0" {
+				hasDp0 = true
+			} else if strings.Contains(lower, "%dp0%") && !hasDp0 {
+				return "", false
+			}
 			if strings.HasPrefix(lower, `set "_prog=`) {
 				hasProg = true
 			}
@@ -303,6 +335,9 @@ func parseWindowsNPMCmdShim(raw []byte) (string, bool) {
 			}
 			extracted = m[1]
 		} else {
+			return "", false
+		}
+		if strings.HasPrefix(strings.ToLower(extracted), "%dp0%") && !hasDp0 {
 			return "", false
 		}
 		rel, ok := normalizeCmdShimTarget(extracted)

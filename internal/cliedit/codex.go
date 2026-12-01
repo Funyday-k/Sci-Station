@@ -171,7 +171,19 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 	}
 	return "mcp_servers={" + strings.Join(entries, ",") + "}", nil
 }
+func codexSessionEnv(executable string) []string {
+	// The CLI owns login and model selection. Never inherit arbitrary PATH or
+	// ambient provider/secret overrides from the workstation process.
+	env := append([]string{"PATH=" + platformproc.ToolPathFor(executable)}, platformproc.SessionEnv()...)
+	if codexHome := os.Getenv("CODEX_HOME"); codexHome != "" {
+		env = append(env, "CODEX_HOME="+codexHome)
+	}
+	return env
+}
 func scopedCodexCommand(ctx context.Context, path, directory string, env []string) (*exec.Cmd, error) {
+	if env == nil {
+		env = codexSessionEnv(path)
+	}
 	list := exec.CommandContext(ctx, path, "mcp", "list")
 	list.Dir = directory
 	list.Env = env
@@ -240,8 +252,10 @@ func ProbeCodex(ctx context.Context, path string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
+	env := codexSessionEnv(path)
 	cmd := exec.CommandContext(probe, path, "app-server", "generate-json-schema", "--out", dir)
 	cmd.Dir = dir
+	cmd.Env = env
 	if err = platformproc.Run(cmd); err != nil {
 		return errors.New("本机 CLI 无法导出文件审批协议")
 	}
@@ -261,14 +275,14 @@ func ProbeCodex(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	app, err := scopedCodexCommand(probe, path, canonical, nil)
+	app, err := scopedCodexCommand(probe, path, canonical, env)
 	if err != nil {
 		return err
 	}
 	return withConnection(probe, app, func(c conn) error { _, err := c.startThread(canonical); return err })
 }
 func RunCodex(ctx context.Context, path string, scope Scope, sink Sink) error {
-	cmd, err := scopedCodexCommand(ctx, path, scope.Directory, nil)
+	cmd, err := scopedCodexCommand(ctx, path, scope.Directory, codexSessionEnv(path))
 	if err != nil {
 		return err
 	}

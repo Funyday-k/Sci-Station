@@ -220,3 +220,129 @@ rl.on("line", (line) => {
 		t.Fatalf("supervised claudeCommand failed for genuine npm shim invoking node.exe: %v", err)
 	}
 }
+
+func TestWindowsCodexNPMShimInvokesRealNode(t *testing.T) {
+	hasFixedNode := false
+	for _, dir := range []string{
+		os.Getenv("NVM_SYMLINK"),
+		filepath.Join(os.Getenv("ProgramFiles"), "nodejs"),
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "nodejs"),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "nodejs"),
+	} {
+		if filepath.IsAbs(dir) {
+			if info, err := os.Stat(filepath.Join(dir, "node.exe")); err == nil && info.Mode().IsRegular() {
+				hasFixedNode = true
+				break
+			}
+		}
+	}
+	if !hasFixedNode {
+		t.Skip("no fixed-location Windows node.exe found for Codex npm shim integration test")
+	}
+
+	home := t.TempDir()
+	npmDir := filepath.Join(home, "AppData", "Roaming", "npm")
+	pkgDir := filepath.Join(npmDir, "node_modules", "@openai", "codex", "bin")
+	if err := os.MkdirAll(pkgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	jsPath := filepath.Join(pkgDir, "codex.js")
+	jsBody := `
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+
+if (process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY) {
+  process.exit(91);
+}
+
+const args = process.argv.slice(2);
+if (args[0] === "mcp" && args[1] === "list") {
+  process.stdout.write("No MCP servers configured\n");
+  process.exit(0);
+}
+if (args[0] === "app-server" && args[1] === "generate-json-schema") {
+  const outIdx = args.indexOf("--out");
+  const outDir = outIdx >= 0 ? args[outIdx + 1] : ".";
+  fs.mkdirSync(path.join(outDir, "v2"), { recursive: true });
+  fs.writeFileSync(path.join(outDir, "FileChangeRequestApprovalParams.json"), JSON.stringify({ properties: { itemId: {}, turnId: {}, threadId: {} } }));
+  fs.writeFileSync(path.join(outDir, "FileChangeRequestApprovalResponse.json"), JSON.stringify({ properties: { decision: {} } }));
+  fs.writeFileSync(path.join(outDir, "v2", "ItemStartedNotification.json"), JSON.stringify({ properties: { item: {}, turnId: {}, threadId: {} } }));
+  process.exit(0);
+}
+if (args[0] === "app-server") {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const msg = JSON.parse(line);
+    if (msg.method === "initialize") {
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { userAgent: "codex-fixture/1" } }) + "\n");
+    } else if (msg.method === "thread/start") {
+      process.stdout.write(JSON.stringify({
+        id: msg.id,
+        result: {
+          thread: { id: "th_1" },
+          cwd: msg.params.cwd,
+          approvalPolicy: "on-request",
+          approvalsReviewer: "user",
+          sandbox: { type: "readOnly", networkAccess: false }
+        }
+      }) + "\n");
+    } else if (msg.method === "mcpServerStatus/list") {
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { data: [] } }) + "\n");
+    } else if (msg.method === "turn/start") {
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { turn: { id: "tu_1" } } }) + "\n");
+      process.stdout.write(JSON.stringify({ method: "turn/completed", params: { threadId: "th_1", turn: { id: "tu_1", status: "completed" } } }) + "\n");
+      process.exit(0);
+    }
+  });
+}
+`
+	if err := os.WriteFile(jsPath, []byte(jsBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	shimPath := filepath.Join(npmDir, "codex.cmd")
+	shimBody := strings.Join([]string{
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		`IF EXIST "%dp0%\node.exe" (`,
+		`  SET "_prog=%dp0%\node.exe"`,
+		") ELSE (",
+		`  SET "_prog=node"`,
+		"  SET PATHEXT=%PATHEXT:;.JS;=;%",
+		")",
+		`endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*`,
+	}, "\r\n") + "\r\n"
+	if err := os.WriteFile(shimPath, []byte(shimBody), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clear PATH and plant ambient secrets so ProbeCodex and RunCodex must
+	// resolve node.exe via platformproc.ToolPathFor while dropping secrets.
+	t.Setenv("PATH", "")
+	t.Setenv("OPENAI_API_KEY", "fixture-secret-must-not-leak")
+	t.Setenv("CODEX_API_KEY", "fixture-secret-must-not-leak")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if err := ProbeCodex(ctx, shimPath); err != nil {
+		t.Fatalf("ProbeCodex failed for genuine npm shim invoking node.exe: %v", err)
+	}
+
+	projectDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projectDir, "paper.md"), []byte("hello\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scope := Scope{Directory: projectDir, Paths: []string{"paper.md"}, Prompt: "check"}
+	if err := RunCodex(ctx, shimPath, scope, callbackSink{}); err != nil {
+		t.Fatalf("RunCodex failed for genuine npm shim invoking node.exe: %v", err)
+	}
+}

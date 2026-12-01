@@ -49,6 +49,8 @@ func TestWindowsRevealAllowsCommaAndRejectsUnsafePaths(t *testing.T) {
 		`\\server\share\paper.pdf`,
 		filepath.Join(dir, "CON.txt"),
 		filepath.Join(dir, "NUL"),
+		filepath.Join(dir, "NUL") + `\.`,
+		filepath.Join(dir, "NUL", "paper.pdf"),
 		pdf + "\n",
 		pdf + "\x00",
 	} {
