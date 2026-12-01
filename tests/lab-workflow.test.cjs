@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {compose,receive,key} = require("../web/static/lab-handoff.js");
 
 test("mode transfers are isolated by destination, workspace, project and folder generation",()=>{
@@ -90,7 +91,7 @@ test("a project graph preview keeps its source and cannot enter a different proj
 });
 
 test("a selected project skill contributes hashed guidance only within its own scope",()=>{
-  const {skillMatches,eligible}=require("../web/static/lab-context.js");
+  const {skillMatches,eligible}=loadESMInContext("modules/lab/context.js",{});
   const skill={name:"convergence-check",description:"Review numerical error",capabilities:["uncertainty"],trusted:true,enabled:true};
   assert.equal(skillMatches(skill,"error uncertainty"),true);
   assert.equal(skillMatches(skill,"literature"),false);
@@ -106,17 +107,20 @@ test("a selected project skill contributes hashed guidance only within its own s
 });
 
 test("MCP confirmation, failure, and a project switch prevent stale or unauthorized previews",async()=>{
-  const {mount}=require("../web/static/lab-context.js");
   const nodes=new Map(), messages=[], calls=[];
   const element=()=>({
     value:"",children:[],replaceChildren(...rows){this.children=rows;this.value=rows[0]?.value||"";},
     append(item){this.children.push(item);},addEventListener(){},
   });
   const $=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
-  global.document={getElementById:$,createElement:element};
-  global.Option=function(label,value){this.label=label;this.value=value;};
   let approve=false;
-  global.confirm=()=>approve;
+  const {mount}=loadESMInContext("modules/lab/context.js",{
+    document:{getElementById:$,createElement:element},
+    Option:function(label,value){this.label=label;this.value=value;},
+    confirm:()=>approve,
+    AbortController,
+    TextDecoder,
+  });
   const endpoint="https://fixtures.example/mcp";
   const config={revision:2,endpoint,mcpEnabled:true,skills:[]};
   let release, rejectRead=true;
@@ -133,7 +137,7 @@ test("MCP confirmation, failure, and a project switch prevent stale or unauthori
   assert.equal(calls.length,1);
   approve=true;
   await assert.rejects(ui.resource("list"),/继续使用项目原文/);
-  assert.deepEqual(calls.at(-1).body,{endpoint,uri:"",projectId:"p1",scope:"",revision:2,confirmed:true});
+  assert.deepEqual({...calls.at(-1).body},{endpoint,uri:"",projectId:"p1",scope:"",revision:2,confirmed:true});
   rejectRead=false;
   const pending=ui.resource("list"), dispatched=calls.at(-1);
   await ui.select("p2","Project 2");
@@ -143,7 +147,7 @@ test("MCP confirmation, failure, and a project switch prevent stale or unauthori
 });
 
 test("formal workflows identify structured scientific artifacts with turn-visible citations",()=>{
-  const {projectRows}=require("../web/static/lab-artifacts.js");
+  const {projectRows}=loadESMInContext("modules/lab/artifacts.js",{});
   const topic=compose({...setup,workflow:"gap-planning"});
   assert.equal(topic.split("\n")[1],"工作流 ID：gap-planning");
   const paper={excerpt:'Sci-Station · 项目原文摘录 v1\n'+JSON.stringify({projectId:"p1",kind:"paper-markdown",id:"paper",offset:2,end:10,sha256:"a".repeat(64)})+'\n\nReal text.'};
@@ -182,7 +186,7 @@ test("plugin catalog navigates directly for route-only entries and keeps inline 
   assert.match(labHtml, /data-lab-tool="discovery"[^>]*data-lab-tool-route="\/tools\?tab=discover&amp;trigger=lab"/);
   assert.match(labHtml, /data-lab-tool="discovery"[\s\S]*?lab-tool-nav-arrow[\s\S]*?data-ui-icon="arrowUpRight"/);
 
-  const {mount} = require("../web/static/lab-tools.js");
+  const {mount} = loadESMInContext("modules/lab/tools.js", {});
   let focused = null;
   const makeNode = (dataset = {}) => {
     const listeners = {};

@@ -1,10 +1,6 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
-
-const script = readFileSync(join(__dirname, "../web/static/meeting-materials.js"), "utf8");
+const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
 class Element extends EventTarget {
   dataset = {};
@@ -22,7 +18,7 @@ function setup() {
   const requests = [];
   const errors = [];
   const window = {};
-  vm.runInNewContext(script, {
+  const { mountMaterials } = loadESMInContext("modules/studio/materials.js", {
     window, AbortController, FormData,
     document: { createElement: () => new Element() },
     fetch: async (url, request) => {
@@ -32,7 +28,7 @@ function setup() {
     },
   });
   const target = new Element();
-  const materials = window.RoundtableMaterials.mount({root: new Element(), pasteTarget: target, onError: error => errors.push(error)});
+  const materials = mountMaterials({root: new Element(), pasteTarget: target, onError: error => errors.push(error)});
   return {target, materials, requests, errors};
 }
 

@@ -152,6 +152,7 @@ test("task editor preserves archived project membership, multiple papers and rev
       };
     }
   });
+  ui.start = () => {};
   const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/static/research-evidence.js"), "utf8"), context);
   loadESMInContext("modules/research/entry.js", context);

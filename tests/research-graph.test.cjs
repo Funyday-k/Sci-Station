@@ -97,7 +97,7 @@ function mount() {
   const sandbox = vm.createContext({window,document,location,history,fetch,URL,URLSearchParams,FormData,setTimeout,clearTimeout,
     localStorage:{getItem:()=>null}});
   const { runStaticScriptInContext } = require("./lib/esm-vm-loader.cjs");
-  for (const script of ["research.js", "modules/research/entry.js", "research-library.js"]) {
+  for (const script of ["research.js", "modules/research/entry.js"]) {
     runStaticScriptInContext(script, sandbox);
   }
   return {ui:window.SciResearch,elements,calls,listeners,resolveQuery:data=>resolveQuery(Response.json(data)),

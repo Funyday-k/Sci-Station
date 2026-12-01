@@ -1,0 +1,637 @@
+import {canRetry, mount as mountRunAudit, retry as retryRunAudit} from "./run-audit.js";
+import {projectRows, render as renderArtifacts} from "./artifacts.js";
+import {inspection as evidenceInspection} from "./evidence.js";
+import {createSourceController} from "./run-sources.js";
+
+const studio = "/api/studio/";
+const chars = text => Array.from(text);
+const text = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
+
+export function mountRunController({req, tell, form, scopeAvailable, rememberDraft, restoreModeDraft, restoreTemplate, resetTemplate, checkedMaterials, skillForRun, currentResource, consumeResource, setResource}) {
+  const $ = id => document.getElementById(id);
+  const {statusText, scopeQuery, ownsRun, createSingle, advance, threadTitle, threadDetails, matchingThreads, createDraft, recordedSource, messageText} = window.SciLabRun;
+  let project = null, existingTasks = [], generation = 0;
+  let enabledModules = null;
+  const recentRooms = new Map();
+  let visibleRoom = null, renameTarget = null, painted = "", scrollOnOpen = false;
+  let history = [], active = "", pollTimer = 0, models = [], modelFlight = null;
+  let restoringDraft = null, legacyMember = null, compositionReady = false, defaultModel = "", retired = false;
+  const effortChoices = new Map();
+  const reasoning = window.SciModelEffort.bind($("lab-effort"), $("lab-effort-value"), effort => {
+    effortChoices.set($("lab-model").value, effort);
+  });
+
+  const sources = createSourceController({
+    $, req, tell, checkedMaterials, currentResource, scopeAvailable,
+    getProject: () => project,
+    getActive: () => active,
+    getGeneration: () => generation,
+    updateComposer: () => updateComposer(),
+  });
+
+  const memberEditor = window.RoundtableMemberEditor.mount({
+    loadModels: () => req(studio + "models"),
+    write: (id, change) => {
+      if (!scopeAvailable() || active !== id || memberLock(visibleRoom)) throw Error(text("当前对话无法更改模型。", "The model cannot be changed in this chat right now."));
+      return req(sessionURL(id) + "/members", "POST", change);
+    },
+    acceptSession(room) {
+      if (!ownsRun(room, project) || active !== room.id) return;
+      recentRooms.set(room.id, room);
+      history = history.map(item => item.id === room.id ? room : item);
+      renderRun(room); displayHistory();
+      if (room.status === "running") schedule(room.id);
+    },
+    membersOf: room => [effectiveMember(room)].filter(Boolean),
+    displayName: (_id, room) => threadTitle(room)
+  });
+
+  const audit = mountRunAudit({req, scopeQuery});
+  const questionDraft = createDraft({req, input: $("question"), status: message => { $("lab-question-draft-state").textContent = message; }});
+  const replyDraft = createDraft({req, input: $("lab-reply"), status: message => { $("lab-reply-draft-state").textContent = message; }});
+
+  function bind(id, fn) {
+    $(id).addEventListener("click", async () => {
+      const button = $(id), started = generation;
+      button.dataset.labBusy = "1"; button.disabled = true; tell(""); updateComposer();
+      try { await fn(); } catch (error) { if (started === generation) tell(error.message); }
+      finally { delete button.dataset.labBusy; button.disabled = false; updateComposer(); }
+    });
+  }
+
+  function lookAt(id) {
+    const changed = active !== id;
+    if (changed) {
+      rememberComposition();
+      sources.stopFileUpload();
+      legacyMember = null;
+      resetComposition();
+      window.SciStationReadReview?.update($("lab-read-review"), null);
+      visibleRoom = null;
+      painted = ""; scrollOnOpen = Boolean(id);
+      audit.show(null, null);
+      $("lab-result").hidden = true;
+      void replyDraft.select(null);
+    }
+    active = id;
+    if (changed) restoreAttachments();
+    updateComposer();
+    const url = new URL(location.href);
+    if ((url.searchParams.get("run") || "") === id) return;
+    if (id) url.searchParams.set("run", id); else url.searchParams.delete("run");
+    window.SciStationNav.commitURL(url, "replace");
+  }
+
+  function restoreAttachments() {
+    const owner = project, thread = active, token = generation;
+    compositionReady = Boolean(owner);
+    const pending = owner ? restoreModeDraft(owner.id, thread, owner.conversationGeneration || 0) : null;
+    restoringDraft = pending;
+    if (!pending) return;
+    const current = () => generation === token && active === thread && restoringDraft === pending;
+    void pending.then(draft => {
+      if (!draft || !current() || !scopeAvailable()) return;
+      sources.mergeRestored(draft.selected, draft.materials);
+      restoreTemplate(draft.templateId, draft.templateRevision);
+      if (!thread) restoreDraftModel(draft.modelChoice);
+      if (draft.resource && !currentResource()) setResource(draft.resource);
+      sources.displaySelected();
+      if (draft.warning) tell(draft.warning);
+      draft.consume();
+    }).catch(error => {
+      if (current()) tell(error.message);
+    }).finally(() => {
+      if (current()) { restoringDraft = null; updateComposer(); }
+    });
+  }
+
+  function compositionState() {
+    return {citations: sources.getSelected().slice(), materials: sources.getImportedMaterials().slice(), resource: currentResource(), modelChoice: active ? undefined : draftModelChoice()};
+  }
+
+  function rememberComposition() {
+    if (!project || !compositionReady || restoringDraft) return true;
+    try { return rememberDraft(project.id, active, compositionState(), project.conversationGeneration || 0); }
+    catch (error) { tell(error.message); return false; }
+  }
+
+  function resetComposition() {
+    compositionReady = false;
+    setResource(null); sources.clearAttachments();
+    resetTemplate(); effortChoices.clear();
+    if (defaultModel) $("lab-model").value = defaultModel;
+    effortOptions();
+  }
+
+  function updateComposer() {
+    const archived = Boolean(visibleRoom?.lab_thread?.archived_at);
+    const running = visibleRoom?.status === "running";
+    const writable = Boolean(!active || (visibleRoom && !archived && ["ready", "partial"].includes(visibleRoom.status)));
+    const scopeReady = scopeAvailable();
+    const enabled = !retired && scopeReady && window.SciStationModules.isEnabled(enabledModules, "ai-lab");
+    const sending = Boolean($("lab-start").dataset.labBusy || $("lab-resume").dataset.labBusy);
+    const uploading = sources.isUploading();
+    const canAttach = writable && enabled && !restoringDraft && !sending;
+    $("lab-workspace").dataset.labState = active ? "conversation" : "new";
+    $("lab-empty").hidden = Boolean(active);
+    $("lab-opening-chat").hidden = !active || Boolean(visibleRoom);
+    $("lab-thread-actions").hidden = !visibleRoom;
+    $("lab-composer").hidden = !writable && !running;
+    $("lab-initial").hidden = Boolean(active) || !writable;
+    $("lab-followup").hidden = !active || !writable;
+    $("lab-question-draft-actions").hidden = Boolean(active);
+    $("lab-reply-draft-actions").hidden = !active;
+    $("lab-start").hidden = Boolean(active) || !writable;
+    $("lab-resume").hidden = !active || !writable;
+    $("lab-stop").hidden = !running || visibleRoom.cancel_requested;
+    $("lab-start").disabled = !enabled || Boolean(restoringDraft || uploading || sending);
+    $("lab-resume").disabled = !enabled || Boolean(restoringDraft || uploading || sending);
+    $("lab-attach").disabled = !canAttach;
+    $("lab-file-picker").disabled = !canAttach || uploading;
+    $("local-sources").hidden = !scopeReady || !project?.id;
+    $("local-sources").disabled = !canAttach || uploading;
+    $("lab-tools").disabled = !writable || !enabled || Boolean(restoringDraft || uploading);
+    $("lab-draft-trigger").disabled = !writable || !project || !scopeReady;
+    $("lab-model-controls").hidden = Boolean(active);
+    $("lab-model-trigger").disabled = !enabled || sending || Boolean(restoringDraft);
+    reasoning.setDisabled(!enabled || sending || Boolean(restoringDraft));
+    const member = effectiveMember(visibleRoom), locked = memberLock(visibleRoom);
+    $("lab-existing-model").hidden = !visibleRoom;
+    $("lab-edit-model").disabled = !enabled || sending || Boolean(locked);
+    const memberLabel = member?.model ? [member.label || member.model,
+      window.SciModelEffort.label(member.effort)].filter(Boolean).join(" · ") : text("模型", "Model");
+    $("lab-existing-model-label").textContent = memberLabel;
+    $("lab-edit-model").setAttribute("aria-label", text("更改对话模型", "Change chat model") + " · " + memberLabel);
+    $("lab-model-lock").hidden = !locked;
+    $("lab-model-lock").textContent = locked;
+    memberEditor.update(visibleRoom, sending || Boolean(locked));
+    $("lab-readonly").hidden = Boolean(!active || !visibleRoom || writable || running);
+    $("lab-readonly").textContent = archived ? text("此对话已归档。", "This chat is archived.") : text("此对话已结束。", "This conversation is closed.");
+    $("lab-run-state").textContent = visibleRoom ? [threadTitle(visibleRoom), archived ? text("已归档", "Archived") : "", statusText(visibleRoom.status)].filter(Boolean).join(" · ") : "";
+    $("lab-run-state").title = $("lab-run-state").textContent;
+  }
+
+  function dismissThreadNavigation() {
+    const layout = window.SciShellLayout;
+    if (layout?.dismissSessionNav) layout.dismissSessionNav(true);
+    else layout?.dismissProjectNav();
+  }
+
+  function displayHistory() {
+    const rows = matchingThreads(history, $("lab-thread-search").value, $("lab-show-archived").checked);
+    const focused = document.activeElement?.dataset.labThread;
+    $("lab-history").replaceChildren(...rows.map(room => {
+      const item = document.createElement("li"), button = document.createElement("button"), title = document.createElement("span"), detail = document.createElement("span");
+      button.type = "button"; button.dataset.labThread = room.id; button.setAttribute("aria-current", String(room.id === active));
+      title.className = "lab-thread-title"; title.textContent = threadTitle(room); button.title = title.textContent;
+      detail.className = "lab-thread-meta"; detail.textContent = (room.lab_thread?.archived_at ? text("已归档 · ", "Archived · ") : "") + threadDetails(room);
+      button.append(title, detail); item.append(button);
+      button.onclick = () => { dismissThreadNavigation(); void openRun(room.id); };
+      return item;
+    }));
+    if (focused) $("lab-history").querySelector(`[data-lab-thread="${CSS.escape(focused)}"]`)?.focus();
+    $("lab-thread-empty").hidden = rows.length > 0;
+  }
+
+  async function selectProject(next, sessions) {
+    if (retired) return;
+    rememberComposition();
+    const token = ++generation, requested = new URL(location.href).searchParams.get("run");
+    sources.stopFileUpload();
+    window.SciStationReadReview?.update($("lab-read-review"), null);
+    project = next; sources.setRecords([]); existingTasks = []; restoringDraft = null; legacyMember = null;
+    clearTimeout(pollTimer); active = ""; visibleRoom = null; enabledModules = null;
+    resetComposition();
+    painted = ""; $("lab-thread-actions").open = false;
+    audit.show(null, null);
+    void questionDraft.select(project);
+    void replyDraft.select(null);
+    $("lab-thread-search").value = ""; $("lab-show-archived").checked = false;
+    $("local-record").replaceChildren(); sources.chooseRecord(); sources.displaySelected();
+    $("lab-result").hidden = true;
+    history = [...recentRooms.values(), ...sessions.filter(s => !recentRooms.has(s.id))].filter(s => ownsRun(s, project)); displayHistory();
+    if (!project) { lookAt(""); return; }
+    const linked = history.find(s => s.id === requested);
+    if (linked) {
+      $("lab-show-archived").checked = Boolean(linked.lab_thread?.archived_at);
+      displayHistory();
+      void openRun(requested);
+    } else { lookAt(""); restoreAttachments(); }
+    const prefix = "/api/research/projects/" + encodeURIComponent(project.id) + "/";
+    const config = await window.SciStationModules.load(project.id);
+    if (generation !== token) return;
+    enabledModules = config;
+    updateComposer();
+    const enabled = id => window.SciStationModules.isEnabled(config, id);
+    if (!active && enabled("ai-lab")) ensureModels();
+    if (project.global) return;
+    const [papers, notes, materials, tasks] = await Promise.all([
+      (enabled("paper-library") || enabled("pdf-reader")) ? req("/api/research/papers?project=" + encodeURIComponent(project.id)) : [],
+      enabled("wiki") ? req(prefix + "notes") : [], enabled("materials") ? req(prefix + "materials") : [], enabled("tasks") ? req(prefix + "tasks") : []
+    ]);
+    if (generation !== token) return;
+    existingTasks = tasks;
+    if (visibleRoom && ownsRun(visibleRoom, project)) { painted = ""; renderRun(visibleRoom); }
+    const nextRecords = [
+      ...papers.filter(p => p.has_pdf && enabled("pdf-reader")).map(p => ({kind: "paper", id: p.id, label: "论文 PDF · " + p.title})),
+      ...papers.filter(() => enabled("paper-library")).map(p => ({kind: "paper-markdown", id: p.id, missing: !p.markdown_source,
+        label: "论文 Markdown · " + p.title + (p.markdown_source ? "" : "（待导入或转换）")})),
+      ...notes.map(n => ({kind: "note", id: n.id, label: "笔记 · " + n.title})),
+      ...materials.filter(m => m.mediaType?.startsWith("text/plain")).map(m => ({kind: "material", id: m.id, label: "材料 · " + m.name}))
+    ];
+    sources.setRecords(nextRecords);
+    $("local-record").replaceChildren(...nextRecords.map((x, i) => new Option(x.label, String(i))));
+    sources.chooseRecord();
+  }
+
+  function effortOptions() {
+    const model = models.find(m => m.id === $("lab-model").value);
+    const effort = reasoning.setOptions(model?.efforts, effortChoices.get(model?.id));
+    if (model && effort) effortChoices.set(model.id, effort);
+    showModelLabel();
+  }
+
+  function showModelLabel() {
+    const model = models.find(m => m.id === $("lab-model").value);
+    $("lab-model-trigger-text").textContent = model?.label || model?.id || text("模型", "Model");
+    $("lab-model-trigger").setAttribute("aria-label", [text("选择模型", "Choose model"), model?.label || model?.id].filter(Boolean).join(" · "));
+  }
+
+  function ensureModels() {
+    if (!models.length) void loadModels().catch(() => {});
+  }
+
+  function draftModelChoice() {
+    const model = $("lab-model").value, effort = reasoning.value;
+    return model && effort ? {model, effort} : undefined;
+  }
+
+  function restoreDraftModel(choice) {
+    if (!choice?.model || !choice?.effort) return;
+    const owner = {project, thread: active, generation};
+    const owns = () => owner.project === project && owner.thread === active && owner.generation === generation && scopeAvailable();
+    const restore = () => {
+      if (!owns()) return;
+      const available = models.find(model => model.id === choice.model);
+      if (!available) {
+        tell(text("草稿原来选用的模型已不可用，请重新选择。", "The model selected for this draft is unavailable. Choose a model again."));
+        return;
+      }
+      $("lab-model").value = available.id;
+      effortChoices.set(available.id, choice.effort);
+      effortOptions();
+      if (reasoning.value !== choice.effort) tell(text("原思考档位已不可用，已选用该模型的可用档位。",
+        "The draft’s reasoning level is unavailable. The model now uses one of its supported levels."));
+    };
+    if (models.length) restore();
+    else void loadModels().then(restore).catch(error => { if (owns()) tell(error.message); });
+  }
+
+  function loadModels() {
+    if (modelFlight) return modelFlight;
+    $("lab-model-state").textContent = text("正在读取模型目录…", "Loading models…");
+    modelFlight = (async () => {
+      const previous = $("lab-model").value;
+      const catalog = await req(studio + "models");
+      models = catalog.models || [];
+      defaultModel = models.some(m => m.id === catalog.default_model) ? catalog.default_model : models[0]?.id || "";
+      $("lab-model").replaceChildren(...models.map(m => new Option(m.label || m.id, m.id)));
+      if (models.some(m => m.id === previous)) $("lab-model").value = previous;
+      else if (defaultModel) $("lab-model").value = defaultModel;
+      $("lab-model").disabled = !models.length;
+      effortOptions();
+      if (!models.length) throw Error(text("模型目录为空，请检查 AI 设置。", "No models available. Check AI settings."));
+      $("lab-model-state").textContent = text("可用模型 · ", "Available models · ") + models.length;
+    })().catch(error => {
+      $("lab-model-state").textContent = error.message;
+      throw error;
+    }).finally(() => { modelFlight = null; });
+    return modelFlight;
+  }
+
+  function sessionURL(id) { return studio + "sessions/" + encodeURIComponent(id); }
+  function effectiveMember(room) {
+    if (!room) return null;
+    return room.members?.[0] || room.seat_overrides?.[room.seats[0]] || (legacyMember?.id === room.id ? legacyMember.member : null);
+  }
+  function memberLock(room) {
+    if (!room) return "";
+    if (room.lab_thread?.archived_at) return text("恢复归档后可更改。", "Restore this chat to change its model.");
+    if (room.status === "closed" || room.report) return text("对话已结束。", "This chat has ended.");
+    if (room.status === "running" || room.agenda_draft_status === "drafting") return text("本轮结束后可更改。", "Change the model after this turn.");
+    if (!effectiveMember(room)) return legacyMember?.failed ? text("模型信息暂时不可用。", "Model details are unavailable.") : text("正在读取模型…", "Loading model…");
+    return "";
+  }
+  function loadLegacyMember(room) {
+    if (room.members?.length || room.seat_overrides?.[room.seats[0]]) return;
+    const key = JSON.stringify([room.id, room.status, room.rounds?.at(-1)?.number]);
+    if (legacyMember?.key === key) return;
+    const lookup = {id: room.id, key, member: null, failed: false}; legacyMember = lookup;
+    req(sessionURL(room.id) + "/members").then(result => {
+      lookup.member = result.members.find(member => member.id === room.seats[0]);
+      lookup.failed = !lookup.member;
+    }).catch(() => { lookup.failed = true; }).finally(() => {
+      if (legacyMember === lookup && active === room.id) updateComposer();
+    });
+  }
+
+  async function start() {
+    const data = form(), pid = project?.id, token = generation;
+    const draft = questionDraft.capture(), expectedDraft = $("question").value;
+    if (!data.question) throw Error(text("请先填写研究问题。", "Enter a research question."));
+    if (data.seats !== 1) throw Error(text("无法载入单人对话模板。", "Could not load the chat template."));
+    if (!project || !scopeAvailable()) throw Error("请选择科研项目或全局会话。");
+    if (!window.SciStationModules.isEnabled(enabledModules, "ai-lab")) throw Error("AI 实验室模块未启用或仍在加载。");
+    if (!$("lab-model").value) await loadModels();
+    if (token !== generation || active || !scopeAvailable()) return;
+    const member = {model: $("lab-model").value, effort: reasoning.value};
+    if (!member.model || !member.effort) throw Error("请先读取模型目录并选择模型。");
+    const scope = project.global ? "global" : "";
+    const skill = await skillForRun(pid);
+    if (token !== generation || active || !scopeAvailable()) return;
+    const topic = window.ScienceLabHandoff.compose({...data, scope, projectId: pid, skill});
+    const used = sources.getSelected().slice(), inherited = sources.getImportedMaterials().slice();
+    const materials = await sources.prepare(data.workflow, pid, data.question);
+    if (!materials || token !== generation || active || !scopeAvailable()) return;
+    // Creating the session records a recoverable ID before the first model call.
+    const room = await createSingle(req, project, topic, member, data.mode, materials);
+    questionDraft.consume(draft, expectedDraft);
+    recentRooms.set(room.id, room);
+    if (token !== generation) return;
+    history = [room, ...history];
+    if (active) { displayHistory(); return; }
+    sources.consumeSelection(used, inherited); consumeResource(data.resource);
+    lookAt(room.id);
+    void replyDraft.select(project, room.id);
+    displayHistory(); renderRun(room);
+    try {
+      const result = await advance(req, room, "");
+      if (token === generation && active === room.id) { renderRun(result); schedule(room.id); }
+    } catch (error) {
+      throw Error("会话已保存，可从会话记录重新启动。" + error.message);
+    }
+  }
+
+  function displaySources(room) {
+    const entries = [];
+    for (const [index, material] of (room.materials || []).entries()) {
+      const source = recordedSource(material, project?.id, index);
+      if (!source) continue;
+      const title = document.createElement("h3"), quote = document.createElement("blockquote"), link = document.createElement("a");
+      title.textContent = source.id + " · " + source.title; quote.textContent = source.quote;
+      link.href = source.href; link.textContent = source.label;
+      entries.push(title, quote, link);
+    }
+    $("lab-citation-items").replaceChildren(...entries); $("lab-citations").hidden = !entries.length;
+  }
+
+  function userMessage(value, initial = false) {
+    const body = messageText(value, initial);
+    if (!body) return null;
+    const message = document.createElement("p");
+    message.className = "lab-turn-user";
+    const origin = body.match(/(?:^|\n)Source Roundtable: (\/studio\?[^\n ]+)\s*$/);
+    if (origin) {
+      const query = new URL(origin[1], location.origin).searchParams;
+      const bound = project.global ? query.get("scope") === "global" && !query.get("project") : query.get("project") === project.id;
+      if (bound && /^[a-f0-9]{32}$/.test(query.get("session") || "")) {
+        const link = document.createElement("a"); link.href = origin[1]; link.textContent = text("打开来源圆桌", "Open source Roundtable");
+        message.textContent = body.slice(0, origin.index).trim(); message.append(document.createElement("br"), link);
+        return message;
+      }
+    }
+    message.textContent = body;
+    return message;
+  }
+
+  function renderRun(room) {
+    if (!ownsRun(room, project) || active !== room.id) return;
+    if ((room.lab_thread?.revision || 0) < (visibleRoom?.lab_thread?.revision || 0)) return;
+    visibleRoom = room;
+    loadLegacyMember(room);
+    if (recentRooms.has(room.id)) recentRooms.set(room.id, room);
+    const rounds = room.rounds || [];
+    const archived = Boolean(room.lab_thread?.archived_at);
+    updateComposer();
+    $("lab-result").hidden = false;
+    window.SciStationReadReview?.update($("lab-read-review"), room);
+    $("lab-archive-thread").hidden = archived;
+    $("lab-restore-thread").hidden = !archived;
+    $("lab-retry").hidden = !canRetry(room);
+    $("lab-retry").textContent = rounds.length ? text("重试本轮", "Retry") : text("启动已保存的对话", "Start saved chat");
+    $("lab-open").href = "/studio?" + new URLSearchParams(project.global ? {session: room.id} : {project: project.id, session: room.id});
+    if (painted === room.updated_at) return;
+    painted = room.updated_at;
+    displaySources(room);
+    $("lab-no-turns").hidden = Boolean(rounds.length);
+    const timeline = $("lab-timeline");
+    const atEnd = scrollOnOpen || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
+    const turns = [];
+    const first = userMessage(room.topic, true); if (first) turns.push(first);
+    for (const round of rounds) {
+      if (round.note && !round.lab_run?.retry_of_round) { const note = userMessage(round.note); if (note) turns.push(note); }
+      for (const turn of round.turns || []) {
+        const article = document.createElement("article"), heading = document.createElement("h3");
+        article.className = "lab-turn-answer";
+        heading.textContent = [turn.model_label || turn.model || turn.seat, turn.status !== "done" ? statusText(turn.status) : ""].filter(Boolean).join(" · ");
+        if (round.lab_run?.retry_of_round) heading.textContent += text(` · 重试第 ${round.lab_run.retry_of_round} 轮`, ` · Retry of turn ${round.lab_run.retry_of_round}`);
+        const structured = turn.status === "done" && projectRows(room.topic, turn.text, room.materials || [], round.number, existingTasks, project.id);
+        const body = document.createElement(turn.error ? "p" : "div");
+        if (turn.error) body.textContent = turn.error;
+        else if (turn.text) {
+          window.SciMarkdown.render(body, structured && !structured.error ? structured.narrative : turn.text, {headingShift: 3, cache: turn.status !== "running"});
+          heading.append(window.SciMarkdown.copyButton(turn.text));
+        }
+        article.append(heading, body);
+        if (structured) article.append(renderArtifacts(structured));
+        if (!project.global && room.status !== "running" && turn.status === "done" && !turn.error && turn.text?.trim()) {
+          article.append(evidenceInspection({room: room.id, project: project.id, output: "round-" + round.number + "-" + turn.seat, req}));
+        }
+        turns.push(article);
+      }
+    }
+    $("lab-turns").replaceChildren(...turns);
+    audit.show(room, project);
+    if (atEnd) requestAnimationFrame(() => { if (active === room.id) timeline.scrollTop = timeline.scrollHeight; });
+    scrollOnOpen = false;
+  }
+
+  function schedule(id) { clearTimeout(pollTimer); pollTimer = setTimeout(() => openRun(id), 1000); }
+  async function openRun(id) {
+    clearTimeout(pollTimer);
+    const changed = active !== id;
+    lookAt(id);
+    if (changed) { $("lab-thread-actions").open = false; displayHistory(); }
+    if (!id) { $("lab-result").hidden = true; return; }
+    const token = generation;
+    try {
+      const room = await req(sessionURL(id));
+      if (token !== generation || active !== id) return;
+      if (!ownsRun(room, project)) { lookAt(""); $("lab-result").hidden = true; throw Error("此会话不属于当前项目。"); }
+      void replyDraft.select(project, room.id);
+      renderRun(room); if (room.status === "running") schedule(id);
+    } catch (error) { if (token === generation && active === id) { $("lab-opening-chat").hidden = true; tell(error.message); } }
+  }
+
+  async function ask() {
+    const room = visibleRoom, id = room?.id, pid = project?.id, token = generation;
+    const draft = replyDraft.capture(), expectedDraft = $("lab-reply").value;
+    const note = expectedDraft.trim(), resource = currentResource();
+    if (!scopeAvailable() || !ownsRun(room, project) || room.lab_thread?.archived_at || id !== active || !["ready", "partial"].includes(room.status)) throw Error("请先打开可继续的会话。");
+    if (!note) throw Error("请填写追问。");
+    const used = sources.getSelected().slice(), inherited = sources.getImportedMaterials().slice();
+    const materials = await sources.prepare("", pid, note, room);
+    if (!materials || token !== generation || id !== active || !scopeAvailable()) return;
+    const message = window.ScienceLabHandoff.composeFollowup({question: note, projectId: pid, scope: project.global ? "global" : "", resource});
+    const next = await advance(req, room, message, materials);
+    replyDraft.consume(draft, expectedDraft);
+    if (token === generation && id === active) {
+      sources.consumeSelection(used, inherited); consumeResource(resource);
+      renderRun(next); schedule(id);
+    }
+  }
+
+  async function changeThread(action, title = "", target = {room: visibleRoom, owner: project}) {
+    const {room, owner} = target;
+    if (owner !== project || !ownsRun(room, owner) || active !== room.id) throw Error("请先打开会话。");
+    const url = "/api/research/lab/threads/" + encodeURIComponent(room.id) + "?" + scopeQuery(owner);
+    const next = await req(url, "PATCH", {action, title, revision: room.lab_thread?.revision || 0});
+    recentRooms.set(next.id, next);
+    if (owner !== project || active !== next.id) return;
+    history = history.map(item => item.id === next.id ? next : item);
+    if (action === "archive" && !$("lab-show-archived").checked) {
+      await openRun("");
+    } else renderRun(next);
+    displayHistory();
+  }
+
+  async function exportReplay() {
+    const room = visibleRoom;
+    if (!ownsRun(room, project)) throw Error("请先打开要导出的会话。");
+    const scope = project.global ? {scope: "global"} : {project: project.id};
+    const url = "/api/research/lab/replay/" + encodeURIComponent(room.id) + "?" + new URLSearchParams(scope);
+    const result = await req(url, "POST", {});
+    if (result.browser_download) {
+      const link = document.createElement("a");
+      link.href = url; link.download = "sci-station-run-" + room.id + ".zip"; document.body.append(link); link.click(); link.remove();
+    } else if (result.saved) tell("已保存脱敏诊断包。");
+  }
+
+  async function retry() {
+    const room = visibleRoom, owner = project;
+    if (!ownsRun(room, owner) || active !== room.id || !canRetry(room)) return;
+    const rounds = room.rounds?.length || 0;
+    if (rounds && !confirm("用本轮已保存的输入和当前设置重新运行？项目文件写入仍需另行发起 CLI 编辑并审核。")) return;
+    const next = await retryRunAudit(req, room, owner, scopeQuery);
+    if (owner === project && active === room.id) { renderRun(next); schedule(room.id); }
+  }
+
+  async function cancel() {
+    const id = active, token = generation;
+    if (!history.some(s => s.id === id && ownsRun(s, project))) return;
+    const room = await req(sessionURL(id) + "/cancel", "POST", {});
+    if (token === generation && id === active) { renderRun(room); schedule(id); }
+  }
+
+  $("local-record").onchange = () => { $("local-page").value = "1"; sources.chooseRecord(); };
+  $("local-page").oninput = () => sources.chooseRecord();
+  $("lab-model").onchange = effortOptions;
+  $("local-query").oninput = sources.resetSearch; $("local-search-scope").onchange = sources.updateSearchOptions;
+  $("local-rank").onchange = sources.updateSearchOptions;
+  $("lab-thread-search").oninput = displayHistory;
+  $("lab-show-archived").onchange = displayHistory;
+  bind("lab-new-thread", async () => { dismissThreadNavigation(); await openRun(""); $("question").focus(); });
+  $("lab-edit-model").addEventListener("click", () => {
+    const member = effectiveMember(visibleRoom);
+    if (member && !memberLock(visibleRoom)) memberEditor.open(visibleRoom, member.id, $("lab-edit-model"));
+  });
+  bind("lab-rename-thread", async () => {
+    if (!visibleRoom) return;
+    renameTarget = {room: visibleRoom, owner: project};
+    $("lab-thread-title").value = threadTitle(visibleRoom).slice(0, 96);
+    $("lab-rename-error").textContent = "";
+    $("lab-rename-dialog").showModal();
+    $("lab-thread-title").select();
+  });
+  $("lab-rename-cancel").onclick = () => $("lab-rename-dialog").close();
+  $("lab-rename-form").onsubmit = async event => {
+    event.preventDefault();
+    const dialog = $("lab-rename-dialog");
+    try {
+      if (!renameTarget) return;
+      await changeThread("rename", $("lab-thread-title").value, renameTarget);
+      dialog.close();
+    } catch (error) { $("lab-rename-error").textContent = error.message; }
+  };
+  bind("lab-archive-thread", async () => { if (confirm("归档此会话？归档记录会保留发言，取消归档后可以继续编辑草稿。")) await changeThread("archive"); });
+  bind("lab-restore-thread", () => changeThread("restore"));
+  bind("lab-save-question-draft", () => questionDraft.save());
+  bind("lab-save-reply-draft", () => replyDraft.save());
+  for (const [id, draft, input] of [
+    ["lab-discard-question-draft", questionDraft, $("question")],
+    ["lab-discard-reply-draft", replyDraft, $("lab-reply")],
+  ]) bind(id, async () => { draft.consume(draft.capture(), input.value); await draft.save(); });
+  window.addEventListener("pagehide", () => { if (!retired) { rememberComposition(); void questionDraft.save(); void replyDraft.save(); } });
+  bind("local-find", () => sources.findSources()); bind("local-search-more", () => sources.findSources(true));
+  bind("local-rebuild", () => sources.runProjectSearch("", true)); bind("local-rebuild-source", () => sources.runProjectSearch("", true, true));
+  $("local-search-stop").onclick = sources.abortSearch;
+  $("body-sections").onchange = () => { if ($("body-sections").value) sources.showPreview(0, Number($("body-sections").value)).catch(e => tell(e.message)); };
+  bind("local-preview", () => sources.showPreview(0, sources.getRecords()[$("local-record").value]?.kind === "paper-markdown" ? Number($("body-line").value) : 0));
+  bind("local-add", sources.addSelection);
+  bind("local-prev", () => sources.showPreview(Math.max(0, (sources.getPreview()?.offset || 0) - 4000)));
+  bind("local-next", () => sources.showPreview((sources.getPreview()?.offset || 0) + chars(sources.getPreview()?.text || "").length));
+  bind("lab-models", loadModels); bind("lab-start", start); bind("lab-stop", cancel); bind("lab-resume", ask); bind("lab-export", exportReplay); bind("lab-retry", retry);
+  for (const [input, send] of [["question", "lab-start"], ["lab-reply", "lab-resume"]]) $(input).addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault(); $(send).click();
+  });
+
+  function drawLanguage() {
+    $("question").placeholder = text("输入研究问题…", "Ask a research question…");
+    $("lab-reply").placeholder = text("继续追问…", "Ask a follow-up…");
+    $("lab-thread-search").placeholder = text("搜索对话", "Search chats");
+    displayHistory(); updateComposer(); showModelLabel();
+    if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
+  }
+  drawLanguage(); window.addEventListener("sci:language", drawLanguage);
+
+  async function importTransfer(transfer, message) {
+    if (retired || active || !project || project.id !== transfer.projectId ||
+        (project.conversationGeneration || 0) !== (transfer.projectGeneration || 0) || !window.SciStationModules.isEnabled(enabledModules, "ai-lab")) {
+      throw Error(text("请在同一范围内打开新对话。", "Open a new chat in the same scope."));
+    }
+    const owner = project;
+    await questionDraft.select(owner);
+    if (restoringDraft) await restoringDraft;
+    if (retired || project !== owner || active || $("question").disabled) throw Error(text("尚不能写入当前草稿。", "The current draft is unavailable."));
+    const prior = $("question").value;
+    const next = [prior, message].filter(Boolean).join("\n\n");
+    if (chars(next).length > 2500) throw Error(text("合并后超过 2,500 字。请缩短转入内容或先整理已有草稿。", "The combined draft exceeds 2,500 characters. Shorten the import or edit the existing draft first."));
+    const materials = [...new Map(sources.getImportedMaterials().concat(transfer.materials).map(item => [item.id, item])).values()];
+    if (materials.length + sources.getSelected().length > 12) throw Error(text("合并后超过 12 份原文。", "The combined draft exceeds 12 attachments."));
+    $("question").value = next;
+    $("question").dispatchEvent(new Event("input", {bubbles: true}));
+    sources.setImportedMaterials(materials);
+  }
+
+  function retireProject(id) {
+    if (project?.id !== id) return;
+    retired = true; generation++; clearTimeout(pollTimer); sources.stopFileUpload();
+    questionDraft.retire(); replyDraft.retire(); resetComposition(); updateComposer();
+  }
+
+  return {
+    selectProject, updateComposer, ensureModels, compositionState, rememberComposition, importTransfer, retireProject,
+    activeRoom: () => visibleRoom, activeThread: () => active,
+    restoringDraft: () => Boolean(restoringDraft),
+    hasUnsavedInput: () => Boolean(sources.isUploading() || questionDraft.unsaved() || replyDraft.unsaved()),
+    handoffDraftStamp: () => JSON.stringify([active, sources.getSelected().map(item => item.citation), sources.getImportedMaterials().map(item => item.id), currentResource()]),
+    saveDraft: () => active ? replyDraft.save() : questionDraft.save(),
+    prepareHandoff: async pid => {
+      if (sources.isUploading()) throw Error(text("请等文件添加完成后再切换模式。", "Wait for files to finish attaching before switching modes."));
+      if (restoringDraft) await restoringDraft;
+      return sources.getSelected().length || sources.getImportedMaterials().length ? sources.prepare("", pid) : [];
+    },
+    hasDraft: () => Boolean(sources.isUploading() || restoringDraft || sources.getSelected().length || sources.getImportedMaterials().length || questionDraft.unsaved() || replyDraft.unsaved())
+  };
+}

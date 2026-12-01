@@ -100,12 +100,15 @@ Page and component layouts respond to their owning container's inline size (`@co
 
 ### Native ES modules and test seams
 
-Roundtable (`studio.html`) and Research (`research.html`) load feature-split native ES modules via a single `<script type="module">` entry per page without adding a frontend build step:
+Roundtable (`studio.html`), Research (`research.html`), AI Lab (`lab.html`), and Reader (`reader.html`) load feature-split native ES modules via a single `<script type="module">` entry per page without adding a frontend build step (ADR-0006):
 
-- `web/static/modules/studio/entry.js` imports `./dom.js`, `./diff.js`, `./settings-bridge.js`, `./setup.js`, `./room.js`, and `./composer.js`.
-- `web/static/modules/research/entry.js` imports `./dom.js`, `./wiki.js`, and `./files.js`.
+- `web/static/modules/studio/entry.js` composes focused Studio modules (`state.js`, `identity.js`, `room-layout.js`, `rounds.js`, `files-review.js`, `history.js`, `session-flow.js`, `mode-transfer.js`, `integrations.js`, `composer.js`, `composer-input.js`, `continuous.js`, `input-limit.js`, `materials.js`, `projects.js`, `recovery.js`, `science-meeting.js`, `seat-mention.js`, `dom.js`, `diff.js`, `room.js`, `setup.js`, `settings-bridge.js`) while keeping `<template data-view-assets="...">` scripts lazy.
+- `web/static/modules/research/entry.js` composes `dom.js`, `wiki.js`, `files.js`, `form-helpers.js`, `papers.js`, `wiki-forms.js`, `tasks-materials.js`, `removals.js`, `materials.js`, and `library.js`.
+- `web/static/modules/lab/entry.js` composes `tools.js`, `evidence.js`, `run-audit.js`, `context.js`, `connectors.js`, `artifacts.js`, `run-sources.js`, `run-controller.js`, `templates.js`, and `graph.js`.
+- `web/static/modules/reader/entry.js` composes `state.js`, `selection.js`, `viewport.js`, `handoff.js`, `inspector.js`, and `search.js`.
+- `web/static/modules/shared/types.js` and `jsconfig.json` provide opt-in JSDoc type contracts with zero build-step or runtime overhead. Run `npx --yes -p typescript tsc --project jsconfig.json --noEmit` locally when checking JSDoc contracts.
 - All untrusted workspace data (paper titles, snippets, AI turn text, diffs, file paths, breadcrumbs, and search hits) is rendered via pure DOM APIs (`document.createElement`, `document.createElementNS`, `textContent`, `replaceChildren`). Markdown is sanitized with DOMPurify and inserted as a document fragment. Only the built-in seating and preset SVG illustrations use HTML sinks. Each carries an adjacent `/* html-sink: … */` justification comment enforced by `tests/esm-modules-and-sinks.test.cjs` and tracked by `Tools/scripts/check-frontend-metrics.py`.
-- CommonJS `node --test` suites execute native ES modules inside isolated `vm` contexts through `tests/lib/esm-vm-loader.cjs`. Do not introduce new `window.*` globals; the existing browser-shell and test seams are `window.RoundtableIdentity`, `window.RoundtableRoomPanel`, `window.SciShellMeeting`, `window.SciResearch`, `window.SciStationNav`, and `window.RoundtableIcons`.
+- CommonJS `node --test` suites execute native ES modules inside isolated `vm` contexts through `tests/lib/esm-vm-loader.cjs`. Do not introduce new `window.*` globals; the existing browser-shell and cross-script seams are `window.RoundtableIdentity`, `window.RoundtableRoomPanel`, `window.RoundtableMaterials`, `window.RoundtableContinuous`, `window.SciShellMeeting`, `window.SciShellReader`, `window.SciResearch`, `window.SciLabRun`, `window.SciStationNav`, and `window.RoundtableIcons`.
 
 ## Work within the domain boundaries
 

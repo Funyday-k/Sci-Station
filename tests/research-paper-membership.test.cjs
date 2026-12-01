@@ -30,9 +30,7 @@ function loadLibrary(ui, globals = {}) {
   const rendering = window.SciResearch;
   for (const key of ["el", "fragment", "button", "link", "detailButton", "empty"]) ui[key] ??= rendering[key];
   window.SciResearch = ui;
-  for (const file of ["modules/research/entry.js", "research-library.js"]) {
-    runStaticScriptInContext(file, ctx);
-  }
+  runStaticScriptInContext("modules/research/entry.js", ctx);
 }
 
 test("Space previews the selected local PDF and preserves input, checkbox, dialog and Reader behavior", () => {

@@ -237,7 +237,7 @@ function mountResearch(start, sessions=[], intercept) {
     localStorage:{getItem:()=>"B"},setTimeout,clearTimeout};
   const sandbox = vm.createContext(context);
   const { runStaticScriptInContext } = require("./lib/esm-vm-loader.cjs");
-  for (const script of ["workspace-nav.js", "research.js", "modules/research/entry.js", "research-library.js"]) {
+  for (const script of ["workspace-nav.js", "research.js", "modules/research/entry.js"]) {
     runStaticScriptInContext(script, sandbox);
   }
   return {ui:window.SciResearch,elements,calls,listeners,window,history,location};

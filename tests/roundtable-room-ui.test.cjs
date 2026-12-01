@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
 const root = path.join(__dirname, "..");
 
@@ -88,9 +89,10 @@ test("science-meeting places Research Records inside #meeting-menu-commands when
       getElementById: (id) => (id === "meeting-menu-commands" ? menuCommands : id === "chat-toolbar" ? toolbar : null),
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(root, "web/static/science-meeting.js"), "utf8"), ctx);
-  await ctx.window.ScienceMeeting.loadProjects();
-  ctx.window.ScienceMeeting.update({ id: "s1", project_id: "p1", topic: "Test", rounds: [] });
+  const { createScienceMeeting } = loadESMInContext("modules/studio/science-meeting.js", ctx);
+  const bridge = createScienceMeeting();
+  await bridge.loadProjects();
+  bridge.update({ id: "s1", project_id: "p1", topic: "Test", rounds: [] });
   assert.equal(menuCommands.children.length, 1);
   assert.equal(toolbar.children.length, 0);
   assert.equal(menuCommands.children[0].textContent, "科研记录");
