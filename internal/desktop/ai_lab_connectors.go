@@ -3,19 +3,15 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/research"
 )
@@ -26,31 +22,13 @@ type labConnectorAccess struct {
 	mu         sync.Mutex
 	pending    map[string]labConnectorTicket
 }
+
 type labConnectorTicket struct {
 	digest  string
 	owner   string
 	expires time.Time
 }
-type labConnectorRequest struct {
-	ProjectID  string                 `json:"projectId"`
-	Revision   int                    `json:"revision"`
-	ID         string                 `json:"id"`
-	Connection *research.LabConnector `json:"connection,omitempty"`
-	Confirmed  bool                   `json:"confirmed,omitempty"`
-	Token      string                 `json:"token,omitempty"`
-	Action     string                 `json:"action,omitempty"`
-	Target     string                 `json:"target,omitempty"`
-	Definition string                 `json:"definition,omitempty"`
-	Arguments  map[string]any         `json:"arguments,omitempty"`
-	Ticket     string                 `json:"ticket,omitempty"`
-}
 
-var labConnectorID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
-var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
-var noConnector = errors.New("科研连接不存在或设置已改变")
-
-func labDigest(b []byte) string  { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
-func labJSONDigest(v any) string { b, _ := json.Marshal(v); return labDigest(b) }
 func (a *labConnectorAccess) store(project string, c research.LabConnector, kind string) credentials.Store {
 	if a.key == nil {
 		return nil
@@ -68,8 +46,8 @@ func rotateResearchGrant(store credentials.Store, c research.LabConnector) error
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(current, labJSONDigest(c)+":") {
-		return store.Save(labJSONDigest(c) + ":" + rand.Text())
+	if strings.HasPrefix(current, connectors.JSONDigest(c)+":") {
+		return store.Save(connectors.JSONDigest(c) + ":" + rand.Text())
 	}
 	return nil
 }
@@ -87,44 +65,11 @@ func connectorKeyCanDetach(w http.ResponseWriter, store credentials.Store) bool 
 	}
 	return true
 }
+
 func connectorIndex(config research.LabSettings, id string) int {
 	return slices.IndexFunc(config.Connections, func(c research.LabConnector) bool { return c.ID == id })
 }
-func unsafeConnectorText(text string) bool {
-	return strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0
-}
-func cleanLabConnector(c research.LabConnector) (research.LabConnector, error) {
-	c.ProgramHash, c.ScriptHash = "", ""
-	if !labConnectorID.MatchString(c.ID) || len(c.Tools) > 64 || len(c.Arguments) > 24 {
-		return c, errors.New("连接名称、工具名单或启动参数无效")
-	}
-	for _, tool := range c.Tools {
-		if !labConnectorID.MatchString(tool) {
-			return c, errors.New("工具名单需要逐项填写有效名称")
-		}
-	}
-	for _, s := range append(slices.Clone(c.Arguments), c.ID, c.Endpoint, c.Program) {
-		if unsafeConnectorText(s) || len(s) > 2048 || credentials.ContainsSecret(s) {
-			return c, errors.New("连接信息含有无效字符或疑似凭据。请使用钥匙串保存令牌")
-		}
-	}
-	switch c.Transport {
-	case "https":
-		if !labEndpoint(c.Endpoint) || c.Program != "" || len(c.Arguments) != 0 {
-			return c, errors.New("远程连接需要不含查询参数及凭据的公开 HTTPS 服务地址")
-		}
-	case "stdio":
-		if c.Endpoint != "" || c.Bearer {
-			return c, errors.New("本机 stdio 连接不接受远程地址或令牌")
-		}
-		if _, err := inspectLabProgram(&c); err != nil {
-			return c, err
-		}
-	default:
-		return c, errors.New("请选择 HTTPS 或本机 stdio 连接")
-	}
-	return c, nil
-}
+
 func (a *labConnectorAccess) grant(project string, c research.LabConnector) (string, error) {
 	if !c.Enabled {
 		return "", errors.New("请先启用项目科研连接")
@@ -134,11 +79,12 @@ func (a *labConnectorAccess) grant(project string, c research.LabConnector) (str
 		return "", errors.New("无法访问连接信任记录")
 	}
 	value, err := store.Resolve()
-	if err != nil || !strings.HasPrefix(value, labJSONDigest(c)+":") {
+	if err != nil || !strings.HasPrefix(value, connectors.JSONDigest(c)+":") {
 		return "", errors.New("请在桌面端核对并信任此连接版本")
 	}
 	return value, nil
 }
+
 func (a *labConnectorAccess) ticket(owner, digest string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -158,6 +104,7 @@ func (a *labConnectorAccess) ticket(owner, digest string) string {
 	a.pending[id] = labConnectorTicket{digest, owner, now.Add(2 * time.Minute)}
 	return id
 }
+
 func (a *labConnectorAccess) consume(id, digest string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -165,40 +112,11 @@ func (a *labConnectorAccess) consume(id, digest string) bool {
 	delete(a.pending, id)
 	return ok && item.digest == digest && time.Now().Before(item.expires)
 }
-func connectorActionSummary(in labConnectorRequest, c research.LabConnector) (string, error) {
-	if in.Connection != nil || in.Token != "" {
-		return "", errors.New("科研操作仅接受已保存的连接")
-	}
-	var detail string
-	switch in.Action {
-	case "resources/list", "tools/list":
-		if in.Target != "" || in.Definition != "" || in.Arguments != nil {
-			return "", errors.New("目录查询参数无效")
-		}
-		detail = map[string]string{"resources/list": "列出资料", "tools/list": "列出已允许的只读工具"}[in.Action]
-	case "resources/read":
-		if in.Target == "" || len(in.Target) > 2048 || unsafeConnectorText(in.Target) || in.Definition != "" || in.Arguments != nil {
-			return "", errors.New("资料标识无效")
-		}
-		detail = "读取资料 " + in.Target
-	case "tools/call":
-		if !slices.Contains(c.Tools, in.Target) || !labReadToolName(in.Target) || len(in.Definition) != 64 || in.Arguments == nil {
-			return "", errors.New("请选择已允许且声明为只读的工具，并填写 JSON 对象参数")
-		}
-		args, _ := json.Marshal(in.Arguments)
-		if len(args) > 8192 || credentials.ContainsSecret(string(args)) {
-			return "", errors.New("工具参数超限或疑似含有凭据")
-		}
-		detail = "调用只读工具 " + in.Target + "\n参数 " + string(args)
-	default:
-		return "", errors.New("科研连接只允许列出、读取资料或调用所选只读工具")
-	}
-	destination := c.Endpoint
-	if c.Transport == "stdio" {
-		args, _ := json.Marshal(c.Arguments)
-		destination = c.Program + " " + string(args) + "\n程序 SHA-256 " + c.ProgramHash
-	}
-	return detail + "\n连接 " + c.ID + "\n" + destination, nil
+
+func (a *apiServer) executeLabConnector(ctx context.Context, client *http.Client, in connectors.Request, c research.LabConnector, check func() error) (any, error) {
+	return connectors.Execute(ctx, client, in, c, func() (string, error) {
+		return a.labConnect.store(in.ProjectID, c, "bearer").Resolve()
+	}, check)
 }
 
 func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, path string, client *http.Client) {
@@ -210,7 +128,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 		reject(w, 403, "请从 Sci-Station 桌面实验室管理和使用科研连接")
 		return
 	}
-	var in labConnectorRequest
+	var in connectors.Request
 	if !jsonBody(w, r, &in) {
 		return
 	}
@@ -263,7 +181,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 			reject(w, 403, "请确认保存的连接配置")
 			return
 		}
-		c, err := cleanLabConnector(*in.Connection)
+		c, err := connectors.Clean(*in.Connection)
 		if err != nil {
 			labContextError(w, err)
 			return
@@ -293,7 +211,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 	if index < 0 {
-		reject(w, 404, noConnector.Error())
+		reject(w, 404, connectors.ErrNotFound.Error())
 		return
 	}
 	trust := a.labConnect.store(in.ProjectID, conn, "trust")
@@ -313,7 +231,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 				return
 			}
 		}
-		reply(w, 200, map[string]bool{"trusted": strings.HasPrefix(trusted, labJSONDigest(conn)+":"), "configured": configured})
+		reply(w, 200, map[string]bool{"trusted": strings.HasPrefix(trusted, connectors.JSONDigest(conn)+":"), "configured": configured})
 		return
 	case "trust", "untrust", "set-token", "clear-token", "remove":
 		if !in.Confirmed {
@@ -326,12 +244,12 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 				reject(w, 409, "请先启用此连接")
 				return
 			}
-			validated, err := cleanLabConnector(conn)
-			if err != nil || labJSONDigest(validated) != labJSONDigest(conn) {
+			validated, err := connectors.Clean(conn)
+			if err != nil || connectors.JSONDigest(validated) != connectors.JSONDigest(conn) {
 				reject(w, 409, "配置或本机程序已改变，请重新保存后复核")
 				return
 			}
-			err = trust.Save(labJSONDigest(conn) + ":" + rand.Text())
+			err = trust.Save(connectors.JSONDigest(conn) + ":" + rand.Text())
 			if err != nil {
 				reject(w, 503, minerCredentialUnavailable)
 				return
@@ -339,7 +257,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 		case "untrust":
 			err = trust.Delete()
 		case "set-token":
-			if conn.Transport != "https" || !conn.Bearer || (!validStoredToken(in.Token) || !bearerToken.MatchString(in.Token)) {
+			if conn.Transport != "https" || !conn.Bearer || !connectors.ValidBearerToken(in.Token) {
 				reject(w, 422, "此远程连接需要有效的 Bearer 令牌")
 				return
 			}
@@ -386,7 +304,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 		reject(w, 403, err.Error())
 		return
 	}
-	summary, err := connectorActionSummary(in, conn)
+	summary, err := connectors.ActionSummary(in, conn)
 	if err != nil {
 		reject(w, 422, err.Error())
 		return
@@ -395,7 +313,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 	in.Ticket = ""
 	confirmed := in.Confirmed
 	in.Confirmed = false
-	digest := labJSONDigest([]any{in, conn, grant})
+	digest := connectors.JSONDigest([]any{in, conn, grant})
 	if path == "prepare" {
 		ticket = a.labConnect.ticket(in.ProjectID+"/"+in.ID, digest)
 		if ticket == "" {
@@ -412,7 +330,7 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 
 	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
 	defer cancel()
-	result, err := a.runLabConnector(ctx, client, in, conn, check)
+	result, err := a.executeLabConnector(ctx, client, in, conn, check)
 	if err != nil {
 		reject(w, 422, err.Error())
 		return
@@ -421,6 +339,6 @@ func (a *apiServer) serveLabConnector(w http.ResponseWriter, r *http.Request, pa
 		reject(w, 409, err.Error())
 		return
 	}
-	receipt := map[string]string{"projectId": in.ProjectID, "connection": conn.ID, "configHash": labJSONDigest(conn), "operation": in.Action, "target": in.Target, "argumentsHash": labJSONDigest(in.Arguments), "id": labDigest([]byte(ticket)), "time": time.Now().UTC().Format(time.RFC3339)}
+	receipt := map[string]string{"projectId": in.ProjectID, "connection": conn.ID, "configHash": connectors.JSONDigest(conn), "operation": in.Action, "target": in.Target, "argumentsHash": connectors.JSONDigest(in.Arguments), "id": connectors.Digest([]byte(ticket)), "time": time.Now().UTC().Format(time.RFC3339)}
 	reply(w, 200, map[string]any{"data": result, "receipt": receipt})
 }

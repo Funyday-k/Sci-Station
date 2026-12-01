@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/platformproc"
 )
@@ -199,7 +200,7 @@ func TestCommandTreeCancelStopsDescendant(t *testing.T) {
 func TestLabProcessEnvironmentDropsInheritedSecrets(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret-value")
 	dir := t.TempDir()
-	env, err := labProcessEnvironment(dir)
+	env, err := connectors.ProcessEnvironment(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

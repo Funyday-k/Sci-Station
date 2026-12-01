@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/deliberation"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/research"
@@ -238,7 +239,7 @@ func TestModelResearchReadCancelAndRevoke(t *testing.T) {
 				f.settled(id)
 				f.reviewRequest(id, "POST", f.api.minerCreds.reviewProof, map[string]string{"id": pending.ID, "action": "allow", "project_id": f.project}, 409)
 			} else {
-				op := labConnectorRequest{ID: "papers", ProjectID: f.project, Confirmed: true, Revision: 2}
+				op := connectors.Request{ID: "papers", ProjectID: f.project, Confirmed: true, Revision: 2}
 				f.post("untrust", op, 200)
 				f.post("trust", op, 200)
 				f.decide(id, pending, "allow")
@@ -393,12 +394,11 @@ func TestResearchBackoffHonorsRetryAfter(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			now := start
 			state := &researchRetryState{clock: func() time.Time { return now }}
-			rpc := labRPC{target: "https://fixture.invalid/mcp", client: &http.Client{Transport: labTestTransport(func(w http.ResponseWriter, _ *http.Request) {
+			client := &http.Client{Transport: labTestTransport(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Retry-After", tc.header)
 				w.WriteHeader(tc.status)
-			})}}
-			var out labCapabilities
-			failure := rpc.call(context.Background(), "initialize", 1, nil, &out)
+			})}
+			_, failure := connectors.ReadResources(context.Background(), client, "https://fixture.invalid/mcp", "")
 			if failure == nil {
 				t.Fatal("fixture returned an unexpected success")
 			}
@@ -418,7 +418,7 @@ func TestResearchBackoffHonorsRetryAfter(t *testing.T) {
 	}
 	state := &researchRetryState{clock: func() time.Time { return start }}
 	state.failed("fixture", errors.New("transport unavailable"))
-	state.failed("fixture", labTransportFailure{cause: errors.New("HTTP 429"), retryAfter: "120"})
+	state.failed("fixture", connectors.TransportError{Cause: errors.New("HTTP 429"), RetryAfter: "120"})
 	if got := state.canAttempt("fixture"); !strings.Contains(got.Error(), "HTTP 429 · retry_count=1 · next_retry="+start.Add(2*time.Minute).Format(time.RFC3339Nano)) {
 		t.Fatal("an overlapping response with an explicit longer wait should update the deadline without growing the failure streak", got)
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/research"
 )
 
@@ -90,7 +91,7 @@ func labContextError(w http.ResponseWriter, err error) {
 func editLabContext(config *research.LabSettings, input labContextEdit) error {
 	if input.Operation == "mcp" {
 		endpoint := strings.TrimSpace(input.Endpoint)
-		if (endpoint != "" || input.Value) && !labEndpoint(endpoint) {
+		if (endpoint != "" || input.Value) && !connectors.ValidEndpoint(endpoint) {
 			return errors.New("仅可配置公开 HTTPS MCP 地址，地址不可包含查询参数或凭据")
 		}
 		config.Endpoint = endpoint

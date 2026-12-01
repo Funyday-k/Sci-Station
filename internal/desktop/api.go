@@ -20,6 +20,7 @@ import (
 	"scistation.local/desktop/internal/cli"
 	"scistation.local/desktop/internal/deliberation"
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/internal/mineru"
 	"scistation.local/desktop/internal/plugins"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/sessionstore"
@@ -55,7 +56,7 @@ type apiServer struct {
 	projectAccess   sync.Once
 	materialActions *projectMaterialActions
 	minerCreds      *minerCredentials
-	minerUploads    sync.Map
+	mineru          mineru.Coordinator
 }
 
 func (a *apiServer) setPicker(p func() (string, error)) {

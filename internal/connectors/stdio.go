@@ -1,4 +1,6 @@
-package desktop
+// Package connectors implements MCP read-only protocol execution, stdio supervision,
+// connector validation, and credential-leak guards.
+package connectors
 
 import (
 	"bufio"
@@ -21,7 +23,7 @@ import (
 
 // The local registration is entered by the desktop user. The protocol never
 // interprets a command line, expands environment variables or inherits secrets.
-type labStdio struct {
+type stdioClient struct {
 	cmd  *exec.Cmd
 	in   io.WriteCloser
 	scan *bufio.Scanner
@@ -30,14 +32,24 @@ type labStdio struct {
 	dir  string
 }
 
-func resolveLabFile(path string) (string, error) {
+func resolveFile(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 2048 {
 		return "", errors.New("请选择本机文件的完整绝对路径")
 	}
 	return filepath.EvalSymlinks(path)
 }
 
-func labFileDigest(path string, executable bool) (string, error) {
+func isExecutableFile(path string, info os.FileInfo) bool {
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return info.Mode().Perm()&0111 != 0
+}
+
+func fileDigest(path string, executable bool) (string, error) {
 	f, err := workspace.ManagedOpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", errors.New("无法打开已配置的 MCP 程序文件")
@@ -55,10 +67,11 @@ func labFileDigest(path string, executable bool) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func inspectLabProgram(c *research.LabConnector) ([]string, error) {
+// InspectProgram validates a local stdio MCP server binary/script and pins its SHA-256 hashes.
+func InspectProgram(c *research.LabConnector) ([]string, error) {
 	// Interpret only explicit Python/Node script files. Shell expressions and
 	// command-mode flags never serve as protocol launchers.
-	path, err := resolveLabFile(c.Program)
+	path, err := resolveFile(c.Program)
 	if err != nil {
 		return nil, errors.New("无法找到本地 MCP 程序")
 	}
@@ -86,7 +99,7 @@ func inspectLabProgram(c *research.LabConnector) ([]string, error) {
 		if len(c.Arguments) == 0 {
 			return nil, errors.New("脚本解释器需要以本地 MCP 脚本的绝对路径为首个参数")
 		}
-		script, err := resolveLabFile(c.Arguments[0])
+		script, err := resolveFile(c.Arguments[0])
 		if err != nil {
 			return nil, err
 		}
@@ -95,18 +108,18 @@ func inspectLabProgram(c *research.LabConnector) ([]string, error) {
 		if python && ext != ".py" || !python && ext != ".js" && ext != ".cjs" && ext != ".mjs" {
 			return nil, errors.New("MCP 启动脚本类型无效")
 		}
-		c.ScriptHash, err = labFileDigest(script, false)
+		c.ScriptHash, err = fileDigest(script, false)
 		if err != nil {
 			return nil, err
 		}
 	}
-	c.ProgramHash, err = labFileDigest(path, true)
+	c.ProgramHash, err = fileDigest(path, true)
 	return argv, err
 }
 
-func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, error) {
+func startStdio(ctx context.Context, c research.LabConnector) (*stdioClient, error) {
 	pinnedProgram, pinnedScript := c.ProgramHash, c.ScriptHash
-	argv, err := inspectLabProgram(&c)
+	argv, err := InspectProgram(&c)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +130,7 @@ func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, err
 	if err != nil {
 		return nil, errors.New("无法创建 MCP 临时目录")
 	}
-	env, err := labProcessEnvironment(dir)
+	env, err := ProcessEnvironment(dir)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
@@ -146,10 +159,10 @@ func startLabStdio(ctx context.Context, c research.LabConnector) (*labStdio, err
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	// A child that leaves a descendant holding a pipe cannot prevent cancellation.
 	stop := context.AfterFunc(ctx, func() { _ = out.Close(); _ = in.Close() })
-	return &labStdio{cmd: cmd, in: in, out: out, stop: stop, scan: scan, dir: dir}, nil
+	return &stdioClient{cmd: cmd, in: in, out: out, stop: stop, scan: scan, dir: dir}, nil
 }
 
-func (s *labStdio) call(data []byte, id int, out any) error {
+func (s *stdioClient) call(data []byte, id int, out any) error {
 	if _, err := s.in.Write(append(data, '\n')); err != nil {
 		return errors.New("本机 MCP 连接已关闭")
 	}
@@ -162,14 +175,15 @@ func (s *labStdio) call(data []byte, id int, out any) error {
 		if received > 1<<20 {
 			break
 		}
-		matched, err := decodeLabRPC(line, id, out)
+		matched, err := decodeRPC(line, id, out)
 		if err != nil || matched {
 			return err
 		}
 	}
 	return errors.New("本机 MCP 响应超限或未完成")
 }
-func (s *labStdio) close() {
+
+func (s *stdioClient) close() {
 	s.stop()
 	_ = s.out.Close()
 	_ = s.in.Close()
@@ -214,7 +228,8 @@ func pathHasPrefix(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix)
 }
 
-func labProcessEnvironment(dir string) ([]string, error) {
+// ProcessEnvironment returns a minimal sanitized environment for local stdio MCP servers.
+func ProcessEnvironment(dir string) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		system := os.Getenv("SystemRoot")
 		if !filepath.IsAbs(system) || !filepath.IsAbs(dir) {
