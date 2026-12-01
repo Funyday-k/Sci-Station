@@ -1,25 +1,34 @@
-"use strict";
-(() => {
-  const E = window.SciResearch;
+const organizationPath = "papers/organization";
+const bibtexPath = "papers/bibtex";
+const lines = text => String(text || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+const hexColor = /^#[0-9a-f]{6}$/i;
+const columns = {
+  title: "题名", authors: "作者", year: "年份", tags: "标签", projects: "项目", collection: "集合",
+  coreProjects: "核心项目", publication: "出版物", itemType: "类型", doi: "DOI", arxiv: "arXiv",
+  wiki: "Wiki", status: "阅读状态", priority: "优先级", rating: "评分", updated: "更新时间"
+};
+const defaultColumns = ["title", "authors", "year", "tags", "projects", "collection"];
+const sortable = new Set(["title", "authors", "year", "status", "priority", "rating", "updated"]);
+const statusOrder = {unread: 1, reading: 2, read: 3};
+const stringMetadata = [
+  ["publication_title", "期刊或会议论文集"], ["publisher", "出版者"], ["volume", "卷"],
+  ["issue", "期"], ["pages", "页码"], ["item_type", "文献类型"]
+];
+const collectionActions = {
+  "create-library-collection": "create_collection",
+  "rename-library-collection": "rename_collection",
+  "delete-library-collection": "delete_collection"
+};
+const paperCommands = new Set(["reader", "externalPDF", "preview", "reveal", "copyCitation", "copyBibtex", "bibtex", "deletePaper", "inspector"]);
+
+export function mountLibrary(E) {
   const {state, el, fragment, enc, request, button, dialog, render, refresh, toast} = E;
   const {field, input, area, select, bindForm, formFooter, done, value} = E.libraryForm;
   const text = (zh, en) => E.text?.(zh, en) ?? zh;
   const local = (key, zh, en) => E.local?.(key, zh, en) ?? text(zh, en);
-  const organizationPath = "papers/organization";
-  const bibtexPath = "papers/bibtex";
   const selected = new Set();
   let visiblePapers = [];
   let selectedProject = "";
-  const lines = text => String(text || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const hexColor = /^#[0-9a-f]{6}$/i;
-  const columns = {
-    title: "题名", authors: "作者", year: "年份", tags: "标签", projects: "项目", collection: "集合",
-    coreProjects: "核心项目", publication: "出版物", itemType: "类型", doi: "DOI", arxiv: "arXiv",
-    wiki: "Wiki", status: "阅读状态", priority: "优先级", rating: "评分", updated: "更新时间"
-  };
-  const defaultColumns = ["title", "authors", "year", "tags", "projects", "collection"];
-  const sortable = new Set(["title", "authors", "year", "status", "priority", "rating", "updated"]);
-  const statusOrder = {unread: 1, reading: 2, read: 3};
   const libraryPreferences = () => state.organization.library || {visible_columns: defaultColumns};
 
   function collectionPath(id) {
@@ -43,11 +52,6 @@
     return field(text("文献集合", "Collection"), select("collection_id", [["", text("未归类", "Unfiled")], ...collectionOptions()], initial));
   }
 
-  const stringMetadata = [
-    ["publication_title", "期刊或会议论文集"], ["publisher", "出版者"], ["volume", "卷"],
-    ["issue", "期"], ["pages", "页码"], ["item_type", "文献类型"]
-  ];
-
   function metadataFields(paper) {
     const controls = stringMetadata.map(([key, title]) => field(title, input(key, paper[key],
       key === "item_type" ? {placeholder: "例如 journal-article、conference-paper 或 thesis"} : {})));
@@ -64,19 +68,19 @@
   }
 
   function changedFields(original, latest, body) {
-    const canonical = value => Array.isArray(value) && value.length === 0 ? null : (value ?? null);
+    const canonical = val => Array.isArray(val) && val.length === 0 ? null : (val ?? null);
     const differs = (a, b) => JSON.stringify(canonical(a)) !== JSON.stringify(canonical(b));
     return Object.keys(body).some(key => {
       if (key === "revision") return false;
       if (key === "project_links") return Object.entries(body[key]).some(([id, fields]) =>
-        Object.keys(fields).some(field => differs(original[key]?.[id]?.[field], latest[key]?.[id]?.[field])) ||
+        Object.keys(fields).some(f => differs(original[key]?.[id]?.[f], latest[key]?.[id]?.[f])) ||
         original.project_ids?.includes(id) !== latest.project_ids?.includes(id));
       return differs(original[key], latest[key]);
     });
   }
 
   async function saveMetadata(path, original, body) {
-    const patch = body => request(path, {method: "PATCH", body});
+    const patch = data => request(path, {method: "PATCH", body: data});
     try {
       return await patch(body);
     } catch (error) {
@@ -128,7 +132,7 @@
   function paperTags(paper) {
     if (!paper.tags?.length) return null;
     const chips = paper.tags.slice(0, 3).map(name => {
-      const {color, text_color: text} = Object.hasOwn(state.organization.tags, name) ? state.organization.tags[name] : {};
+      const {color, text_color: textColor} = Object.hasOwn(state.organization.tags, name) ? state.organization.tags[name] : {};
       const chip = el("button", {class: "tag paper-tag", type: "button", "data-action": "filter-paper-tag",
         "data-id": name, title: name}, name);
       if (hexColor.test(color)) {
@@ -136,7 +140,7 @@
           const c = parseInt(pair, 16) / 255;
           return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
         });
-        const foreground = hexColor.test(text) ? text : r * .2126 + g * .7152 + b * .0722 > .179 ? "#000000" : "#ffffff";
+        const foreground = hexColor.test(textColor) ? textColor : r * .2126 + g * .7152 + b * .0722 > .179 ? "#000000" : "#ffffff";
         chip.style.backgroundColor = color;
         chip.style.color = foreground;
       }
@@ -267,12 +271,12 @@
         el("ol", {"data-library-columns": "", class: "library-columns"}, items),
         el("button", {type: "button", class: "button", "data-reset-columns": ""}, "恢复默认列")),
       bibliography, formFooter("保存设置")), {wide: true});
-    const form = bindForm(async (form, token) => {
-      const visible = [...form.querySelectorAll("[data-column] input:checked")].map(input => input.value);
+    const form = bindForm(async (f, token) => {
+      const visible = [...f.querySelectorAll("[data-column] input:checked")].map(elInput => elInput.value);
       if (!visible.length) throw Error("请至少保留一个文献列");
       const next = {
         visible_columns: visible,
-        default_collection: columnsOnly ? saved.default_collection || "" : value(form, "default_collection")
+        default_collection: columnsOnly ? saved.default_collection || "" : value(f, "default_collection")
       };
       if (visible.includes(saved.sort_column)) {
         next.sort_column = saved.sort_column;
@@ -407,12 +411,12 @@
     return authors + " (" + (paper.year || "n.d.") + "). " + paper.title + "." + (venue ? " " + venue + "." : "");
   }
 
-  async function copyText(text) {
+  async function copyText(val) {
     if (window.ClipboardItem && navigator.clipboard?.write) {
-      const content = Promise.resolve(text).then(value => new Blob([value], {type: "text/plain"}));
+      const content = Promise.resolve(val).then(v => new Blob([v], {type: "text/plain"}));
       await navigator.clipboard.write([new ClipboardItem({"text/plain": content})]);
     } else {
-      await navigator.clipboard.writeText(await text);
+      await navigator.clipboard.writeText(await val);
     }
     toast("已复制");
   }
@@ -466,10 +470,9 @@
     paperCommand("preview").catch(error => toast(error.message));
   });
 
-  const paperCommands = new Set(["reader", "externalPDF", "preview", "reveal", "copyCitation", "copyBibtex", "bibtex", "deletePaper", "inspector"]);
   window.addEventListener("scistation:command", event => {
     if (event.detail === "preview" && state.view !== "papers") return;
-    if (!paperCommands.has(event.detail) || event.defaultPrevented || (event.detail==="inspector" && state.view!=="papers")) return;
+    if (!paperCommands.has(event.detail) || event.defaultPrevented || (event.detail === "inspector" && state.view !== "papers")) return;
     event.preventDefault();
     paperCommand(event.detail).catch(error => toast(error.message));
   });
@@ -489,11 +492,18 @@
       el("div", {class: "form-foot"}, button("文献库设置", "library-preferences"), button("完成", "close-dialog"))), {wide: true});
   }
 
-  const collectionActions = {
-    "create-library-collection": "create_collection",
-    "rename-library-collection": "rename_collection",
-    "delete-library-collection": "delete_collection"
-  };
+  function organizationForm(title, fields, edit, read) {
+    dialog(title, el("form", {}, fields, formFooter("确认")));
+    bindForm(async (form, token) => {
+      state.organization = await request(organizationPath, {method: "PATCH", body: {...edit, ...read(form)}});
+      if (state.libraryCollection !== "unfiled" && !Object.hasOwn(state.organization.collections, state.libraryCollection)) {
+        state.libraryCollection = "";
+      }
+      done(token);
+      render();
+      toast("文献分类已更新");
+    });
+  }
 
   function collectionForm(action, id) {
     const revision = state.organization.revision;
@@ -521,19 +531,6 @@
       revision, operation: removing ? "delete_tag" : "set_tag"
     }, form => ({name: form.elements.namedItem("name") ? value(form, "name") : name,
       color: value(form, "color"), text_color: value(form, "text_color")}));
-  }
-
-  function organizationForm(title, fields, edit, read) {
-    dialog(title, el("form", {}, fields, formFooter("确认")));
-    bindForm(async (form, token) => {
-      state.organization = await request(organizationPath, {method: "PATCH", body: {...edit, ...read(form)}});
-      if (state.libraryCollection !== "unfiled" && !Object.hasOwn(state.organization.collections, state.libraryCollection)) {
-        state.libraryCollection = "";
-      }
-      done(token);
-      render();
-      toast("文献分类已更新");
-    });
   }
 
   document.addEventListener("change", ({target}) => {
@@ -578,7 +575,6 @@
     return otherActions(action, id);
   };
 
-  E.library = {visiblePaperIds:()=>visiblePapers.map(p=>p.id), selectedPapers:()=>selection(visiblePapers),lines, collectionPath, collectionField, metadataFields, metadataPayload, saveMetadata,
+  E.library = {visiblePaperIds: () => visiblePapers.map(p => p.id), selectedPapers: () => selection(visiblePapers), lines, collectionPath, collectionField, metadataFields, metadataPayload, saveMetadata,
     filterPapers, renderFilters, paperTags, selectionCheckbox, exportButton, renderSelectionActions, clearSelection, bulkPatch, renderPaperTable};
-  E.start();
-})();
+}

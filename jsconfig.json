@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": [
+    "Tools/types/**/*.d.ts",
+    "web/static/modules/shared/**/*.js",
+    "web/static/modules/studio/dom.js",
+    "web/static/modules/studio/diff.js",
+    "web/static/modules/studio/settings-bridge.js",
+    "web/static/modules/studio/setup.js",
+    "web/static/modules/research/dom.js",
+    "web/static/modules/research/files.js",
+    "web/static/modules/research/wiki.js"
+  ],
+  "exclude": [
+    "web/static/research-vendor/**"
+  ]
+}

@@ -10,20 +10,27 @@ const read = name => fs.readFileSync(path.join(__dirname, "..", "web", "static",
 const plain = value => JSON.parse(JSON.stringify(value));
 const one = { path: "/work/one", name: "one" };
 const two = { path: "/work/two", name: "two" };
-const studio = read("modules/studio/entry.js");
 
 test("a mounted composer opens settings on the meeting controller available when the command runs", () => {
   const { $ } = fakeDOM();
-  const window = {RoundtableCommands: {mount: controls => controls}};
-  const sandbox = vm.createContext({window, $});
-  sandbox.mountStudioComposerCommands = loadESMInContext("modules/studio/composer.js", sandbox).mountComposerCommands;
-  const start = studio.indexOf("  function mountComposerCommands(");
-  const end = studio.indexOf("  const createCommands", start);
-  const mount = vm.runInContext(studio.slice(start, end) + "\nmountComposerCommands", sandbox);
-  const menu = mount("run", {}, {}, {}, () => false, []);
+  const window = {};
+  const sandbox = vm.createContext({ window, $ });
+  const { mountComposerCommands } = loadESMInContext("modules/studio/composer.js", sandbox);
+  let meetingActions;
+  const menu = mountComposerCommands({
+    prefix: "run",
+    root: {},
+    materials: {},
+    mention: {},
+    mentionsAvailable: () => false,
+    otherCommands: [],
+    openMeetingSettings: (input) => meetingActions.openSettings(input),
+    $,
+    mountMenu: (controls) => controls,
+  });
   let focused;
-  sandbox.meetingActions = {openSettings: input => { focused = input; }};
-  menu.commands().find(item => item.label === "持续推进设置").run();
+  meetingActions = { openSettings: (input) => { focused = input; } };
+  menu.commands().find((item) => item.label === "持续推进设置").run();
   assert.equal(focused, $("run-continuous-goal"));
 });
 
@@ -113,28 +120,37 @@ function fakeDOM() {
 
 function continuous(window, document) {
   vm.runInNewContext(read("ui-icons.js"), { window, document });
-  vm.runInNewContext(read("continuous-ui.js"), { window, document });
+  loadESMInContext("modules/studio/continuous.js", { window, document });
   vm.runInNewContext(read("model-effort.js"), { window, document });
   return window.RoundtableContinuous;
 }
 
 function inputLimit(document) {
-  const window = {};
-  vm.runInNewContext(read("input-limit.js"), { window, document });
-  return window.RoundtableInputLimit.paint;
+  const { paintInputLimit } = loadESMInContext("modules/studio/input-limit.js", { document });
+  return paintInputLimit;
 }
 
 test("lazy document review follows the latest requested revision even when the sidebar is already open", async () => {
   const { $ } = fakeDOM();
   const waits = [], shown = [];
   const state = {selected:"meeting", session:{id:"meeting"}, view:"table", filePanelOpen:true};
-  const start = studio.indexOf("  let reviewOpenRequest =");
-  const end = studio.indexOf("  function closeChanges(", start);
-  const open = vm.runInNewContext(studio.slice(start, end) + "\nopenChanges", {
-    $, state, document:{activeElement:null}, CustomEvent: class {},
-    window:{SciShellLayout:{loadViewAssets:()=>new Promise(resolve => waits.push(resolve))}, dispatchEvent(){}},
-    allChanges:()=>["first", "second"], chatPosition(){}, restoreChatPosition(){},
-    showDiff:change=>shown.push(change), loadFiles:async()=>{}, showError:error=>{throw error;},
+  const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", {
+    document: { activeElement: null },
+    CustomEvent: class {},
+    window: { SciShellLayout: { loadViewAssets: () => new Promise(resolve => waits.push(resolve)) }, dispatchEvent() {} },
+  });
+  const { openChanges: open } = createFilesReviewController({
+    $,
+    state,
+    api() {},
+    sessionPath: (suffix) => suffix,
+    showError: (error) => { throw error; },
+    clearError() {},
+    allChanges: () => ["first", "second"],
+    chatPosition() {},
+    restoreChatPosition() {},
+    onShowDiff: (change) => shown.push(change),
+    onLoadFiles: async () => {},
   });
   const first = open("first"), second = open("second");
   waits[1](); await second;
@@ -159,16 +175,40 @@ test("notice retries the failed Studio resource in the current room without reco
     RoundtablePlugins:{mount:()=>({updateSession(){}, openTools:()=>opened.push("plugins")})},
     dispatchEvent(){},
   };
-  const snippet = (from, to) => studio.slice(studio.indexOf(from), studio.indexOf(to, studio.indexOf(from)));
-  const bindings = vm.runInNewContext(
-    snippet("  let retryNotice =", "  async function api(") +
-    snippet("  let reviewOpenRequest =", "  function closeChanges(") +
-    "let pluginsUI;\n" + snippet("  async function openPluginTools()", '  $("plugin-tools-open").addEventListener') +
-    "({openChanges,openPluginTools,retryError,showError})",
-    {$, state, window, api(){}, CustomEvent:class {}, document:{activeElement:null},
-      allChanges:()=>["revision"], chatPosition(){}, restoreChatPosition(){}, showDiff:()=>opened.push("files"),
-      loadFiles:async()=>{}, boot:()=>{reconnects++; $("run-note").value=""; attachments.length = 0;}},
-  );
+  const ctx = vm.createContext({ window, document: { activeElement: null }, CustomEvent: class {} });
+  const { createNoticeController } = loadESMInContext("modules/studio/state.js", ctx);
+  const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", ctx);
+  const { createIntegrationsController } = loadESMInContext("modules/studio/integrations.js", ctx);
+  const boot = () => { reconnects++; $("run-note").value = ""; attachments.length = 0; };
+  const notice = createNoticeController({ $, getRetryFallback: () => boot });
+  const files = createFilesReviewController({
+    $,
+    state,
+    api() {},
+    sessionPath: (suffix) => suffix,
+    showError: notice.showError,
+    clearError: notice.clearError,
+    allChanges: () => ["revision"],
+    chatPosition() {},
+    restoreChatPosition() {},
+    onShowDiff: () => opened.push("files"),
+    onLoadFiles: async () => {},
+  });
+  const integrations = createIntegrationsController({
+    $,
+    state,
+    api() {},
+    sessionPath: (suffix) => suffix,
+    showError: notice.showError,
+    identity: {},
+    assetFor: () => "",
+  });
+  const bindings = {
+    openChanges: files.openChanges,
+    openPluginTools: integrations.openPluginTools,
+    retryError: notice.retryError,
+    showError: notice.showError,
+  };
   $("run-note").value = "Unsent question";
   for (const [feature, open] of [["files", bindings.openChanges], ["plugins", bindings.openPluginTools]]) {
     await open();
@@ -216,9 +256,7 @@ test("both clients only display a length warning above the Unicode code-point li
 });
 
 test("Roundtable defaults to no project and honors only explicit project selections", () => {
-  const window = {};
-  vm.runInNewContext(read("projects.js"), { window });
-  const { resolveSelection } = window.RoundtableProjects;
+  const { resolveSelection } = loadESMInContext("modules/studio/projects.js", { window: {} });
   assert.equal(resolveSelection([], "/old"), null);
   assert.equal(resolveSelection([one, two], "/old"), null);
   assert.equal(resolveSelection([one], "/old"), null);
@@ -587,11 +625,10 @@ test("project attachments and a named chief survive switching drafts", async () 
     busy() { return uploading; },
     failed() { return failed; },
   };
-  for (const script of ["studio-setup.js", "seat-mention.js"]) {
-    vm.runInNewContext(read(script), {
-      window, document, Option: function(text, value) { this.text = text; this.value = value; },
-    });
-  }
+  vm.runInNewContext(read("studio-setup.js"), {
+    window, document, Option: function(text, value) { this.text = text; this.value = value; },
+  });
+  const { resolveMention } = loadESMInContext("modules/studio/seat-mention.js", { window, document });
   const setup = window.RoundtableSetup.mount({
     api: async () => ({
       models: [{id:"first", label:"First", efforts:[]}, {id:"second", label:"Second", efforts:["high"]}],
@@ -618,7 +655,7 @@ test("project attachments and a named chief survive switching drafts", async () 
   setup.open(two);
   assert.equal(setup.payload().material_ids, undefined);
   setup.open(one);
-  const { target } = window.RoundtableMention.resolve($("new-topic").value, setup.mentionMembers());
+  const { target } = resolveMention($("new-topic").value, setup.mentionMembers());
   assert.equal(target, "seat-2");
   assert.deepEqual(plain(setup.payload(target)), {
     project: one.path, preset: "work", material_ids: ["material-1"],
@@ -677,17 +714,16 @@ test("create refuses a stale path and retains the current draft on a request fai
   let failNext = true;
   let focusedAfterCreation = "";
   $("table-scroll").focus = () => { focusedAfterCreation = "conversation"; };
-  const start = studio.indexOf('  $("create-form").addEventListener("submit"');
-  const end = studio.indexOf('  $("run-form").addEventListener("submit"', start);
-  const window = {};
-  vm.runInNewContext(read("projects.js"), {window});
-  vm.runInNewContext(studio.slice(start, end), {
-    $, state, window, paintTextLimit: inputLimit(document),
+  const { submitCreateForm } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
+  const submit = () => submitCreateForm({
+    $,
+    state,
+    paintTextLimit: inputLimit(document),
     projects: { available: () => [one, two] },
-    topicMention: { resolve: () => ({target:"seat-2"}) },
+    topicMention: { resolve: () => ({ target: "seat-2" }) },
     setup: {
       canSubmit: () => true,
-      payload: target => {
+      payload: (target) => {
         chiefTarget = target;
         return { project: payloadPath, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] };
       },
@@ -700,14 +736,16 @@ test("create refuses a stale path and retains the current draft on a request fai
         failNext = false;
         throw Error("connection interrupted");
       }
-      return { id: "created", board: {state: "empty", modules: []} };
+      return { id: "created", board: { state: "empty", modules: [] } };
     },
-    showError: error => errors.push(error.message),
-    clearError() {}, updateControls() {}, syncUrl() {}, storageSet() {},
-    hasBoard: session => session.board?.state === "published",
-    updateSession() {}, requestTitle() {}, schedulePoll() {},
+    showError: (error) => errors.push(error.message),
+    clearError() {},
+    updateControls() {},
+    syncUrl() {},
+    updateSession() {},
+    requestTitle() {},
+    schedulePoll() {},
   });
-  const submit = () => $("create-form").listeners.submit({ preventDefault() {} });
   $("new-topic").value = "中😀".repeat(6001);
   await submit();
   assert.equal($("new-topic").reportedValidity, true);
@@ -803,11 +841,8 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   });
 
   const choice = {preset:"work", phases:{review:"proposal",prioritize:"proposal",forum:"proposal"}};
-  const changeStart = studio.indexOf('  $("run-preset").addEventListener("change"');
-  const changeEnd = studio.indexOf('  window.addEventListener("meeting-agenda-updated"', changeStart);
-  vm.runInNewContext(studio.slice(changeStart, changeEnd), {
-    $, discussionChoice:() => choice, paintDiscussionControls() {},
-  });
+  const { bindDiscussionPresetListeners } = loadESMInContext("modules/studio/rounds.js", { window: {}, document });
+  bindDiscussionPresetListeners({ $, discussionChoice: () => choice, paintDiscussionControls() {} });
   for (const mode of ["work", "review", "prioritize", "forum"]) {
     $("run-preset").value = mode;
     $("run-preset").listeners.change();
@@ -819,9 +854,8 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   let uploadsInProgress = true, attached = [{id:"material-1", name:"constraint.md"}];
   let rejected = 0, boardReady = false, revealedBoardDrafts = 0;
   const state = {writing:false, selected:"session", session:{id:"session", topic:"Meeting topic", status:"ready", agenda_version:9, rounds:[]}, agendaNote:""};
-  const runStart = studio.indexOf("  async function run() {");
-  const runEnd = studio.indexOf("  function renderFiles()", runStart);
-  const context = {
+  const { executeRoundRun } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
+  const runDeps = {
     $, state, continuousUI:runContinuous, sessionWorking:() => false,
     seatMention:{resolve:() => ({target:"member-2"}), clear:() => { $("run-note").value = ""; }, updateStatus() {}},
     runMaterials: {busy:() => uploadsInProgress, failed:() => false, ready:() => attached, reset:() => { attached = []; }},
@@ -837,22 +871,21 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     schedulePoll() {}, handleSessionError:async () => { rejected++; },
   };
   $("run-note").value = "Continue with this constraint";
-  vm.runInNewContext(studio.slice(runStart, runEnd), context);
-  await context.run();
+  await executeRoundRun(runDeps);
   assert.equal(sent.length, 0);
   uploadsInProgress = false;
-  await context.run();
+  await executeRoundRun(runDeps);
   assert.equal(sent.length, 0);
   assert.equal(revealedBoardDrafts, 1);
   assert.equal($("run-note").value, "Continue with this constraint");
   assert.equal(attached.length, 1);
   boardReady = true;
-  await context.run();
+  await executeRoundRun(runDeps);
   assert.equal(sent.length, 1);
   assert.equal(rejected, 1);
   assert.equal($("run-note").value, "Continue with this constraint");
   assert.equal(attached.length, 1);
-  await context.run();
+  await executeRoundRun(runDeps);
   assert.equal(sent.length, 2);
   assert.deepEqual(plain(sent[0]), plain(sent[1]));
   assert.equal($("run-note").value, "");

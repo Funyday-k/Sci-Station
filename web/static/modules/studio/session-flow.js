@@ -1,0 +1,605 @@
+// Session lifecycle, polling, draft setup, round execution, and route sync (#79).
+
+import { renderActivityBar } from "./dom.js";
+import { resolveSelection, sessionProjectKey } from "./projects.js";
+import { hasBoard } from "./room-layout.js";
+import { syncAppearanceFromSettings as applyAppearanceSettings } from "./settings-bridge.js";
+import { sessionWorking, statusText } from "./state.js";
+
+export async function submitCreateForm(deps) {
+  const { $, state, paintTextLimit, projects, topicMention, setup, prepareRoom, api } = deps;
+  if (state.rebinding || state.writing || !state.draftOpen || $("create-form").hidden) return;
+  if (!paintTextLimit("new-topic")) {
+    $("new-topic").reportValidity();
+    return;
+  }
+  const topic = $("new-topic").value.trim();
+  if (!topic || !setup.canSubmit()) return;
+  const chief = topicMention.resolve();
+  if (chief.error) {
+    $("new-topic").focus();
+    return;
+  }
+  const payload = setup.payload(chief.target);
+  const scope = payload.scope === "global" ? "@global" : payload.project_id || payload.project;
+  if (scope !== state.activeProject || !resolveSelection(projects.available(), scope)) return;
+  state.writing = true;
+  deps.updateControls();
+  deps.clearError();
+  try {
+    // Prepare the room before creating it so an asset retry cannot create a second meeting.
+    await prepareRoom();
+    if (state.rebinding) return;
+    const session = await api("/sessions", { topic, ...payload });
+    if (state.rebinding) return;
+    setup.complete();
+    state.roundsKey = "";
+    state.seatKeys = {};
+    deps.syncUrl(session.id, false, session.project_id);
+    deps.updateSession(session, { animateInitial: true });
+    $(hasBoard(session) ? "meeting-board" : "table-scroll").focus({ preventScroll: true });
+    state.enteredSessions.add(session.id);
+    deps.requestTitle(session.id);
+    $("new-topic").value = "";
+  } catch (error) {
+    deps.showError(error);
+  } finally {
+    state.writing = false;
+    deps.updateControls();
+    if (!state.rebinding) deps.schedulePoll();
+  }
+}
+
+export async function executeRoundRun(deps) {
+  const {
+    $, state, continuousUI, seatMention, runMaterials, paintTextLimit,
+    discussionChoice, latestRound, board, sessionPath, api,
+  } = deps;
+  const isWorking = deps.sessionWorking || (() => sessionWorking(state.session));
+  if (state.writing || !state.session || state.session.status === "closed" || isWorking() || state.session.agenda_draft_status === "drafting") {
+    return;
+  }
+  if (runMaterials.busy() || runMaterials.failed()) return;
+  const recipient = seatMention.resolve();
+  if (recipient.error) {
+    $("run-note").focus();
+    return;
+  }
+  if (!continuousUI.valid((input) => {
+    $("run-continuous-options").querySelector("details").open = true;
+    deps.getMeetingActions().openSettings(input);
+  })) return;
+  if (!paintTextLimit("run-note")) {
+    $("run-note").reportValidity();
+    return;
+  }
+  const id = state.selected;
+  state.writing = true;
+  deps.stopPoll();
+  deps.updateControls();
+  deps.clearError();
+  try {
+    if (!(await board.flush())) {
+      board.revealDraft();
+      return;
+    }
+    if (
+      !state.session || state.selected !== id || state.session.status === "closed" ||
+      isWorking() || state.session.agenda_draft_status === "drafting"
+    ) return;
+    const choice = discussionChoice();
+    const payload = {
+      note: $("run-note").value.trim(),
+      target: recipient.target,
+      agenda_version: state.session.agenda_version || 0,
+      expected_round: latestRound()?.number || 0,
+      preset: choice.preset,
+      phase: choice.preset === "work" ? "work" : choice.phases[choice.preset],
+    };
+    const activeSeats = typeof deps.sessionMembers === "function"
+      ? deps.sessionMembers()
+      : (state.session.members || state.session.seats || []);
+    if (!state.session.lab_thread && (state.settings?.max_children ?? 1) >= 1 && activeSeats.length === 1) {
+      payload.require_subagent = true;
+    }
+    const materialIDs = runMaterials.ready().map((item) => item.id);
+    if (materialIDs.length) payload.material_ids = materialIDs;
+    const continuous = continuousUI.payload(state.session.topic);
+    if (continuous) payload.continuous = continuous;
+    const session = await api(sessionPath("/run"), payload);
+    if (state.selected === id) {
+      deps.clearModeFollowup(id);
+      state.agendaNote = "";
+      seatMention.clear();
+      runMaterials.reset();
+      deps.updateSession(session);
+    }
+  } catch (error) {
+    await deps.handleSessionError(error, id);
+  } finally {
+    state.writing = false;
+    deps.updateControls();
+    seatMention.updateStatus();
+    deps.schedulePoll();
+  }
+}
+
+export function createSessionFlowController(deps) {
+  const { $, state, api, sessionPath, showError, clearError, identity, paintTextLimit } = deps;
+  let restoringRoute = true;
+  let pollState = { id: "", etag: "", delay: 700 };
+
+  function setActiveProject(key = "") {
+    state.activeProject = key;
+  }
+
+  function syncUrl(id, preserveHash = false, createdProject = "") {
+    const url = new URL(location.href);
+    url.pathname = "/studio";
+    if (id) url.searchParams.set("session", id);
+    else url.searchParams.delete("session");
+    const project = id
+      ? createdProject || state.sessions.find((item) => item.id === id)?.project_id || state.session?.project_id
+      : deps.getProjects().available().find((item) => item.id === state.activeProject)?.id;
+    if (project) url.searchParams.set("project", project);
+    else url.searchParams.delete("project");
+    if (!preserveHash) url.hash = "";
+    if (!restoringRoute) {
+      url.searchParams.delete("view");
+      window.SciStationNav.commitURL(url, "replace");
+    }
+  }
+
+  function scrollAnchor() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target && $("rounds").contains(target)) {
+      deps.openRoomTab("chat");
+      requestAnimationFrame(() => deps.scrollToMessage(target));
+    }
+  }
+
+  function stopPoll() {
+    clearTimeout(state.poll);
+    state.poll = null;
+  }
+
+  function schedulePoll() {
+    stopPoll();
+    if (!state.selected || !state.session || document.hidden) return;
+    const working = sessionWorking(state.session) ||
+      state.session.agenda_draft_status === "drafting" ||
+      window.RoundtableReport.isWorking(state.session.report);
+    if (!working && (state.session.status === "closed" || state.view !== "table")) return;
+    const id = state.selected;
+    if (pollState.id !== id) pollState = { id, etag: "", delay: 700 };
+    const request = pollState;
+    state.poll = setTimeout(async () => {
+      if (state.writing) {
+        schedulePoll();
+        return;
+      }
+      try {
+        const previous = state.session;
+        const poll = { etag: request.etag };
+        const session = await api(`/sessions/${encodeURIComponent(id)}`, undefined, poll);
+        if (state.selected === id && state.session === previous && !state.writing) {
+          request.etag = poll.etag;
+          request.delay = session ? 700 : Math.min(2100, request.delay + 350);
+          if (session) updateSession(session);
+          else window.SciStationReadReview?.update($("studio-read-review"), previous);
+        }
+      } catch (error) {
+        if (state.selected === id) showError(error);
+      }
+      if (state.selected === id) schedulePoll();
+    }, working ? request.delay : 2500);
+  }
+
+  function updateSession(session, { animateInitial = false } = {}) {
+    const current = state.session;
+    if (current?.id === session.id && window.RoundtableBoardEdit.snapshotIsOlder(current, session)) return;
+    const firstBoard = hasBoard(session) && (animateInitial || (current?.id === session.id && !hasBoard(current)));
+    const hadChatFocus = $("room-chat").contains(document.activeElement);
+    if (firstBoard) deps.layout.applyFirstBoardVisibility();
+    if (state.session?.id !== session.id) {
+      deps.layout.resetRoomDisclosures();
+      deps.layout.setRoomTab("chat");
+    }
+    state.session = session;
+    window.SciStationReadReview?.update($("studio-read-review"), session);
+    state.selected = session.id;
+    state.draftOpen = false;
+    $("setup-scroll").hidden = true;
+    $("board-workspace").hidden = false;
+    deps.layout.paintChatLayout();
+    setActiveProject(sessionProjectKey(session));
+    deps.rounds.syncDiscussionRound(session);
+    $("stage-layout").classList.remove("is-new");
+    $("create-form").hidden = true;
+    $("draft-project-required").hidden = true;
+    $("session-content").hidden = false;
+    $("run-form").hidden = session.status === "closed";
+    if (session.board?.source_seat && session.board.title) {
+      state.titles.set(session.id, session.board.title);
+      state.titleErrors.delete(session.id);
+    }
+    if (state.titles.has(session.id)) session.title = state.titles.get(session.id);
+    deps.layout.renderHeading();
+    $("session-status").textContent = statusText(session.status);
+    $("session-status").className = `session-status ${session.status}`;
+    $("export-session").hidden = false;
+    $("export-session").href = `/api/studio/sessions/${encodeURIComponent(session.id)}/export.md`;
+    const event = session.events?.at(-1);
+    $("activity-bar").hidden = true;
+    if (event) renderActivityBar($("activity-bar"), identity.activityEvent(event));
+    const index = state.sessions.findIndex((item) => item.id === session.id);
+    const summary = {
+      id: session.id,
+      topic: session.topic,
+      title: session.title,
+      project_id: session.project_id,
+      project: session.project,
+      status: session.status,
+      created_at: session.created_at,
+    };
+    if (index >= 0) state.sessions[index] = { ...state.sessions[index], ...summary };
+    else state.sessions.unshift(summary);
+    deps.history.renderHistory();
+    deps.rounds.renderSeats();
+    deps.rounds.renderRounds();
+    deps.rounds.updateControls();
+    window.RoundtableChildren?.update(session);
+    window.MeetingAgenda.render(session);
+    const agenda = session.agenda || [];
+    const agendaState = session.agenda_draft_status;
+    $("agenda-summary").textContent = agendaState === "drafting"
+      ? "起草中"
+      : agendaState === "failed" && !agenda.length
+        ? "待重试"
+        : agendaState === "pending" && !agenda.length
+          ? "待起草"
+          : agenda.length
+            ? `${agenda.filter((item) => item.status === "done").length}/${agenda.length}`
+            : "0";
+    $("agenda-toggle").title = deps.activeItem(session)?.title || "展开会议议程";
+    deps.getReportUI().update(session);
+    deps.scienceMeeting.update(session);
+    window.SciCLIEdit?.setSession(
+      session,
+      deps.getProjects().available().find((item) => item.id === session.project_id)?.name || "",
+    );
+    deps.getBoard().render(session, { animateInitial });
+    deps.syncBoardPresence();
+    if (firstBoard && hadChatFocus && $("room-chat").hidden) $("meeting-board").focus({ preventScroll: true });
+    deps.getPluginsUI()?.updateSession(session);
+    deps.files.fileControls();
+    const workspaceKey = JSON.stringify([
+      deps.rounds.allChanges().map((change) => [change.path, change.diff, change.after]),
+      (session.events || [])
+        .filter((ev) => ev.type === "write")
+        .map((ev) => [ev.id, ev.at, ev.detail]),
+    ]);
+    if (workspaceKey !== state.workspaceKey) {
+      state.workspaceKey = workspaceKey;
+      state.filesSession = null;
+      if (state.file || state.filePanelOpen) deps.files.refreshWorkspace();
+    }
+  }
+
+  async function openSession(id, { preserveHash = false } = {}) {
+    if (state.writing) return;
+    if (!restoringRoute && state.selected !== id) {
+      const project = state.sessions.find((item) => item.id === id)?.project_id;
+      location.assign(window.SciStationNav.route("/studio", { session: id, project }));
+      return;
+    }
+    if (!deps.files.canLeaveFile()) return;
+    if (!deps.getBoard()) {
+      try { await deps.prepareRoom(); } catch (error) { showError(error); return; }
+    }
+    stopPoll();
+    deps.files.closeChanges(false);
+    window.RoundtableChildren?.close({ restoreFocus: false });
+    deps.getCreateCommands().close();
+    deps.getSetup()?.suspend();
+    window.MeetingAgenda?.clear();
+    deps.getReportUI()?.update(null);
+    deps.scienceMeeting.update(null);
+    window.SciCLIEdit?.setSession(null);
+    deps.getPluginsUI()?.updateSession(null);
+    $("create-form").hidden = true;
+    $("draft-project-required").hidden = true;
+    $("chat-header").hidden = true;
+    $("session-content").hidden = true;
+    $("run-form").hidden = true;
+    deps.layout.resetRoomDisclosures();
+    $("latest-message").hidden = true;
+    state.agendaNote = "";
+    $("run-note").value = "";
+    deps.getRunMaterials().reset();
+    state.selected = id;
+    state.session = null;
+    window.SciStationReadReview?.update($("studio-read-review"), null);
+    state.draftOpen = false;
+    deps.layout.clearBoard();
+    deps.getContinuousUI().update(null);
+    state.draftOpen = false;
+    const summary = state.sessions.find((session) => session.id === id);
+    setActiveProject(summary ? sessionProjectKey(summary) : "");
+    state.roundsKey = "";
+    state.seatKeys = {};
+    state.file = null;
+    state.filesSession = null;
+    state.diff = null;
+    deps.files.resetFiles();
+    state.anchor = preserveHash ? location.hash.slice(1) : "";
+    syncUrl(id, preserveHash);
+    clearError();
+    deps.history.renderHistory();
+    deps.layout.switchView("table");
+    deps.layout.renderHeading();
+    try {
+      const session = await api(`/sessions/${encodeURIComponent(id)}`);
+      if (state.selected === id) {
+        updateSession(session);
+        deps.restoreModeFollowup(session);
+        state.enteredSessions.add(id);
+        deps.history.requestTitle(id);
+        schedulePoll();
+      }
+    } catch (error) {
+      if (state.selected === id) {
+        deps.recovery.reveal(error.unreadableSession);
+        showError(error);
+      }
+    }
+  }
+
+  function paintDraftProject() {
+    if (!state.draftOpen) return;
+    const options = deps.getProjects().available();
+    const project = resolveSelection(options, state.activeProject);
+    $("create-form").hidden = !project;
+    $("draft-project-required").hidden = !!project;
+    deps.getCreateCommands().close();
+    if (project) {
+      const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+      const chooser = $("create-project");
+      chooser.replaceChildren(
+        new Option(text("不关联项目", "No project"), "@global"),
+        ...options.map((option) => new Option(option.name, option.id)),
+      );
+      chooser.value = project.id;
+      setActiveProject(project.id);
+      deps.getSetup().open(project);
+      paintTextLimit("new-topic");
+      deps.history.renderHistory();
+    } else {
+      deps.getSetup()?.suspend();
+      $("draft-project-message").textContent = state.projectListStatus === "loading"
+        ? "正在读取项目…"
+        : state.projectListStatus === "failed"
+          ? "暂时无法读取项目"
+          : "该项目当前不可用";
+      $("draft-retry-projects").hidden = state.projectListStatus !== "failed";
+    }
+    deps.layout.renderHeading();
+  }
+
+  function openDraft(project = new URL(location.href).searchParams.get("project") || "@global") {
+    if (state.writing || !deps.files.canLeaveFile()) return;
+    if (!restoringRoute) {
+      const href = window.SciStationNav.route("/studio", { project: project === "@global" ? undefined : project });
+      if (new URL(href, location.href).href !== location.href) {
+        location.assign(href);
+        return;
+      }
+    }
+    if (!deps.getSetup()) {
+      deps.prepareSetup().then(() => openDraft(project), showError);
+      return;
+    }
+    stopPoll();
+    deps.files.closeChanges(false);
+    window.RoundtableChildren?.close({ restoreFocus: false });
+    setActiveProject(project);
+    state.selected = null;
+    state.session = null;
+    window.SciStationReadReview?.update($("studio-read-review"), null);
+    deps.getContinuousUI().update(null);
+    state.draftOpen = true;
+    deps.layout.clearBoard();
+    window.MeetingAgenda?.clear();
+    deps.getReportUI()?.update(null);
+    deps.scienceMeeting.update(null);
+    window.SciCLIEdit?.setSession(null);
+    deps.getPluginsUI()?.updateSession(null);
+    state.file = null;
+    state.filesSession = null;
+    state.diff = null;
+    deps.files.resetFiles();
+    state.roundsKey = "";
+    state.seatKeys = {};
+    syncUrl(null);
+    $("stage-layout").classList.add("is-new");
+    $("session-content").hidden = true;
+    $("run-form").hidden = true;
+    $("session-status").textContent = "准备开始";
+    $("session-status").className = "session-status";
+    $("export-session").hidden = true;
+    $("files-toggle").hidden = true;
+    $("change-count").hidden = true;
+    deps.layout.resetRoomDisclosures();
+    $("latest-message").hidden = true;
+    state.agendaNote = "";
+    $("run-note").value = "";
+    deps.getRunMaterials().reset();
+    $("rounds").replaceChildren();
+    deps.rounds.renderSeats();
+    deps.history.renderHistory();
+    paintDraftProject();
+    clearError();
+    deps.layout.switchView("table");
+    $("setup-scroll").scrollTop = 0;
+    ($("create-form").hidden ? $("draft-project-message") : $("new-topic")).focus({ preventScroll: true });
+  }
+
+  async function handleSessionError(error, id) {
+    if (error.status !== 409) {
+      showError(error);
+      return;
+    }
+    try {
+      const session = await api(`/sessions/${encodeURIComponent(id)}`);
+      if (state.selected === id) {
+        updateSession(session);
+        showError(new Error("圆桌已有更新，已刷新。你的消息草稿和材料仍保留，请确认后再发起。"));
+      }
+    } catch (failure) {
+      showError(new Error(`圆桌已有更新，暂时无法刷新：${failure.message}。消息草稿和材料已保留。`));
+    }
+  }
+
+  async function run() {
+    return executeRoundRun({
+      $,
+      state,
+      continuousUI: deps.getContinuousUI(),
+      seatMention: deps.getSeatMention(),
+      runMaterials: deps.getRunMaterials(),
+      paintTextLimit,
+      discussionChoice: deps.rounds.discussionChoice,
+      latestRound: deps.rounds.latestRound,
+      board: deps.getBoard(),
+      sessionPath,
+      api,
+      sessionMembers: identity.sessionMembers,
+      getMeetingActions: deps.getMeetingActions,
+      stopPoll,
+      updateControls: deps.rounds.updateControls,
+      clearError,
+      clearModeFollowup: deps.clearModeFollowup,
+      updateSession,
+      handleSessionError,
+      schedulePoll,
+    });
+  }
+
+  async function cancelRun() {
+    if (state.writing || !state.selected) return;
+    state.writing = true;
+    state.cancelling = true;
+    deps.rounds.updateControls();
+    deps.rounds.renderSeats();
+    const id = state.selected;
+    try {
+      const session = await api(sessionPath("/cancel"), {});
+      if (state.selected === id) updateSession(session);
+    } catch (error) {
+      showError(error);
+    } finally {
+      state.writing = false;
+      state.cancelling = false;
+      deps.rounds.updateControls();
+      deps.rounds.renderSeats();
+      schedulePoll();
+    }
+  }
+
+  function syncAppearanceFromSettings() {
+    if (!state.settings) return;
+    applyAppearanceSettings(deps.appearance, state.settings);
+    deps.rounds.renderSeats();
+    deps.rounds.updateControls();
+  }
+
+  function bindSessionFlowListeners() {
+    $("create-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await submitCreateForm({
+        $,
+        state,
+        paintTextLimit,
+        projects: deps.getProjects(),
+        topicMention: deps.getTopicMention(),
+        setup: deps.getSetup(),
+        prepareRoom: deps.prepareRoom,
+        api,
+        updateControls: deps.rounds.updateControls,
+        clearError,
+        syncUrl,
+        updateSession,
+        requestTitle: deps.history.requestTitle,
+        showError,
+        schedulePoll,
+      });
+    });
+    for (const id of ["new-topic", "run-note"]) {
+      $(id).addEventListener("input", () => paintTextLimit(id));
+    }
+    $("run-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      run();
+    });
+    window.addEventListener("meeting-agenda-updated", (event) => {
+      const session = event.detail?.session;
+      if (session?.id === state.selected) {
+        updateSession(session);
+        schedulePoll();
+      }
+    });
+    $("cancel-run").addEventListener("click", cancelRun);
+    $("run-continuous-pause").addEventListener("click", cancelRun);
+    document.addEventListener("visibilitychange", schedulePoll);
+    $("new-session").addEventListener("click", () => openDraft());
+    $("create-project").addEventListener("change", (event) => openDraft(event.target.value));
+    $("draft-clear-project").addEventListener("click", () => openDraft("@global"));
+    $("dismiss-notice").addEventListener("click", clearError);
+    window.addEventListener("roundtable:navigate", (event) => {
+      event.preventDefault();
+      deps.layout.switchView(["settings", "plugins"].includes(event.detail) ? event.detail : "table");
+    });
+    // Re-enter through the same URL resolver as an externally opened session.
+    // A fragment-only jump stays in the live meeting and retains its composer.
+    window.addEventListener("popstate", () => {
+      const url = new URL(location.href);
+      const session = url.searchParams.get("session") || null;
+      const requestedView = url.searchParams.get("view") || "table";
+      const draftProject = state.activeProject === "@global" ? "" : state.activeProject;
+      if (requestedView === "table" && (!window.SciStationNav.aiAvailable(url.searchParams.get("project")) || (!state.selected && !state.draftOpen))) {
+        location.reload();
+      } else if (session !== state.selected || (!session && (url.searchParams.get("project") || "") !== draftProject)) {
+        location.reload();
+      } else if (state.view !== requestedView) {
+        restoringRoute = true;
+        try { deps.layout.switchView(requestedView); } finally { restoringRoute = false; }
+      }
+    });
+    window.addEventListener("hashchange", scrollAnchor);
+    window.addEventListener("beforeunload", (event) => {
+      if (!state.rebinding && deps.files.dirtyFile()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+  }
+
+  return {
+    setActiveProject,
+    syncUrl,
+    scrollAnchor,
+    stopPoll,
+    schedulePoll,
+    updateSession,
+    openSession,
+    paintDraftProject,
+    openDraft,
+    handleSessionError,
+    run,
+    cancelRun,
+    syncAppearanceFromSettings,
+    isRestoringRoute: () => restoringRoute,
+    setRestoringRoute: (value) => { restoringRoute = Boolean(value); },
+    bindSessionFlowListeners,
+  };
+}

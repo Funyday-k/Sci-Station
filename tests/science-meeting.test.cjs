@@ -1,35 +1,34 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const fs = require('node:fs');
-const path = require('node:path');
-const {reference, encodeReference, decodeReference, paperHref, outputs, sources} = require('../web/static/science-meeting.js');
+const { loadESMInContext } = require('./lib/esm-vm-loader.cjs');
+const plain = v => JSON.parse(JSON.stringify(v));
+const { reference, encodeReference, decodeReference, paperHref, outputs, sources } = loadESMInContext('modules/studio/science-meeting.js', { URL, URLSearchParams });
 
 const ref = {projectId:'project_1', paperId:'p123', title:'半径与 Δt', page:3, quote:'原文第一行\n\n第二行',
   fingerprint:'a'.repeat(64),annotationId:'annotation-1'};
 test('the selected page, multiline quote and document version round-trip unchanged', () => {
   const encoded = encodeReference(ref);
-  assert.deepEqual(decodeReference(encoded),ref);
+  assert.deepEqual(plain(decodeReference(encoded)),ref);
   assert.equal(decodeReference('unrelated document'),null);
   assert.equal(reference({...ref,quote:'地'.repeat(2801)}),null);
   assert.equal(reference({...ref,paperId:'../private'}),null);
   assert.equal(reference({...ref,page:0}),null);
   assert.equal(new URL(paperHref(ref),'http://localhost').searchParams.get('fingerprint'),ref.fingerprint);
   const s={materials:[{excerpt:encoded},{excerpt:encoded},{excerpt:encodeReference({...ref,projectId:'other'})}]};
-  assert.deepEqual(sources(s,'project_1'),[ref]);
+  assert.deepEqual(plain(sources(s,'project_1')),[ref]);
   s.materials.push({excerpt:encodeReference({...ref,page:5}), added_round:3});
-  assert.deepEqual(sources(s,'project_1',2),[ref]);
+  assert.deepEqual(plain(sources(s,'project_1',2)),[ref]);
 });
 test('only finished public statements and the approved final report can be written as notes',() => {
   const session={report:{status:'drafting',markdown:'unreviewed'},rounds:[{number:1,turns:[
     {seat:'s1',status:'done',text:'final',model:'m',children:[{text:'private'}]},
     {seat:'s2',status:'running',text:'partial'},{seat:'s3',status:'done',text:'broken',error:'timeout'}]}]};
-  assert.deepEqual(outputs(session).map(x=>x.text),['final']);
+  assert.deepEqual(plain(outputs(session).map(x=>x.text)),['final']);
   session.report.status='ready';
-  assert.deepEqual(outputs(session).map(x=>x.key),['report','round-1-s1']);
+  assert.deepEqual(plain(outputs(session).map(x=>x.key)),['report','round-1-s1']);
 });
 test('reader handoff queues only the selected excerpt, enforces project and source revision, and leaves sending to the host',async()=>{
-  const src=fs.readFileSync(path.join(__dirname,'../web/static/science-meeting.js'),'utf8');
   const storage = new Map(), operations=[];
   const project={id:ref.projectId,path:'/research/one',name:'One'};
   let paper={id:ref.paperId,title:ref.title,project_ids:[project.id],file_sha256:ref.fingerprint};
@@ -40,15 +39,15 @@ test('reader handoff queues only the selected excerpt, enforces project and sour
     if(url==='/api/research/papers/'+ref.paperId) return {ok:true,json:async()=>paper};
     if(url==='/api/studio/materials'){
       const attachment=opt.body.get('file'), content=await attachment.text();
-      assert.deepEqual(decodeReference(content),ref);
+      assert.deepEqual(plain(decodeReference(content)),ref);
       return {ok:true,json:async()=>({id:'m-1',name:attachment.name,excerpt:content})};
     }
     throw new Error('unexpected network request '+url);
   };
   const context=vm.createContext({window:{},URL,URLSearchParams,FormData,Blob,Event,location:new URL('http://localhost/studio?project=project_1'),
     document,history:{replaceState(){}},fetch,sessionStorage:{getItem:k=>storage.get(k),removeItem:k=>storage.delete(k)}});
-  vm.runInContext(src,context);
-  const bridge=context.window.ScienceMeeting; await bridge.loadProjects();
+  const { createScienceMeeting } = loadESMInContext('modules/studio/science-meeting.js', context);
+  const bridge=createScienceMeeting(); await bridge.loadProjects();
   assert.equal(bridge.requestedProject(project.id).id,project.id);
   let materials=[];
   const control={busy:()=>false,failed:()=>false,items:()=>materials,ready:()=>materials,set(items){materials=items;}};
@@ -106,8 +105,8 @@ test('reviewing is read-only until confirmation; notes honor revision and meetin
   const ctx=vm.createContext({window:{},URL,URLSearchParams,FormData,Blob,Event,Option,fetch,localStorage,crypto:require('node:crypto'),
     location:new URL('http://localhost/studio?project='+project.id),history:{replaceState(){}},
     document:{body,createElement:t=>new Node(t),getElementById:id=>id==='chat-toolbar'?toolbar:null}});
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/static/science-meeting.js'),'utf8'),ctx);
-  const bridge=ctx.window.ScienceMeeting;await bridge.loadProjects();bridge.update(session);
+  const { createScienceMeeting } = loadESMInContext('modules/studio/science-meeting.js', ctx);
+  const bridge=createScienceMeeting();await bridge.loadProjects();bridge.update(session);
   const open=()=>toolbar.children[0].fire('click');
   await open();const dialog=body.children[0], [out,target]=dialog.all('select'), findButton=text=>dialog.all('button').find(b=>b.textContent===text);
   assert.equal(writes.length,0);await findButton('取消').fire('click');assert.equal(writes.length,0);
