@@ -99,27 +99,31 @@ func resumePrimaryThread(process windows.Handle, pid uint32) error {
 		if entry.OwnerProcessID != pid {
 			continue
 		}
-		thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME|windows.THREAD_QUERY_LIMITED_INFORMATION, false, entry.ThreadID)
-		if err != nil {
-			return err
-		}
-		defer windows.CloseHandle(thread)
-		owner, _, callErr := getProcessIDOfThread.Call(uintptr(thread))
-		if owner == 0 {
-			return callErr
-		}
-		state, err := windows.WaitForSingleObject(process, 0)
-		if err != nil {
-			return err
-		}
-		if owner != uintptr(pid) || state != uint32(windows.WAIT_TIMEOUT) {
-			return ErrNotOwned
-		}
-		count, err := windows.ResumeThread(thread)
-		if err == nil && count != 1 {
-			return ErrNotOwned
-		}
-		return err
+		return resumeSingleThread(process, pid, entry.ThreadID)
 	}
 	return ErrNotOwned
+}
+
+func resumeSingleThread(process windows.Handle, pid, tid uint32) error {
+	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME|windows.THREAD_QUERY_LIMITED_INFORMATION, false, tid)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(thread)
+	owner, _, callErr := getProcessIDOfThread.Call(uintptr(thread))
+	if owner == 0 {
+		return callErr
+	}
+	state, err := windows.WaitForSingleObject(process, 0)
+	if err != nil {
+		return err
+	}
+	if owner != uintptr(pid) || state != uint32(windows.WAIT_TIMEOUT) {
+		return ErrNotOwned
+	}
+	count, err := windows.ResumeThread(thread)
+	if err == nil && count != 1 {
+		return ErrNotOwned
+	}
+	return err
 }

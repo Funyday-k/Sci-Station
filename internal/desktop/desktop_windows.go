@@ -99,24 +99,33 @@ func installApplicationMenu(h *desktopHost, menu *application.Menu) {
 	h.app.Menu.Set(menu)
 }
 
-func configureDesktopMaterials(*desktopHost, *apiServer) {}
+func configureDesktopMaterials(h *desktopHost, host *apiServer) {
+	configureMaterialDesktop(host, h.app, h.window, &h.panelMu, h.confirmQuestion)
+}
 
 func revealWorkspaceDirectory(dir string) error {
 	return exec.Command("explorer.exe", "/select,"+dir).Start()
 }
 
-func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
-	confirm, cancel := wailsWindowsQuestionButtons()
-	answer := make(chan bool, 1)
-	panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title)
-	panel.SetMessage(message + "\n\n" + confirm + " — " + confirmLabel + "\n" + cancel + " — " + cancelLabel)
-	panel.AddButton(cancel).SetAsCancel().OnClick(func() { answer <- false })
-	panel.AddButton(confirm).SetAsDefault().OnClick(func() { answer <- true })
-	panel.Show()
-	select {
-	case confirmed := <-answer:
-		return confirmed
-	case <-ctx.Done():
+func resolveWindowsConfirmation(ctx context.Context, show func(onConfirm, onCancel func())) bool {
+	if ctx.Err() != nil {
 		return false
 	}
+	confirmed := false
+	show(
+		func() { confirmed = true },
+		func() { confirmed = false },
+	)
+	return confirmed && ctx.Err() == nil
+}
+
+func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
+	confirm, cancel := wailsWindowsQuestionButtons()
+	return resolveWindowsConfirmation(ctx, func(onConfirm, onCancel func()) {
+		panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title)
+		panel.SetMessage(message + "\n\n" + confirm + " — " + confirmLabel + "\n" + cancel + " — " + cancelLabel)
+		panel.AddButton(cancel).SetAsCancel().OnClick(onCancel)
+		panel.AddButton(confirm).SetAsDefault().OnClick(onConfirm)
+		panel.Show()
+	})
 }

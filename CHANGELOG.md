@@ -8,6 +8,11 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Documented the mandatory 4-step Design-First UI Workflow and canonical desktop IA/control rules in `docs/UI-DESIGN-SYSTEM.md`, added the dev/test-only Living UI Kit gallery (`/dev/ui-kit` via `SCI_STATION_DEV_UI_KIT=1`), and extended `Tools/scripts/check-frontend-metrics.py` with HTML component contract ratchets (`unclassed_buttons`, `button_variants_without_base`, `nonstandard_dialog_footers`, `raw_preference_checkboxes`).
 
+### Fixed
+
+- Eliminate `unsafe.Pointer` conversion warnings in Windows Credential Manager (`internal/credentials/credential_windows.go`), prevent Windows confirmation dialogs from deadlocking if dismissed without matching a button callback (`internal/desktop/desktop_windows.go`), and close resumed thread handles immediately per helper call in Windows process supervision (`internal/platformproc/supervise_windows.go`).
+- Enable native Project Material actions on Windows (File Explorer reveal, default app open, VS Code workspace/task launch, PowerShell terminal execution with literal single-quoted arguments, and `.venv\Scripts\python.exe` virtual environment detection).
+
 ## [0.1.0-beta] - 2026-11-30
 
 This beta targets Apple Silicon Macs running macOS 15 or later and Windows 11 x64. The Windows Beta focuses on workspaces, projects, the paper library, opening original PDFs, single-seat chat, and multi-seat Roundtable. PDFKit passage selection, page annotations, OCR, local PDF conversion, and integration with Apple Calendar and Reminders belong to the macOS app. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.
