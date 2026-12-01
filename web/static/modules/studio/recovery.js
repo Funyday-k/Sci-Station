@@ -1,6 +1,6 @@
-"use strict";
-(() => {
-  const panel = document.getElementById("session-recovery");
+// Session archive recovery drawer controller for Roundtable studio (#79).
+
+export function createRecovery(panel = document.getElementById("session-recovery")) {
   const heading = panel.querySelector("summary");
   const list = panel.querySelector("ul");
   let entries = [];
@@ -29,9 +29,9 @@
 
   function reveal(issue) {
     if (!issue) return;
-    render([...entries.filter(entry => entry.id !== issue.id), issue]);
+    render([...entries.filter((entry) => entry.id !== issue.id), issue]);
     panel.open = true;
   }
 
-  window.RoundtableRecovery = Object.freeze({ render, reveal });
-})();
+  return Object.freeze({ render, reveal });
+}

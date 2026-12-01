@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const staticDir = path.join(__dirname, "../web/static");
 const read = name => fs.readFileSync(path.join(staticDir, name), "utf8");
@@ -102,9 +103,9 @@ test("MCP connectors structured array rows sync with raw JSON, auto-open Advance
     AbortController,
     confirm: () => true,
   };
-  vm.runInNewContext(read("lab-connectors.js"), context);
+  const connectorsMod = loadESMInContext("modules/lab/connectors.js", context);
 
-  const api = context.window.SciLabConnectors.mount({
+  const api = connectorsMod.mount({
     req: async (url, method, body) => {
       sent.push({url, body});
       if (url.endsWith("/index")) {

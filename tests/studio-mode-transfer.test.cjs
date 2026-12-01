@@ -2,7 +2,11 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {appendTransfer, roundtableTransfer} = require("../web/static/studio-mode-transfer.js");
+const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
+const plain = v => JSON.parse(JSON.stringify(v));
+const { appendTransfer: rawAppendTransfer, roundtableTransfer: rawRoundtableTransfer } = loadESMInContext("modules/studio/mode-transfer.js", {});
+const appendTransfer = (...args) => plain(rawAppendTransfer(...args));
+const roundtableTransfer = (...args) => plain(rawRoundtableTransfer(...args));
 
 test("Roundtable transfer keeps its own project and includes completed public messages", () => {
   const first = {id:"a".repeat(32), name:"Visible source"};

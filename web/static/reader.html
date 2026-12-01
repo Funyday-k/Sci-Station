@@ -39,5 +39,5 @@
 </div>
 <dialog id="handoffDialog"><form method="dialog"><div class="panel-title"><h2 data-l10n-text="readerSendTitle">带选段进入圆桌</h2><button type="button" id="cancelHandoff" aria-label="关闭" data-l10n-aria-label="close">×</button></div><blockquote id="handoffQuote"></blockquote><label for="projectSelect" data-l10n-text="projectNavigation">科研项目</label><select id="projectSelect" required></select><label for="sessionSelect" data-l10n-text="readerTargetMeeting">目标会议</label><select id="sessionSelect"><option value="" data-l10n-text="readerNewTable">新建圆桌</option></select><div class="actions"><button id="submitHandoff" type="button" class="primary" data-l10n-text="readerEnterTable">进入圆桌</button></div></form></dialog>
 <script src="/static/reader-graph-source.js" defer></script>
-<script src="/static/reader.js" defer></script>
+<script type="module" src="/static/modules/reader/entry.js"></script>
 {{end}}

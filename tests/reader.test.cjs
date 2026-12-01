@@ -3,9 +3,9 @@ const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
 const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const html = readFileSync(join(__dirname, "../web/static/reader.html"), "utf8");
-const script = readFileSync(join(__dirname, "../web/static/reader.js"), "utf8");
 const shellHTML = readFileSync(join(__dirname, "../web/static/workspace-shell.html"), "utf8");
 const railScript = readFileSync(join(__dirname, "../web/static/context-rail.js"), "utf8");
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
@@ -133,6 +133,7 @@ async function mount(suffix = "", options = {}) {
       return {ok:true,status:200,json:async()=>data};
     }
   };
+  const ctx = vm.createContext(env);
   if (options.realRail) {
     env.document.body = new Element();
     env.document.body.dataset.workspaceSurface = "reader";
@@ -159,10 +160,10 @@ async function mount(suffix = "", options = {}) {
         this.update();
       }
     };
-    vm.runInNewContext(railScript, env);
+    vm.runInContext(railScript, ctx);
     browser.SciContextRail.update();
   }
-  vm.runInNewContext(script,env);
+  loadESMInContext("modules/reader/entry.js", ctx);
   await nextTurn();
   return {get,calls,memory,paper,browser,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
 }

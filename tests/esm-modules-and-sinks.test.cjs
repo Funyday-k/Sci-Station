@@ -101,20 +101,106 @@ function collectTags(node, out = []) {
   return out;
 }
 
-test("studio.html and research.html use single native ES module entries and drop legacy scripts", () => {
-  const studioHtml = readStatic("studio.html");
-  const researchHtml = readStatic("research.html");
+test("all four main surfaces use single native ES module entries and drop legacy scripts", () => {
+  const surfaces = [
+    ["studio.html", "/static/modules/studio/entry.js", [
+      "studio.js", "projects.js", "continuous-ui.js", "session-recovery.js",
+      "input-limit.js", "composer-input.js", "seat-mention.js",
+      "composer-commands.js", "meeting-materials.js", "science-meeting.js",
+      "studio-mode-transfer.js",
+    ]],
+    ["research.html", "/static/modules/research/entry.js", [
+      "research-forms.js", "research-materials.js", "research-library.js",
+    ]],
+    ["lab.html", "/static/modules/lab/entry.js", [
+      "lab.js", "lab-tools.js", "lab-evidence.js", "lab-run-audit.js",
+      "lab-context.js", "lab-connectors.js", "lab-artifacts.js",
+    ]],
+    ["reader.html", "/static/modules/reader/entry.js", ["reader.js"]],
+  ];
 
-  const studioModules = [...studioHtml.matchAll(/<script\s+type="module"\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(studioModules, ["/static/modules/studio/entry.js"]);
-  assert.doesNotMatch(studioHtml, /src="\/static\/studio\.js"/);
+  for (const [htmlFile, entrySrc, removedScripts] of surfaces) {
+    const html = readStatic(htmlFile);
+    const modules = [...html.matchAll(/<script\s+type="module"\s+src="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(modules, [entrySrc], `${htmlFile} must have exactly one ES module entry`);
+    for (const legacy of removedScripts) {
+      assert.equal(html.includes(`/static/${legacy}`), false, `${htmlFile} must not reference ${legacy}`);
+      assert.equal(fs.existsSync(path.join(STATIC_DIR, legacy)), false, `${legacy} should be removed`);
+    }
+  }
+});
 
-  const researchModules = [...researchHtml.matchAll(/<script\s+type="module"\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(researchModules, ["/static/modules/research/entry.js"]);
-  assert.doesNotMatch(researchHtml, /src="\/static\/research-forms\.js"/);
+test("every ES module stays under 800 lines and only assigns allowlisted window seams", () => {
+  const allowedWindowSeams = new Set([
+    "RoundtableIdentity",
+    "RoundtableRoomPanel",
+    "RoundtableMaterials",
+    "RoundtableContinuous",
+    "SciShellMeeting",
+    "SciShellReader",
+  ]);
+  const modulesRoot = path.join(STATIC_DIR, "modules");
+  const oversized = [];
+  const unauthorizedGlobals = [];
 
-  assert.equal(fs.existsSync(path.join(STATIC_DIR, "studio.js")), false);
-  assert.equal(fs.existsSync(path.join(STATIC_DIR, "research-forms.js")), false);
+  function scan(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        scan(full);
+      } else if (entry.name.endsWith(".js")) {
+        const text = fs.readFileSync(full, "utf8");
+        const lines = text.split("\n");
+        const rel = path.relative(STATIC_DIR, full);
+        if (lines.length > 800) oversized.push(`${rel} (${lines.length} lines)`);
+        lines.forEach((line, idx) => {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
+          for (const match of line.matchAll(/\bwindow\.([A-Za-z0-9_]+)\s*=/g)) {
+            if (!allowedWindowSeams.has(match[1])) {
+              unauthorizedGlobals.push(`${rel}:${idx + 1} (window.${match[1]})`);
+            }
+          }
+        });
+      }
+    }
+  }
+
+  scan(modulesRoot);
+  assert.deepEqual(oversized, [], `Oversized ES modules: ${oversized.join(", ")}`);
+  assert.deepEqual(unauthorizedGlobals, [], `Unauthorized window.* globals: ${unauthorizedGlobals.join(", ")}`);
+});
+
+test("newly extracted shared, reader, lab, research, and studio modules load cleanly via esm-vm-loader", () => {
+  const { JSDOC_TYPES_VERSION } = loadESMInContext("modules/shared/types.js", {});
+  assert.equal(JSDOC_TYPES_VERSION, 1);
+
+  const { createIdentityService } = loadESMInContext("modules/studio/identity.js", {});
+  const idSvc = createIdentityService({
+    state: { session: { id: "s1", members: [{ id: "m1", label: "Analyst" }] }, legacyRosters: new Map(), titles: new Map(), titleJobs: new Map(), titleErrors: new Map(), sessions: [] },
+    assetFor: () => "",
+  });
+  assert.equal(idSvc.seatName("m1"), "Analyst");
+  assert.equal(idSvc.seatName("user"), "主持人");
+
+  const readerState = loadESMInContext("modules/reader/state.js", {
+    URLSearchParams,
+    location: { search: "?paper=p1&project=proj1" },
+    window: {},
+    document: { getElementById: () => null },
+  });
+  assert.equal(readerState.paperID, "p1");
+  assert.equal(readerState.projectID, "proj1");
+
+  const labTools = loadESMInContext("modules/lab/tools.js", {});
+  assert.equal(typeof labTools.mount, "function");
+
+  const labArtifacts = loadESMInContext("modules/lab/artifacts.js", {});
+  assert.equal(typeof labArtifacts.projectRows, "function");
+  assert.equal(typeof labArtifacts.render, "function");
+
+  const { createFormHelpers } = loadESMInContext("modules/research/form-helpers.js", {});
+  assert.equal(typeof createFormHelpers, "function");
 });
 
 test("studio and research ESM DOM helpers treat untrusted XSS strings as literal text", () => {
@@ -214,8 +300,9 @@ test("linked materials keep workspace paths as text and preserve preview and nat
     },
   };
   window.SciResearch = ui;
-  vm.runInNewContext(readStatic("research-materials.js"), {window, document,
+  const {mountMaterials} = loadESMInContext("modules/research/materials.js", {window, document,
     fetch:async () => ({ok:true, text:async () => "print('<example>')"})});
+  mountMaterials(ui);
   await ui.linkedMaterialsAction("linked-materials");
   const items = dialogContent.replacedWith;
   const fileButton = items.find(item => item.getAttribute("class") === "list").children[0];
