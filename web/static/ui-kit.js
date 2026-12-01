@@ -151,10 +151,11 @@
   sampleMenu?.addEventListener("keydown", (event) => {
     const items = menuItems();
     const currentIndex = items.indexOf(document.activeElement);
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setMenuOpen(false);
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") event.preventDefault();
+      // Anchor native Tab/Shift+Tab at the trigger, not at a menu item.
       menuTrigger?.focus();
+      setMenuOpen(false);
       return;
     }
     if (!items.length) return;
@@ -171,6 +172,15 @@
       event.preventDefault();
       items[items.length - 1].focus();
     }
+  });
+
+  sampleMenu?.addEventListener("focusout", (event) => {
+    const next = event.relatedTarget;
+    if (next !== menuTrigger && !sampleMenu.contains(next)) setMenuOpen(false);
+  });
+
+  menuTrigger?.addEventListener("focusout", (event) => {
+    if (sampleMenu && !sampleMenu.contains(event.relatedTarget)) setMenuOpen(false);
   });
 
   sampleMenu?.addEventListener("click", (event) => {

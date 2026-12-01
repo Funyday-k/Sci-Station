@@ -31,22 +31,20 @@ SCALAR_METRIC_KEYS = (
     "html_sinks",
     "base_control_rules_outside_components",
     "unclassed_buttons",
+    "buttons_without_component",
     "button_variants_without_base",
     "nonstandard_dialog_footers",
+    "dialogs_with_multiple_primary_buttons",
     "raw_preference_checkboxes",
 )
 
-OPTIONAL_BASELINE_SCALAR_KEYS = frozenset(
-    {
-        "base_control_rules_outside_components",
-        "unclassed_buttons",
-        "button_variants_without_base",
-        "nonstandard_dialog_footers",
-        "raw_preference_checkboxes",
-    }
-)
+OPTIONAL_BASELINE_SCALAR_KEYS = frozenset({"base_control_rules_outside_components"})
 
 BUTTON_VARIANT_CLASSES = frozenset({"primary", "secondary", "ghost", "danger"})
+BUTTON_COMPONENT_CLASSES = frozenset(
+    {"button", "btn-icon", "icon-button", "workspace-icon", "action-link", "menu-item"}
+)
+BUTTON_COMPONENT_ROLES = frozenset({"tab", "switch"})
 
 IMPORTANT_RE = re.compile(r"!\s*important\b", re.I)
 BARE_BASE_CONTROL_RE = re.compile(
@@ -137,8 +135,10 @@ class MetricsReport:
     html_sinks: tuple[Occurrence, ...]
     base_control_rules_outside_components: tuple[Occurrence, ...]
     unclassed_buttons: tuple[Occurrence, ...]
+    buttons_without_component: tuple[Occurrence, ...]
     button_variants_without_base: tuple[Occurrence, ...]
     nonstandard_dialog_footers: tuple[Occurrence, ...]
+    dialogs_with_multiple_primary_buttons: tuple[Occurrence, ...]
     raw_preference_checkboxes: tuple[Occurrence, ...]
     html_entry_points: dict[str, HtmlEntryMetrics]
 
@@ -154,8 +154,10 @@ class MetricsReport:
             "html_sinks": len(self.html_sinks),
             "base_control_rules_outside_components": len(self.base_control_rules_outside_components),
             "unclassed_buttons": len(self.unclassed_buttons),
+            "buttons_without_component": len(self.buttons_without_component),
             "button_variants_without_base": len(self.button_variants_without_base),
             "nonstandard_dialog_footers": len(self.nonstandard_dialog_footers),
+            "dialogs_with_multiple_primary_buttons": len(self.dialogs_with_multiple_primary_buttons),
             "raw_preference_checkboxes": len(self.raw_preference_checkboxes),
         }
 
@@ -576,6 +578,13 @@ def _strip_js_comments_and_non_bracket_strings(source: str) -> str:
     return "".join(out)
 
 
+@dataclass
+class _DialogContract:
+    opening: Occurrence
+    has_footer: bool = False
+    primary_buttons: int = 0
+
+
 class _HtmlEntryParser(HTMLParser):
     def __init__(self, rel_path: str) -> None:
         super().__init__(convert_charrefs=False)
@@ -585,10 +594,12 @@ class _HtmlEntryParser(HTMLParser):
         self.inline_scripts: list[tuple[int, str]] = []
         self.inline_styles: list[tuple[int, str]] = []
         self.unclassed_buttons: list[Occurrence] = []
+        self.buttons_without_component: list[Occurrence] = []
         self.button_variants_without_base: list[Occurrence] = []
         self.nonstandard_dialog_footers: list[Occurrence] = []
+        self.dialogs_with_multiple_primary_buttons: list[Occurrence] = []
         self.raw_preference_checkboxes: list[Occurrence] = []
-        self._dialog_stack: list[list[object]] = []
+        self._dialog_stack: list[_DialogContract] = []
         self._in_script = False
         self._in_style = False
         self._buf: list[str] = []
@@ -618,13 +629,18 @@ class _HtmlEntryParser(HTMLParser):
             self._buf_line = line
         elif tag_lower == "button":
             btn_id = attr_map.get("id", "").strip()
-            if not classes:
-                detail = f'<button id="{btn_id}">' if btn_id else "<button>"
-                self.unclassed_buttons.append(Occurrence(self.rel_path, line, detail))
-            elif any(cls in BUTTON_VARIANT_CLASSES for cls in classes) and "button" not in classes:
-                cls_text = " ".join(classes)
-                detail = f'<button class="{cls_text}">'
+            role = attr_map.get("role", "").split()
+            id_text = f' id="{btn_id}"' if btn_id else ""
+            if not classes and not BUTTON_COMPONENT_ROLES.intersection(role):
+                self.unclassed_buttons.append(Occurrence(self.rel_path, line, f"<button{id_text}>"))
+            elif BUTTON_VARIANT_CLASSES.intersection(classes) and "button" not in classes:
+                detail = f'<button{id_text} class="{" ".join(classes)}">'
                 self.button_variants_without_base.append(Occurrence(self.rel_path, line, detail))
+            elif not BUTTON_COMPONENT_CLASSES.intersection(classes) and not BUTTON_COMPONENT_ROLES.intersection(role):
+                detail = f'<button{id_text} class="{" ".join(classes)}">'
+                self.buttons_without_component.append(Occurrence(self.rel_path, line, detail))
+            if self._dialog_stack and {"button", "primary"}.issubset(classes):
+                self._dialog_stack[-1].primary_buttons += 1
         elif tag_lower == "input" and attr_map.get("type", "").strip().lower() == "checkbox":
             role = attr_map.get("role", "").strip().lower()
             cb_role = attr_map.get("data-checkbox-role", "").strip().lower()
@@ -635,10 +651,10 @@ class _HtmlEntryParser(HTMLParser):
         elif tag_lower == "dialog":
             dlg_id = attr_map.get("id", "").strip()
             detail = f'<dialog id="{dlg_id}">' if dlg_id else "<dialog>"
-            self._dialog_stack.append([line, detail, False])
+            self._dialog_stack.append(_DialogContract(Occurrence(self.rel_path, line, detail)))
         elif tag_lower == "footer" and self._dialog_stack:
             if "dialog-footer" in classes:
-                self._dialog_stack[-1][2] = True
+                self._dialog_stack[-1].has_footer = True
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
@@ -669,20 +685,22 @@ class _HtmlEntryParser(HTMLParser):
             self._in_style = False
             self._buf = []
         elif tag_lower == "dialog" and self._dialog_stack:
-            line, detail, has_dialog_footer = self._dialog_stack.pop()
-            if not has_dialog_footer:
-                self.nonstandard_dialog_footers.append(
-                    Occurrence(self.rel_path, int(line), str(detail))
-                )
+            self._finish_dialog()
+
+    def _finish_dialog(self) -> None:
+        dialog = self._dialog_stack.pop()
+        if not dialog.has_footer:
+            self.nonstandard_dialog_footers.append(dialog.opening)
+        if dialog.primary_buttons > 1:
+            opening = dialog.opening
+            self.dialogs_with_multiple_primary_buttons.append(
+                Occurrence(opening.path, opening.line, f"{opening.detail}: {dialog.primary_buttons} primary buttons")
+            )
 
     def close(self) -> None:
         super().close()
         while self._dialog_stack:
-            line, detail, has_dialog_footer = self._dialog_stack.pop()
-            if not has_dialog_footer:
-                self.nonstandard_dialog_footers.append(
-                    Occurrence(self.rel_path, int(line), str(detail))
-                )
+            self._finish_dialog()
 
 
 def _scan_css_text(
@@ -798,8 +816,10 @@ def collect_metrics(
     custom_prop_files: dict[str, set[str]] = defaultdict(set)
     base_control_occurrences: list[Occurrence] = []
     unclassed_buttons: list[Occurrence] = []
+    buttons_without_component: list[Occurrence] = []
     button_variants_without_base: list[Occurrence] = []
     nonstandard_dialog_footers: list[Occurrence] = []
+    dialogs_with_multiple_primary_buttons: list[Occurrence] = []
     raw_preference_checkboxes: list[Occurrence] = []
     html_sinks: list[Occurrence] = []
     html_entry_points: dict[str, HtmlEntryMetrics] = {}
@@ -847,8 +867,10 @@ def collect_metrics(
                 scripts=tuple(parser.scripts),
             )
         unclassed_buttons.extend(parser.unclassed_buttons)
+        buttons_without_component.extend(parser.buttons_without_component)
         button_variants_without_base.extend(parser.button_variants_without_base)
         nonstandard_dialog_footers.extend(parser.nonstandard_dialog_footers)
+        dialogs_with_multiple_primary_buttons.extend(parser.dialogs_with_multiple_primary_buttons)
         raw_preference_checkboxes.extend(parser.raw_preference_checkboxes)
         for start_line, body in parser.inline_scripts:
             _scan_js_sinks(body, rel_path, html_sinks, line_offset=start_line - 1)
@@ -890,8 +912,10 @@ def collect_metrics(
         html_sinks=tuple(html_sinks),
         base_control_rules_outside_components=tuple(base_control_occurrences),
         unclassed_buttons=tuple(unclassed_buttons),
+        buttons_without_component=tuple(buttons_without_component),
         button_variants_without_base=tuple(button_variants_without_base),
         nonstandard_dialog_footers=tuple(nonstandard_dialog_footers),
+        dialogs_with_multiple_primary_buttons=tuple(dialogs_with_multiple_primary_buttons),
         raw_preference_checkboxes=tuple(raw_preference_checkboxes),
         html_entry_points=html_entry_points,
     )
@@ -971,8 +995,10 @@ def compare_with_baseline(
         "html_sinks": _format_flat_occurrences(report.html_sinks),
         "base_control_rules_outside_components": _format_flat_occurrences(report.base_control_rules_outside_components),
         "unclassed_buttons": _format_flat_occurrences(report.unclassed_buttons),
+        "buttons_without_component": _format_flat_occurrences(report.buttons_without_component),
         "button_variants_without_base": _format_flat_occurrences(report.button_variants_without_base),
         "nonstandard_dialog_footers": _format_flat_occurrences(report.nonstandard_dialog_footers),
+        "dialogs_with_multiple_primary_buttons": _format_flat_occurrences(report.dialogs_with_multiple_primary_buttons),
         "raw_preference_checkboxes": _format_flat_occurrences(report.raw_preference_checkboxes),
     }
 

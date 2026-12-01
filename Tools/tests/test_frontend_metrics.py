@@ -350,6 +350,8 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
 <button id="ok-btn" type="button" class="button primary">OK</button>
 <button id="bare-btn" type="button">Bare</button>
 <button id="missing-base" type="button" class="secondary">Missing base</button>
+<button id="unrecognized" type="button" class="misc">Not a component</button>
+<button role="tab" aria-selected="false">A tab</button>
 <input id="pref-switch" type="checkbox" role="switch">
 <input id="batch-select" type="checkbox" data-checkbox-role="selection">
 <input id="raw-pref" type="checkbox">
@@ -369,6 +371,12 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
 <button type="button" class="danger">Partial variant</button>
 <input type="checkbox">
 <dialog id="partial-bad-dialog"><p>No footer</p></dialog>
+<dialog id="two-primary-dialog">
+  <footer class="dialog-footer">
+    <button class="button primary">First</button>
+    <button class="button primary">Second</button>
+  </footer>
+</dialog>
 """,
         )
         self.write("web/static/research-vendor/ignored.html", "<button>Ignored</button>\n")
@@ -377,8 +385,10 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
         counts = report.scalar_counts()
         self.assertEqual(list(report.html_entry_points), ["index.html"])
         self.assertEqual(counts["unclassed_buttons"], 2)
+        self.assertEqual(counts["buttons_without_component"], 1)
         self.assertEqual(counts["button_variants_without_base"], 2)
         self.assertEqual(counts["nonstandard_dialog_footers"], 2)
+        self.assertEqual(counts["dialogs_with_multiple_primary_buttons"], 1)
         self.assertEqual(counts["raw_preference_checkboxes"], 2)
 
         self.write_baseline(
@@ -400,6 +410,25 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
         self.assertIn("FAIL button_variants_without_base: 2 exceeds baseline 0", err)
         self.assertIn("FAIL nonstandard_dialog_footers: 2 exceeds baseline 0", err)
         self.assertIn("FAIL raw_preference_checkboxes: 2 exceeds baseline 0", err)
+        self.assertIn("FAIL buttons_without_component: 1 exceeds baseline 0", err)
+        self.assertIn("FAIL dialogs_with_multiple_primary_buttons: 1 exceeds baseline 0", err)
+
+    def test_html_component_metrics_cannot_be_omitted_from_baseline(self) -> None:
+        baseline = self.write_baseline()
+        payload = json.loads(baseline.read_text(encoding="utf-8"))
+        for key in (
+            "unclassed_buttons",
+            "buttons_without_component",
+            "button_variants_without_base",
+            "nonstandard_dialog_footers",
+            "dialogs_with_multiple_primary_buttons",
+            "raw_preference_checkboxes",
+        ):
+            with self.subTest(key=key):
+                without_key = {name: limit for name, limit in payload["metrics"].items() if name != key}
+                baseline.write_text(json.dumps({**payload, "metrics": without_key}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, key):
+                    metrics.load_baseline(baseline)
 
     def test_repository_baseline_and_ci_wiring_are_intact(self) -> None:
         report, failures, _improvements, _allowlist = metrics.check_metrics(ROOT)

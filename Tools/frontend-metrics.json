@@ -15,9 +15,11 @@
     "duplicate_custom_properties": 0,
     "html_sinks": 3,
     "base_control_rules_outside_components": 0,
-    "unclassed_buttons": 126,
+    "unclassed_buttons": 124,
+    "buttons_without_component": 17,
     "button_variants_without_base": 9,
     "nonstandard_dialog_footers": 16,
+    "dialogs_with_multiple_primary_buttons": 2,
     "raw_preference_checkboxes": 12
   },
   "html_entry_points": {

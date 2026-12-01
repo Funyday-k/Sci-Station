@@ -43,6 +43,9 @@ test("ui-kit.html renders every canonical primitive without contract violations"
   ]) {
     assert.ok(html.includes(required), `Missing ${required} in ui-kit.html`);
   }
+  const menuItems = html.match(/<button[^>]+role="menuitem"[^>]*>/g) || [];
+  assert.equal(menuItems.length, 3);
+  for (const item of menuItems) assert.match(item, /tabindex="-1"/);
   assert.doesNotMatch(html, /<style[\s>]/i);
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i);
 });
@@ -126,6 +129,7 @@ test("ui-kit.js switches theme, accent, text size, locale, menus, and dialogs wi
   const menuTrigger = makeElement("ui-kit-menu-trigger");
   const sampleMenu = makeElement("ui-kit-sample-menu", {
     hidden: true,
+    contains: (target) => menuItems.includes(target),
     querySelectorAll: (sel) => (sel === '[role="menuitem"]' ? menuItems : []),
   });
   const menuStatus = makeElement("ui-kit-menu-status");
@@ -212,6 +216,26 @@ test("ui-kit.js switches theme, accent, text size, locale, menus, and dialogs wi
   assert.equal(menuTrigger.getAttribute("aria-expanded"), "false");
   assert.equal(doc.activeElement, menuTrigger);
   assert.match(menuStatus.textContent, /Export Markdown/);
+
+  for (const shiftKey of [false, true]) {
+    menuTrigger.dispatch("click");
+    const tab = sampleMenu.dispatch("keydown", { key: "Tab", shiftKey });
+    assert.equal(tab.defaultPrevented, undefined, "let the WebView move focus in the requested direction");
+    assert.equal(doc.activeElement, menuTrigger, "start sequential focus navigation at the trigger");
+    assert.equal(sampleMenu.hidden, true);
+    assert.equal(menuTrigger.getAttribute("aria-expanded"), "false");
+  }
+  menuTrigger.dispatch("click");
+  sampleMenu.dispatch("focusout", { relatedTarget: menuItem2 });
+  assert.equal(sampleMenu.hidden, false, "keep the menu open when focus moves between items");
+  themeSelect.focus();
+  sampleMenu.dispatch("focusout", { relatedTarget: themeSelect });
+  assert.equal(sampleMenu.hidden, true);
+  assert.equal(doc.activeElement, themeSelect, "don't steal focus from an outside control");
+  menuTrigger.dispatch("click");
+  sampleMenu.dispatch("keydown", { key: "Escape" });
+  assert.equal(sampleMenu.hidden, true);
+  assert.equal(doc.activeElement, menuTrigger);
 
   openDialogButton.dispatch("click");
   assert.equal(sampleDialog.open, true);
