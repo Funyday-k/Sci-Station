@@ -119,11 +119,18 @@ func withClaude(cmd *exec.Cmd, fn func(claudePipe) error) error {
 
 func manualMode(mode string) bool { return mode == "default" || mode == "manual" }
 
+func claudeProbeTimeout() time.Duration {
+	if runtime.GOOS == "windows" {
+		return 10 * time.Second
+	}
+	return 4 * time.Second
+}
+
 func ClaudeAvailable(executable string) (bool, string) {
 	if !filepath.IsAbs(executable) {
 		return false, "未找到 Claude Code"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), claudeProbeTimeout())
 	defer cancel()
 	tmp, err := os.MkdirTemp("", "sci-claude-probe-")
 	if err != nil {
@@ -298,12 +305,15 @@ func claudeProbeEnv(tmp, executable string) []string {
 			"TMP="+tmp,
 		)
 		if system := os.Getenv("SystemRoot"); filepath.IsAbs(system) {
-			env = append(env, "SystemRoot="+system)
+			env = append(env, "SystemRoot="+system, "WINDIR="+system)
 			comspec := os.Getenv("COMSPEC")
 			if !filepath.IsAbs(comspec) {
 				comspec = filepath.Join(system, "System32", "cmd.exe")
 			}
 			env = append(env, "COMSPEC="+comspec)
+		}
+		if drive := os.Getenv("SystemDrive"); drive != "" {
+			env = append(env, "SystemDrive="+drive)
 		}
 		pathext := os.Getenv("PATHEXT")
 		if pathext == "" {

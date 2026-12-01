@@ -175,8 +175,7 @@ rl.on("line", (line) => {
         request_id: msg.request_id,
         response: { claude_code_version: "2.5.6", current_permission_mode: "manual" }
       }
-    }) + "\n");
-    process.exit(0);
+    }) + "\n", () => process.exit(0));
   }
 });
 `
