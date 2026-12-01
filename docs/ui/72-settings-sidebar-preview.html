@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sci-Station · #72 Design preview</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--sidebar:#f5f6f8;--bar:#fafbfc;--line:#e3e6ea;--ink:#20252d;--muted:#526071;--active:#e5e9ef;--blue:#154e9e;--blue-bg:#e6efff;--on-blue:#fff;--button:#215db8;--radius:8px}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1b1e24;--sidebar:#22262e;--bar:#20242b;--line:#3a414c;--ink:#f1f3f7;--muted:#b1bdcb;--active:#353c47;--blue:#adceff;--blue-bg:#263750;--button:#285eaf}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;height:100dvh;display:grid;grid-template-rows:50px minmax(0,1fr);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+button,select,input,textarea{font:inherit;color:inherit} button,select{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--bar)}
+.brand,.tools,.brand-name{display:flex;align-items:center;gap:11px}.brand-name{font-weight:740;letter-spacing:-.02em}.mark{background:var(--ink);color:var(--bg);display:grid;place-items:center;width:24px;height:24px;border-radius:6px;font-size:13px}.tag{font-size:11px;color:var(--muted);padding:2px 7px;border:1px solid var(--line);border-radius:20px}.tools{gap:7px}.tools button,.action{border:1px solid var(--line);border-radius:6px;padding:5px 10px;background:var(--bg)}
+.layout{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:0}.rail{display:flex;flex-direction:column;min-width:0;overflow:auto;background:var(--sidebar);border-right:1px solid var(--line);padding:13px 10px;gap:7px}.rail button{width:100%;text-align:left;padding:7px 9px;border:0;border-radius:6px;background:transparent;display:flex;align-items:center;gap:9px;min-height:34px}.rail button:hover,.action:hover{background:var(--active)}.rail [aria-selected=true],.rail [aria-current=page]{background:var(--active);font-weight:670}.rail .micro{color:var(--muted);font-size:11px;letter-spacing:.045em;padding:11px 9px 3px;text-transform:uppercase}.rail .logo{width:15px;height:15px;flex:none;stroke:currentColor}.rail .settings-entry{margin-top:auto}.rail .project-line{display:grid;grid-template-columns:26px minmax(0,1fr)}.rail .project-line #project-toggle{width:26px;padding:0;justify-content:center}.rail .tree{padding-left:26px}.rail .tree button{font-size:13px}.rail .back{color:var(--muted);margin-bottom:4px}
+main{min-width:0;overflow:auto}.content{width:min(100%,860px);margin-inline:auto;padding:24px clamp(24px,5vw,68px) 42px}.crumb{color:var(--muted);font-size:12px}.content h1{font-size:30px;letter-spacing:-.035em;line-height:1.16;margin:7px 0 4px}.intro{margin:0 0 20px;color:var(--muted)}section.group{margin:0 0 15px}.group h2{font-size:13px;margin:0 0 7px}.box{border:1px solid var(--line);border-radius:var(--radius)}
+.row{min-height:50px;padding:8px 13px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}.row+.row,details+.row,.row+details{border-top:1px solid var(--line)}.row strong{font-weight:610}.row small,small.note{display:block;color:var(--muted);font-size:12px}.row select,.editor input,.editor textarea{border:1px solid var(--line);background:var(--bg);padding:5px 8px;border-radius:6px;max-width:100%}
+input[role=switch]{appearance:none;display:block;width:32px;height:18px;border:1px solid var(--muted);border-radius:18px;margin:0;background:var(--active);cursor:pointer}input[role=switch]::before{content:"";display:block;width:10px;height:10px;border-radius:50%;margin:3px;background:var(--muted)}input[role=switch]:checked{background:var(--button);border-color:var(--button)}input[role=switch]:checked::before{transform:translateX(14px);background:#fff}
+details>summary{padding:10px 13px;cursor:pointer;font-weight:610}details>.row{border-top:1px solid var(--line)}.editor{padding:4px 13px 14px;display:grid;gap:9px}.editor label{display:grid;gap:3px}.editor .action{justify-self:end}.primary{background:var(--button);color:var(--on-blue);border:1px solid var(--button)}.primary:hover{background:var(--blue);color:var(--bg)}.status{color:var(--muted);font-size:12px;min-height:20px;margin:4px 0 0}.workspace-demo{display:grid;gap:14px}.demo-card{border:1px solid var(--line);border-radius:var(--radius);padding:15px 17px}.demo-card h2{font-size:15px;margin:0 0 5px}.demo-card p{margin:0;color:var(--muted)}.lozenge{font-size:11px;padding:2px 8px;border-radius:12px;background:var(--blue-bg);color:var(--blue)}
+@media(max-width:680px){.layout{grid-template-columns:170px minmax(0,1fr)}.content{padding:17px 12px}.row{grid-template-columns:1fr}.tag{display:none}}
+</style>
+<header class="top"><div class="brand"><div class="brand-name"><span class="mark" aria-hidden="true">S</span>Sci-Station</div><span class="tag" id="prototype-tag"></span></div><div class="tools"><button id="mode-preview" type="button"></button><button id="lang-preview" type="button"></button><button id="theme-preview" type="button"></button></div></header>
+<div class="layout"><aside class="rail" id="sidebar"></aside><main id="main"></main></div>
+<script>
+"use strict";
+const copy={
+zh:{tag:"设计稿 · #72",settings:"设置",workspace:"研究工作区",previewSettings:"预览设置",previewWorkspace:"预览侧栏",theme:"明暗切换",back:"返回工作区",projects:"我的项目",solar:"示例研究",notes:"资料与笔记",all:"所有项目",home:"首页",library:"文献库",calendar:"日历与任务",chat:"Chat",table:"圆桌",saved:"已应用 · 仅本次预览",confirm:"已确认 · 未写入真实设置",off:"关闭",on:"开启",win:"Windows 预览",mac:"macOS 预览"},
+en:{tag:"Design preview · #72",settings:"Settings",workspace:"Research workspace",previewSettings:"Preview settings",previewWorkspace:"Preview sidebar",theme:"Toggle theme",back:"Back to workspace",projects:"My Projects",solar:"Example research",notes:"Materials & notes",all:"All projects",home:"Home",library:"Library",calendar:"Calendar & tasks",chat:"Chat",table:"Roundtable",saved:"Applied · preview only",confirm:"Confirmed · no real settings changed",off:"Off",on:"On",win:"Windows preview",mac:"macOS preview"}};
+const names={
+general:["通用与外观","General & Appearance","调整界面语言、主题和阅读字号。","Adjust language, theme and reading size."],
+models:["模型与服务商","Models & Providers","先看可用服务商，需要时再编辑连接。","See available providers before editing a connection."],
+ai:["AI、CLI 与提示词","AI, CLI & Prompts","管理本机工具、协作权限和工作区提示词。","Manage local tools, collaboration permissions and workspace prompts."],
+storage:["工作区与存储","Workspace & Storage","管理资料位置、模块和平台集成。","Manage data locations, modules and platform integrations."],
+extensions:["扩展","Extensions","管理已安装扩展和目录，目录不再嵌套第二套设置侧栏。","Manage installed extensions and catalogs without a second settings sidebar."],
+about:["关于","About","查看版本、运行环境和诊断入口。","Check the version, runtime and diagnostics."]};
+const pairs={home:["工作区概览","Workspace overview"],library:["文献库","Paper library"],calendar:["日历与任务","Calendar & tasks"],chat:["Chat","Chat"],table:["圆桌","Roundtable"],all:["所有项目","All projects"],project:["示例研究","Example research"],notes:["资料与笔记","Materials & notes"]};
+const paths={home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",library:"M4 4h16v16H4z M8 4v16 M11 8h6",calendar:"M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18",chat:"M3 4h18v13H9l-5 4v-4H3z",table:"M3 12a9 6 0 1 0 18 0 9 6 0 1 0-18 0 M12 3v3 M12 18v3",folder:"M3 6h7l2 2h9v12H3z",settings:"M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3",back:"M15 5l-7 7 7 7 M8 12h13"};
+const icon=id=>'<svg class="logo" viewBox="0 0 24 24" fill="none" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
+const params=new URLSearchParams(location.search);
+const anchors={appearance:["general","language"],models:["models","provider"],tools:["ai","cli"],collaboration:["ai","approval"],prompts:["ai","prompt"],storage:["storage","location"],modules:["storage","modules"],calendar:["storage","calendar"],plugins:["extensions","catalog"],about:["about","version"]};
+const pref={lang:params.get("lang")==="en"?"en":"zh",theme:params.get("theme")==="dark"?"dark":"light",platform:params.get("platform")==="win"?"win":"mac",size:"regular",accent:"iris",module:true};
+let mode=params.get("mode")==="workspace"?"workspace":"settings", section="general", workspace="home", expanded=false;
+const requested=params.get("section");
+const initial=Object.hasOwn(anchors,requested)?anchors[requested]:params.get("view")==="plugins"?anchors.plugins:null;
+if(initial) section=initial[0]; else if(Object.hasOwn(names,requested)) section=requested;
+const $=id=>document.getElementById(id), t=key=>copy[pref.lang][key], b=(zh,en)=>pref.lang==="en"?en:zh;
+const options=(list,selected)=>list.map(([key,zh,en])=>'<option value="'+key+'"'+(key===selected?' selected':'')+'>'+b(zh,en)+'</option>').join("");
+const select=(id,label,list,selected)=>'<select id="'+id+'" aria-label="'+label+'">'+options(list,selected)+'</select>';
+const act=(label,primary=false)=>'<button type="button" class="action'+(primary?' primary':'')+'" data-apply>'+label+'</button>';
+const row=(id,label,hint,control)=>'<div class="row" id="'+id+'"><div><strong>'+label+'</strong>'+(hint?'<small>'+hint+'</small>':'')+'</div>'+control+'</div>';
+const group=(title,rows)=>'<section class="group"><h2>'+title+'</h2><div class="box">'+rows+'</div></section>';
+const detail=(title,content)=>'<details><summary>'+title+'</summary>'+content+'</details>';
+const editor=(fields,button)=>'<div class="editor">'+fields+act(button,true)+'</div>';
+const badge=text=>'<span class="lozenge">'+text+'</span>';
+const field=(label,type="text")=>'<label>'+label+'<input type="'+type+'" autocomplete="off"></label>';
+function settingsContent(key){
+ const r=(id,zh,en,hz,he,c)=>row(id,b(zh,en),b(hz,he),c);
+ switch(key){
+ case "general": return group(b("界面","Interface"),
+  r("language","语言","Language","切换预览语言","Switch the preview language",select("language-select","Language",[["zh","简体中文","简体中文"],["en","English","English"]],pref.lang))+
+  r("theme","主题","Theme","更改后即时生效","Applies immediately",select("theme-select","Theme",[["light","浅色","Light"],["dark","深色","Dark"]],pref.theme))+
+  r("accent","强调色","Accent","用于焦点和主要操作","Used for focus and primary actions",select("accent-select","Accent",[["iris","靛蓝","Iris"],["teal","海绿","Teal"],["amber","琥珀","Amber"],["blue","蓝色","Blue"]],pref.accent))+
+  r("reading","阅读字号","Reading size","用于正文，不放大所有边栏文字","Scales content rather than all sidebar text",select("size-select","Reading size",[["regular","标准","Standard"],["large","大","Large"],["xl","特大","Extra large"]],pref.size)));
+ case "models": return group(b("连接","Connections"),
+  r("provider","直接模型","Direct providers","编辑时才展开凭证和模型配置","Edit reveals credentials and model options",badge(b("已配置 · 示例","Configured · sample")))+
+  detail(b("编辑连接","Edit connection"),editor(field(b("名称","Name"))+field(b("服务地址","Endpoint"))+field(b("API 密钥","API key"),"password")+field(b("默认模型","Default model"))+detail(b("高级连接选项","Advanced connection options"),field(b("备用模型","Fallback model"))),b("保存连接","Save connection")))+
+  r("gateway","本机网关","Local gateway","保留独立配置，不在此更换协议","Retain separate configuration without changing protocols",act(b("测试连接","Test connection"))));
+ case "ai": return group(b("本机工具与协作","Local tooling and collaboration"),
+  r("cli","已检测的 CLI","Detected CLI","本机命令与可用状态","Local command and availability",badge(b("可用 · 示例","Available · sample")))+
+  r("approval","执行与读取审批","Execution & read approval","修改会要求明确保存","Changes require explicit save",act(b("审阅规则","Review rules")))+
+  detail(b("高级：字符预算与并行数","Advanced: character and concurrency budgets"),editor(field(b("字符预算","Character budget"),"number")+field(b("并行数","Concurrency"),"number"),b("保存上限","Save limits"))))+
+  group(b("工作区提示词","Workspace prompts"),r("prompt","研究指令","Research instructions","修改先审阅，再应用","Review changes before applying",act(b("编辑提示词","Edit prompts"))));
+ case "storage": return group(b("位置与模块","Location and modules"),
+  r("location","工作区目录","Workspace folder","示例： ~/Research/Workspace","Example: ~/Research/Workspace",act(b("更改位置…","Change location…")))+
+  r("modules","文献库模块","Paper library module","当前工作区范围","Current workspace scope",'<input id="module-switch" type="checkbox" role="switch" aria-label="'+b("文献库模块","Paper library module")+'"'+(pref.module?" checked":"")+'>'))+
+  group(b("集成","Integrations"),
+  r("mineru","MinerU","MinerU","单独配置文档转换","Configure document conversion separately",act(b("设置…","Configure…")))+
+  r("calendar","日历与提醒","Calendar & reminders",pref.platform==="mac"?"连接 macOS 日历与提醒":"此功能仅支持 macOS",pref.platform==="mac"?"Connect macOS Calendar and Reminders":"Available on macOS only",pref.platform==="mac"?act(b("管理权限","Manage permissions")):badge(b("不支持","Unavailable")))+
+  r("platform","预览平台","Preview platform","检查平台差异","Inspect platform differences",select("platform-select","Preview platform",[["mac","macOS","macOS"],["win","Windows","Windows"]],pref.platform)));
+ case "extensions": return group(b("管理扩展","Manage extensions"),
+  r("installed","已安装","Installed","在当前窗口管理已启用的插件","Manage enabled plugins in the same window",badge(b("2 项 · 示例","2 · sample")))+
+  r("catalog","插件目录","Plugin catalogs","目录设置与启用状态分开管理","Catalog settings are separate from enabled plugins",act(b("浏览目录","Browse catalogs")))+
+  detail(b("管理目录来源","Manage catalog sources"),editor(field(b("目录名称","Catalog name"))+field(b("来源地址","Source URL")),b("保存目录","Save catalog"))));
+ default: return group("Sci-Station",r("version","版本与构建","Version and build","正式版从构建元数据读取","Read from build metadata in the app",badge("0.1.0-beta · 3"))+
+ r("runtime","运行环境","Runtime",pref.platform==="mac"?"Apple Silicon · WKWebView":"x64 · WebView2",pref.platform==="mac"?"Apple Silicon · WKWebView":"x64 · WebView2","")+
+ r("health","工作区健康","Workspace health","仅显示状态，不暴露路径或凭据","Show status without exposing paths or credentials",badge(b("正常 · 示例","Healthy · sample")))+
+ r("diagnostics","许可证与反馈","Notices & feedback","开源声明、诊断与问题反馈","Notices, diagnostics and issue reporting",act(b("查看详情","View details"))));
+ }
+}
+function controls(){
+ const binds=[["language-select","lang",true],["theme-select","theme",false],["accent-select","accent",false],["size-select","size",false],["platform-select","platform",true]];
+ for(const [id,key,redraw] of binds) $(id)?.addEventListener("change",event=>{pref[key]=event.currentTarget.value;if(redraw){render();$(id)?.focus();}else apply();announce(t("saved"));});
+ $("module-switch")?.addEventListener("change",event=>{pref.module=event.currentTarget.checked;announce(t("saved"));});
+ document.querySelectorAll("[data-apply]").forEach(el=>el.addEventListener("click",()=>announce(t("confirm"))));
+}
+const navButton=(key)=>'<button type="button" data-route="'+key+'"'+(key===workspace?' aria-current="page"':'')+'>'+icon(paths[key]?key:"folder")+(key==="home"?t("home"):b(...pairs[key]))+'</button>';
+function announce(message){const node=$("status");if(node)node.textContent=message;}
+function apply(){
+ document.documentElement.lang=pref.lang==="en"?"en":"zh-CN";
+ document.documentElement.dataset.theme=pref.theme;
+ document.documentElement.style.setProperty("--button",({teal:"#176454",amber:"#815114",blue:"#23598a",iris:"#215db8"})[pref.accent]);
+}
+function render(focus=false){
+ apply(); $("prototype-tag").textContent=t("tag"); $("mode-preview").textContent=t(mode==="settings"?"previewWorkspace":"previewSettings"); $("lang-preview").textContent=b("English","简体中文"); $("theme-preview").textContent=t("theme");
+ const sidebar=$("sidebar"), main=$("main");
+ if(mode==="settings"){
+  const tabs=Object.entries(names).map(([id,value])=>'<button type="button" role="tab" id="tab-'+id+'" data-tab="'+id+'" aria-controls="panel-'+id+'" aria-selected="'+(id===section)+'" tabindex="'+(id===section?0:-1)+'">'+b(value[0],value[1])+'</button>').join("");
+  sidebar.innerHTML='<button class="back" type="button" id="back">'+icon("back")+t("back")+'</button><div class="micro">'+t("settings")+'</div><div role="tablist" aria-orientation="vertical" aria-label="'+t("settings")+'">'+tabs+'</div>';
+  main.innerHTML='<div class="content">'+Object.entries(names).map(([id,value])=>'<div role="tabpanel" id="panel-'+id+'" aria-labelledby="tab-'+id+'"'+(id===section?'':' hidden')+'>'+(id===section?'<div class="crumb">'+t("settings")+'</div><h1>'+b(value[0],value[1])+'</h1><p class="intro">'+b(value[2],value[3])+'</p>'+settingsContent(section)+'<p id="status" class="status" role="status" aria-live="polite"></p>':'')+'</div>').join("")+'</div>';
+  $("back").onclick=()=>{mode="workspace";render();$("settings-entry").focus();};
+  const keys=Object.keys(names);
+  sidebar.querySelectorAll("[data-tab]").forEach(el=>{
+    el.onclick=()=>{section=el.dataset.tab;render(true);};
+    el.onkeydown=event=>{const delta={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}[event.key];if(delta===undefined&&event.key!=="Home"&&event.key!=="End")return;event.preventDefault();section=keys[event.key==="Home"?0:event.key==="End"?keys.length-1:(keys.indexOf(section)+delta+keys.length)%keys.length];render(true);};
+  });
+  controls(); if(focus)$("tab-"+section).focus();
+ }else{
+  sidebar.innerHTML='<div class="micro">'+t("workspace")+'</div><nav aria-label="'+t("workspace")+'">'+["home","library","calendar","chat","table"].map(navButton).join("")+'</nav><div class="micro" id="projects-anchor">'+t("projects")+'</div><nav aria-labelledby="projects-anchor">'+navButton("all")+'<div class="project-line"><button type="button" id="project-toggle" aria-label="'+b("展开或收起示例项目","Expand or collapse example project")+'" aria-controls="project-children" aria-expanded="'+expanded+'">'+(expanded?"⌄":"›")+'</button>'+navButton("project")+'</div><div id="project-children" class="tree"'+(expanded?'':' hidden')+'>'+navButton("notes")+'</div></nav><button class="settings-entry" type="button" id="settings-entry">'+icon("settings")+t("settings")+'</button>';
+  const desc=workspace==="chat"?b("单助手对话，可不关联项目。","Single-assistant conversation. No project is required."):workspace==="table"?b("多席位讨论，可不关联项目。","Multi-seat discussion. No project is required."):b("切换左侧入口时，「我的项目」保持原位。","My Projects stays anchored while you switch destinations.");
+  main.innerHTML='<div class="content workspace-demo"><div><div class="crumb">'+t("workspace")+'</div><h1>'+b(...pairs[workspace])+'</h1></div><article class="demo-card"><h2>'+(workspace==="home"?b("导航预览","Navigation preview"):b("入口行为","Destination behavior"))+'</h2><p style="font-size:'+(pref.size==="xl"?18:pref.size==="large"?16:14)+'px">'+desc+'</p></article></div>';
+  $("settings-entry").onclick=()=>{mode="settings";section="general";render(true);};
+  $("project-toggle").onclick=()=>{expanded=!expanded;render();$("project-toggle").focus();};
+  sidebar.querySelectorAll("[data-route]").forEach(el=>el.onclick=()=>{workspace=el.dataset.route;render();sidebar.querySelector('[data-route="'+workspace+'"]').focus();});
+ }
+}
+$("mode-preview").onclick=()=>{mode=mode==="settings"?"workspace":"settings";render();};
+$("lang-preview").onclick=()=>{pref.lang=pref.lang==="en"?"zh":"en";render();};
+$("theme-preview").onclick=()=>{pref.theme=pref.theme==="dark"?"light":"dark";render();};
+render();
+if(initial&&mode==="settings")$(initial[1])?.scrollIntoView({block:"nearest"});
+</script>
+</html>
