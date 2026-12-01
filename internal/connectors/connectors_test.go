@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -119,6 +120,60 @@ func TestReadResourcesAndExecuteWithLeakGuard(t *testing.T) {
 		}
 	})}
 
+	// Unlisted URI & >60 KiB text rejection + paginated resources/list.
+	var listCursorClient = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodDelete {
+			return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		var req struct {
+			ID     int               `json:"id"`
+			Method string            `json:"method"`
+			Params map[string]string `json:"params"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &req)
+		switch req.Method {
+		case "initialize":
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(rpcOK(req.ID, map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"resources": map[string]any{}}})))}, nil
+		case "notifications/initialized":
+			return &http.Response{StatusCode: http.StatusAccepted, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		case "resources/list":
+			if req.Params["cursor"] == "p2" {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(rpcOK(req.ID, map[string]any{"resources": []Resource{{URI: "doc://2", Name: "Doc 2"}, {URI: "doc://huge", Name: "Huge"}}})))}, nil
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(rpcOK(req.ID, map[string]any{"resources": []Resource{{URI: "doc://1", Name: "Doc 1"}}, "nextCursor": "p2"})))}, nil
+		case "resources/read":
+			text := "normal"
+			if req.Params["uri"] == "doc://huge" {
+				text = strings.Repeat("a", (60<<10)+1)
+			} else if req.Params["uri"] == "doc://1" {
+				text = "Leaked token sk-abcdefghijklmnopqrstuvwxyz"
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(rpcOK(req.ID, map[string]any{"contents": []map[string]string{{"uri": req.Params["uri"], "text": text}}})))}, nil
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}
+	listedRes, err := ReadResources(context.Background(), listCursorClient, "https://mcp.example.org/v1", "")
+	if err != nil {
+		t.Fatalf("paginated ReadResources failed: %v", err)
+	}
+	if entries := listedRes.([]Resource); len(entries) != 3 {
+		t.Fatalf("expected 3 resources across pages, got %+v", entries)
+	}
+	if _, err := ReadResources(context.Background(), listCursorClient, "https://mcp.example.org/v1", "doc://missing"); err == nil {
+		t.Fatal("expected unlisted URI rejection")
+	}
+	if _, err := ReadResources(context.Background(), listCursorClient, "https://mcp.example.org/v1", "doc://huge"); err == nil {
+		t.Fatal("expected >60 KiB payload rejection")
+	}
+
+	// Execute with Bearer: false still blocks secret patterns via credentials.ContainsSecret.
+	noBearerConn := research.LabConnector{ID: "papers", Transport: "https", Endpoint: "https://mcp.example.org/v1"}
+	if _, err := Execute(context.Background(), listCursorClient, Request{Action: "resources/read", Target: "doc://1"}, noBearerConn, nil, nil); err == nil || !strings.Contains(err.Error(), "凭据") {
+		t.Fatalf("expected ContainsSecret leak guard rejection, got %v", err)
+	}
+
 	res, err := ReadResources(context.Background(), client, "https://mcp.example.org/v1", "doc://1")
 	if err != nil {
 		t.Fatalf("ReadResources failed: %v", err)
@@ -129,11 +184,41 @@ func TestReadResourcesAndExecuteWithLeakGuard(t *testing.T) {
 	}
 
 	conn := research.LabConnector{ID: "papers", Transport: "https", Endpoint: "https://mcp.example.org/v1", Bearer: true}
+	if _, err = Execute(context.Background(), client, Request{Action: "resources/read", Target: "doc://1"}, conn, nil, nil); err == nil {
+		t.Fatal("expected error when Bearer is required and resolveBearer is nil")
+	}
 	_, err = Execute(context.Background(), client, Request{Action: "resources/read", Target: "doc://1"}, conn, func() (string, error) {
 		return "secret-bearer-123", nil
 	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "凭据") {
 		t.Fatalf("expected bearer leak guard error, got %v", err)
+	}
+
+	// check() failures initially and mid-flight (before resources/read) are enforced.
+	if _, err := Execute(context.Background(), client, Request{Action: "resources/read", Target: "doc://1"}, noBearerConn, nil, func() error {
+		return errors.New("grant revoked before start")
+	}); err == nil || !strings.Contains(err.Error(), "grant revoked") {
+		t.Fatalf("expected initial check failure, got %v", err)
+	}
+	checks := 0
+	if _, err := Execute(context.Background(), client, Request{Action: "resources/read", Target: "doc://1"}, noBearerConn, nil, func() error {
+		checks++
+		if checks > 1 {
+			return errors.New("grant revoked mid-flight")
+		}
+		return nil
+	}); err == nil || !strings.Contains(err.Error(), "mid-flight") {
+		t.Fatalf("expected mid-flight check failure, got %v", err)
+	}
+
+	// nil *http.Client with https transport falls back to PublicResourceClient (SSRF-pinned, no panic).
+	loopbackConn := research.LabConnector{ID: "loopback", Transport: "https", Endpoint: "https://127.0.0.1/v1"}
+	var nilClientErr TransportError
+	if _, err := Execute(context.Background(), nil, Request{Action: "resources/list"}, loopbackConn, nil, nil); !errors.As(err, &nilClientErr) {
+		t.Fatalf("expected TransportError for nil client blocked on loopback, got %v", err)
+	}
+	if _, err := ReadResources(context.Background(), nil, "https://127.0.0.1/v1", ""); !errors.As(err, &nilClientErr) {
+		t.Fatalf("expected TransportError for ReadResources with nil client blocked on loopback, got %v", err)
 	}
 
 	// AuthError vs TransportError mapping
@@ -153,11 +238,33 @@ func TestReadResourcesAndExecuteWithLeakGuard(t *testing.T) {
 	}
 }
 
-func TestInspectProgramPinsPythonScriptHash(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not available")
+func findRunnablePython(t *testing.T) string {
+	t.Helper()
+	candidates := []string{"python3"}
+	if runtime.GOOS == "windows" {
+		candidates = append(candidates, "python")
 	}
+	for _, name := range candidates {
+		found, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		resolved, err := resolveFile(found)
+		if err != nil {
+			continue
+		}
+		// Skip non-regular shims such as Windows Store App Execution Aliases.
+		if _, err := fileDigest(resolved, true); err != nil {
+			continue
+		}
+		return resolved
+	}
+	t.Skip("runnable python3 binary not available")
+	return ""
+}
+
+func TestInspectProgramPinsPythonScriptHash(t *testing.T) {
+	py := findRunnablePython(t)
 	script := filepath.Join(t.TempDir(), "server.py")
 	if err := os.WriteFile(script, []byte("print('ok')\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -178,10 +285,7 @@ func TestInspectProgramPinsPythonScriptHash(t *testing.T) {
 }
 
 func TestExecuteToolsAndStdioLifecycle(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not available")
-	}
+	py := findRunnablePython(t)
 	scriptBody := `import json, sys
 for line in sys.stdin:
     msg = json.loads(line)

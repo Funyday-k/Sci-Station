@@ -110,6 +110,12 @@ func collectQueries(ctx context.Context, options Options, sources research.Disco
 	var firstErr error
 	positions := map[string]int{}
 	search := func(query string) {
+		if deps.Search == nil {
+			if firstErr == nil {
+				firstErr = errors.New("论文检索服务未配置")
+			}
+			return
+		}
 		results, err := deps.Search(ctx, query, limit)
 		if err != nil {
 			if firstErr == nil {

@@ -176,6 +176,9 @@ func Execute(ctx context.Context, client *http.Client, in Request, c research.La
 		if !ValidEndpoint(c.Endpoint) {
 			return nil, errors.New("保存的远程 MCP 地址无效")
 		}
+		if m.client == nil {
+			m.client = research.PublicResourceClient()
+		}
 		if c.Bearer {
 			if resolveBearer == nil {
 				return nil, errors.New("请在钥匙串中设置此连接的令牌")

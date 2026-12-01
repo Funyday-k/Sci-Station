@@ -93,9 +93,27 @@ func TestLoadSaveLegacyUnknownFieldsAndFeedbackArchive(t *testing.T) {
 	if err := state.Save(file); err != nil {
 		t.Fatal(err)
 	}
+	if len(state.Unknown) != 1 || state.Unknown["runs"] != nil {
+		t.Fatalf("Save mutated state.Unknown in place: %+v", state.Unknown)
+	}
 	reloaded, err := Load(file)
 	if err != nil || string(reloaded.Unknown["extra"]) != `{"v":9}` {
 		t.Fatalf("unknown fields lost: %+v, err=%v", reloaded.Unknown, err)
+	}
+
+	// Failed Save returns an error, does not mutate Unknown, and leaves existing file intact.
+	dirTarget := filepath.Join(dir, "as-dir")
+	if err := os.Mkdir(dirTarget, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.Save(dirTarget); err == nil {
+		t.Fatal("expected Save to fail when target is a directory")
+	}
+	if len(reloaded.Unknown) != 1 || reloaded.Unknown["runs"] != nil {
+		t.Fatalf("failed Save mutated reloaded.Unknown: %+v", reloaded.Unknown)
+	}
+	if intact, err := Load(file); err != nil || len(intact.Runs) != 1 {
+		t.Fatalf("original file should remain intact after failed Save: %+v, err=%v", intact, err)
 	}
 
 	for _, bad := range []string{`{"schema_version":9,"runs":[]}`, `{"schema_version":1}`, `[]`} {
@@ -191,5 +209,8 @@ func TestReadFeedRankAndBuildRunSources(t *testing.T) {
 	})
 	if err != nil || len(arxivRun.Items) != 2 || arxivRun.AIReview["2404.00001"] == "" || arxivRun.Notice == "" {
 		t.Fatalf("arxiv BuildRun failed: %+v, err=%v", arxivRun, err)
+	}
+	if _, err := BuildRun(context.Background(), Options{Query: "neutrinos", Source: "arxiv", TopK: 5}, sources, State{}, Dependencies{}); err == nil {
+		t.Fatal("expected error when arxiv Search dependency is nil")
 	}
 }

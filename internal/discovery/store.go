@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -236,7 +237,7 @@ func (s State) Save(file string) error {
 		return err
 	}
 	if len(s.Unknown) != 0 {
-		merged := s.Unknown
+		merged := maps.Clone(s.Unknown)
 		if err = json.Unmarshal(b, &merged); err != nil {
 			return err
 		}

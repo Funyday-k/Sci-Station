@@ -330,4 +330,20 @@ func TestCoordinatorRecoveryAndErrorPaths(t *testing.T) {
 	if out := coord2.Start(context.Background(), client2, lab2, paper2, "tok", "", ""); out.Status != http.StatusConflict {
 		t.Fatalf("expected 409 for failed remote batch, got %d", out.Status)
 	}
+
+	// safeClient avoids http.DefaultClient (disables proxy and redirects); Coordinator guards nil lab.
+	sc := safeClient(nil)
+	tr, ok := sc.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Fatalf("expected cloned transport with Proxy == nil, got %+v", sc.Transport)
+	}
+	if err := sc.CheckRedirect(&http.Request{}, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("expected ErrUseLastResponse from CheckRedirect, got %v", err)
+	}
+	if out := coord2.Start(context.Background(), nil, nil, paper2, "tok", "", ""); out.Status != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for Start with nil lab, got %d", out.Status)
+	}
+	if out := coord2.StatusOrResult(context.Background(), nil, nil, paper2, "tok", "b2", false, false, false, 0, "", ""); out.Status != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for StatusOrResult with nil lab, got %d", out.Status)
+	}
 }

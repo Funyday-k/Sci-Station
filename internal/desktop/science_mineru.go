@@ -14,6 +14,11 @@ func writeMinerOutcome(w http.ResponseWriter, outcome mineru.Outcome) {
 	if outcome.Zip != nil {
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", `attachment; filename="mineru-result.zip"`)
+		status := outcome.Status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
 		_, _ = w.Write(outcome.Zip)
 		return
 	}

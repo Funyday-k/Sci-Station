@@ -74,12 +74,26 @@ func TrustedFileURL(raw string) bool {
 	return false
 }
 
+var defaultHTTPClient = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}()
+
+func safeClient(client *http.Client) *http.Client {
+	if client != nil {
+		return client
+	}
+	return defaultHTTPClient
+}
+
 // CallAPI performs a MinerU API v4 request. Only requests to the fixed API origin carry the token.
 func CallAPI(ctx context.Context, client *http.Client, token, method, suffix string, in any) (Reply, error) {
 	var result Reply
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client = safeClient(client)
 	var reader io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)

@@ -51,9 +51,10 @@ func batchOutcome(status int, batch, message string) Outcome {
 // A signed upload URL lives only in memory. After a lost PUT response, poll
 // the recorded batch before attempting the same upload to its original URL.
 func (c *Coordinator) Start(ctx context.Context, client *http.Client, lab *research.Service, paper research.Paper, token, suppliedBatch, recovery string) Outcome {
-	if client == nil {
-		client = http.DefaultClient
+	if lab == nil {
+		return Outcome{Status: http.StatusServiceUnavailable, Error: "科研服务未启动"}
 	}
+	client = safeClient(client)
 	sourceID := SourceID(paper.ID, paper.FileSHA256)
 	r, err := lab.OpenMinerReceipt(sourceID)
 	if errors.Is(err, platformfs.ErrLockBusy) {
@@ -184,9 +185,10 @@ func createBatch(ctx context.Context, client *http.Client, r *research.MinerRece
 
 // StatusOrResult polls a MinerU batch and optionally downloads or saves its converted Markdown/ZIP.
 func (c *Coordinator) StatusOrResult(ctx context.Context, client *http.Client, lab *research.Service, paper research.Paper, token, batch string, wantResult, wantZip, saveSource bool, revision int, expectedHash, expectedAssetsHash string) Outcome {
-	if client == nil {
-		client = http.DefaultClient
+	if lab == nil {
+		return Outcome{Status: http.StatusServiceUnavailable, Error: "科研服务未启动"}
 	}
+	client = safeClient(client)
 	res, err := CallAPI(ctx, client, token, http.MethodGet, "extract-results/batch/"+batch, nil)
 	if err != nil {
 		return Outcome{Status: http.StatusBadGateway, Error: err.Error()}

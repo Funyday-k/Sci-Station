@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"scistation.local/desktop/internal/credentials"
+	"scistation.local/desktop/internal/mineru"
 )
 
 const desktopCredentialHeader = "X-Sci-Station-Credential-Session"
@@ -62,9 +63,7 @@ func (a *apiServer) canUseDesktopCredentials(r *http.Request) bool {
 }
 
 func validStoredToken(token string) bool {
-	return len(token) > 0 && len(token) <= 4096 && strings.IndexFunc(token, func(r rune) bool {
-		return r < '!' || r > '~'
-	}) == -1
+	return mineru.ValidToken(token)
 }
 
 func (a *apiServer) minerCredential(w http.ResponseWriter, r *http.Request) {

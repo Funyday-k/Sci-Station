@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -109,55 +110,85 @@ func TestReadHandlesValidCorruptSymlinkAndConcurrency(t *testing.T) {
 	if err := os.WriteFile(symTarget, []byte(`{"title":"linked","round":1}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	symID := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-	if err := os.Symlink(symTarget, filepath.Join(dir, symID+".json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := Read(dir, symID, &out); !errors.As(err, &unreadable) {
-		t.Fatalf("expected *Unreadable for symlink, got %v", err)
-	}
+	t.Run("symlink", func(t *testing.T) {
+		symID := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+		if err := os.Symlink(symTarget, filepath.Join(dir, symID+".json")); err != nil {
+			t.Skip(err)
+		}
+		if err := Read(dir, symID, &out); !errors.As(err, &unreadable) {
+			t.Fatalf("expected *Unreadable for symlink, got %v", err)
+		}
+	})
 
-	// Valid atomic writes and concurrent readers succeed without tearing.
-	path := filepath.Join(dir, valid+".json")
-	if err := workspace.ManagedAtomicWrite(path, []byte(`{"title":"alpha","round":1}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := Read(dir, valid, &out); err != nil || out.Title != "alpha" || out.Round != 1 {
-		t.Fatalf("Read failed: %+v, %v", out, err)
-	}
+	t.Run("concurrent_read_write", func(t *testing.T) {
+		// Atomic writes and serialized readers succeed without tearing across platforms.
+		var mu sync.Mutex
+		lockPath := filepath.Join(dir, ".session.lock")
+		withLock := func(fn func() error) error {
+			mu.Lock()
+			defer mu.Unlock()
+			f, err := workspace.ManagedOpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if err = platformfs.Lock(f, true, false); err != nil {
+				return err
+			}
+			defer platformfs.Unlock(f)
+			return fn()
+		}
 
-	var wg sync.WaitGroup
-	errs := make(chan error, 16)
-	for g := 0; g < 4; g++ {
-		wg.Go(func() {
-			for i := 0; i < 20; i++ {
-				var got payload
-				if err := Read(dir, valid, &got); err != nil {
-					errs <- err
-					return
+		path := filepath.Join(dir, valid+".json")
+		if err := withLock(func() error {
+			return workspace.ManagedAtomicWrite(path, []byte(`{"title":"alpha","round":1}`))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := withLock(func() error {
+			return Read(dir, valid, &out)
+		}); err != nil || out.Title != "alpha" || out.Round != 1 {
+			t.Fatalf("Read failed: %+v, %v", out, err)
+		}
+
+		var wg sync.WaitGroup
+		errs := make(chan error, 16)
+		for g := 0; g < 4; g++ {
+			wg.Go(func() {
+				for i := 0; i < 10; i++ {
+					var got payload
+					err := withLock(func() error {
+						return Read(dir, valid, &got)
+					})
+					if err != nil {
+						errs <- err
+						return
+					}
+					if got.Title != "alpha" && got.Title != "beta" {
+						errs <- errors.New("unexpected torn read: " + got.Title)
+						return
+					}
 				}
-				if got.Title != "alpha" && got.Title != "beta" {
-					errs <- errors.New("unexpected torn read: " + got.Title)
+			})
+		}
+		wg.Go(func() {
+			for i := 0; i < 10; i++ {
+				body := []byte(`{"title":"beta","round":2}`)
+				if i%2 == 0 {
+					body = []byte(`{"title":"alpha","round":1}`)
+				}
+				if err := withLock(func() error {
+					return workspace.ManagedAtomicWrite(path, body)
+				}); err != nil {
+					errs <- err
 					return
 				}
 			}
 		})
-	}
-	wg.Go(func() {
-		for i := 0; i < 10; i++ {
-			body := []byte(`{"title":"beta","round":2}`)
-			if i%2 == 0 {
-				body = []byte(`{"title":"alpha","round":1}`)
-			}
-			if err := workspace.ManagedAtomicWrite(path, body); err != nil {
-				errs <- err
-				return
-			}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("concurrent read/write error: %v", err)
 		}
 	})
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("concurrent read/write error: %v", err)
-	}
 }

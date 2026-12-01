@@ -252,7 +252,7 @@ func (m *rpcClient) close() {
 // ReadResources queries a public HTTPS MCP endpoint's resources/list or resources/read.
 func ReadResources(ctx context.Context, client *http.Client, endpoint, uri string) (any, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = research.PublicResourceClient()
 	}
 	m := rpcClient{target: endpoint, client: client}
 	defer m.close()
