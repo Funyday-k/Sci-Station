@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,14 +142,28 @@ func indexedProjectPaths(home, index string, leadingDash bool) []string {
 	defer file.Close()
 	entries, _ := file.ReadDir(1024)
 	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
-			path := resolveIndexProject(home, strings.TrimPrefix(entry.Name(), prefix))
+		if !entry.IsDir() {
+			continue
+		}
+		suffix, ok := trimIndexPrefix(entry.Name(), prefix)
+		if ok {
+			path := resolveIndexProject(home, suffix)
 			if path != "" {
 				paths = append(paths, path)
 			}
 		}
 	}
 	return paths
+}
+
+func trimIndexPrefix(name, prefix string) (string, bool) {
+	if strings.HasPrefix(name, prefix) {
+		return name[len(prefix):], true
+	}
+	if runtime.GOOS == "windows" && len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+		return name[len(prefix):], true
+	}
+	return "", false
 }
 
 // CLI project index names encode path separators as dashes. Reconstruct only
@@ -199,6 +214,10 @@ func resolveIndexProject(home, suffix string) string {
 }
 
 func localWorkspaceURI(text string) string {
+	return localWorkspaceURIForOS(text, runtime.GOOS == "windows")
+}
+
+func localWorkspaceURIForOS(text string, windowsOS bool) string {
 	parsed, err := url.Parse(text)
 	if err != nil || parsed.Scheme != "file" || parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return ""
@@ -206,11 +225,30 @@ func localWorkspaceURI(text string) string {
 	if parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost") {
 		return ""
 	}
+	if strings.ContainsRune(parsed.Path, 0) {
+		return ""
+	}
+	if windowsOS {
+		p := parsed.Path
+		if len(p) < 3 || p[0] != '/' || !isASCIIAlpha(p[1]) || p[2] != ':' || (len(p) > 3 && p[3] != '/') {
+			return ""
+		}
+		drive := strings.ToUpper(p[1:2])
+		rest := p[3:]
+		if rest == "" {
+			rest = "/"
+		}
+		return drive + ":" + strings.ReplaceAll(rest, "/", `\`)
+	}
 	path := filepath.FromSlash(parsed.Path)
 	if !filepath.IsAbs(path) {
 		return ""
 	}
 	return path
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 func cursorWorkspacePaths(storage string) []string {

@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"os/exec"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -104,7 +103,7 @@ func configureDesktopMaterials(h *desktopHost, host *apiServer) {
 }
 
 func revealWorkspaceDirectory(dir string) error {
-	return exec.Command("explorer.exe", "/select,"+dir).Start()
+	return openWindowsPath(context.Background(), dir, true)
 }
 
 func resolveWindowsConfirmation(ctx context.Context, show func(onConfirm, onCancel func())) bool {

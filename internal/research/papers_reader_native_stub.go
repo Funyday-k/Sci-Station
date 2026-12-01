@@ -11,9 +11,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
-
-	"scistation.local/desktop/internal/workspace"
 	"strconv"
+
+	"scistation.local/desktop/internal/platformproc"
+	"scistation.local/desktop/internal/workspace"
 )
 
 // browserPDFInfo tells the reader to embed the local original. Page geometry,
@@ -75,15 +76,15 @@ func readPDFEvidenceText(ctx context.Context, pdf []byte, evidence Evidence) (st
 	if err != nil {
 		return "", err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := platformproc.Start(cmd); err != nil {
 		return "", err
 	}
 	const maxPageText = 16 << 20
 	text, readErr := io.ReadAll(io.LimitReader(stdout, maxPageText+1))
 	if readErr != nil || len(text) > maxPageText {
-		_ = cmd.Process.Kill()
+		_ = platformproc.Cancel(cmd)
 	}
-	waitErr := cmd.Wait()
+	waitErr := platformproc.Wait(cmd)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
