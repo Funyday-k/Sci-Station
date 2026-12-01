@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Documented the mandatory 4-step Design-First UI Workflow and canonical desktop IA/control rules in `docs/UI-DESIGN-SYSTEM.md`, added the dev/test-only Living UI Kit gallery (`/dev/ui-kit` via `SCI_STATION_DEV_UI_KIT=1`), and extended `Tools/scripts/check-frontend-metrics.py` with HTML component contract ratchets (`unclassed_buttons`, `button_variants_without_base`, `nonstandard_dialog_footers`, `raw_preference_checkboxes`).
+
 ### Fixed
 
 - Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.

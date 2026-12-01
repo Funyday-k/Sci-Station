@@ -1,0 +1,261 @@
+/* Dev/test-only Living UI Kit gallery (#71).
+ * Uses only semantic tokens from tokens.css and primitives from components.css. */
+
+.ui-kit-page {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--workspace-font);
+  font-size: var(--text-md);
+  line-height: 1.55;
+}
+
+.ui-kit-page .ui-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.ui-kit-page .quiet {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.ui-kit-root {
+  min-height: 100vh;
+}
+
+.ui-kit-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--workspace-page-inset);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.ui-kit-bar__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ui-kit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ui-kit-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.ui-kit-control select {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ui-kit-main {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: var(--workspace-page-top) var(--workspace-page-inset) var(--space-8);
+}
+
+.ui-kit-section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ui-kit-heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.ui-kit-subheading {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.ui-kit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.ui-kit-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.ui-kit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-kit-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.ui-kit-swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.ui-kit-chip {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+}
+
+.ui-kit-chip--canvas { background: var(--bg-canvas); }
+.ui-kit-chip--surface { background: var(--bg-surface); }
+.ui-kit-chip--subtle { background: var(--bg-subtle); }
+.ui-kit-chip--accent { background: var(--accent); }
+.ui-kit-chip--success { background: var(--success); }
+.ui-kit-chip--warning { background: var(--warning); }
+.ui-kit-chip--danger { background: var(--danger); }
+
+.ui-kit-type-ramp {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ui-kit-type-ramp p {
+  margin: 0;
+}
+
+.ui-kit-type-2xl { font-size: var(--text-2xl); font-weight: 600; color: var(--ink-strong); }
+.ui-kit-type-xl { font-size: var(--text-xl); font-weight: 600; color: var(--ink-strong); }
+.ui-kit-type-lg { font-size: var(--text-lg); font-weight: 600; color: var(--ink-strong); }
+.ui-kit-type-md { font-size: var(--text-md); }
+.ui-kit-type-sm { font-size: var(--text-sm); color: var(--ink-muted); }
+.ui-kit-type-xs { font-size: var(--text-xs); color: var(--ink-muted); }
+
+.ui-kit-settings-card .setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.ui-kit-settings-card .setting-row + .setting-row {
+  border-top: 1px solid var(--line);
+}
+
+.ui-kit-settings-card .setting-row label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.ui-kit-settings-card .setting-row select {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ui-kit-settings-card .setting-help {
+  margin: 2px 0 0;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+.ui-kit-status-line {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  background: var(--bg-subtle);
+}
+
+.ui-kit-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ui-kit-field label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.ui-kit-field input,
+.ui-kit-field textarea {
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ui-kit-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ui-kit-menu-wrap {
+  position: relative;
+  justify-self: start;
+}
+
+.ui-kit-menu-box {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  min-width: 220px;
+}
+
+.ui-kit-dialog-shell {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.ui-kit-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ui-kit-dialog-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.ui-kit-dialog-body p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
