@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"scistation.local/desktop/internal/platformfs"
 )
 
 func (a *apiServer) openLibraryPDF(w http.ResponseWriter, r *http.Request) {
@@ -54,22 +57,50 @@ func (a *apiServer) openLibraryPDF(w http.ResponseWriter, r *http.Request) {
 }
 
 func regularLibraryPDF(path string) error {
-	if !filepath.IsAbs(path) || filepath.Ext(path) != ".pdf" {
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".pdf") {
 		return errors.New("无效的文献 PDF 路径")
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	if resolved != path {
-		return errors.New("文献 PDF 路径不能包含符号链接")
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || platformfs.IsLink(info) {
 		return errors.New("文献 PDF 不是普通文件")
 	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		if err := rejectLinkedAncestors(path); err != nil {
+			return err
+		}
+		target, err := os.Lstat(resolved)
+		if err != nil || !target.Mode().IsRegular() || platformfs.IsLink(target) || !os.SameFile(info, target) {
+			return errors.New("文献 PDF 路径不能包含符号链接")
+		}
+		return nil
+	}
+	if resolved != path {
+		return errors.New("文献 PDF 路径不能包含符号链接")
+	}
 	return nil
+}
+
+func rejectLinkedAncestors(path string) error {
+	curr := filepath.Clean(path)
+	for {
+		info, err := os.Lstat(curr)
+		if err != nil {
+			return err
+		}
+		if platformfs.IsLink(info) {
+			return errors.New("文献 PDF 路径不能包含符号链接")
+		}
+		parent := filepath.Dir(curr)
+		if parent == curr {
+			return nil
+		}
+		curr = parent
+	}
 }

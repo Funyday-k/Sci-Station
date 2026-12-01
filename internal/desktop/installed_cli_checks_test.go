@@ -122,3 +122,34 @@ func TestCLIHealthRejectsWritesAndCrossSite(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsNPMShimMatchesCrossPlatform(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "node_modules", "@openai", "codex")
+	if err := os.MkdirAll(pkgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@openai/codex"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	validShim := filepath.Join(dir, "codex.cmd")
+	if err := os.WriteFile(validShim, []byte("@ECHO off\r\n\"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !windowsNPMShimMatches(validShim, []string{"@openai/codex"}) {
+		t.Fatal("valid npm .cmd shim was rejected")
+	}
+	if windowsNPMShimMatches(validShim, []string{"droid"}) {
+		t.Fatal("excluded unscoped package name was accepted")
+	}
+	plain := filepath.Join(dir, "fake.cmd")
+	if err := os.WriteFile(plain, []byte("@echo off\r\necho fake\r\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if windowsNPMShimMatches(plain, []string{"@openai/codex"}) {
+		t.Fatal("non-shim .cmd was accepted")
+	}
+	if windowsNPMShimMatches(filepath.Join(dir, "codex.exe"), []string{"@openai/codex"}) {
+		t.Fatal("non-.cmd file was accepted as shim")
+	}
+}

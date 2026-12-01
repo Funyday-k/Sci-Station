@@ -8,11 +8,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+var (
+	ole32DLL                      = windows.NewLazySystemDLL("ole32.dll")
+	shell32DLL                    = windows.NewLazySystemDLL("shell32.dll")
+	procCoInitializeEx            = ole32DLL.NewProc("CoInitializeEx")
+	procCoUninitialize            = ole32DLL.NewProc("CoUninitialize")
+	procILCreateFromPathW         = shell32DLL.NewProc("ILCreateFromPathW")
+	procILFree                    = shell32DLL.NewProc("ILFree")
+	procSHOpenFolderAndSelectItem = shell32DLL.NewProc("SHOpenFolderAndSelectItems")
+)
+
+var revealWindowsItem = revealWindowsItemNative
 
 func openWindowsPath(ctx context.Context, path string, reveal bool) error {
 	if ctx.Err() != nil {
@@ -21,29 +34,58 @@ func openWindowsPath(ctx context.Context, path string, reveal bool) error {
 	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") || unsafeWindowsPath(path) {
 		return os.ErrInvalid
 	}
+	clean := filepath.Clean(path)
 	if reveal {
-		if strings.Contains(path, ",") {
-			return os.ErrInvalid
-		}
-		system, err := windowsSystemRoot()
-		if err != nil {
+		if _, err := os.Lstat(clean); err != nil {
 			return err
 		}
-		explorer := filepath.Join(system, "explorer.exe")
-		if err := regularSystemFile(explorer, system); err != nil {
-			return err
-		}
-		return exec.CommandContext(ctx, explorer, "/select,"+path).Run()
+		return revealWindowsItem(clean)
 	}
 	verb, err := windows.UTF16PtrFromString("open")
 	if err != nil {
 		return err
 	}
-	file, err := windows.UTF16PtrFromString(path)
+	file, err := windows.UTF16PtrFromString(clean)
 	if err != nil {
 		return err
 	}
 	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+func revealWindowsItemNative(path string) error {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const (
+		coinitApartmentThreaded = 0x2
+		coinitDisableOLE1DDE    = 0x4
+		rpcEChangedMode         = 0x80010106
+	)
+	hr, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded|coinitDisableOLE1DDE)
+	switch uint32(hr) {
+	case 0, 1: // S_OK, S_FALSE
+		defer procCoUninitialize.Call()
+	case rpcEChangedMode:
+		// COM is already initialized on this thread in another concurrency model.
+	default:
+		if int32(hr) < 0 {
+			return fmt.Errorf("CoInitializeEx failed: 0x%08x", uint32(hr))
+		}
+	}
+	pidl, _, _ := procILCreateFromPathW.Call(uintptr(unsafe.Pointer(p)))
+	runtime.KeepAlive(p)
+	if pidl == 0 {
+		return os.ErrNotExist
+	}
+	defer procILFree.Call(pidl)
+	hr, _, _ = procSHOpenFolderAndSelectItem.Call(pidl, 0, 0, 0)
+	if int32(hr) < 0 {
+		return fmt.Errorf("SHOpenFolderAndSelectItems failed: 0x%08x", uint32(hr))
+	}
+	return nil
 }
 
 func openWindowsText(path string) error {

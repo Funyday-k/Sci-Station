@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -336,6 +337,9 @@ func TestProjectDiscoveryMetadataOnly(t *testing.T) {
 	home := projectTestDir(t)
 	config := projectTestDir(t)
 	t.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", home)
+	}
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".alternate-codex"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".alternate-claude"))
 	t.Setenv("XDG_CONFIG_HOME", config)
@@ -370,13 +374,62 @@ func TestProjectDiscoveryMetadataOnly(t *testing.T) {
 		"folders": [{ "path": "cursor workspace", }, { "uri": "vscode-remote://host/root" }],
 		"settings": { "privateUrl": "https://example.invalid", },
 	}`)
-	fileURI := func(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
+	fileURI := func(path string) string {
+		if runtime.GOOS == "windows" {
+			return (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}).String()
+		}
+		return (&url.URL{Scheme: "file", Path: path}).String()
+	}
 	writeProjectTestFile(t, config, "workspaceStorage/editor/workspace.json", `{"workspace":`+strconv.Quote(fileURI(workspace))+`}`)
 	writeProjectTestFile(t, config, "workspaceStorage/folder/workspace.json", `{"folder":`+strconv.Quote(fileURI(claudeOnly))+`}`)
 	writeProjectTestFile(t, config, "workspaceStorage/remote/workspace.json", `{"folder":"file://elsewhere/var/private"}`)
 	gotPaths := cursorWorkspacePaths(filepath.Join(config, "workspaceStorage"))
 	if len(gotPaths) != 2 || !strings.Contains(strings.Join(gotPaths, "\n"), workspaceOnly) || !strings.Contains(strings.Join(gotPaths, "\n"), claudeOnly) {
 		t.Fatalf("workspace folders did not resolve: %v", gotPaths)
+	}
+}
+
+func TestLocalWorkspaceURIWindowsAndPOSIX(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		uri       string
+		windowsOS bool
+		want      string
+	}{
+		{"windows encoded drive", "file:///c%3A/Users/alice/My%20Projects/proj", true, `C:\Users\alice\My Projects\proj`},
+		{"windows uppercase drive", "file:///D:/WFY/sci-station", true, `D:\WFY\sci-station`},
+		{"windows localhost", "file://localhost/c:/work/paper", true, `C:\work\paper`},
+		{"windows drive root", "file:///C:", true, `C:\`},
+		{"windows rejects remote host", "file://elsewhere/C:/share", true, ""},
+		{"windows rejects UNC path", "file:////server/share/dir", true, ""},
+		{"windows rejects driveless path", "file:///Users/alice/proj", true, ""},
+		{"windows rejects non-file scheme", "vscode-remote://host/root", true, ""},
+		{"posix rejects remote host", "file://elsewhere/var/private", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := localWorkspaceURIForOS(tc.uri, tc.windowsOS); got != tc.want {
+				t.Fatalf("localWorkspaceURIForOS(%q, %v) = %q, want %q", tc.uri, tc.windowsOS, got, tc.want)
+			}
+		})
+	}
+	if runtime.GOOS != "windows" {
+		if got := localWorkspaceURIForOS("file:///Users/alice/My%20Projects/proj", false); got != "/Users/alice/My Projects/proj" {
+			t.Fatalf("posix URI = %q", got)
+		}
+	}
+}
+
+func TestTrimIndexPrefix(t *testing.T) {
+	if suffix, ok := trimIndexPrefix("C--Users-alice-proj", "C--Users-alice-"); !ok || suffix != "proj" {
+		t.Fatalf("exact prefix failed: %q %v", suffix, ok)
+	}
+	if runtime.GOOS == "windows" {
+		if suffix, ok := trimIndexPrefix("c--Users-alice-proj", "C--Users-alice-"); !ok || suffix != "proj" {
+			t.Fatalf("Windows case-insensitive prefix failed: %q %v", suffix, ok)
+		}
+	}
+	if _, ok := trimIndexPrefix("other-proj", "C--Users-alice-"); ok {
+		t.Fatal("mismatched prefix matched")
 	}
 }
 

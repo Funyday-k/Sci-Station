@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
@@ -104,15 +105,18 @@ func executableFile(path string, stat os.FileInfo) bool {
 func knownCLIPaths(seat string) []string {
 	if runtime.GOOS == "windows" {
 		local := os.Getenv("LOCALAPPDATA")
-		if local == "" {
+		if !filepath.IsAbs(local) {
 			return nil
 		}
 		if seat == "codex" {
-			return []string{filepath.Join(local, "OpenAI", "Codex", "codex.exe")}
+			paths := newestMatchingPaths(filepath.Join(local, "OpenAI", "Codex", "bin", "*", "codex.exe"), 64)
+			return append(paths, filepath.Join(local, "OpenAI", "Codex", "codex.exe"))
 		}
 		return []string{
 			filepath.Join(local, "cursor-agent", "agent.exe"),
 			filepath.Join(local, "Programs", "cursor", "resources", "app", "bin", "agent.exe"),
+			filepath.Join(local, "Programs", "cursor", "resources", "app", "bin", "cursor-agent.cmd"),
+			filepath.Join(local, "Programs", "cursor", "resources", "app", "bin", "agent.cmd"),
 		}
 	}
 	if seat == "codex" {
@@ -124,19 +128,70 @@ func knownCLIPaths(seat string) []string {
 	return nil
 }
 
+func newestMatchingPaths(pattern string, limit int) []string {
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		return nil
+	}
+	type entry struct {
+		path    string
+		modTime int64
+	}
+	entries := make([]entry, 0, len(matches))
+	for _, match := range matches {
+		info, err := os.Stat(match)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		entries = append(entries, entry{path: match, modTime: info.ModTime().UnixNano()})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].modTime != entries[j].modTime {
+			return entries[i].modTime > entries[j].modTime
+		}
+		return entries[i].path > entries[j].path
+	})
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.path
+	}
+	return out
+}
+
 func clientPath() string {
 	home, _ := os.UserHomeDir()
 	if runtime.GOOS == "windows" {
-		local := os.Getenv("LOCALAPPDATA")
 		// A GUI launch may not have a developer shell PATH. Keep the inherited
 		// PATH first, then the usual per-user installer locations.
-		return strings.Join([]string{
-			os.Getenv("PATH"),
-			filepath.Join(home, ".local", "bin"),
-			filepath.Join(local, "Programs"),
-			filepath.Join(local, "Microsoft", "WinGet", "Links"),
-			filepath.Join(home, "scoop", "shims"),
-		}, string(os.PathListSeparator))
+		var dirs []string
+		if inherited := os.Getenv("PATH"); inherited != "" {
+			dirs = append(dirs, inherited)
+		}
+		add := func(dir string) {
+			if filepath.IsAbs(dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+		if filepath.IsAbs(home) {
+			add(filepath.Join(home, ".local", "bin"))
+			add(filepath.Join(home, ".cargo", "bin"))
+			add(filepath.Join(home, ".bun", "bin"))
+			add(filepath.Join(home, ".volta", "bin"))
+			add(filepath.Join(home, "scoop", "shims"))
+		}
+		if appData := os.Getenv("APPDATA"); filepath.IsAbs(appData) {
+			add(filepath.Join(appData, "npm"))
+		}
+		add(os.Getenv("PNPM_HOME"))
+		if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+			add(filepath.Join(local, "Microsoft", "WinGet", "Links"))
+			add(filepath.Join(local, "pnpm"))
+			add(filepath.Join(local, "Programs"))
+		}
+		return strings.Join(dirs, string(os.PathListSeparator))
 	}
 	// Finder does not load a login shell's PATH. Keep the inherited PATH first,
 	// then add standard official installers and Homebrew locations.

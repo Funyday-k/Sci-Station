@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -307,7 +308,7 @@ func (c conn) startThread(directory string) (string, error) {
 	if err := c.rpc("thread", "thread/start", params, &started); err != nil {
 		return "", err
 	}
-	if started.Thread.ID == "" || started.Cwd != directory || started.ApprovalsReviewer != "user" || started.Sandbox.Type != "readOnly" || started.Sandbox.NetworkAccess || !permitsFileApproval(started.ApprovalPolicy) {
+	if started.Thread.ID == "" || !sameDirectoryPath(started.Cwd, directory) || started.ApprovalsReviewer != "user" || started.Sandbox.Type != "readOnly" || started.Sandbox.NetworkAccess || !permitsFileApproval(started.ApprovalPolicy) {
 		return "", errors.New("本机 CLI 未提供只读沙箱和人工一次性审批，已停止")
 	}
 	cursor := ""
@@ -381,6 +382,9 @@ func changesForReview(scope Scope, raw []codexChange) ([]Change, error) {
 	changes := make([]Change, 0, len(raw))
 	for _, x := range raw {
 		path := x.Path
+		if runtime.GOOS == "windows" {
+			path = filepath.FromSlash(path)
+		}
 		if path == "" || path != filepath.Clean(path) {
 			return nil, errors.New("CLI 请求含有不明确的文件路径")
 		}
@@ -391,10 +395,12 @@ func changesForReview(scope Scope, raw []codexChange) ([]Change, error) {
 				return nil, err
 			}
 		}
-		if !slices.Contains(scope.Paths, path) || x.Kind.MovePath != nil || x.Diff == "" {
+		path = filepath.ToSlash(path)
+		matched, ok := matchScopePath(scope.Paths, path)
+		if !ok || x.Kind.MovePath != nil || x.Diff == "" {
 			return nil, errors.New("原生 CLI 请求包含未选择的目标、移动或不完整差异")
 		}
-		changes = append(changes, Change{Path: path, Kind: x.Kind.Type, Diff: x.Diff})
+		changes = append(changes, Change{Path: matched, Kind: x.Kind.Type, Diff: x.Diff})
 	}
 	return changes, nil
 }

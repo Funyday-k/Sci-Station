@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -130,7 +131,7 @@ func ClaudeAvailable(executable string) (bool, string) {
 	defer os.RemoveAll(tmp)
 	cmd := claudeCommand(ctx, executable)
 	cmd.Dir = tmp
-	cmd.Env = []string{"HOME=" + tmp, "PATH=" + platformproc.ToolPath(), "CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	cmd.Env = claudeProbeEnv(tmp)
 	cmd.Args = append(cmd.Args, "--bare")
 	if err := withClaude(cmd, func(claudePipe) error { return nil }); err != nil {
 		return false, err.Error()
@@ -276,8 +277,71 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 	return errors.New("Claude Code 在报告文件结果前结束")
 }
 
+func claudeProbeEnv(tmp string) []string {
+	env := []string{
+		"HOME=" + tmp,
+		"PATH=" + platformproc.ToolPath(),
+		"CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"),
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+	}
+	if runtime.GOOS == "windows" {
+		env = append(env,
+			"USERPROFILE="+tmp,
+			"APPDATA="+filepath.Join(tmp, "appdata"),
+			"LOCALAPPDATA="+filepath.Join(tmp, "localappdata"),
+			"TEMP="+tmp,
+			"TMP="+tmp,
+		)
+		if system := os.Getenv("SystemRoot"); filepath.IsAbs(system) {
+			env = append(env, "SystemRoot="+system)
+			comspec := os.Getenv("COMSPEC")
+			if !filepath.IsAbs(comspec) {
+				comspec = filepath.Join(system, "System32", "cmd.exe")
+			}
+			env = append(env, "COMSPEC="+comspec)
+		}
+		pathext := os.Getenv("PATHEXT")
+		if pathext == "" {
+			pathext = ".COM;.EXE;.BAT;.CMD"
+		}
+		env = append(env, "PATHEXT="+pathext)
+	}
+	return env
+}
+
+func sameDirectoryPath(reported, expected string) bool {
+	if reported == "" || expected == "" {
+		return false
+	}
+	if reported == expected {
+		return true
+	}
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	normalized := filepath.FromSlash(reported)
+	if !filepath.IsAbs(normalized) || filepath.Clean(normalized) != normalized {
+		return false
+	}
+	return strings.EqualFold(normalized, filepath.Clean(expected))
+}
+
+func matchScopePath(paths []string, rel string) (string, bool) {
+	if slices.Contains(paths, rel) {
+		return rel, true
+	}
+	if runtime.GOOS == "windows" {
+		for _, candidate := range paths {
+			if strings.EqualFold(candidate, rel) {
+				return candidate, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (p claudePacket) validSession(dir string) bool {
-	if p.SessionID == "" || p.Cwd != dir || !manualMode(p.PermissionMode) || len(p.MCP) != 0 || len(p.Directories) != 0 || len(p.Tools) != 2 || !slices.Contains(p.Tools, "Read") || !slices.Contains(p.Tools, "Edit") {
+	if p.SessionID == "" || !sameDirectoryPath(p.Cwd, dir) || !manualMode(p.PermissionMode) || len(p.MCP) != 0 || len(p.Directories) != 0 || len(p.Tools) != 2 || !slices.Contains(p.Tools, "Read") || !slices.Contains(p.Tools, "Edit") {
 		return false
 	}
 	for _, p := range p.Plugins {
@@ -294,19 +358,24 @@ func selectedClaudeFile(scope Scope, raw json.RawMessage) (string, workspace.Fil
 	}
 	err := json.Unmarshal(raw, &in)
 	bad := errors.New("Claude Code 请求的文件不在授权范围内")
-	if err != nil || !filepath.IsAbs(in.Path) || filepath.Clean(in.Path) != in.Path {
+	candidate := in.Path
+	if runtime.GOOS == "windows" {
+		candidate = filepath.FromSlash(candidate)
+	}
+	if err != nil || !filepath.IsAbs(candidate) || filepath.Clean(candidate) != candidate {
 		return "", workspace.File{}, bad
 	}
-	rel, err := filepath.Rel(scope.Directory, in.Path)
+	rel, err := filepath.Rel(scope.Directory, candidate)
 	rel = filepath.ToSlash(rel)
-	if err != nil || !slices.Contains(scope.Paths, rel) {
+	matched, ok := matchScopePath(scope.Paths, rel)
+	if err != nil || !ok {
 		return "", workspace.File{}, bad
 	}
-	f, err := scope.selectedFile(rel)
+	f, err := scope.selectedFile(matched)
 	if err != nil || f.Version == workspace.MissingVersion {
 		return "", workspace.File{}, bad
 	}
-	return rel, f, nil
+	return matched, f, nil
 }
 
 func claudeProposal(p claudePacket, session, turn, path string, file workspace.File) (claudeEdit, Request, error) {

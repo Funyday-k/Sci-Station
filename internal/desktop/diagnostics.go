@@ -493,7 +493,7 @@ func diagnosticEnvironment(seat string) []string {
 	// settings and paths needed to find that login.
 	keys := []string{"HOME", "CFFIXED_USER_HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"}
 	if runtime.GOOS == "windows" {
-		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TEMP", "TMP", "PATHEXT", "HOMEDRIVE", "HOMEPATH")
+		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "COMSPEC", "TEMP", "TMP", "PATHEXT", "HOMEDRIVE", "HOMEPATH")
 	}
 	switch seat {
 	case "codex":

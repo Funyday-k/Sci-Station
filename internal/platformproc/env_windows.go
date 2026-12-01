@@ -23,7 +23,7 @@ func ToolPath() string {
 // the supported CLIs look there for their login.
 func SessionEnv() []string {
 	var env []string
-	for _, key := range []string{"USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "TEMP", "TMP", "SystemRoot", "HOME", "LANG"} {
+	for _, key := range []string{"USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "COMSPEC", "PATHEXT", "HOME", "LANG"} {
 		if value := os.Getenv(key); value != "" {
 			env = append(env, key+"="+value)
 		}

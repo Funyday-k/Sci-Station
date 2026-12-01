@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"os/exec"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -102,7 +101,7 @@ func installApplicationMenu(h *desktopHost, menu *application.Menu) {
 func configureDesktopMaterials(*desktopHost, *apiServer) {}
 
 func revealWorkspaceDirectory(dir string) error {
-	return exec.Command("explorer.exe", "/select,"+dir).Start()
+	return openWindowsPath(context.Background(), dir, true)
 }
 
 func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {

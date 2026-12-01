@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -75,12 +77,29 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 	if !slices.Contains(def.commands, commandBase(path)) {
 		return false
 	}
-	if hasInstalledNPMPackage(resolved, def.packages) {
+	if hasInstalledNPMPackage(resolved, def.packages) || (runtime.GOOS == "windows" && windowsNPMShimMatches(resolved, def.packages)) {
 		return true
 	}
 	if def.id == "codex" && (resolved == "/Applications/Codex.app/Contents/Resources/codex" ||
 		resolved == "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex") {
 		return true
+	}
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+			if realLocal, err := filepath.EvalSymlinks(local); err == nil {
+				local = realLocal
+			}
+			winLocal := map[string][]string{
+				"codex":  {"OpenAI/Codex/codex.exe", "OpenAI/Codex/bin/*/codex.exe"},
+				"cursor": {"cursor-agent/agent.exe", "cursor-agent/versions/*/agent.exe", "Programs/cursor/resources/app/bin/agent.exe", "Programs/cursor/resources/app/bin/agent.cmd", "Programs/cursor/resources/app/bin/cursor-agent.cmd"},
+				"claude": {"Programs/claude/claude.exe"},
+			}
+			for _, pattern := range winLocal[def.id] {
+				if matchesCLIPath(local, filepath.FromSlash(pattern), resolved) {
+					return true
+				}
+			}
+		}
 	}
 
 	brewName := map[string][]string{
@@ -113,8 +132,21 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 		"amp":      {".amp/bin/amp"},
 		"droid":    {".factory/bin/droid", ".factory/versions/*/droid"},
 	}
+	if runtime.GOOS == "windows" {
+		native = map[string][]string{
+			"cursor":   {".local/share/cursor-agent/versions/*/agent.exe", ".local/share/cursor-agent/versions/*/cursor-agent.exe", ".cursor-agent/versions/*/cursor-agent.exe"},
+			"claude":   {".local/bin/claude.exe", ".local/share/claude/versions/*.exe", ".local/share/claude/versions/*/claude.exe"},
+			"copilot":  {".local/share/gh/copilot/copilot.exe"},
+			"opencode": {".opencode/bin/opencode.exe"},
+			"qwen":     {".local/lib/qwen-code/bin/qwen.exe"},
+			"aider":    {".local/pipx/venvs/aider-chat/Scripts/aider.exe", ".local/share/pipx/venvs/aider-chat/Scripts/aider.exe", ".local/share/uv/tools/aider-chat/Scripts/aider.exe", "AppData/Roaming/uv/tools/aider-chat/Scripts/aider.exe"},
+			"kimi":     {".local/share/kimi-code/versions/*/kimi.exe", ".local/share/kimi-code/bin/kimi.exe", ".kimi-code/bin/kimi.exe"},
+			"amp":      {".amp/bin/amp.exe"},
+			"droid":    {".factory/bin/droid.exe", ".factory/versions/*/droid.exe"},
+		}
+	}
 	for _, pattern := range native[def.id] {
-		if home != "" && matchesCLIPath(home, pattern, resolved) {
+		if home != "" && matchesCLIPath(home, filepath.FromSlash(pattern), resolved) {
 			return true
 		}
 	}
@@ -122,20 +154,87 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 }
 
 func matchesCLIPath(root, pattern, executable string) bool {
-	ok, _ := filepath.Match(filepath.Join(root, pattern), executable)
+	fullPattern := filepath.Join(root, pattern)
+	if runtime.GOOS == "windows" {
+		fullPattern = strings.ToLower(fullPattern)
+		executable = strings.ToLower(executable)
+	}
+	ok, _ := filepath.Match(fullPattern, executable)
 	return ok
 }
 
 func hasInstalledNPMPackage(executable string, names []string) bool {
+	slash := filepath.ToSlash(executable)
+	if runtime.GOOS == "windows" {
+		slash = strings.ToLower(slash)
+	}
 	var candidates []string
 	for _, name := range names {
 		// Avoid accepting an unrelated unscoped npm package called droid.
-		if name != "droid" && name != "kimi-cli" &&
-			strings.Contains(filepath.ToSlash(executable), "/node_modules/"+name+"/") {
+		needle := "/node_modules/" + name + "/"
+		if runtime.GOOS == "windows" {
+			needle = strings.ToLower(needle)
+		}
+		if name != "droid" && name != "kimi-cli" && strings.Contains(slash, needle) {
 			candidates = append(candidates, name)
 		}
 	}
 	return len(candidates) > 0 && inventoryPackageMatches(executable, candidates)
+}
+
+func windowsNPMShimMatches(executable string, names []string) bool {
+	if !strings.EqualFold(filepath.Ext(executable), ".cmd") {
+		return false
+	}
+	info, err := os.Stat(executable)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 4096 {
+		return false
+	}
+	f, err := os.Open(executable)
+	if err != nil {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, 4097))
+	f.Close()
+	if err != nil || len(raw) == 0 || len(raw) > 4096 {
+		return false
+	}
+	lower := strings.ToLower(string(raw))
+	if !strings.Contains(lower, "%dp0%") && !strings.Contains(lower, "%~dp0") {
+		return false
+	}
+	dir := filepath.Dir(executable)
+	for _, name := range names {
+		if name == "droid" || name == "kimi-cli" {
+			continue
+		}
+		winRef := strings.ToLower(`node_modules\` + filepath.FromSlash(name) + `\`)
+		posixRef := strings.ToLower("node_modules/" + name + "/")
+		if !strings.Contains(lower, winRef) && !strings.Contains(lower, posixRef) {
+			continue
+		}
+		pkgJSON := filepath.Join(dir, "node_modules", filepath.FromSlash(name), "package.json")
+		if packageJSONMatchesName(pkgJSON, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func packageJSONMatchesName(metadata, want string) bool {
+	stat, err := os.Stat(metadata)
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() > 65536 {
+		return false
+	}
+	f, err := os.Open(metadata)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var p struct {
+		Name string `json:"name"`
+	}
+	return json.NewDecoder(io.LimitReader(f, 65536)).Decode(&p) == nil && p.Name == want
 }
 
 func checkInstalledClients(ctx context.Context, home string, candidates []installedClient) []clientHealth {
@@ -247,7 +346,25 @@ func versionRuntimeDirs() []string {
 		if !filepath.IsAbs(system) {
 			return nil
 		}
-		return []string{filepath.Join(system, "System32")}
+		dirs := []string{filepath.Join(system, "System32"), system}
+		addExisting := func(dir string) {
+			if !filepath.IsAbs(dir) {
+				return
+			}
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				dirs = append(dirs, dir)
+			}
+		}
+		for _, envKey := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+			if base := os.Getenv(envKey); filepath.IsAbs(base) {
+				addExisting(filepath.Join(base, "nodejs"))
+			}
+		}
+		if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+			addExisting(filepath.Join(local, "Programs", "nodejs"))
+		}
+		addExisting(os.Getenv("NVM_SYMLINK"))
+		return dirs
 	}
 	return []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"}
 }
@@ -276,6 +393,27 @@ func runClientVersion(parent context.Context, executable, arg string) (string, e
 		if runtime.GOOS == "windows" {
 			cmd.Env = append(cmd.Env, "USERPROFILE="+home)
 		}
+	}
+	if runtime.GOOS == "windows" {
+		if system := os.Getenv("SystemRoot"); filepath.IsAbs(system) {
+			cmd.Env = append(cmd.Env, "SystemRoot="+system)
+			comspec := os.Getenv("COMSPEC")
+			if !filepath.IsAbs(comspec) {
+				comspec = filepath.Join(system, "System32", "cmd.exe")
+			}
+			cmd.Env = append(cmd.Env, "COMSPEC="+comspec)
+		}
+		pathext := os.Getenv("PATHEXT")
+		if pathext == "" {
+			pathext = ".COM;.EXE;.BAT;.CMD"
+		}
+		cmd.Env = append(cmd.Env,
+			"PATHEXT="+pathext,
+			"TEMP="+dir,
+			"TMP="+dir,
+			"APPDATA="+dir,
+			"LOCALAPPDATA="+dir,
+		)
 	}
 	var out diagnosticBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
