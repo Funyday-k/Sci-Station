@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/research"
 )
@@ -40,7 +41,7 @@ func TestModelResearchReadReviewBrowser(t *testing.T) {
 	in.Confirmed = true
 	f.post("trust", in, 200)
 	in.Action = "tools/list"
-	list := scienceWorkflowDecode[struct{ Data []labToolView }](t, f.post("execute", f.prepare(in), 200))
+	list := scienceWorkflowDecode[struct{ Data []connectors.ToolView }](t, f.post("execute", f.prepare(in), 200))
 	if len(list.Data) != 1 || list.Data[0].Name != "lookup" {
 		t.Fatal("fixture did not expose its read-only tool", list)
 	}

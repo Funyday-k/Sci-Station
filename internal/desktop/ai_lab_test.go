@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"scistation.local/desktop/internal/connectors"
 )
 
 func labTestRequest(t *testing.T, s *apiServer, method, path, body string) *httptest.ResponseRecorder {
@@ -116,7 +118,7 @@ func TestReadOnlyMCPResourceSelection(t *testing.T) {
 		}
 	})}
 	const endpoint = "https://mcp.example/resource"
-	x, err := labReadResources(context.Background(), client, endpoint, "urn:paper:x")
+	x, err := connectors.ReadResources(context.Background(), client, endpoint, "urn:paper:x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +126,7 @@ func TestReadOnlyMCPResourceSelection(t *testing.T) {
 	if result["uri"] != "urn:paper:x" || len(result["sha256"]) != 64 || result["text"] != "Quoted source text." {
 		t.Fatal(result)
 	}
-	if _, err = labReadResources(context.Background(), client, endpoint, "urn:private:other"); err == nil {
+	if _, err = connectors.ReadResources(context.Background(), client, endpoint, "urn:private:other"); err == nil {
 		t.Fatal("accepted unlisted resource")
 	}
 	mu.Lock()

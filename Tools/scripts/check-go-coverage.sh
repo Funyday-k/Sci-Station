@@ -14,7 +14,7 @@ if [[ -z "$summary" ]]; then
   exit 1
 fi
 
-awk -v actual="${summary%%%}" -v minimum="74.0" 'BEGIN {
+awk -v actual="${summary%%%}" -v minimum="75.5" 'BEGIN {
   printf "Go statement coverage: %.1f%% (minimum %.1f%%)\n", actual, minimum
   exit (actual + 0 < minimum + 0)
 }'

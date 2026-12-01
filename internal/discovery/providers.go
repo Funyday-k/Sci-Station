@@ -1,4 +1,4 @@
-package desktop
+package discovery
 
 import (
 	"context"
@@ -14,59 +14,83 @@ import (
 	"scistation.local/desktop/internal/research"
 )
 
-type discoveryAI interface {
+// AI abstracts the model gateway needed for optional query planning and abstract reviews.
+type AI interface {
 	Catalog(context.Context) (gateway.Catalog, error)
 	Generate(ctx context.Context, id, effort, rules, prompt, session string) (string, error)
 }
 
-func buildDiscoveryRun(ctx context.Context, options discoveryOptions, sources research.DiscoveryContext, state discoveryState, deps discoveryDependencies) (discoveryRun, error) {
+// Dependencies injects external search, AI, and offline feed sources for BuildRun.
+type Dependencies struct {
+	Search     func(context.Context, string, int) ([]research.DiscoveryCandidate, error)
+	AI         AI
+	Feed       []research.DiscoveryCandidate
+	FeedSource *FeedProvenance
+}
+
+// Strategy describes one AI-suggested arXiv search expression and category subset.
+type Strategy struct {
+	Query      string   `json:"query"`
+	Categories []string `json:"categories"`
+}
+
+// Review captures structured AI scoring and commentary on a candidate abstract.
+type Review struct {
+	Key             string   `json:"id"`
+	Relevance       *float64 `json:"relevance,omitempty"`
+	Novelty         *float64 `json:"novelty,omitempty"`
+	MethodSoundness *float64 `json:"method_soundness,omitempty"`
+	Usefulness      *float64 `json:"usefulness,omitempty"`
+	Risk            *float64 `json:"risk,omitempty"`
+	Summary         string   `json:"summary,omitempty"`
+	Comment         string   `json:"recommendation_comment"`
+}
+
+// BuildRun executes a discovery search across the configured source, ranks candidates,
+// and optionally augments results with AI query planning and abstract reviews.
+func BuildRun(ctx context.Context, options Options, sources research.DiscoveryContext, state State, deps Dependencies) (Run, error) {
 	now := time.Now().UTC()
-	run := discoveryRun{discoveryOptions: options, Updated: now.Format(time.RFC3339Nano)}
-	settings := state.settings()
+	run := Run{Options: options, Updated: now.Format(time.RFC3339Nano)}
+	settings := state.Settings()
 	var items []research.DiscoveryCandidate
 	switch options.Source {
 	case "daily":
-		items, run.Feed = deps.feed, deps.feedSource
+		items, run.Feed = deps.Feed, deps.FeedSource
 	case "library":
 		items = research.LibraryDiscoveryCandidates(sources.Library, now.AddDate(0, 0, -settings.LibraryDays))
 	case "graph":
 		items = sources.Graph
 	case "arxiv":
 		var err error
-		items, run.AtomQueries, run.Notice, err = collectDiscoveryQueries(ctx, options, sources, deps, settings.MaxCandidates)
+		items, run.AtomQueries, run.Notice, err = collectQueries(ctx, options, sources, deps, settings.MaxCandidates)
 		if err != nil {
 			return run, err
 		}
 	}
 	relevant := make([]research.DiscoveryCandidate, 0, min(settings.MaxCandidates, len(items)))
 	for _, candidate := range items {
-		if discoveryCategoryMatch(candidate, options.Categories, options.CrossList) {
+		if CategoryMatch(candidate, options.Categories, options.CrossList) {
 			relevant = append(relevant, candidate)
 			if len(relevant) == settings.MaxCandidates {
 				break
 			}
 		}
 	}
-	run.Items = rankDiscovery(relevant, sources, run, state, now)
-	if options.AIModel != "" && len(run.Items) != 0 && deps.ai != nil {
+	run.Items = Rank(relevant, sources, run, state, now)
+	if options.AIModel != "" && len(run.Items) != 0 && deps.AI != nil {
 		var err error
-		run.AIReview, run.AIReviewDetails, err = reviewDiscovery(ctx, options, sources.Refs, run.Items, deps.ai)
+		run.AIReview, run.AIReviewDetails, err = reviewCandidates(ctx, options, sources.Refs, run.Items, deps.AI)
 		if err != nil {
-			run.Notice = joinDiscoveryNotices(run.Notice, "AI 推荐说明暂不可用，已保留本次检索结果")
+			run.Notice = joinNotices(run.Notice, "AI 推荐说明暂不可用，已保留本次检索结果")
 		} else {
-			run.Items = rerankDiscoveryReviews(run.Items, run.AIReviewDetails)
+			run.Items = rerankReviews(run.Items, run.AIReviewDetails)
 		}
 	}
 	return run, nil
 }
 
-type discoveryStrategy struct {
-	Query      string   `json:"query"`
-	Categories []string `json:"categories"`
-}
-
-func collectDiscoveryQueries(ctx context.Context, options discoveryOptions, sources research.DiscoveryContext, deps discoveryDependencies, maxCandidates int) ([]research.DiscoveryCandidate, []string, string, error) {
-	strategies, notice := planDiscovery(ctx, options, sources, deps.ai)
+func collectQueries(ctx context.Context, options Options, sources research.DiscoveryContext, deps Dependencies, maxCandidates int) ([]research.DiscoveryCandidate, []string, string, error) {
+	strategies, notice := planStrategies(ctx, options, sources, deps.AI)
 	queries := make([]string, 0, 4)
 	add := func(query string) {
 		if query != "" && !slices.Contains(queries, query) {
@@ -75,18 +99,24 @@ func collectDiscoveryQueries(ctx context.Context, options discoveryOptions, sour
 	}
 	// The manual query is always included so an AI suggestion cannot replace
 	// the user's intent. Every suggestion retains the user's category boundary.
-	add(arxivDiscoveryQuery(options.Query, options.Categories))
+	add(ArxivQuery(options.Query, options.Categories))
 	for _, strategy := range strategies {
-		add(arxivDiscoveryQuery(strategy.Query, strategy.Categories))
+		add(ArxivQuery(strategy.Query, strategy.Categories))
 	}
-	fallback := arxivDiscoveryQuery("", options.Categories)
+	fallback := ArxivQuery("", options.Categories)
 	limit := min(maxCandidates, 100, max(24, options.TopK*4))
 	var items []research.DiscoveryCandidate
 	var successful []string
 	var firstErr error
 	positions := map[string]int{}
 	search := func(query string) {
-		results, err := deps.search(ctx, query, limit)
+		if deps.Search == nil {
+			if firstErr == nil {
+				firstErr = errors.New("论文检索服务未配置")
+			}
+			return
+		}
+		results, err := deps.Search(ctx, query, limit)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -95,13 +125,13 @@ func collectDiscoveryQueries(ctx context.Context, options discoveryOptions, sour
 		}
 		successful = append(successful, query)
 		for _, candidate := range results {
-			if !discoveryCategoryMatch(candidate, options.Categories, options.CrossList) {
+			if !CategoryMatch(candidate, options.Categories, options.CrossList) {
 				continue
 			}
 			key := candidate.Key()
 			if index, exists := positions[key]; exists {
 				previous := items[index]
-				if arxivDiscoveryVersion(candidate.Arxiv) > arxivDiscoveryVersion(previous.Arxiv) {
+				if arxivVersion(candidate.Arxiv) > arxivVersion(previous.Arxiv) {
 					// This query returned a different version; only record the
 					// expressions that returned the exact retained metadata.
 					candidate.SearchQueries = []string{query}
@@ -131,7 +161,7 @@ func collectDiscoveryQueries(ctx context.Context, options discoveryOptions, sour
 		return nil, nil, notice, firstErr
 	}
 	if firstErr != nil {
-		notice = joinDiscoveryNotices(notice, "部分 arXiv 检索暂不可用，已保留成功返回的结果")
+		notice = joinNotices(notice, "部分 arXiv 检索暂不可用，已保留成功返回的结果")
 	}
 	for i := range items {
 		for _, candidate := range sources.Graph {
@@ -143,7 +173,7 @@ func collectDiscoveryQueries(ctx context.Context, options discoveryOptions, sour
 	return items, successful, notice, nil
 }
 
-func arxivDiscoveryVersion(id string) int {
+func arxivVersion(id string) int {
 	id = strings.ToLower(id)
 	marker := strings.LastIndexByte(id, 'v')
 	if marker <= strings.LastIndexByte(id, '/') {
@@ -153,11 +183,11 @@ func arxivDiscoveryVersion(id string) int {
 	return n
 }
 
-func joinDiscoveryNotices(notes ...string) string {
+func joinNotices(notes ...string) string {
 	return strings.Join(slices.DeleteFunc(notes, func(value string) bool { return value == "" }), "。")
 }
 
-func planDiscovery(ctx context.Context, options discoveryOptions, sources research.DiscoveryContext, ai discoveryAI) ([]discoveryStrategy, string) {
+func planStrategies(ctx context.Context, options Options, sources research.DiscoveryContext, ai AI) ([]Strategy, string) {
 	if options.AIModel == "" {
 		return nil, ""
 	}
@@ -177,11 +207,11 @@ func planDiscovery(ctx context.Context, options discoveryOptions, sources resear
 	}
 	refs := make([]reference, 0, len(sources.Refs))
 	for _, p := range sources.Refs {
-		refs = append(refs, reference{Title: p.Title, Abstract: limitDiscoveryText(p.Abstract, 900)})
+		refs = append(refs, reference{Title: p.Title, Abstract: limitText(p.Abstract, 900)})
 	}
 	input := map[string]any{
 		"keywords": options.Query, "categories": options.Categories, "project": sources.Project.Name,
-		"description": limitDiscoveryText(sources.Project.Description, 1600), "reference_papers": refs,
+		"description": limitText(sources.Project.Description, 1600), "reference_papers": refs,
 	}
 	data, _ := json.Marshal(input)
 	response, err := ai.Generate(ctx, options.AIModel, "auto",
@@ -189,21 +219,21 @@ func planDiscovery(ctx context.Context, options discoveryOptions, sources resear
 		string(data), "")
 	var result struct {
 		Query      string
-		Strategies []discoveryStrategy
+		Strategies []Strategy
 	}
-	if err != nil || json.Unmarshal([]byte(discoveryModelJSON(response)), &result) != nil {
+	if err != nil || json.Unmarshal([]byte(extractModelJSON(response)), &result) != nil {
 		return nil, fallback
 	}
 	if len(result.Strategies) == 0 && result.Query != "" {
-		result.Strategies = []discoveryStrategy{{Query: result.Query}}
+		result.Strategies = []Strategy{{Query: result.Query}}
 	}
-	out := make([]discoveryStrategy, 0, 2)
+	out := make([]Strategy, 0, 2)
 	for _, strategy := range result.Strategies[:min(8, len(result.Strategies))] {
 		strategy.Query = strings.TrimSpace(strategy.Query)
 		if strategy.Query == "" || len([]rune(strategy.Query)) > 350 {
 			continue
 		}
-		categories, err := normalizeDiscoveryCategories(strategy.Categories)
+		categories, err := NormalizeCategories(strategy.Categories)
 		if err != nil {
 			continue
 		}
@@ -224,18 +254,7 @@ func planDiscovery(ctx context.Context, options discoveryOptions, sources resear
 	return out, ""
 }
 
-type discoveryReview struct {
-	Key             string   `json:"id"`
-	Relevance       *float64 `json:"relevance,omitempty"`
-	Novelty         *float64 `json:"novelty,omitempty"`
-	MethodSoundness *float64 `json:"method_soundness,omitempty"`
-	Usefulness      *float64 `json:"usefulness,omitempty"`
-	Risk            *float64 `json:"risk,omitempty"`
-	Summary         string   `json:"summary,omitempty"`
-	Comment         string   `json:"recommendation_comment"`
-}
-
-func reviewDiscovery(ctx context.Context, options discoveryOptions, references []research.Paper, items []research.DiscoveryCandidate, ai discoveryAI) (map[string]string, map[string]discoveryReview, error) {
+func reviewCandidates(ctx context.Context, options Options, references []research.Paper, items []research.DiscoveryCandidate, ai AI) (map[string]string, map[string]Review, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	type record struct {
@@ -246,12 +265,12 @@ func reviewDiscovery(ctx context.Context, options discoveryOptions, references [
 	records := make([]record, 0, min(20, len(items)))
 	allowed := map[string]bool{}
 	for _, item := range items[:min(20, len(items))] {
-		records = append(records, record{Key: item.Key(), Title: item.Title, Abstract: limitDiscoveryText(item.Abstract, 1000)})
+		records = append(records, record{Key: item.Key(), Title: item.Title, Abstract: limitText(item.Abstract, 1000)})
 		allowed[item.Key()] = true
 	}
 	refs := make([]record, 0, min(8, len(references)))
 	for _, paper := range references[:min(8, len(references))] {
-		refs = append(refs, record{Title: paper.Title, Abstract: limitDiscoveryText(paper.Abstract, 900)})
+		refs = append(refs, record{Title: paper.Title, Abstract: limitText(paper.Abstract, 900)})
 	}
 	data, _ := json.Marshal(map[string]any{"keywords": options.Query, "categories": options.Categories, "papers": records, "reference_papers": refs})
 	response, err := ai.Generate(ctx, options.AIModel, "auto",
@@ -260,14 +279,14 @@ func reviewDiscovery(ctx context.Context, options discoveryOptions, references [
 	if err != nil {
 		return nil, nil, err
 	}
-	raw := []byte(discoveryModelJSON(response))
-	var evaluation struct{ Reviews []discoveryReview }
+	raw := []byte(extractModelJSON(response))
+	var evaluation struct{ Reviews []Review }
 	reviews := map[string]string{}
-	details := map[string]discoveryReview{}
+	details := map[string]Review{}
 	if json.Unmarshal(raw, &evaluation) == nil && evaluation.Reviews != nil {
 		for _, review := range evaluation.Reviews {
-			review.Comment = limitDiscoveryText(strings.TrimSpace(review.Comment), 800)
-			review.Summary = limitDiscoveryText(strings.TrimSpace(review.Summary), 400)
+			review.Comment = limitText(strings.TrimSpace(review.Comment), 800)
+			review.Summary = limitText(strings.TrimSpace(review.Summary), 400)
 			if !allowed[review.Key] || review.Comment == "" || reviews[review.Key] != "" {
 				continue
 			}
@@ -282,7 +301,7 @@ func reviewDiscovery(ctx context.Context, options discoveryOptions, references [
 		return nil, nil, errors.New("AI 说明格式无效")
 	}
 	for key, review := range reviews {
-		review = limitDiscoveryText(strings.TrimSpace(review), 800)
+		review = limitText(strings.TrimSpace(review), 800)
 		if !allowed[key] || review == "" {
 			delete(reviews, key)
 		} else {
@@ -295,7 +314,7 @@ func reviewDiscovery(ctx context.Context, options discoveryOptions, references [
 	return reviews, details, nil
 }
 
-func rerankDiscoveryReviews(items []research.DiscoveryCandidate, reviews map[string]discoveryReview) []research.DiscoveryCandidate {
+func rerankReviews(items []research.DiscoveryCandidate, reviews map[string]Review) []research.DiscoveryCandidate {
 	if len(reviews) < 2 {
 		return items
 	}
@@ -318,7 +337,7 @@ func rerankDiscoveryReviews(items []research.DiscoveryCandidate, reviews map[str
 	return items
 }
 
-func discoveryModelJSON(text string) string {
+func extractModelJSON(text string) string {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "```") {
 		_, text, _ = strings.Cut(text, "\n")
@@ -327,7 +346,7 @@ func discoveryModelJSON(text string) string {
 	return text
 }
 
-func limitDiscoveryText(text string, limit int) string {
+func limitText(text string, limit int) string {
 	runes := []rune(text)
 	return string(runes[:min(len(runes), limit)])
 }

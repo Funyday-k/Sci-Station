@@ -32,6 +32,7 @@ Open `http://127.0.0.1:18765/research`. Open the macOS app to exercise PDFKit, E
 | Desktop host and API | [internal/desktop/](../internal/desktop/), including [workspace_shell.go](../internal/desktop/workspace_shell.go) and [api.go](../internal/desktop/api.go) | Coordinate the native Wails adapters, active workspace, validated navigation, loopback origins and API routes. |
 | Frontend | [web/static/](../web/static/) | Store the embedded HTML, CSS, JavaScript and assets. The host serves assets at `/static/`. Update shared interface text through the interface catalog. |
 | Research records | [internal/research/](../internal/research/), [internal/workspace/](../internal/workspace/) | Workspace and project identity, domain records, versions, revisions, papers, Wiki, material paths, tasks and reviewed writes. |
+| Research connectors, discovery & MinerU | [internal/connectors/](../internal/connectors/), [internal/discovery/](../internal/discovery/), [internal/mineru/](../internal/mineru/) | Read-only MCP HTTP/stdio connectors and leak guard, versioned literature discovery and ranking, and MinerU PDF conversion orchestration. |
 | AI Lab, meetings and reports | [internal/meeting/](../internal/meeting/), [internal/deliberation/](../internal/deliberation/), [internal/sessionstore/](../internal/sessionstore/) | Shared meeting engine supports single-seat runs and multi-seat Roundtable, stable evidence references, turn history and resumable results. |
 | Models, CLI access and credentials | [internal/gateway/](../internal/gateway/), [internal/cliedit/](../internal/cliedit/), [internal/credentials/](../internal/credentials/) | Provider connections, session-specific CLI decisions and platform-protected credential storage. |
 | Plugins | [internal/plugins/](../internal/plugins/) | Load and check versioned plugins. |
@@ -129,7 +130,7 @@ go vet -tags nogui ./...
 node --test tests/*.test.cjs
 ```
 
-The coverage check enforces a 74.0% statement coverage floor. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, exercise startup, window gestures, trusted callbacks and persistent writes against a freshly built bundle.
+The coverage check enforces a 75.5% statement coverage floor. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, exercise startup, window gestures, trusted callbacks and persistent writes against a freshly built bundle.
 
 ```sh
 make app verify

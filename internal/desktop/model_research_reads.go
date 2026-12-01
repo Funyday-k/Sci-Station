@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"scistation.local/desktop/internal/connectors"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/research"
 )
@@ -66,7 +67,7 @@ func (a *apiServer) ResearchConnections(scope meeting.ProjectScope) []meeting.Re
 		}
 		row := meeting.ResearchConnection{ID: c.ID}
 		for _, tool := range c.Tools {
-			if labReadToolName(tool) {
+			if connectors.ValidReadToolName(tool) {
 				row.Tools = append(row.Tools, tool)
 			}
 		}
@@ -118,9 +119,9 @@ func (s *researchRetryState) failed(key string, err error) error {
 	}
 	// Overlapping requests keep the first local deadline. A longer wait from an
 	// actual server response still applies to this connection.
-	var failure labTransportFailure
+	var failure connectors.TransportError
 	if errors.As(err, &failure) {
-		if deadline := labRetryAfter(now, failure.retryAfter); deadline.After(item.until) {
+		if deadline := labRetryAfter(now, failure.RetryAfter); deadline.After(item.until) {
 			item.until = deadline
 			item.last = err.Error()
 		}
@@ -146,18 +147,6 @@ func labRetryAfter(now time.Time, value string) time.Time {
 	return deadline
 }
 
-// A discovery/transport failure can be retried after a delay. Credential
-// failures and decisions about an unlisted or changed tool need human input.
-type labAuthFailure struct{ cause error }
-
-func (e labAuthFailure) Error() string { return e.cause.Error() }
-
-type labTransportFailure struct {
-	cause      error
-	retryAfter string
-}
-
-func (e labTransportFailure) Error() string { return e.cause.Error() }
 func canonicalReadArguments(raw json.RawMessage) (map[string]any, string, error) {
 	if raw == nil {
 		return nil, "", nil
@@ -216,23 +205,23 @@ func (a *apiServer) PrepareResearchRead(scope meeting.ProjectScope, request meet
 	var plan meeting.ResearchProposal
 	lab := a.research
 	if lab == nil || !a.desktop || a.labConnect.key == nil || a.minerCreds == nil || scope.ID == "" || scope.Directory == "" {
-		return plan, noConnector
+		return plan, connectors.ErrNotFound
 	}
 	config, err := lab.LabSettings(scope.ID)
 	if err != nil {
-		return plan, noConnector
+		return plan, connectors.ErrNotFound
 	}
 	i := connectorIndex(config, request.Connection)
 	if i < 0 {
-		return plan, noConnector
+		return plan, connectors.ErrNotFound
 	}
 	c := config.Connections[i]
 	args, argsJSON, err := canonicalReadArguments(request.Arguments)
 	if err != nil {
 		return plan, err
 	}
-	in := labConnectorRequest{ProjectID: scope.ID, ID: c.ID, Revision: config.Revision, Action: request.Operation, Target: request.Resource, Definition: request.Definition, Arguments: args}
-	if _, err := connectorActionSummary(in, c); err != nil {
+	in := connectors.Request{ProjectID: scope.ID, ID: c.ID, Revision: config.Revision, Action: request.Operation, Target: request.Resource, Definition: request.Definition, Arguments: args}
+	if _, err := connectors.ActionSummary(in, c); err != nil {
 		return plan, err
 	}
 	grant, check, err := a.checkResearchConnection(lab, scope.ID, scope.Directory, config.Revision, c)
@@ -244,11 +233,11 @@ func (a *apiServer) PrepareResearchRead(scope meeting.ProjectScope, request meet
 		u, _ := url.Parse(c.Endpoint)
 		source = u.Host
 	}
-	plan.Audit = fmt.Sprintf("%s %s · %s %s · config=%s · request=%s", c.ID, in.Action, c.Transport, source, labJSONDigest(c), labJSONDigest(in))
+	plan.Audit = fmt.Sprintf("%s %s · %s %s · config=%s · request=%s", c.ID, in.Action, c.Transport, source, connectors.JSONDigest(c), connectors.JSONDigest(in))
 	if in.Action == "tools/call" {
 		plan.Audit = c.ID + " " + in.Target + " · " + plan.Audit
 	}
-	key := labJSONDigest([]string{scope.ID, c.ID, grant})
+	key := connectors.JSONDigest([]string{scope.ID, c.ID, grant})
 	state := &a.labConnect.modelAudit
 	if err := state.canAttempt(key); err != nil {
 		return plan, err
@@ -282,7 +271,7 @@ func (a *apiServer) PrepareResearchRead(scope meeting.ProjectScope, request meet
 		}
 		run, cancel := context.WithTimeout(ctx, 18*time.Second)
 		defer cancel()
-		result, err := a.runLabConnector(run, client, in, c, func() error {
+		result, err := a.executeLabConnector(run, client, in, c, func() error {
 			if err := run.Err(); err != nil {
 				return err
 			}
@@ -292,7 +281,7 @@ func (a *apiServer) PrepareResearchRead(scope meeting.ProjectScope, request meet
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			var failure labTransportFailure
+			var failure connectors.TransportError
 			if c.Transport == "https" && errors.As(err, &failure) {
 				return nil, state.failed(key, err)
 			}
@@ -305,9 +294,9 @@ func (a *apiServer) PrepareResearchRead(scope meeting.ProjectScope, request meet
 		// Raw service instructions are untrusted. Results enter only this seat's
 		// bounded action feedback, not the public approval timeline.
 		switch rows := result.(type) {
-		case []labResource:
+		case []connectors.Resource:
 			return modelResearchDirectory(rows), nil
-		case []labToolView:
+		case []connectors.ToolView:
 			return modelResearchDirectory(rows), nil
 		}
 		return result, nil

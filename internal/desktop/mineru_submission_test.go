@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"scistation.local/desktop/internal/mineru"
 	"scistation.local/desktop/internal/research"
 )
 
@@ -30,7 +31,7 @@ func minerFixtureResponse(body string) (*http.Response, error) {
 func TestMinerSubmissionSurvivesLostCreateAndRestart(t *testing.T) {
 	dir := t.TempDir()
 	lab, p, _ := minerPaperFixture(t, dir)
-	source := minerSourceID(p.ID, p.FileSHA256)
+	source := mineru.SourceID(p.ID, p.FileSHA256)
 	path := filepath.Join(dir, "library", "mineru", source+".json")
 	read := func() map[string]string {
 		t.Helper()
@@ -87,7 +88,7 @@ func TestMinerSubmissionSurvivesLostCreateAndRestart(t *testing.T) {
 	start := func(batch, confirmation string, status int) map[string]string {
 		t.Helper()
 		w := httptest.NewRecorder()
-		host.startMinerConversion(context.Background(), lab, w, p, "fixture-token", batch, confirmation)
+		writeMinerOutcome(w, host.mineru.Start(context.Background(), scientificHTTP, lab, p, "fixture-token", batch, confirmation))
 		if w.Code != status {
 			t.Fatalf("got %d want %d: %s", w.Code, status, w.Body)
 		}
@@ -151,7 +152,7 @@ func TestMinerSubmissionSerializesAndRetriesSameSignedUpload(t *testing.T) {
 			}
 			return minerFixtureResponse("")
 		case "GET":
-			return minerFixtureResponse(fmt.Sprintf(`{"data":{"extract_result":[{"data_id":"%s","state":"waiting-file"}]}}`, minerSourceID(p.ID, p.FileSHA256)))
+			return minerFixtureResponse(fmt.Sprintf(`{"data":{"extract_result":[{"data_id":"%s","state":"waiting-file"}]}}`, mineru.SourceID(p.ID, p.FileSHA256)))
 		default:
 			return nil, fmt.Errorf("unexpected request %s", r.Method)
 		}
@@ -159,19 +160,19 @@ func TestMinerSubmissionSerializesAndRetriesSameSignedUpload(t *testing.T) {
 	api := &apiServer{}
 	go func() {
 		w := httptest.NewRecorder()
-		api.startMinerConversion(context.Background(), lab, w, p, "fixture", "", "")
+		writeMinerOutcome(w, api.mineru.Start(context.Background(), scientificHTTP, lab, p, "fixture", "", ""))
 		firstDone <- w
 	}()
 	<-postEntered
 	w := httptest.NewRecorder()
-	(&apiServer{}).startMinerConversion(context.Background(), other, w, p, "fixture", "", "")
+	writeMinerOutcome(w, (&apiServer{}).mineru.Start(context.Background(), scientificHTTP, other, p, "fixture", "", ""))
 	close(allowPost)
 	first := <-firstDone
 	if w.Code != 409 || first.Code != 202 {
 		t.Fatal(w.Code, first.Code)
 	}
 	w = httptest.NewRecorder()
-	api.startMinerConversion(context.Background(), lab, w, p, "fixture", "", "")
+	writeMinerOutcome(w, api.mineru.Start(context.Background(), scientificHTTP, lab, p, "fixture", "", ""))
 	if w.Code != 201 || posts != 1 || puts != 2 {
 		t.Fatal("expected retry of original upload", w.Code, posts, puts)
 	}
