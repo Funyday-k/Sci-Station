@@ -153,14 +153,14 @@ func ManagedAtomicWrite(path string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = root.Rename(temporary, name); err != nil {
-		return err
-	}
 	d, err := root.Open(".")
 	if err != nil {
 		return err
 	}
 	defer d.Close()
+	if err = platformfs.Rename(d, temporary, d, name); err != nil {
+		return err
+	}
 	return platformfs.SyncDirectory(d)
 }
 

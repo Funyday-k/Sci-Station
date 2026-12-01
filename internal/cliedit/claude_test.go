@@ -47,21 +47,21 @@ func TestClaudeReviewBlocksUnselectedAndLinkedFiles(t *testing.T) {
 		p, _ := json.Marshal(map[string]string{"file_path": file})
 		return p
 	}
-	if _, _, err := selectedClaudeFile(scope, path(doc)); err != nil {
+	if _, _, _, err := selectedClaudeFile(scope, path(doc)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(doc, filepath.Join(dir, "alias.md")); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"paper.md", filepath.Join(dir, "alias.md"), filepath.Join(dir, "unselected.md"), dir + "/../" + filepath.Base(dir) + "/paper.md"} {
-		if _, _, err := selectedClaudeFile(scope, path(name)); err == nil {
+		if _, _, _, err := selectedClaudeFile(scope, path(name)); err == nil {
 			t.Fatalf("accepted %q", name)
 		}
 	}
 	if err := os.Link(doc, filepath.Join(dir, "hardlink.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := selectedClaudeFile(scope, path(doc)); err == nil {
+	if _, _, _, err := selectedClaudeFile(scope, path(doc)); err == nil {
 		t.Fatal("accepted a multiply linked file")
 	}
 }

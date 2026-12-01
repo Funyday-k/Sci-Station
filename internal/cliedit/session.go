@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -90,6 +91,34 @@ func (s Scope) selectedFile(path string) (workspace.File, error) {
 		return err
 	})
 	return file, err
+}
+
+func (s Scope) authorizedFileIdentity(path string) (platformfs.FileID, error) {
+	access := s.projectDirectory
+	if access == nil {
+		if s.Directory == "" {
+			return platformfs.FileID{}, os.ErrInvalid
+		}
+		access = func(use func(*os.Root) error) error { return workspace.WithProjectRoot(s.Directory, use) }
+	}
+	var id platformfs.FileID
+	err := access(func(root *os.Root) error {
+		f, err := platformfs.OpenFile(root, path, os.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || platformfs.IsLink(info) {
+			return os.ErrPermission
+		}
+		id, err = platformfs.Identity(f)
+		if err != nil || id.Links != 1 || id.Inode == 0 {
+			return os.ErrPermission
+		}
+		return nil
+	})
+	return id, err
 }
 
 func (m *Manager) Start(scope Scope, provider, executable string, adapter Adapter, access ProjectAccess) (*Run, error) {

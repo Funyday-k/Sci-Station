@@ -8,46 +8,95 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
+var (
+	ole32DLL                      = windows.NewLazySystemDLL("ole32.dll")
+	shell32DLL                    = windows.NewLazySystemDLL("shell32.dll")
+	procCoInitializeEx            = ole32DLL.NewProc("CoInitializeEx")
+	procCoUninitialize            = ole32DLL.NewProc("CoUninitialize")
+	procILCreateFromPathW         = shell32DLL.NewProc("ILCreateFromPathW")
+	procILFree                    = shell32DLL.NewProc("ILFree")
+	procSHOpenFolderAndSelectItem = shell32DLL.NewProc("SHOpenFolderAndSelectItems")
+)
+
+var revealWindowsItem = revealWindowsItemNative
+
 func openWindowsPath(ctx context.Context, path string, reveal bool) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") || unsafeWindowsPath(path) {
+	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") {
+		return os.ErrInvalid
+	}
+	clean := filepath.Clean(path)
+	if unsafeWindowsPath(clean) {
 		return os.ErrInvalid
 	}
 	if reveal {
-		if strings.Contains(path, ",") {
-			return os.ErrInvalid
-		}
-		system, err := windowsSystemRoot()
-		if err != nil {
+		if _, err := os.Lstat(clean); err != nil {
 			return err
 		}
-		explorer := filepath.Join(system, "explorer.exe")
-		if err := regularSystemFile(explorer, system); err != nil {
-			return err
-		}
-		return exec.CommandContext(ctx, explorer, "/select,"+path).Run()
+		return revealWindowsItem(clean)
 	}
 	verb, err := windows.UTF16PtrFromString("open")
 	if err != nil {
 		return err
 	}
-	file, err := windows.UTF16PtrFromString(path)
+	file, err := windows.UTF16PtrFromString(clean)
 	if err != nil {
 		return err
 	}
 	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 
+func revealWindowsItemNative(path string) error {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const (
+		coinitApartmentThreaded = 0x2
+		coinitDisableOLE1DDE    = 0x4
+		rpcEChangedMode         = 0x80010106
+	)
+	hr, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded|coinitDisableOLE1DDE)
+	switch uint32(hr) {
+	case 0, 1: // S_OK, S_FALSE
+		defer procCoUninitialize.Call()
+	case rpcEChangedMode:
+		// COM is already initialized on this thread in another concurrency model.
+	default:
+		if int32(hr) < 0 {
+			return fmt.Errorf("CoInitializeEx failed: 0x%08x", uint32(hr))
+		}
+	}
+	pidl, _, _ := procILCreateFromPathW.Call(uintptr(unsafe.Pointer(p)))
+	runtime.KeepAlive(p)
+	if pidl == 0 {
+		return os.ErrNotExist
+	}
+	defer procILFree.Call(pidl)
+	hr, _, _ = procSHOpenFolderAndSelectItem.Call(pidl, 0, 0, 0)
+	if int32(hr) < 0 {
+		return fmt.Errorf("SHOpenFolderAndSelectItems failed: 0x%08x", uint32(hr))
+	}
+	return nil
+}
+
 func openWindowsText(path string) error {
-	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") || unsafeWindowsPath(path) {
+	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") {
+		return os.ErrInvalid
+	}
+	clean := filepath.Clean(path)
+	if unsafeWindowsPath(clean) {
 		return os.ErrInvalid
 	}
 	system, err := windowsSystemRoot()
@@ -58,7 +107,7 @@ func openWindowsText(path string) error {
 	if err := regularSystemFile(notepad, filepath.Join(system, "System32")); err != nil {
 		return err
 	}
-	cmd := exec.Command(notepad, path)
+	cmd := exec.Command(notepad, clean)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -66,14 +115,18 @@ func openWindowsText(path string) error {
 }
 
 func startWindowsProgram(path string) error {
-	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") || unsafeWindowsPath(path) {
+	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") {
 		return os.ErrInvalid
 	}
-	info, err := os.Lstat(path)
+	clean := filepath.Clean(path)
+	if unsafeWindowsPath(clean) {
+		return os.ErrInvalid
+	}
+	info, err := os.Lstat(clean)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return os.ErrPermission
 	}
-	cmd := exec.Command(path)
+	cmd := exec.Command(clean)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -156,16 +209,21 @@ func unsafeWindowsPath(path string) bool {
 	if strings.HasPrefix(path, `\\`) {
 		return true
 	}
-	base := strings.ToUpper(filepath.Base(path))
-	if ext := filepath.Ext(base); ext != "" {
-		base = strings.TrimSuffix(base, ext)
-	}
-	switch base {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
-		return true
-	}
-	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
-		return true
+	clean := filepath.Clean(path)
+	rest := strings.TrimPrefix(clean, filepath.VolumeName(clean))
+	for _, segment := range strings.Split(rest, string(filepath.Separator)) {
+		if segment == "" {
+			continue
+		}
+		stem, _, _ := strings.Cut(strings.ToUpper(segment), ".")
+		stem = strings.TrimRight(stem, " ")
+		switch stem {
+		case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+			return true
+		}
+		if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '1' && stem[3] <= '9' {
+			return true
+		}
 	}
 	return false
 }

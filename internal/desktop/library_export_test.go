@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -97,5 +99,52 @@ func TestNativeLibraryPDFPathRejectsSymlinks(t *testing.T) {
 	}
 	if err = regularLibraryPDF(link); err == nil {
 		t.Fatal("symlink accepted as a native PDF resource")
+	}
+}
+
+func TestWindowsRegularLibraryPDFCaseAndJunction(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-specific case and junction test")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(base, "RealLibrary")
+	if err := os.MkdirAll(realDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pdf := filepath.Join(realDir, "Original.PDF")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.4\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Case variants of a real non-linked Windows path must be accepted.
+	if err := regularLibraryPDF(strings.ToLower(pdf)); err != nil {
+		t.Fatalf("lowercase real PDF path rejected: %v", err)
+	}
+	// Directory junctions anywhere in the path must be rejected.
+	junction := filepath.Join(base, "LinkedLibrary")
+	if out, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", junction, realDir).CombinedOutput(); err != nil {
+		t.Fatalf("create fixture junction: %s: %v", out, err)
+	}
+	if err := regularLibraryPDF(filepath.Join(junction, "Original.PDF")); err == nil {
+		t.Fatal("PDF accessed through an NTFS directory junction was accepted")
+	}
+}
+
+func TestRejectLinkedAncestorsAcceptsRegularPath(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf := filepath.Join(dir, "paper.pdf")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.4\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectLinkedAncestors(pdf); err != nil {
+		t.Fatalf("rejectLinkedAncestors rejected regular path: %v", err)
+	}
+	if err := rejectLinkedAncestors(filepath.Join(dir, "missing.pdf")); err == nil {
+		t.Fatal("rejectLinkedAncestors accepted missing path")
 	}
 }

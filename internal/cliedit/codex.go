@@ -171,7 +171,19 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 	}
 	return "mcp_servers={" + strings.Join(entries, ",") + "}", nil
 }
+func codexSessionEnv(executable string) []string {
+	// The CLI owns login and model selection. Never inherit arbitrary PATH or
+	// ambient provider/secret overrides from the workstation process.
+	env := append([]string{"PATH=" + platformproc.ToolPathFor(executable)}, platformproc.SessionEnv()...)
+	if codexHome := os.Getenv("CODEX_HOME"); codexHome != "" {
+		env = append(env, "CODEX_HOME="+codexHome)
+	}
+	return env
+}
 func scopedCodexCommand(ctx context.Context, path, directory string, env []string) (*exec.Cmd, error) {
+	if env == nil {
+		env = codexSessionEnv(path)
+	}
 	list := exec.CommandContext(ctx, path, "mcp", "list")
 	list.Dir = directory
 	list.Env = env
@@ -240,8 +252,10 @@ func ProbeCodex(ctx context.Context, path string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
+	env := codexSessionEnv(path)
 	cmd := exec.CommandContext(probe, path, "app-server", "generate-json-schema", "--out", dir)
 	cmd.Dir = dir
+	cmd.Env = env
 	if err = platformproc.Run(cmd); err != nil {
 		return errors.New("本机 CLI 无法导出文件审批协议")
 	}
@@ -261,14 +275,14 @@ func ProbeCodex(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	app, err := scopedCodexCommand(probe, path, canonical, nil)
+	app, err := scopedCodexCommand(probe, path, canonical, env)
 	if err != nil {
 		return err
 	}
 	return withConnection(probe, app, func(c conn) error { _, err := c.startThread(canonical); return err })
 }
 func RunCodex(ctx context.Context, path string, scope Scope, sink Sink) error {
-	cmd, err := scopedCodexCommand(ctx, path, scope.Directory, nil)
+	cmd, err := scopedCodexCommand(ctx, path, scope.Directory, codexSessionEnv(path))
 	if err != nil {
 		return err
 	}
@@ -307,7 +321,7 @@ func (c conn) startThread(directory string) (string, error) {
 	if err := c.rpc("thread", "thread/start", params, &started); err != nil {
 		return "", err
 	}
-	if started.Thread.ID == "" || started.Cwd != directory || started.ApprovalsReviewer != "user" || started.Sandbox.Type != "readOnly" || started.Sandbox.NetworkAccess || !permitsFileApproval(started.ApprovalPolicy) {
+	if started.Thread.ID == "" || !sameDirectoryPath(started.Cwd, directory) || started.ApprovalsReviewer != "user" || started.Sandbox.Type != "readOnly" || started.Sandbox.NetworkAccess || !permitsFileApproval(started.ApprovalPolicy) {
 		return "", errors.New("本机 CLI 未提供只读沙箱和人工一次性审批，已停止")
 	}
 	cursor := ""
@@ -380,21 +394,14 @@ func (c conn) edit(scope Scope, sink Sink) error {
 func changesForReview(scope Scope, raw []codexChange) ([]Change, error) {
 	changes := make([]Change, 0, len(raw))
 	for _, x := range raw {
-		path := x.Path
-		if path == "" || path != filepath.Clean(path) {
+		matched, _, err := resolveScopePath(scope, x.Path, false)
+		if errors.Is(err, os.ErrInvalid) {
 			return nil, errors.New("CLI 请求含有不明确的文件路径")
 		}
-		if filepath.IsAbs(path) {
-			var err error
-			path, err = filepath.Rel(scope.Directory, path)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if !slices.Contains(scope.Paths, path) || x.Kind.MovePath != nil || x.Diff == "" {
+		if err != nil || x.Kind.MovePath != nil || x.Diff == "" {
 			return nil, errors.New("原生 CLI 请求包含未选择的目标、移动或不完整差异")
 		}
-		changes = append(changes, Change{Path: path, Kind: x.Kind.Type, Diff: x.Diff})
+		changes = append(changes, Change{Path: matched, Kind: x.Kind.Type, Diff: x.Diff})
 	}
 	return changes, nil
 }
@@ -418,6 +425,7 @@ type answer struct {
 
 func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 	var item string
+	var rawChanges []codexChange
 	var changes []Change
 	var requestID json.RawMessage
 	var reply <-chan answer
@@ -436,6 +444,13 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 			}
 			disposition = "decline"
 			if a.accept {
+				// Re-verify the original CLI request paths against current filesystem
+				// identity before forwarding approval so a case-variant or replaced
+				// target cannot diverge from the approved change set.
+				rechecked, err := changesForReview(scope, rawChanges)
+				if err != nil || !slices.Equal(rechecked, changes) {
+					return errors.New("文件在审批期间发生变化")
+				}
 				disposition = "accept"
 			}
 			if err := c.out.Encode(map[string]any{"id": requestID, "result": map[string]string{"decision": disposition}}); err != nil {
@@ -469,7 +484,8 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 				}
 				item = e.Item.ID
 				var err error
-				changes, err = changesForReview(scope, e.Item.Changes)
+				rawChanges = slices.Clone(e.Item.Changes)
+				changes, err = changesForReview(scope, rawChanges)
 				if err != nil {
 					return err
 				}
@@ -477,13 +493,15 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 				if e.ItemID != item || e.ThreadID != thread || e.TurnID != turn {
 					return errors.New("CLI 变更目标不匹配")
 				}
-				updated, err := changesForReview(scope, e.Changes)
+				updatedRaw := slices.Clone(e.Changes)
+				updated, err := changesForReview(scope, updatedRaw)
 				if err != nil {
 					return err
 				}
 				if len(requestID) > 0 && !slices.Equal(changes, updated) {
 					return errors.New("审核期间 CLI 修改了差异，原申请已经失效")
 				}
+				rawChanges = updatedRaw
 				changes = updated
 			case "item/fileChange/requestApproval":
 				if !rpcID(p.ID) || item == "" || e.ItemID != item || e.ThreadID != thread || e.TurnID != turn || e.GrantRoot != nil || len(requestID) > 0 || len(changes) == 0 {

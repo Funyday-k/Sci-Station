@@ -49,9 +49,55 @@ func TestDiscoverWithFinderPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		t.Setenv("PNPM_HOME", "")
+	}
 	t.Setenv("PATH", "")
 	if info := Discover("cursor", ""); !info.Available || info.Path != path {
 		t.Fatalf("Finder launch discovery failed: %#v", info)
+	}
+}
+
+func TestWindowsDiscoverCodexDesktopAndNpmCmd(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-specific CLI layout test")
+	}
+	home := t.TempDir()
+	appData := filepath.Join(home, "AppData", "Roaming")
+	localAppData := filepath.Join(home, "AppData", "Local")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
+	t.Setenv("PNPM_HOME", "")
+	t.Setenv("PATH", "")
+
+	older := filepath.Join(localAppData, "OpenAI", "Codex", "bin", "0.155.0", "codex.exe")
+	newer := filepath.Join(localAppData, "OpenAI", "Codex", "bin", "0.169.0", "codex.exe")
+	for _, p := range []string{older, newer} {
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("MZ"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info := Discover("codex", ""); !info.Available || info.Path != newer {
+		t.Fatalf("expected newest Codex Desktop binary %q, got %#v", newer, info)
+	}
+
+	npmCmd := filepath.Join(appData, "npm", "codex.cmd")
+	if err := os.MkdirAll(filepath.Dir(npmCmd), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(npmCmd, []byte("@echo off\r\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if info := Discover("codex", ""); !info.Available || info.Path != npmCmd {
+		t.Fatalf("expected APPDATA npm shim %q, got %#v", npmCmd, info)
 	}
 }
 
@@ -69,5 +115,26 @@ func TestProgramNamesStayBareOnUnix(t *testing.T) {
 	paths := knownCLIPaths("codex")
 	if len(paths) != 2 {
 		t.Fatal(paths)
+	}
+}
+
+func TestNewestMatchingPathsOrdersByModTimeAndBounds(t *testing.T) {
+	root := t.TempDir()
+	older := filepath.Join(root, "0.155.0", "codex.exe")
+	newer := filepath.Join(root, "0.169.0", "codex.exe")
+	for _, p := range []string{older, newer} {
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("MZ"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := newestMatchingPaths(filepath.Join(root, "*", "codex.exe"), 1)
+	if len(got) != 1 || got[0] != newer {
+		t.Fatalf("newestMatchingPaths = %v, want [%q]", got, newer)
+	}
+	if empty := newestMatchingPaths(filepath.Join(root, "missing", "*"), 4); len(empty) != 0 {
+		t.Fatalf("expected empty slice, got %v", empty)
 	}
 }
