@@ -402,3 +402,39 @@ func TestNavigationRestoresEvidenceLocatorsWithoutReplayingCommands(t *testing.T
 		}
 	}
 }
+
+func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "")
+	navigationRequest(t, api, "GET", "/dev/ui-kit", "", http.StatusNotFound)
+
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "0")
+	navigationRequest(t, api, "GET", "/dev/ui-kit", "", http.StatusNotFound)
+
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "1")
+	navigationRequest(t, api, "GET", "/static/ui-kit.html", "", http.StatusNotFound)
+	navigationRequest(t, api, "POST", "/api/workspace/navigation", `{"event":1,"route":"/dev/ui-kit"}`, http.StatusBadRequest)
+
+	head := navigationRequest(t, api, "HEAD", "/dev/ui-kit", "", http.StatusOK)
+	if head.Body.Len() != 0 {
+		t.Fatalf("HEAD /dev/ui-kit returned unexpected body: %d bytes", head.Body.Len())
+	}
+	page := navigationRequest(t, api, "GET", "/dev/ui-kit", "", http.StatusOK).Body.String()
+	for _, want := range []string{
+		"Sci-Station Living UI Kit",
+		`role="switch"`,
+		`class="dialog-footer"`,
+		`class="diff-view"`,
+		`class="empty-row"`,
+		`class="disclosure"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("/dev/ui-kit missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{`data-workspace-nav`, `id="workspace-sidebar"`, `fetch(`} {
+		if strings.Contains(page, forbidden) {
+			t.Errorf("/dev/ui-kit unexpectedly contains %q", forbidden)
+		}
+	}
+}

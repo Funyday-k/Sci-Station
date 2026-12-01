@@ -61,7 +61,7 @@ async function fixture(source, base) {
     await closeServer(probe);
     const browser = await webkitDriver(mailbox);
     const app = await launch(binary, port, dataDir, {
-      ...env, TMPDIR:base + "/", SCI_STATION_WORKFLOW_DRIVER_DIR:mailbox
+      ...env, TMPDIR:base + "/", SCI_STATION_WORKFLOW_DRIVER_DIR:mailbox, SCI_STATION_DEV_UI_KIT:"1"
     }, "app", browser.quit, {PATH:"/usr/bin:/bin:/opt/homebrew/bin", LANG:"en_US.UTF-8", NO_PROXY:"127.0.0.1,localhost"});
     return {browser, app, gateway, dataDir, defaultDir:path.join(env.SCI_STATION_WORKSPACE_REGISTRY, "Data")};
   } catch (error) {
@@ -716,6 +716,35 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
     await snapshot("12-lab-dark-xl-blue-wide");
     await resize(900, 620);
     await snapshot("13-lab-dark-xl-blue-compact");
+    if (!baseline) {
+      await open("/dev/ui-kit");
+      await wait(() => ui.evaluate(() => location.pathname === "/dev/ui-kit" &&
+        document.readyState === "complete" && Boolean(document.querySelector("#ui-kit-menu-trigger"))),
+      "Living UI Kit loads in WKWebView");
+      const menu = await ui.evaluate(() => {
+        const trigger = document.querySelector("#ui-kit-menu-trigger");
+        const popup = document.querySelector("#ui-kit-sample-menu");
+        const items = [...popup.querySelectorAll('[role="menuitem"]')];
+        const tabPaths = [false, true].map(shiftKey => {
+          trigger.click();
+          const openedAtFirst = document.activeElement === items[0] && !popup.hidden;
+          const event = new KeyboardEvent("keydown", {
+            key:"Tab", shiftKey, bubbles:true, cancelable:true
+          });
+          document.activeElement.dispatchEvent(event);
+          return {openedAtFirst, closed:popup.hidden, keepsDefault:!event.defaultPrevented,
+            focusAnchor:document.activeElement === trigger, expanded:trigger.getAttribute("aria-expanded")};
+        });
+        trigger.click();
+        const outside = document.querySelector("#ui-kit-theme");
+        outside.focus();
+        return {itemsOutOfTabOrder:items.length > 0 && items.every(item => item.tabIndex === -1),
+          tabPaths, outsideCloses:popup.hidden && document.activeElement === outside};
+      });
+      check("Living UI Kit menu releases keyboard focus without trapping Tab", menu.itemsOutOfTabOrder &&
+        menu.tabPaths.every(result => result.openedAtFirst && result.closed && result.keepsDefault &&
+          result.focusAnchor && result.expanded === "false") && menu.outsideCloses, menu);
+    }
   } finally {
     await writeFile(path.join(output,"checks.json"), JSON.stringify(report,null,2) + "\n");
   }
