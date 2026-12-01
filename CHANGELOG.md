@@ -10,7 +10,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.
 - Replace `explorer.exe /select,` shelling with Win32 `SHOpenFolderAndSelectItems` so revealing files and workspaces on Windows supports paths containing commas, avoids false exit-code-1 errors, and shares consistent path validation.
-- Align Windows CLI discovery, installed-client inventory, health checks, and `cliedit` supervision across `.cmd` npm shims, versioned Codex Desktop binaries, Windows runtime environment variables, and Windows path casing/separators.
+- Align Windows CLI discovery, installed-client inventory, health checks, and `cliedit` supervision across strictly verified trusted-root `.cmd` npm shims, versioned Codex Desktop binaries, a shared constrained Node.js runtime path resolver (`platformproc.ToolPathFor`), and filesystem-identity-backed path authorization (including case-sensitive NTFS directories and approval-time re-verification).
 - Use `platformfs.Rename` in `ManagedAtomicWrite` so atomic saves on Windows succeed over read-only targets with open delete-sharing readers.
 - Parse RFC 8089 Windows `file:///C:/...` workspace URIs in Cursor project discovery and avoid false symlink errors on Windows case/short-path variants when opening library PDFs while still rejecting symlinks and NTFS directory junctions.
 

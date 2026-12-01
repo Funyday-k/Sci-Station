@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -381,23 +380,11 @@ func (c conn) edit(scope Scope, sink Sink) error {
 func changesForReview(scope Scope, raw []codexChange) ([]Change, error) {
 	changes := make([]Change, 0, len(raw))
 	for _, x := range raw {
-		path := x.Path
-		if runtime.GOOS == "windows" {
-			path = filepath.FromSlash(path)
-		}
-		if path == "" || path != filepath.Clean(path) {
+		matched, _, err := resolveScopePath(scope, x.Path, false)
+		if errors.Is(err, os.ErrInvalid) {
 			return nil, errors.New("CLI 请求含有不明确的文件路径")
 		}
-		if filepath.IsAbs(path) {
-			var err error
-			path, err = filepath.Rel(scope.Directory, path)
-			if err != nil {
-				return nil, err
-			}
-		}
-		path = filepath.ToSlash(path)
-		matched, ok := matchScopePath(scope.Paths, path)
-		if !ok || x.Kind.MovePath != nil || x.Diff == "" {
+		if err != nil || x.Kind.MovePath != nil || x.Diff == "" {
 			return nil, errors.New("原生 CLI 请求包含未选择的目标、移动或不完整差异")
 		}
 		changes = append(changes, Change{Path: matched, Kind: x.Kind.Type, Diff: x.Diff})
@@ -424,6 +411,7 @@ type answer struct {
 
 func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 	var item string
+	var rawChanges []codexChange
 	var changes []Change
 	var requestID json.RawMessage
 	var reply <-chan answer
@@ -442,6 +430,13 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 			}
 			disposition = "decline"
 			if a.accept {
+				// Re-verify the original CLI request paths against current filesystem
+				// identity before forwarding approval so a case-variant or replaced
+				// target cannot diverge from the approved change set.
+				rechecked, err := changesForReview(scope, rawChanges)
+				if err != nil || !slices.Equal(rechecked, changes) {
+					return errors.New("文件在审批期间发生变化")
+				}
 				disposition = "accept"
 			}
 			if err := c.out.Encode(map[string]any{"id": requestID, "result": map[string]string{"decision": disposition}}); err != nil {
@@ -475,7 +470,8 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 				}
 				item = e.Item.ID
 				var err error
-				changes, err = changesForReview(scope, e.Item.Changes)
+				rawChanges = slices.Clone(e.Item.Changes)
+				changes, err = changesForReview(scope, rawChanges)
 				if err != nil {
 					return err
 				}
@@ -483,13 +479,15 @@ func (c conn) reviewEvents(scope Scope, sink Sink, thread, turn string) error {
 				if e.ItemID != item || e.ThreadID != thread || e.TurnID != turn {
 					return errors.New("CLI 变更目标不匹配")
 				}
-				updated, err := changesForReview(scope, e.Changes)
+				updatedRaw := slices.Clone(e.Changes)
+				updated, err := changesForReview(scope, updatedRaw)
 				if err != nil {
 					return err
 				}
 				if len(requestID) > 0 && !slices.Equal(changes, updated) {
 					return errors.New("审核期间 CLI 修改了差异，原申请已经失效")
 				}
+				rawChanges = updatedRaw
 				changes = updated
 			case "item/fileChange/requestApproval":
 				if !rpcID(p.ID) || item == "" || e.ItemID != item || e.ThreadID != thread || e.TurnID != turn || e.GrantRoot != nil || len(requestID) > 0 || len(changes) == 0 {

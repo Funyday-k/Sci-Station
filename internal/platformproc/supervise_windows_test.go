@@ -114,3 +114,43 @@ func TestSessionEnvIncludesWindowsRuntimeVarsAndDropsSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestToolPathForResolvesConstrainedNodeRuntime(t *testing.T) {
+	untrusted := filepath.Join(t.TempDir(), "untrusted-bin")
+	if err := os.MkdirAll(untrusted, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(untrusted, "node.exe"), []byte("MZ"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", untrusted)
+
+	// Native executables keep the minimal system-only ToolPath.
+	if got := ToolPathFor(`C:\Users\fixture\.local\bin\claude.exe`); got != ToolPath() {
+		t.Fatalf("native .exe ToolPathFor = %q, want %q", got, ToolPath())
+	}
+
+	// npm .cmd shims include verified Node directories from fixed roots, never arbitrary PATH.
+	fakeNodeDir := filepath.Join(t.TempDir(), "nodejs")
+	if err := os.MkdirAll(fakeNodeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeNodeDir, "node.exe"), []byte("MZ"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NVM_SYMLINK", fakeNodeDir)
+	got := ToolPathFor(`C:\Users\fixture\AppData\Roaming\npm\codex.cmd`)
+	dirs := filepath.SplitList(got)
+	foundNode := false
+	for _, d := range dirs {
+		if filepath.Clean(d) == filepath.Clean(untrusted) {
+			t.Fatalf("ToolPathFor leaked arbitrary inherited PATH entry: %q", got)
+		}
+		if filepath.Clean(d) == filepath.Clean(fakeNodeDir) {
+			foundNode = true
+		}
+	}
+	if !foundNode {
+		t.Fatalf("ToolPathFor missing verified Node runtime dir %q in %q", fakeNodeDir, got)
+	}
+}

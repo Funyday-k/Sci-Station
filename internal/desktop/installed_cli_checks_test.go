@@ -123,33 +123,142 @@ func TestCLIHealthRejectsWritesAndCrossSite(t *testing.T) {
 	}
 }
 
-func TestWindowsNPMShimMatchesCrossPlatform(t *testing.T) {
-	dir := t.TempDir()
+func TestWindowsNPMShimVerificationAndNegativeCases(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "AppData", "Roaming", "npm")
 	pkgDir := filepath.Join(dir, "node_modules", "@openai", "codex")
-	if err := os.MkdirAll(pkgDir, 0700); err != nil {
+	binDir := filepath.Join(pkgDir, "bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@openai/codex"}`), 0600); err != nil {
+	entryJS := filepath.Join(binDir, "codex.js")
+	if err := os.WriteFile(entryJS, []byte("console.log('codex-cli 0.169.0');\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	otherJS := filepath.Join(binDir, "other.js")
+	if err := os.WriteFile(otherJS, []byte("console.log('other');\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pkgJSON := filepath.Join(pkgDir, "package.json")
+	if err := os.WriteFile(pkgJSON, []byte(`{"name":"@openai/codex","bin":{"codex":"./bin/codex.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	modernShim := strings.Join([]string{
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		`IF EXIST "%dp0%\node.exe" (`,
+		`  SET "_prog=%dp0%\node.exe"`,
+		") ELSE (",
+		`  SET "_prog=node"`,
+		"  SET PATHEXT=%PATHEXT:;.JS;=;%",
+		")",
+		`endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*`,
+	}, "\r\n") + "\r\n"
 	validShim := filepath.Join(dir, "codex.cmd")
-	if err := os.WriteFile(validShim, []byte("@ECHO off\r\n\"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n"), 0700); err != nil {
+	if err := os.WriteFile(validShim, []byte(modernShim), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if !windowsNPMShimMatches(validShim, []string{"@openai/codex"}) {
-		t.Fatal("valid npm .cmd shim was rejected")
+	gotEntry, ok := verifiedWindowsNPMEntrypoint(validShim, "codex", []string{"@openai/codex"})
+	wantEntry, err := filepath.EvalSymlinks(entryJS)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if windowsNPMShimMatches(validShim, []string{"droid"}) {
+	if !ok || gotEntry != wantEntry {
+		t.Fatalf("modern npm shim rejected: ok=%v got=%q want=%q", ok, gotEntry, wantEntry)
+	}
+	if _, ok := verifiedWindowsNPMEntrypoint(validShim, "codex", []string{"droid"}); ok {
 		t.Fatal("excluded unscoped package name was accepted")
 	}
-	plain := filepath.Join(dir, "fake.cmd")
-	if err := os.WriteFile(plain, []byte("@echo off\r\necho fake\r\n"), 0700); err != nil {
+	if _, ok := verifiedWindowsNPMEntrypoint(filepath.Join(dir, "codex.exe"), "codex", []string{"@openai/codex"}); ok {
+		t.Fatal("non-.cmd file was accepted as shim")
+	}
+
+	// Classic npm cmd-shim + string "bin" form.
+	if err := os.WriteFile(pkgJSON, []byte(`{"name":"@openai/codex","bin":"bin/codex.js"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if windowsNPMShimMatches(plain, []string{"@openai/codex"}) {
-		t.Fatal("non-shim .cmd was accepted")
+	classicShim := strings.Join([]string{
+		`@IF EXIST "%~dp0\node.exe" (`,
+		`  "%~dp0\node.exe"  "%~dp0\node_modules\@openai\codex\bin\codex.js" %*`,
+		") ELSE (",
+		`  @SETLOCAL`,
+		`  @SET PATHEXT=%PATHEXT:;.JS;=;%`,
+		`  node  "%~dp0\node_modules\@openai\codex\bin\codex.js" %*`,
+		")",
+	}, "\r\n") + "\r\n"
+	if err := os.WriteFile(validShim, []byte(classicShim), 0700); err != nil {
+		t.Fatal(err)
 	}
-	if windowsNPMShimMatches(filepath.Join(dir, "codex.exe"), []string{"@openai/codex"}) {
-		t.Fatal("non-.cmd file was accepted as shim")
+	if _, ok := verifiedWindowsNPMEntrypoint(validShim, "codex", []string{"@openai/codex"}); !ok {
+		t.Fatal("classic npm shim with string bin was rejected")
+	}
+
+	// Negative shim payloads must all fail closed.
+	negativeShims := map[string]string{
+		"rem-comment-marker":   "@ECHO off\r\nREM \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\"\r\necho codex-cli 0.169.0\r\n",
+		"colon-comment-marker": "@ECHO off\r\n:: \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\"\r\necho codex-cli 0.169.0\r\n",
+		"extra-command":        modernShim + "echo pwned\r\n",
+		"chained-command":      strings.Replace(modernShim, "%*", "%* & whoami", 1),
+		"undefined-prog":       "@ECHO off\r\n\"%_prog%\" \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+		"caret-continuation":   "@ECHO off\r\nREM comment ^\r\nnode \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+		"mismatched-branches": strings.Join([]string{
+			`@IF EXIST "%~dp0\node.exe" (`,
+			`  "%~dp0\node.exe" "%~dp0\node_modules\@openai\codex\bin\codex.js" %*`,
+			") ELSE (",
+			`  node "%~dp0\node_modules\@openai\codex\bin\other.js" %*`,
+			")",
+		}, "\r\n") + "\r\n",
+		"undeclared-bin-file": strings.Replace(modernShim, `bin\codex.js`, `bin\other.js`, 1),
+		"traversal-target":    strings.Replace(modernShim, `node_modules\@openai\codex\bin\codex.js`, `node_modules\@openai\codex\..\evil.js`, 1),
+	}
+	for name, body := range negativeShims {
+		badShim := filepath.Join(dir, "codex.cmd")
+		if err := os.WriteFile(badShim, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := verifiedWindowsNPMEntrypoint(badShim, "codex", []string{"@openai/codex"}); ok {
+			t.Fatalf("negative shim %q was accepted", name)
+		}
+	}
+
+	// Restore valid shim and verify package.json "bin" validation rejects escapes and missing bin.
+	if err := os.WriteFile(validShim, []byte(modernShim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, meta := range map[string]string{
+		"missing-bin":    `{"name":"@openai/codex"}`,
+		"escaping-bin":   `{"name":"@openai/codex","bin":{"codex":"../outside.js"}}`,
+		"non-js-bin":     `{"name":"@openai/codex","bin":{"codex":"bin/codex.exe"}}`,
+		"wrong-pkg-name": `{"name":"@other/codex","bin":{"codex":"bin/codex.js"}}`,
+	} {
+		if err := os.WriteFile(pkgJSON, []byte(meta), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := verifiedWindowsNPMEntrypoint(validShim, "codex", []string{"@openai/codex"}); ok {
+			t.Fatalf("invalid package.json %q was accepted", name)
+		}
+	}
+
+	// Trusted Windows npm root checks.
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("NVM_SYMLINK", filepath.Join(home, "fake-nvm-without-node"))
+	if !isTrustedWindowsNPMDir(home, dir) {
+		t.Fatalf("expected trusted npm dir %q to be accepted", dir)
+	}
+	if !isTrustedWindowsNPMDir(home, filepath.Join(home, "AppData", "Roaming", "nvm", "v22.0.0")) {
+		t.Fatal("expected user nvm dir to be accepted")
+	}
+	if isTrustedWindowsNPMDir(home, filepath.Join(home, "project", "bin")) {
+		t.Fatal("untrusted project/bin dir was accepted")
+	}
+	if isTrustedWindowsNPMDir(home, filepath.Join(home, "fake-nvm-without-node")) {
+		t.Fatal("NVM_SYMLINK without node.exe was accepted")
 	}
 }

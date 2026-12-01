@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/workspace"
 )
@@ -28,7 +29,7 @@ func claudeCommand(ctx context.Context, path string) *exec.Cmd {
 		"--tools", "Read,Edit", "--strict-mcp-config", "--disable-slash-commands", "--settings", claudeSettings)
 	// The CLI owns account authentication. Never inherit provider, shell,
 	// plugin, worker, or permission overrides from the workstation process.
-	cmd.Env = append([]string{"PATH=" + platformproc.ToolPath(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}, platformproc.SessionEnv()...)
+	cmd.Env = append([]string{"PATH=" + platformproc.ToolPathFor(path), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}, platformproc.SessionEnv()...)
 	return cmd
 }
 
@@ -131,7 +132,7 @@ func ClaudeAvailable(executable string) (bool, string) {
 	defer os.RemoveAll(tmp)
 	cmd := claudeCommand(ctx, executable)
 	cmd.Dir = tmp
-	cmd.Env = claudeProbeEnv(tmp)
+	cmd.Env = claudeProbeEnv(tmp, executable)
 	cmd.Args = append(cmd.Args, "--bare")
 	if err := withClaude(cmd, func(claudePipe) error { return nil }); err != nil {
 		return false, err.Error()
@@ -211,11 +212,15 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 			}
 			tool = ""
 			decision := map[string]any{"behavior": "deny", "message": "The file or action is outside this review."}
-			path, file, err := selectedClaudeFile(scope, p.Request.Input)
+			path, canonicalPath, file, err := selectedClaudeFile(scope, p.Request.Input)
 			if err == nil {
+				updatedInput, inputErr := canonicalizeClaudeInput(p.Request.Input, canonicalPath)
+				if inputErr != nil {
+					return inputErr
+				}
 				switch p.Request.Name {
 				case "Read":
-					decision = map[string]any{"behavior": "allow", "updatedInput": p.Request.Input}
+					decision = map[string]any{"behavior": "allow", "updatedInput": updatedInput}
 				case "Edit":
 					if p.Request.Rule.Source != "flagSettings" || p.Request.Rule.Name != "Edit" {
 						return errors.New("Claude Code 未使用本次逐项审批规则")
@@ -233,11 +238,11 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 					}
 					reviewed = &edit
 					if edit.accepted {
-						_, current, err := selectedClaudeFile(scope, p.Request.Input)
-						if err != nil || current.Version != file.Version {
+						recheckedPath, recheckedCanonical, current, err := selectedClaudeFile(scope, p.Request.Input)
+						if err != nil || recheckedPath != path || recheckedCanonical != canonicalPath || current.Version != file.Version {
 							return errors.New("文件在审批期间发生变化")
 						}
-						decision = map[string]any{"behavior": "allow", "updatedInput": p.Request.Input}
+						decision = map[string]any{"behavior": "allow", "updatedInput": updatedInput}
 					}
 				}
 			}
@@ -277,10 +282,10 @@ func (c claudePipe) review(ctx context.Context, scope Scope, sink Sink) error {
 	return errors.New("Claude Code 在报告文件结果前结束")
 }
 
-func claudeProbeEnv(tmp string) []string {
+func claudeProbeEnv(tmp, executable string) []string {
 	env := []string{
 		"HOME=" + tmp,
-		"PATH=" + platformproc.ToolPath(),
+		"PATH=" + platformproc.ToolPathFor(executable),
 		"CLAUDE_CONFIG_DIR=" + filepath.Join(tmp, "config"),
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	}
@@ -309,6 +314,37 @@ func claudeProbeEnv(tmp string) []string {
 	return env
 }
 
+func directoryIdentity(dir string) (platformfs.FileID, error) {
+	root, err := workspace.ManagedOpenDirectory(dir)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	defer root.Close()
+	f, err := root.Open(".")
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	defer f.Close()
+	return platformfs.Identity(f)
+}
+
+func fileIdentityAt(absPath string) (platformfs.FileID, error) {
+	f, err := workspace.ManagedOpenFile(absPath, os.O_RDONLY, 0)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || platformfs.IsLink(info) {
+		return platformfs.FileID{}, os.ErrPermission
+	}
+	id, err := platformfs.Identity(f)
+	if err != nil || id.Links != 1 || id.Inode == 0 {
+		return platformfs.FileID{}, os.ErrPermission
+	}
+	return id, nil
+}
+
 func sameDirectoryPath(reported, expected string) bool {
 	if reported == "" || expected == "" {
 		return false
@@ -323,21 +359,110 @@ func sameDirectoryPath(reported, expected string) bool {
 	if !filepath.IsAbs(normalized) || filepath.Clean(normalized) != normalized {
 		return false
 	}
-	return strings.EqualFold(normalized, filepath.Clean(expected))
+	cleanExpected := filepath.Clean(expected)
+	if !strings.EqualFold(normalized, cleanExpected) {
+		return false
+	}
+	// NTFS supports per-directory case sensitivity. Prove both spellings refer
+	// to the exact same non-linked directory object; fail closed otherwise.
+	idReported, err := directoryIdentity(normalized)
+	if err != nil || idReported.Inode == 0 {
+		return false
+	}
+	idExpected, err := directoryIdentity(cleanExpected)
+	if err != nil {
+		return false
+	}
+	return idReported == idExpected
 }
 
-func matchScopePath(paths []string, rel string) (string, bool) {
-	if slices.Contains(paths, rel) {
-		return rel, true
-	}
+func resolveScopePath(scope Scope, rawPath string, requireAbsolute bool) (matchedRel, canonicalAbs string, err error) {
+	candidate := rawPath
 	if runtime.GOOS == "windows" {
-		for _, candidate := range paths {
-			if strings.EqualFold(candidate, rel) {
-				return candidate, true
-			}
+		candidate = filepath.FromSlash(candidate)
+	}
+	if candidate == "" || filepath.Clean(candidate) != candidate {
+		return "", "", os.ErrInvalid
+	}
+	isAbs := filepath.IsAbs(candidate)
+	if requireAbsolute && !isAbs {
+		return "", "", os.ErrInvalid
+	}
+	rel := candidate
+	exactPrefix := true
+	if isAbs {
+		if scope.Directory == "" {
+			return "", "", os.ErrInvalid
+		}
+		var relErr error
+		rel, relErr = filepath.Rel(scope.Directory, candidate)
+		if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", "", os.ErrPermission
+		}
+		exactPrefix = strings.HasPrefix(candidate, filepath.Clean(scope.Directory)+string(filepath.Separator))
+	}
+	relSlash := filepath.ToSlash(rel)
+
+	// Exact relative spelling and (when absolute) exact project directory spelling.
+	if slices.Contains(scope.Paths, relSlash) && (!isAbs || exactPrefix) {
+		if scope.Directory != "" {
+			canonicalAbs = filepath.Join(scope.Directory, filepath.FromSlash(relSlash))
+		}
+		return relSlash, canonicalAbs, nil
+	}
+
+	// Non-exact spelling is only considered on Windows when filesystem identity
+	// proves the requested path refers to the exact same non-linked, single-link
+	// file as a unique authorized scope entry. Missing or ambiguous targets fail closed.
+	if runtime.GOOS != "windows" || scope.Directory == "" {
+		return "", "", os.ErrPermission
+	}
+	var matches []string
+	for _, allowed := range scope.Paths {
+		if strings.EqualFold(allowed, relSlash) {
+			matches = append(matches, allowed)
 		}
 	}
-	return "", false
+	if len(matches) != 1 {
+		return "", "", os.ErrPermission
+	}
+	matched := matches[0]
+	reportedAbs := candidate
+	if !isAbs {
+		reportedAbs = filepath.Join(scope.Directory, filepath.FromSlash(relSlash))
+	}
+	reportedID, err := fileIdentityAt(reportedAbs)
+	if err != nil {
+		return "", "", os.ErrPermission
+	}
+	authorizedID, err := scope.authorizedFileIdentity(matched)
+	if err != nil || reportedID != authorizedID {
+		return "", "", os.ErrPermission
+	}
+	return matched, filepath.Join(scope.Directory, filepath.FromSlash(matched)), nil
+}
+
+func canonicalizeClaudeInput(raw json.RawMessage, canonicalPath string) (json.RawMessage, error) {
+	if canonicalPath == "" {
+		return raw, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	var current string
+	if err := json.Unmarshal(fields["file_path"], &current); err != nil {
+		return nil, err
+	}
+	if current == canonicalPath {
+		return raw, nil
+	}
+	encodedPath, err := json.Marshal(canonicalPath)
+	if err != nil {
+		return nil, err
+	}
+	fields["file_path"] = encodedPath
+	return json.Marshal(fields)
 }
 
 func (p claudePacket) validSession(dir string) bool {
@@ -352,30 +477,24 @@ func (p claudePacket) validSession(dir string) bool {
 	return true
 }
 
-func selectedClaudeFile(scope Scope, raw json.RawMessage) (string, workspace.File, error) {
+func selectedClaudeFile(scope Scope, raw json.RawMessage) (string, string, workspace.File, error) {
 	var in struct {
 		Path string `json:"file_path"`
 	}
 	err := json.Unmarshal(raw, &in)
 	bad := errors.New("Claude Code 请求的文件不在授权范围内")
-	candidate := in.Path
-	if runtime.GOOS == "windows" {
-		candidate = filepath.FromSlash(candidate)
+	if err != nil {
+		return "", "", workspace.File{}, bad
 	}
-	if err != nil || !filepath.IsAbs(candidate) || filepath.Clean(candidate) != candidate {
-		return "", workspace.File{}, bad
-	}
-	rel, err := filepath.Rel(scope.Directory, candidate)
-	rel = filepath.ToSlash(rel)
-	matched, ok := matchScopePath(scope.Paths, rel)
-	if err != nil || !ok {
-		return "", workspace.File{}, bad
+	matched, canonicalAbs, err := resolveScopePath(scope, in.Path, true)
+	if err != nil {
+		return "", "", workspace.File{}, bad
 	}
 	f, err := scope.selectedFile(matched)
 	if err != nil || f.Version == workspace.MissingVersion {
-		return "", workspace.File{}, bad
+		return "", "", workspace.File{}, bad
 	}
-	return matched, f, nil
+	return matched, canonicalAbs, f, nil
 }
 
 func claudeProposal(p claudePacket, session, turn, path string, file workspace.File) (claudeEdit, Request, error) {

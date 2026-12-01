@@ -276,8 +276,13 @@ func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 	if !strict {
 		return true
 	}
-	if inventoryPackageMatches(resolved, def.packages) || (runtime.GOOS == "windows" && windowsNPMShimMatches(resolved, def.packages)) {
+	if inventoryPackageMatches(resolved, def.packages) {
 		return true
+	}
+	if runtime.GOOS == "windows" {
+		if _, ok := verifiedWindowsNPMEntrypoint(resolved, base, def.packages); ok {
+			return true
+		}
 	}
 	clean := filepath.ToSlash(resolved)
 	if def.id == "cursor" {

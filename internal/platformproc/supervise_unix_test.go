@@ -99,6 +99,19 @@ func TestToolPathMatchesDarwinCLI(t *testing.T) {
 	if ToolPath() != "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin" {
 		t.Fatal(ToolPath())
 	}
+	if ToolPathFor("/usr/bin/true") != ToolPath() {
+		t.Fatal(ToolPathFor("/usr/bin/true"))
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	nvmBin := filepath.Join(home, ".nvm", "versions", "node", "v22.0.0", "bin")
+	nvmScript := filepath.Join(home, ".nvm", "versions", "node", "v22.0.0", "lib", "node_modules", "@openai", "codex", "bin", "codex.js")
+	if got := ToolPathFor(nvmScript); got != nvmBin+":"+ToolPath() {
+		t.Fatalf("ToolPathFor(nvm) = %q, want prefix %q", got, nvmBin)
+	}
 }
 
 func TestWaitFinishesAStoppingGroup(t *testing.T) {

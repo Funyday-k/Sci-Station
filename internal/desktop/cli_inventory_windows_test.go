@@ -12,6 +12,42 @@ import (
 	"scistation.local/desktop/internal/cli"
 )
 
+func npmCmdShimFixture(relJS string) string {
+	return strings.Join([]string{
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		`IF EXIST "%dp0%\node.exe" (`,
+		`  SET "_prog=%dp0%\node.exe"`,
+		") ELSE (",
+		`  SET "_prog=node"`,
+		"  SET PATHEXT=%PATHEXT:;.JS;=;%",
+		")",
+		`endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\` + filepath.FromSlash(relJS) + `" %*`,
+	}, "\r\n") + "\r\n"
+}
+
+func hasFixedWindowsNode() bool {
+	for _, dir := range []string{
+		os.Getenv("NVM_SYMLINK"),
+		filepath.Join(os.Getenv("ProgramFiles"), "nodejs"),
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "nodejs"),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "nodejs"),
+	} {
+		if filepath.IsAbs(dir) {
+			if info, err := os.Stat(filepath.Join(dir, "node.exe")); err == nil && info.Mode().IsRegular() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 	home := t.TempDir()
 	appData := filepath.Join(home, "AppData", "Roaming")
@@ -21,42 +57,67 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 	for _, dir := range []string{
 		npmDir,
 		codexBinDir,
-		filepath.Join(npmDir, "node_modules", "@openai", "codex"),
-		filepath.Join(npmDir, "node_modules", "@earendil-works", "pi-coding-agent"),
+		filepath.Join(npmDir, "node_modules", "@openai", "codex", "bin"),
+		filepath.Join(npmDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist"),
+		filepath.Join(npmDir, "node_modules", "@google", "gemini-cli", "bin"),
 	} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 
+	// Genuine npm cmd-shims invoking real Node.js entrypoints declared in package.json "bin".
 	codexCmd := filepath.Join(npmDir, "codex.cmd")
-	codexShim := "@ECHO off\r\nREM \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\"\r\necho codex-cli 0.169.0\r\n"
-	if err := os.WriteFile(codexCmd, []byte(codexShim), 0700); err != nil {
+	if err := os.WriteFile(codexCmd, []byte(npmCmdShimFixture("node_modules/@openai/codex/bin/codex.js")), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@openai", "codex", "package.json"), []byte(`{"name":"@openai/codex"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@openai", "codex", "package.json"), []byte(`{"name":"@openai/codex","bin":{"codex":"bin/codex.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@openai", "codex", "bin", "codex.js"), []byte("console.log('codex-cli 0.169.0');\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	piCmd := filepath.Join(npmDir, "pi.cmd")
-	piShim := "@ECHO off\r\nREM \"%dp0%\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js\"\r\necho 0.81.3\r\n"
-	if err := os.WriteFile(piCmd, []byte(piShim), 0700); err != nil {
+	if err := os.WriteFile(piCmd, []byte(npmCmdShimFixture("node_modules/@earendil-works/pi-coding-agent/dist/cli.js")), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), []byte(`{"name":"@earendil-works/pi-coding-agent"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), []byte(`{"name":"@earendil-works/pi-coding-agent","bin":{"pi":"dist/cli.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js"), []byte("console.log('0.81.3');\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Untrusted loose .cmd next to a project package.json must be rejected.
+	// Tampered comment-only .cmd even inside trusted %APPDATA%\npm must NEVER be trusted or executed.
+	tamperedMarker := filepath.Join(home, "tampered-ran")
+	tamperedGemini := filepath.Join(npmDir, "gemini.cmd")
+	tamperedShim := "@ECHO off\r\nREM \"%dp0%\\node_modules\\@google\\gemini-cli\\bin\\gemini.js\"\r\necho ran > \"" + tamperedMarker + "\"\r\necho 0.27.3\r\n"
+	if err := os.WriteFile(tamperedGemini, []byte(tamperedShim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@google", "gemini-cli", "package.json"), []byte(`{"name":"@google/gemini-cli","bin":{"gemini":"bin/gemini.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(npmDir, "node_modules", "@google", "gemini-cli", "bin", "gemini.js"), []byte("console.log('0.27.3');\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Even a syntactically valid npm cmd-shim inside an UNTRUSTED project folder must NEVER auto-execute.
 	untrustedDir := filepath.Join(home, "project", "bin")
-	if err := os.MkdirAll(untrustedDir, 0700); err != nil {
+	untrustedPkg := filepath.Join(untrustedDir, "node_modules", "@anthropic-ai", "claude-code")
+	if err := os.MkdirAll(untrustedPkg, 0700); err != nil {
 		t.Fatal(err)
 	}
+	untrustedMarker := filepath.Join(home, "untrusted-ran")
 	untrustedClaude := filepath.Join(untrustedDir, "claude.cmd")
-	if err := os.WriteFile(untrustedClaude, []byte("@echo off\r\necho 9.9.9\r\n"), 0700); err != nil {
+	if err := os.WriteFile(untrustedClaude, []byte(npmCmdShimFixture("node_modules/@anthropic-ai/claude-code/cli.js")), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "project", "package.json"), []byte(`{"name":"@anthropic-ai/claude-code"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(untrustedPkg, "package.json"), []byte(`{"name":"@anthropic-ai/claude-code","bin":{"claude":"cli.js"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(untrustedPkg, "cli.js"), []byte("require('node:fs').writeFileSync("+`"`+filepath.ToSlash(untrustedMarker)+`"`+", 'ran'); console.log('2.5.6 (Claude Code)');\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,28 +159,34 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 		t.Fatalf("verified npm shim pi.cmd was not recognized: %+v", c)
 	}
 
-	// Verify strict installedCLIIdentity accepts the npm shim and Codex Desktop,
-	// rejects the untrusted loose claude.cmd, and runs version checks cleanly.
+	// Verify strict installedCLIIdentity accepts Codex Desktop and genuine trusted npm shims,
+	// rejects both untrusted-dir shims and tampered comment-only shims inside %APPDATA%\npm.
+	t.Setenv("APPDATA", appData)
 	t.Setenv("LOCALAPPDATA", localAppData)
 	codexExe := filepath.Join(codexBinDir, "codex.exe")
 	if err := os.WriteFile(codexExe, []byte("MZ"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	var codexDef, claudeDef clientDefinition
+	defs := map[string]clientDefinition{}
 	for _, def := range mainstreamClients {
-		if def.id == "codex" {
-			codexDef = def
-		}
-		if def.id == "claude" {
-			claudeDef = def
-		}
+		defs[def.id] = def
 	}
-	if !installedCLIIdentity(codexDef, home, codexExe, codexExe) {
+	if !installedCLIIdentity(defs["codex"], home, codexExe, codexExe) {
 		t.Fatal("Codex Desktop versioned binary was rejected")
 	}
-	if installedCLIIdentity(claudeDef, home, untrustedClaude, untrustedClaude) {
-		t.Fatal("untrusted loose claude.cmd was accepted")
+	if installedCLIIdentity(defs["claude"], home, untrustedClaude, untrustedClaude) {
+		t.Fatal("valid-looking shim in untrusted directory was accepted for auto-probe")
 	}
+	if installedCLIIdentity(defs["gemini"], home, tamperedGemini, tamperedGemini) {
+		t.Fatal("comment-only tampered .cmd in trusted npm directory was accepted")
+	}
+
+	if !hasFixedWindowsNode() {
+		t.Skip("no fixed-location Windows node.exe found for real-Node health check integration test")
+	}
+
+	// Clear PATH so health checks must resolve node.exe via platformproc.ToolPathFor.
+	t.Setenv("PATH", "")
 
 	candidates := detectClientsBy(home, []string{untrustedDir, npmDir}, nil, inventoryNoDiscover, installedCLIIdentity)
 	results := checkInstalledClients(context.Background(), home, candidates)
@@ -130,9 +197,18 @@ func TestWindowsInventoryAcceptsCmdShimsAndNPMIdentity(t *testing.T) {
 		}
 	}
 	if gotVersions["codex"] != "0.169.0" || gotVersions["pi"] != "0.81.3" {
-		t.Fatalf("expected verified Windows .cmd shims to report versions, got %+v (results=%+v)", gotVersions, results)
+		t.Fatalf("expected verified Windows .cmd shims to run via real node.exe and report versions, got %+v (results=%+v)", gotVersions, results)
 	}
 	if _, leaked := gotVersions["claude"]; leaked {
 		t.Fatalf("untrusted claude.cmd executed: %+v", results)
+	}
+	if _, leaked := gotVersions["gemini"]; leaked {
+		t.Fatalf("tampered gemini.cmd executed: %+v", results)
+	}
+	if _, err := os.Stat(tamperedMarker); !os.IsNotExist(err) {
+		t.Fatal("tampered comment-only gemini.cmd ran during health check")
+	}
+	if _, err := os.Stat(untrustedMarker); !os.IsNotExist(err) {
+		t.Fatal("untrusted directory claude.cmd ran during health check")
 	}
 }
