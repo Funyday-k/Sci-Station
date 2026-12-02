@@ -12,13 +12,12 @@ const {tmpdir} = require("node:os");
 const path = require("node:path");
 const {setTimeout: delay} = require("node:timers/promises");
 const {createSingle} = require("../web/static/lab-run.js");
-const {closeServer, eventually, localGateway, sourcePDF} = require("./workstation-workflow-smoke.cjs");
+const {closeServer, eventually, localGateway, sourcePDF, enableExternalMagpieFixture, externalMagpieModel} = require("./workstation-workflow-smoke.cjs");
 
 const projects = "/api/research/projects";
 const papers = "/api/research/papers";
 const sessions = "/api/studio/sessions";
-const settings = "/api/studio/settings";
-const members = ["fixture/first", "fixture/second"].map(model => ({model, effort: "auto"}));
+const members = ["fixture/first", "fixture/second"].map(id => ({model: externalMagpieModel(id), effort: "auto"}));
 const noteName = "fixture.md";
 const note = "# Fixture project\nA file within the managed project folder.\n";
 
@@ -92,7 +91,7 @@ async function runSession(app, id, expected, gateway) {
   const turns = state.rounds[0].turns;
   assert.deepEqual(turns.map(turn => turn.model), expected);
   assert.ok(turns.every(turn => turn.status === "done" && turn.text.trim()));
-  assert.deepEqual(gateway.calls.slice(before).filter(call => call.kind === "statement").map(call => call.model).sort(),
+  assert.deepEqual(gateway.calls.slice(before).filter(call => call.kind === "statement").map(call => externalMagpieModel(call.model)).sort(),
     expected.slice().sort(), "every turn must reach the local model fixture");
   return turns;
 }
@@ -124,12 +123,12 @@ async function main() {
   try {
     await Promise.all([home, temp, other].map(dir => mkdir(dir)));
     gateway = await localGateway();
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const pdf = sourcePDF();
     const hash = createHash("sha256").update(pdf).digest("hex");
     const seeded = await withWorkstation(binary, dataDir, env, async app => {
-      const configured = await app.json(settings, "POST", {codex_transport: "magpie", magpie_port: gateway.port});
-      assert.equal(configured.magpie_port, gateway.port);
-      assert.equal(configured.codex_transport, "magpie");
+      const catalog = await app.json("/api/studio/models");
+      assert.deepEqual(catalog.models.map(model => model.id), members.map(member => member.model));
       await app.json(projects, "POST", {name: "Unapproved project", path: other}, 403);
       const project = await app.json(projects, "POST", {name: "Core smoke project"}, 201);
       assert.equal(project.managedDirectory, true);

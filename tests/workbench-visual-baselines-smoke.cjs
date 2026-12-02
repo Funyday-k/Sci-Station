@@ -22,7 +22,7 @@ const {
   listen,
   closeServer,
   localGateway,
-  fixtureHome,
+  enableExternalMagpieFixture, fixtureHome,
   launch,
   eventually,
   sourcePDF,
@@ -415,7 +415,7 @@ async function seedSyntheticFixtures(host) {
   const meeting = await api("/api/studio/sessions", "POST", {
     topic: "Synthetic roundtable baseline review",
     projectId: project.id,
-    members: [{model: "fixture/first"}, {model: "fixture/second"}],
+    members: [{model: "external-magpie/fixture/first"}, {model: "external-magpie/fixture/second"}],
     preset: "work",
     start_agenda_draft: true,
   }, 201);
@@ -688,11 +688,13 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Offline synthetic model catalog fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const {port} = probe.address();
     await closeServer(probe);
 
-    host = await launch(binary, port, path.join(base, "root"), env, "serve");
+    host = await launch(binary, port, dataDir, env, "serve");
     const fixtures = await seedSyntheticFixtures(host);
     const playwright = tryLoadPlaywright();
     session = playwright

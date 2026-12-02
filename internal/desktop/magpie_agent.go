@@ -16,6 +16,7 @@ import (
 )
 
 const magpieRoundtableName = "Sci-Station"
+const externalMagpieDisabled = "独立 Magpie 连接未启用。"
 
 type magpieAgentStatus struct {
 	ID              string `json:"id"`
@@ -119,7 +120,10 @@ func matchingMagpieEntry(entries []magpieconfig.Entry, resource string) (magpiec
 	return magpieconfig.Entry{}, false
 }
 
-func (a *apiServer) readMagpieAgent(ctx context.Context, desktop magpieDesktop, resource string) magpieAgentStatus {
+func (a *apiServer) readMagpieAgent(ctx context.Context, desktop magpieDesktop, resource string, port int) magpieAgentStatus {
+	if port == 0 || a.prefs.externalMagpiePort() != port {
+		return magpieAgentStatus{ID: magpieconfig.AgentID, Detail: externalMagpieDisabled}
+	}
 	s := magpieAgentStatus{ID: magpieconfig.AgentID, CanOpen: a.desktop && desktop.bundle != ""}
 	entries, err := magpieconfig.Registered()
 	if err != nil {
@@ -155,7 +159,7 @@ func (a *apiServer) readMagpieAgent(ctx context.Context, desktop magpieDesktop, 
 			s.Detail = "Magpie 的插件记录已存在，Agent 尚未通过加载验证。请检查 Magpie 的 Plugins 页面后重试。"
 			return s
 		}
-		cfg, err := magpieconfig.Load(a.prefs.get().MagpiePort)
+		cfg, err := magpieconfig.Load(port)
 		s.Connected = err == nil && cfg.Connected
 		if s.Connected {
 			s.Model, s.Port = cfg.Model, cfg.Port
@@ -171,17 +175,26 @@ func (a *apiServer) readMagpieAgent(ctx context.Context, desktop magpieDesktop, 
 }
 
 func (a *apiServer) magpieAgent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		reject(w, http.StatusMethodNotAllowed, "不支持这个操作")
+		return
+	}
+	port := a.prefs.externalMagpiePort()
+	if port == 0 {
+		if r.Method == http.MethodGet {
+			reply(w, http.StatusOK, magpieAgentStatus{ID: magpieconfig.AgentID, Detail: externalMagpieDisabled})
+		} else {
+			reject(w, http.StatusForbidden, externalMagpieDisabled)
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
 	desktop := findMagpieDesktop(ctx)
 	bundle, resource := roundtableAgentResource()
 	if r.Method == http.MethodGet {
-		reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource))
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "GET, POST")
-		reject(w, http.StatusMethodNotAllowed, "不支持这个操作")
+		reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource, port))
 		return
 	}
 	var request struct {
@@ -200,21 +213,25 @@ func (a *apiServer) magpieAgent(w http.ResponseWriter, r *http.Request) {
 			reject(w, http.StatusBadGateway, "无法打开 Magpie 桌面应用。")
 			return
 		}
-		reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource))
+		reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource, port))
 	case "", "install":
-		a.installMagpieAgent(ctx, w, desktop, bundle, resource)
+		a.installMagpieAgent(ctx, w, desktop, bundle, resource, port)
 	default:
 		reject(w, http.StatusBadRequest, "未知的 Magpie 插件操作。")
 	}
 }
 
-func (a *apiServer) installMagpieAgent(ctx context.Context, w http.ResponseWriter, desktop magpieDesktop, bundle, resource string) {
+func (a *apiServer) installMagpieAgent(ctx context.Context, w http.ResponseWriter, desktop magpieDesktop, bundle, resource string, port int) {
 	if resource == "" || exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--strict", `-R=identifier "com.funyday.scistation.desktop"`, bundle).Run() != nil {
 		reject(w, http.StatusForbidden, "请从已签名的圆桌桌面应用安装内置插件。")
 		return
 	}
 	magpieInstallMu.Lock()
 	defer magpieInstallMu.Unlock()
+	if a.prefs.externalMagpiePort() != port || port == 0 {
+		reject(w, http.StatusForbidden, externalMagpieDisabled)
+		return
+	}
 	entries, err := magpieconfig.Registered()
 	if err != nil {
 		reject(w, http.StatusBadGateway, magpieconfig.ErrRegistry.Error())
@@ -222,11 +239,11 @@ func (a *apiServer) installMagpieAgent(ctx context.Context, w http.ResponseWrite
 	}
 	if entry, exists := matchingMagpieEntry(entries, resource); exists {
 		if entry.Off {
-			reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource))
+			reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource, port))
 			return
 		}
 		if entry.Spec != resource {
-			reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource))
+			reply(w, http.StatusOK, a.readMagpieAgent(ctx, desktop, resource, port))
 			return
 		}
 	} else {
@@ -234,12 +251,12 @@ func (a *apiServer) installMagpieAgent(ctx context.Context, w http.ResponseWrite
 		// writing the registry. Check what it actually registered below.
 		_ = exec.CommandContext(ctx, desktop.cli, "plugin", "add", resource).Run()
 	}
-	s := a.readMagpieAgent(ctx, desktop, resource)
+	s := a.readMagpieAgent(ctx, desktop, resource, port)
 	if !s.Installed {
 		reject(w, http.StatusBadGateway, "Magpie 未登记圆桌插件。请检查 Magpie 后重试。")
 		return
 	}
-	if s.Registered {
+	if s.Registered && a.prefs.externalMagpiePort() == port {
 		if err := magpieconfig.EnsureConnectionFile(); err != nil {
 			reject(w, http.StatusInternalServerError, err.Error())
 			return

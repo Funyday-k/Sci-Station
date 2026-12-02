@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
-const {buildNativeFixture, chromeDriver, closeServer, eventually, fixtureHome,
+const {buildNativeFixture, chromeDriver, closeServer, eventually, enableExternalMagpieFixture, fixtureHome,
   launch, listen, localGateway, webkitDriver} = require("./workstation-workflow-smoke.cjs");
 
 async function main() {
@@ -21,14 +21,16 @@ async function main() {
     await mkdir(path.dirname(spec), {recursive:true});
     await writeFile(spec, "// Offline workstation fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen(), port = probe.address().port;
     await closeServer(probe);
     if (native) {
       const driver = path.join(base, "driver");
       browser = await webkitDriver(driver);
-      app = await launch(binary, port, path.join(base, "root"), {...env, SCI_STATION_WORKFLOW_DRIVER_DIR:driver}, "app", browser.quit);
+      app = await launch(binary, port, dataDir, {...env, SCI_STATION_WORKFLOW_DRIVER_DIR:driver}, "app", browser.quit);
     } else {
-      app = await launch(binary, port, path.join(base, "root"), env, "serve");
+      app = await launch(binary, port, dataDir, env, "serve");
       browser = await chromeDriver(app.origin);
     }
     const {ui} = browser;
@@ -242,7 +244,7 @@ async function main() {
     const overflowTopic = "A Roundtable with many source attachments";
     const overflowRoom = await app.request(sessions, "POST", {
       topic:overflowTopic, projectId:b.id, start_agenda_draft:false,
-      members:[{model:"fixture/first", effort:"auto"}], preset:"work", material_ids:[overflowMaterials[0]],
+      members:[{model:"external-magpie/fixture/first", effort:"auto"}], preset:"work", material_ids:[overflowMaterials[0]],
     }, 201);
     const overflowSaved = sessions+"/"+overflowRoom.id;
     await eventually(async () => {

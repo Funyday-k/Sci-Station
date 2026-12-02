@@ -23,6 +23,7 @@ const contextAfter = "Unselected context after the evidence.";
 const paperTitle = "Sci-Station smoke paper";
 const topic = "Check the selected passage";
 const models = ["fixture/first", "fixture/second"];
+const externalMagpieModel = upstreamID => "external-magpie/" + upstreamID;
 const statements = ["The first seat traced the stated relationship to the excerpt.",
   "The second seat recorded that the excerpt does not give a numerical bound."];
 const approvedTitle = "Accepted evidence note";
@@ -235,6 +236,14 @@ async function buildNativeFixture(bundle, base) {
   return binary;
 }
 
+async function enableExternalMagpieFixture(dataDir, port) {
+  await mkdir(dataDir, {recursive: true});
+  await writeFile(path.join(dataDir, ".sci-station-desktop"), "sci-station desktop workspace v1\n", {flag: "wx"});
+  await writeFile(path.join(dataDir, "provider-profiles.json"), JSON.stringify({
+    version: 2, profiles: [], external_magpie: {enabled: true, port},
+  }), {flag: "wx"});
+}
+
 async function fixtureHome(base, port, connectionSpec) {
   const homeDir = path.join(base, "home");
   const configDir = path.join(homeDir, ".config");
@@ -319,7 +328,7 @@ async function seed(app) {
   };
   const meeting = await app.request("/api/studio/sessions", "POST", {
     topic, projectId: project.id,
-    members: models.map(model => ({model, effort: "auto"})), preset: "work"
+    members: models.map(id => ({model: externalMagpieModel(id), effort: "auto"})), preset: "work"
   }, 201);
   assert.equal(meeting.seats.length, 2);
   const meetingPath = "/api/studio/sessions/" + meeting.id;
@@ -557,7 +566,7 @@ async function reviewProjectSources(app, ui, fixture) {
   }
   const materials = await app.request(sourcePath + "prepare", "POST", {projectId:project.id, workflow:"gap-planning", citations});
   const room = await app.request("/api/studio/sessions", "POST", {topic:"Review Wiki and material originals",
-    projectId:project.id, members:[{model:models[0],effort:"auto"}], preset:"work",
+    projectId:project.id, members:[{model:externalMagpieModel(models[0]),effort:"auto"}], preset:"work",
     material_ids:materials.map(record => record.id)}, 201);
   const sessionPath = "/api/studio/sessions/" + room.id;
   await eventually(async () => (await app.request(sessionPath)).agenda_draft_status !== "drafting", "project evidence agenda");
@@ -658,6 +667,7 @@ async function main() {
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Registration fixture; the smoke gateway never runs a real plugin.\n");
     const environment = await fixtureHome(base, gateway.port, spec);
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const serverPort = probe.address().port;
     await closeServer(probe);
@@ -721,7 +731,7 @@ async function main() {
   if (failure) throw failure;
 }
 
-module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, launch, eventually, sourcePDF};
+module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, launch, eventually, sourcePDF, enableExternalMagpieFixture, externalMagpieModel};
 
 if (require.main === module) main().catch(error => {
   console.error(error);

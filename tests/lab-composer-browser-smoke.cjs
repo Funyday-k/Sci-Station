@@ -4,7 +4,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
 const {chromium} = require("playwright");
-const {listen, closeServer, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
+const {listen, closeServer, enableExternalMagpieFixture, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base = await mkdtemp(path.join(tmpdir(), "sci25-composer-"));
@@ -43,8 +43,10 @@ async function main(binary) {
     const spec=path.join(base,"Fixture.app","Contents","Resources","sci-station.agent.js");
     await mkdir(path.dirname(spec),{recursive:true});await writeFile(spec,"// Isolated fixture\n");
     const environment=await fixtureHome(base,gateway.address().port,spec), probe=await listen(), port=probe.address().port;
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.address().port);
     await closeServer(probe);
-    app=await launch(binary,port,path.join(base,"root"),environment,"serve");
+    app=await launch(binary,port,dataDir,environment,"serve");
     const project=await app.request("/api/research/projects","POST",{name:"Composer project"},201);
     const other=await app.request("/api/research/projects","POST",{name:"Other composer scope"},201);
     await app.request("/api/research/projects/"+project.id+"/notes","POST",{title:"Composer note",body:"Known project excerpt."},201);
@@ -86,7 +88,7 @@ async function main(binary) {
     assert.ok(await slider.isDisabled());
     assert.equal(await $("lab-effort-value").innerText(),"自动");
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/first");
+    await $("lab-model").selectOption("external-magpie/fixture/first");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
 
@@ -125,7 +127,7 @@ async function main(binary) {
     for(const label of ["composer-fixture.txt","Composer note"]) await $("local-list").getByText(label,{exact:true}).waitFor();
     assert.equal(calls.length,0);
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/second");
+    await $("lab-model").selectOption("external-magpie/fixture/second");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     await slider.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"),"极高");
@@ -135,14 +137,14 @@ async function main(binary) {
     async function restoredQuestion() {
       for(const label of ["composer-fixture.txt","Composer note"]) await $("local-list").getByText(label,{exact:true}).waitFor();
       await page.waitForFunction(()=>document.getElementById("lab-effort").getAttribute("aria-valuetext")==="极高");
-      assert.equal(await $("lab-model").inputValue(),"fixture/second");
+      assert.equal(await $("lab-model").inputValue(),"external-magpie/fixture/second");
       await page.waitForFunction(value=>document.getElementById("question").value===value,question);
     }
     await $("project").selectOption(other.id);
     await page.locator("#question:enabled").waitFor();
     assert.equal(await $("question").inputValue(),"");
     assert.equal(await $("local-list").locator("li").count(),0);
-    assert.equal(await $("lab-model").inputValue(),"fixture/first");
+    assert.equal(await $("lab-model").inputValue(),"external-magpie/fixture/first");
     assert.equal(await slider.getAttribute("aria-valuetext"),"自动");
     const stashed=await page.evaluate(id=>Object.entries(sessionStorage).find(([key])=>key.startsWith("sci-station.lab-mode-draft.v1:"+id+":"))?.[1],project.id);
     assert.ok(stashed);
@@ -180,13 +182,13 @@ async function main(binary) {
     const before=await app.request("/api/studio/sessions/"+id);
     assert.equal(before.members[0].effort,"xhigh");
     await $("lab-edit-model").click();
-    await $("member-editor-model").selectOption("fixture/first");
+    await $("member-editor-model").selectOption("external-magpie/fixture/first");
     await $("member-editor-effort").press("End");
     assert.equal(await $("member-editor-effort").getAttribute("aria-valuetext"),"高");
     await page.locator(".member-editor button[type=submit]").click();
     await $("lab-existing-model-label").getByText("Fixture first · 高",{exact:true}).waitFor();
     const after=await app.request("/api/studio/sessions/"+id);
-    assert.equal(after.members[0].model,"fixture/first");assert.equal(after.members[0].effort,"high");
+    assert.equal(after.members[0].model,"external-magpie/fixture/first");assert.equal(after.members[0].effort,"high");
     assert.deepEqual(after.rounds,before.rounds);
     await $("lab-reply").fill("Wait for fixture followup.");
     await $("lab-resume").click();

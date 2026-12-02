@@ -5,7 +5,7 @@ const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
 const {chromium} = require("playwright");
-const {listen, closeServer, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
+const {listen, closeServer, enableExternalMagpieFixture, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base = await mkdtemp(path.join(await realpath(tmpdir()), "sci-paper-question-"));
@@ -32,9 +32,11 @@ async function main(binary) {
     await mkdir(path.dirname(spec), {recursive:true});
     await writeFile(spec, "// Offline registration fixture.\n");
     const env = await fixtureHome(base, gateway.address().port, spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.address().port);
     const probe = await listen(), port = probe.address().port;
     await closeServer(probe);
-    host = await launch(binary, port, path.join(base, "root"), env, "serve");
+    host = await launch(binary, port, dataDir, env, "serve");
     const project = await host.request("/api/research/projects", "POST", {name:"Formula fixture"}, 201);
     async function addPaper(order, title, body) {
       const p = await host.request("/api/research/papers", "POST", {title, project_ids:[project.id]}, 201);
