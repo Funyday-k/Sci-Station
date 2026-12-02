@@ -25,15 +25,20 @@ var (
 )
 
 type providerDecoder struct {
-	result     completion
-	text       strings.Builder
-	terminal   bool
-	stopReason string
-	outcome    error
-	stream     bool
-	hasImages  bool
-	retryAfter string
-	callbacks  streamCallbacks
+	result                completion
+	text                  strings.Builder
+	terminal              bool
+	stopReason            string
+	outcome               error
+	stream                bool
+	hasImages             bool
+	retryAfter            string
+	callbacks             streamCallbacks
+	nonStandardTier       bool
+	nonStandardLocation   bool
+	finalTokenUsage       bool
+	finalGeminiCandidates bool
+	finalGeminiThoughts   bool
 }
 
 // decodeProviderCompletion returns the usage observed before a failure, and
@@ -86,6 +91,7 @@ func decodeProviderCompletion(resp *http.Response, protocol string, hasImages bo
 			err = d.consume(protocol, "", event)
 		}
 	}
+	d.result.UsagePreliminary = d.stream && len(d.result.Usage) > 0 && !d.finalTokenUsage
 	if ctx.Err() != nil {
 		return d.result, ctx.Err()
 	}
@@ -161,13 +167,15 @@ func readProviderSSE(r io.Reader, consume func(kind, data string) error) error {
 }
 
 func (d *providerDecoder) consume(protocol, kind string, event map[string]any) error {
-	d.captureEvidence(protocol, event)
 	eventKind := str(event["type"])
 	if eventKind == "" {
 		eventKind = kind
 	}
 	response := obj(event["response"])
-	if event["error"] != nil || eventKind == "error" || kind == "error" || response["error"] != nil || eventKind == "response.failed" {
+	failed := event["error"] != nil || eventKind == "error" || kind == "error" || response["error"] != nil || eventKind == "response.failed"
+	terminal := !d.stream || failed || d.terminal || terminalUsageEvent(protocol, eventKind, event)
+	d.captureEvidence(protocol, event, terminal)
+	if failed {
 		return d.failure(event)
 	}
 	switch protocol {
@@ -181,6 +189,27 @@ func (d *providerDecoder) consume(protocol, kind string, event map[string]any) e
 		return d.gemini(event)
 	default:
 		return errProviderMalformed
+	}
+}
+
+// Some APIs send a cumulative usage snapshot before the final stream event.
+func terminalUsageEvent(protocol, kind string, event map[string]any) bool {
+	switch protocol {
+	case "responses":
+		return kind == "response.completed" || kind == "response.incomplete" || kind == "response.cancelled"
+	case "messages":
+		return kind == "message_stop" || kind == "message_delta" && str(obj(event["delta"])["stop_reason"]) != ""
+	case "chat":
+		choice := providerPrimaryChoice(array(event["choices"]))
+		return str(choice["finish_reason"]) != ""
+	case "gemini":
+		choice := providerPrimaryChoice(array(event["candidates"]))
+		reason := str(choice["finishReason"])
+		block := str(obj(event["promptFeedback"])["blockReason"])
+		return reason != "" && reason != "FINISH_REASON_UNSPECIFIED" ||
+			block != "" && block != "BLOCK_REASON_UNSPECIFIED"
+	default:
+		return false
 	}
 }
 
@@ -490,7 +519,7 @@ func providerNamedFailureStatus(entry map[string]any) int {
 
 // Retain raw token counters by field presence. Later snapshots update the fields
 // they carry, including explicit zero, and leave other measurements in place.
-func (d *providerDecoder) captureEvidence(protocol string, event map[string]any) {
+func (d *providerDecoder) captureEvidence(protocol string, event map[string]any, terminal bool) {
 	modelField, usageField := "model", "usage"
 	var nested map[string]any
 	switch protocol {
@@ -503,21 +532,37 @@ func (d *providerDecoder) captureEvidence(protocol string, event map[string]any)
 	}
 	// A terminal/error event can report usage alongside a nested response.
 	for _, meta := range []map[string]any{event, nested} {
+		usage := obj(meta[usageField])
+		// Keep only whether the observed billing conditions differ from the
+		// standard rate card. The provider's diagnostic strings stay on the wire.
+		tier := str(meta["service_tier"])
+		if protocol == "messages" {
+			tier = str(usage["service_tier"])
+			if location := str(usage["inference_geo"]); location != "" {
+				d.nonStandardLocation = location != "global"
+			}
+		}
+		if tier != "" {
+			d.nonStandardTier = tier != "default" && tier != "standard"
+		}
+		d.result.NonStandardPricing = d.nonStandardTier || d.nonStandardLocation
 		if model := str(meta[modelField]); model != "" {
 			d.result.Model = model
 		}
-		d.mergeUsage(protocol, obj(meta[usageField]))
+		d.mergeUsage(protocol, usage, terminal)
 	}
 }
 
 type providerUsageFields struct {
-	counters []string
-	details  map[string][]string
+	counters      []string
+	details       map[string][]string
+	finalCounters []string
 }
 
 var providerUsageAllowlist = map[string]providerUsageFields{
 	"responses": {
-		counters: []string{"input_tokens", "output_tokens", "total_tokens"},
+		counters:      []string{"input_tokens", "output_tokens", "total_tokens"},
+		finalCounters: []string{"output_tokens", "total_tokens"},
 		details: map[string][]string{
 			"input_tokens_details":  {"cached_tokens", "cache_write_tokens"},
 			"output_tokens_details": {"reasoning_tokens"},
@@ -526,24 +571,27 @@ var providerUsageAllowlist = map[string]providerUsageFields{
 	"chat": {
 		counters: []string{"prompt_tokens", "completion_tokens", "total_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
 			"cached_tokens", "num_cached_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"},
+		finalCounters: []string{"completion_tokens", "total_tokens"},
 		details: map[string][]string{
 			"prompt_tokens_details":     {"cached_tokens", "cache_write_tokens"},
 			"completion_tokens_details": {"reasoning_tokens"},
 		},
 	},
 	"messages": {
-		counters: []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"},
+		counters:      []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"},
+		finalCounters: []string{"output_tokens"},
 		details: map[string][]string{
 			"cache_creation":        {"ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"},
 			"output_tokens_details": {"thinking_tokens"},
 		},
 	},
 	"gemini": {
-		counters: []string{"promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "cachedContentTokenCount", "totalTokenCount", "toolUsePromptTokenCount"},
+		counters:      []string{"promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "cachedContentTokenCount", "totalTokenCount", "toolUsePromptTokenCount"},
+		finalCounters: []string{"totalTokenCount"},
 	},
 }
 
-func (d *providerDecoder) mergeUsage(protocol string, usage map[string]any) {
+func (d *providerDecoder) mergeUsage(protocol string, usage map[string]any, terminal bool) {
 	if len(usage) == 0 {
 		return
 	}
@@ -551,6 +599,25 @@ func (d *providerDecoder) mergeUsage(protocol string, usage map[string]any) {
 		d.result.Usage = make(map[string]any)
 	}
 	fields := providerUsageAllowlist[protocol]
+	// A terminal frame without a fresh cumulative output or total counter
+	// cannot certify an earlier progress snapshot as final usage.
+	if terminal && !d.finalTokenUsage {
+		if protocol == "gemini" {
+			// Gemini separates answers and thoughts. A final count for only
+			// one of them must not certify an earlier partial count for the other.
+			_, candidates := providerCounter(usage["candidatesTokenCount"])
+			_, thoughts := providerCounter(usage["thoughtsTokenCount"])
+			d.finalGeminiCandidates = d.finalGeminiCandidates || candidates
+			d.finalGeminiThoughts = d.finalGeminiThoughts || thoughts
+			d.finalTokenUsage = d.finalGeminiCandidates && d.finalGeminiThoughts
+		}
+		for _, name := range fields.finalCounters {
+			if _, ok := providerCounter(usage[name]); ok {
+				d.finalTokenUsage = true
+				break
+			}
+		}
+	}
 	mergeProviderCounters(d.result.Usage, usage, fields.counters)
 	for field, counters := range fields.details {
 		details := obj(d.result.Usage[field])
@@ -562,6 +629,7 @@ func (d *providerDecoder) mergeUsage(protocol string, usage map[string]any) {
 	if n, ok := usage["cost"].(json.Number); ok && len(n) <= 64 {
 		if cost, err := n.Float64(); err == nil && cost >= 0 && !math.IsInf(cost, 0) {
 			d.result.Usage["cost"] = n
+			d.result.ChargePreliminary = !terminal
 		}
 	}
 	if currency := str(usage["currency"]); len(currency) == 3 && strings.Trim(currency, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
@@ -571,10 +639,17 @@ func (d *providerDecoder) mergeUsage(protocol string, usage map[string]any) {
 
 func mergeProviderCounters(dst, src map[string]any, names []string) {
 	for _, name := range names {
-		if n, ok := src[name].(json.Number); ok {
-			if count, err := n.Int64(); err == nil && count >= 0 {
-				dst[name] = n
-			}
+		if n, ok := providerCounter(src[name]); ok {
+			dst[name] = n
 		}
 	}
+}
+
+func providerCounter(value any) (json.Number, bool) {
+	n, ok := value.(json.Number)
+	if !ok {
+		return "", false
+	}
+	count, err := n.Int64()
+	return n, err == nil && count >= 0
 }

@@ -118,6 +118,22 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 		if err != nil {
 			return err
 		}
+		prior := s.Continuous
+		if err = s.armContinuous(options.Continuous, plan.Preset, note); err != nil {
+			return err
+		}
+		if options.Continuous != nil && prior.budgetPaused() && s.canResumeContinuous(prior, s.Continuous.Config, plan.Preset, note) {
+			previous := s.Rounds[len(s.Rounds)-1]
+			if options.Phase == "" && s.Status == "ready" {
+				plan.Phase = nextContinuousPhase(previous)
+			}
+			if target == "" {
+				target = s.Continuous.Target
+			}
+			if len(materialIDs) == 0 {
+				materialIDs = previous.MaterialIDs
+			}
+		}
 		selected := append([]string{}, s.Seats...)
 		if plan.Synthesis() && target == "" && len(selected) > 0 {
 			target = selected[0]
@@ -139,9 +155,6 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 		}
 		pluginGuidance, err := e.snapshotPluginGuidance(roundGuidance)
 		if err != nil {
-			return err
-		}
-		if err = s.armContinuous(options.Continuous, plan.Preset, note); err != nil {
 			return err
 		}
 		if s.Continuous.active() && namedSeat {
@@ -312,6 +325,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 			result = errors.Join(result, err)
 		}
 		e.workers.Wait()
+		result = errors.Join(result, e.flushDeferredModelUsage())
 		e.cancelMu.Lock()
 		result = errors.Join(result, e.backgroundErr)
 		e.cancelMu.Unlock()
@@ -426,12 +440,13 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 			}
 			if c.active() {
 				if s.CancelRequested || ctx.Err() != nil {
-					stopReason = "持续推进已暂停。"
+					pauseContinuous(s, "持续推进已暂停。")
+				} else {
+					if stopReason == "" {
+						stopReason = "本轮未完成，请检查记录。"
+					}
+					pauseContinuousAtBoundary(s, stopReason)
 				}
-				if stopReason == "" {
-					stopReason = "本轮未完成，请检查记录。"
-				}
-				pauseContinuous(s, stopReason)
 			}
 			return e.save(s)
 		})
@@ -459,7 +474,12 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 			if err = e.check(ctx, id); err != nil {
 				return
 			}
-			if err = e.parent(ctx, id, i, importedGuidance, requireSubagent); errors.Is(err, context.Canceled) {
+			err = e.parent(ctx, id, i, importedGuidance, requireSubagent)
+			if errors.Is(err, errSaveModelUsage) {
+				stopReason = errSaveModelUsage.Error()
+				return
+			}
+			if errors.Is(err, context.Canceled) {
 				return
 			}
 		}

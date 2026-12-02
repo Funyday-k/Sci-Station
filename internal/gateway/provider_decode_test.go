@@ -203,6 +203,20 @@ func TestProviderCompletionCancellationKeepsPriorUsage(t *testing.T) {
 	assertProviderUsage(t, result, `{"prompt_tokens":1}`)
 }
 
+func TestMessagesRetainsBillingConditionsAcrossSnapshots(t *testing.T) {
+	body := providerSSE(
+		`{"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":25,"output_tokens":0,"service_tier":"standard","inference_geo":"us"}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"answer"}}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7,"service_tier":"standard"}}`,
+		`{"type":"message_stop"}`,
+	)
+	result, err := decodeProviderCompletion(providerDecodeFixture("text/event-stream", body), "messages", false, streamCallbacks{})
+	if err != nil || !result.NonStandardPricing {
+		t.Fatalf("stream lost billing conditions: %+v, %v", result, err)
+	}
+	assertProviderUsage(t, result, `{"input_tokens":25,"output_tokens":7}`)
+}
+
 func TestProviderCompletionUsageRejectsUnrecognizedFields(t *testing.T) {
 	result, err := decodeProviderCompletion(providerDecodeFixture("application/json",
 		`{"choices":[{"message":{"content":"answer"},"finish_reason":"stop"}],"usage":{`+
@@ -238,5 +252,94 @@ func providerDecodeFixture(contentType, body string) *http.Response {
 	return &http.Response{
 		Header: http.Header{"Content-Type": {contentType}},
 		Body:   io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+func TestStreamUsageFinality(t *testing.T) {
+	for _, test := range []struct {
+		name, protocol                 string
+		frames                         []string
+		usage                          string
+		preliminary, chargePreliminary bool
+	}{
+		{
+			name:     "Anthropic output at message_start is preliminary",
+			protocol: "messages",
+			frames: []string{
+				`{"type":"message_start","message":{"usage":{"input_tokens":25,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cost":0,"currency":"USD"}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"answer"}}`,
+			},
+			usage:       `{"input_tokens":25,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cost":0,"currency":"USD"}`,
+			preliminary: true, chargePreliminary: true,
+		},
+		{
+			name:     "Anthropic final delta before missing message_stop",
+			protocol: "messages",
+			frames: []string{
+				`{"type":"message_start","message":{"usage":{"input_tokens":25,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cost":0,"currency":"USD"}}}`,
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}}`,
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}}`,
+			},
+			usage:             `{"input_tokens":25,"output_tokens":15,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cost":0,"currency":"USD"}`,
+			chargePreliminary: true,
+		},
+		{
+			name:     "Chat terminal usage-only event before transport interruption",
+			protocol: "chat",
+			frames: []string{
+				`{"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}`,
+				`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":30,"total_tokens":130,"cost":0.02,"currency":"USD"}}`,
+				`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":30,"total_tokens":130,"cost":0.02,"currency":"USD"}}`,
+				`{"broken":`,
+			},
+			usage: `{"prompt_tokens":100,"completion_tokens":30,"total_tokens":130,"cost":0.02,"currency":"USD"}`,
+		},
+		{
+			name:     "Chat progress usage-only frame before finish",
+			protocol: "chat",
+			frames: []string{
+				`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":1,"total_tokens":101}}`,
+				`{"broken":`,
+			},
+			usage:       `{"prompt_tokens":100,"completion_tokens":1,"total_tokens":101}`,
+			preliminary: true,
+		},
+		{
+			name:     "Gemini terminal without final counter",
+			protocol: "gemini",
+			frames: []string{
+				`{"usageMetadata":{"promptTokenCount":23,"candidatesTokenCount":2,"thoughtsTokenCount":1}}`,
+				`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"answer"}]}}]}`,
+			},
+			usage:       `{"promptTokenCount":23,"candidatesTokenCount":2,"thoughtsTokenCount":1}`,
+			preliminary: true,
+		},
+		{
+			name:     "Gemini final thoughts cannot certify earlier candidate output",
+			protocol: "gemini",
+			frames: []string{
+				`{"usageMetadata":{"promptTokenCount":23,"candidatesTokenCount":2}}`,
+				`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"answer"}]}}],"usageMetadata":{"thoughtsTokenCount":1}}`,
+			},
+			usage:       `{"promptTokenCount":23,"candidatesTokenCount":2,"thoughtsTokenCount":1}`,
+			preliminary: true,
+		},
+		{
+			name:     "Responses terminal failure with usage",
+			protocol: "responses",
+			frames: []string{
+				`{"type":"response.created","response":{"usage":{"input_tokens":50,"output_tokens":1}}}`,
+				`{"type":"response.failed","response":{"usage":{"output_tokens":5,"cost":0,"currency":"EUR"}}}`,
+			},
+			usage: `{"input_tokens":50,"output_tokens":5,"cost":0,"currency":"EUR"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result, _ := decodeProviderCompletion(providerDecodeFixture("text/event-stream", providerSSE(test.frames...)), test.protocol, false, streamCallbacks{})
+			assertProviderUsage(t, result, test.usage)
+			if result.UsagePreliminary != test.preliminary || result.ChargePreliminary != test.chargePreliminary {
+				t.Fatalf("got preliminary tokens %t and charge %t", result.UsagePreliminary, result.ChargePreliminary)
+			}
+		})
 	}
 }

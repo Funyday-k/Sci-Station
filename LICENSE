@@ -22,7 +22,7 @@ SOFTWARE.
 
 Magpie (adapted source) / yetone/magpie
 Upstream revision: 4716a77ff9f8e6bd7ff64780f81674de0fee805e
-Upstream source paths: internal/provider/, internal/gateway/, internal/routes/, internal/catalog/
+Upstream source paths: internal/provider/, internal/gateway/, internal/routes/, internal/catalog/, internal/usage/usage.go
 License text: packaging/magpie/LICENSE (verbatim pinned upstream LICENSE)
 
 MIT License

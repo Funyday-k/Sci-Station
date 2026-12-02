@@ -81,6 +81,8 @@ func gatewayCall(g *gateway.Gateway) func(context.Context, string, string, strin
 		for _, m := range meeting.ModelVisualMaterials(ctx) {
 			images = append(images, gateway.InputImage{MaterialID: m.ID, MIME: m.MIME, Data: m.Data})
 		}
-		return g.GenerateWithImages(ctx, model, effort, deliberation.InstructionsFrom(ctx), prompt, session, images, meeting.TextDeltaFromContext(ctx))
+		return meeting.TrackModelUsage(ctx, func() (gateway.InvocationResult, error) {
+			return g.GenerateWithEvidence(ctx, model, effort, deliberation.InstructionsFrom(ctx), prompt, session, images, meeting.TextDeltaFromContext(ctx))
+		})
 	}
 }

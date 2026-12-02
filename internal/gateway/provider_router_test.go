@@ -73,6 +73,38 @@ func routeReply(status int, body string) *http.Response {
 
 const routeSuccess = `{"model":"served","choices":[{"message":{"content":"done"},"finish_reason":"stop"}],"usage":{"completion_tokens":0}}`
 
+func TestEmbeddedAttemptCarriesProviderBillingEvidence(t *testing.T) {
+	for _, test := range []struct {
+		endpoint               string
+		tier                   string
+		alternate, nonstandard bool
+	}{
+		{"https://api.openai.com:443/v1", "default", false, false},
+		{"https://api.openai.com/v1", "priority", false, true},
+		{"https://provider.example/v1", "default", true, false},
+	} {
+		t.Run(test.endpoint+"/"+test.tier, func(t *testing.T) {
+			g, store := routeFixture(t, func(routeRequest) *http.Response {
+				return routeReply(200, `{"model":"gpt-4.1","service_tier":"`+test.tier+`",`+
+					`"choices":[{"message":{"content":"answer"},"finish_reason":"stop"}],`+
+					`"usage":{"prompt_tokens":50,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":0}}}`)
+			})
+			profile := &store.config.Profiles[0]
+			profile.Kind, profile.BaseURL = "openai", test.endpoint
+			got, err := routedCall(g, "first")
+			if err != nil || len(got.Attempts) != 1 {
+				t.Fatalf("invocation = %+v, err = %v", got, err)
+			}
+			attempt := got.Attempts[0]
+			if attempt.Provider != "openai" || attempt.AlternateEndpoint != test.alternate ||
+				attempt.NonStandardPricing != test.nonstandard || attempt.ServedModel != "gpt-4.1" ||
+				attempt.Usage["service_tier"] != nil {
+				t.Fatalf("billing evidence = %+v", attempt)
+			}
+		})
+	}
+}
+
 func TestEmbeddedRateLimitRecoveryAndEvidence(t *testing.T) {
 	start := time.Date(2025, 6, 8, 10, 0, 0, 0, time.UTC)
 	now := start
@@ -539,5 +571,48 @@ func TestEmbeddedExplicitCredentialDenial(t *testing.T) {
 		if !errors.Is(err, errRejectedSlot) || calls != 1 || len(result.Attempts) != 0 {
 			t.Fatalf("rejected credential attempted again: %+v %v", result, err)
 		}
+	}
+}
+
+func TestEmbeddedFailedFallbackCarriesUsageFinality(t *testing.T) {
+	for _, final := range []bool{false, true} {
+		name := "preliminary"
+		if final {
+			name = "final"
+		}
+		t.Run(name, func(t *testing.T) {
+			g, store := routeFixture(t, func(r routeRequest) *http.Response {
+				if r.model != "up-first" {
+					return routeReply(200, `{"model":"served","choices":[{"message":{"content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":25,"completion_tokens":5}}`)
+				}
+				frames := []string{
+					`{"type":"message_start","message":{"usage":{"input_tokens":25,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`,
+				}
+				if final {
+					frames = append(frames, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}}`)
+				}
+				frames = append(frames, `{"type":"error","error":{"type":"overloaded_error"}}`)
+				return imageGatewayResponse(200, "text/event-stream", providerSSE(frames...))
+			})
+			profile := &store.config.Profiles[0]
+			profile.Kind = "anthropic"
+			profile.KeySlots = []string{"one"}
+			profile.Models[0].PreferredProtocol = "messages"
+			profile.Models[0].Protocols = []string{"messages"}
+
+			result, err := routedCall(g, "pair")
+			if err != nil || result.Text != "done" || len(result.Attempts) != 2 {
+				t.Fatalf("fallback not completed: %+v, %v", result, err)
+			}
+			attempt := result.Attempts[0]
+			output := json.Number("1")
+			if final {
+				output = json.Number("15")
+			}
+			if attempt.Status == "completed" || attempt.UsagePreliminary == final ||
+				attempt.Usage["output_tokens"] != output || result.Attempts[1].UsagePreliminary {
+				t.Fatalf("fallback evidence: %+v", result.Attempts)
+			}
+		})
 	}
 }

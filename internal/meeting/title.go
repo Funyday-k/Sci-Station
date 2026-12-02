@@ -41,7 +41,7 @@ func (e *Engine) GenerateTitle(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, titleTimeout)
 	defer cancel()
 	var saved string
-	if err := e.titleLocked(ctx, func() error {
+	if err := e.lockedContext(ctx, func() error {
 		s, err := e.load(id)
 		if err != nil {
 			return err
@@ -92,7 +92,7 @@ func (e *Engine) GenerateTitle(ctx context.Context, id string) (string, error) {
 
 // This cancellable storage lock uses exactly the same mutex/file lock as other
 // session mutations, while avoiding an uninterruptible wait behind long writes.
-func (e *Engine) titleLocked(ctx context.Context, fn func() error) error {
+func (e *Engine) lockedContext(ctx context.Context, fn func() error) error {
 	ticker := time.NewTicker(15 * time.Millisecond)
 	defer ticker.Stop()
 	for !e.mu.TryLock() {
@@ -136,7 +136,7 @@ func (e *Engine) titleLease(ctx context.Context, id string) (*os.File, error) {
 	var f *os.File
 	// A reset may have removed the session since the caller's first read.
 	// Opening its lease under the store lock prevents recreating that sidecar.
-	if err := e.titleLocked(ctx, func() error {
+	if err := e.lockedContext(ctx, func() error {
 		if _, err := e.diskRevision(id); err != nil {
 			return err
 		}
@@ -179,7 +179,7 @@ func (e *Engine) generateTitle(ctx context.Context, id string) (string, error) {
 	// Re-read after acquiring the cross-process title lease. Do not recover or
 	// mutate a running round merely because its display title is being named.
 	var session *Session
-	if err = e.titleLocked(ctx, func() error {
+	if err = e.lockedContext(ctx, func() error {
 		var err error
 		session, err = e.load(id)
 		return err
@@ -206,7 +206,7 @@ func (e *Engine) generateTitle(ctx context.Context, id string) (string, error) {
 	}
 	prompt := titlePrompt(session.Topic)
 	ctx = context.WithValue(ctx, sessionKey{}, id+"-title")
-	raw, err := e.invoke(ctx, seat, model, prompt, settings)
+	raw, err := e.invoke(ctx, seat, model, prompt, settings, usageTarget{sessionID: id, purpose: callTitle})
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +214,7 @@ func (e *Engine) generateTitle(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err = e.titleLocked(ctx, func() error {
+	if err = e.lockedContext(ctx, func() error {
 		current, err := e.load(id)
 		if err != nil {
 			return err

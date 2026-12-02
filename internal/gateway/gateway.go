@@ -39,9 +39,12 @@ type Catalog struct {
 	MagpieError  string  `json:"magpie_error,omitempty"`
 }
 type completion struct {
-	Text  string
-	Model string
-	Usage map[string]any
+	Text               string
+	Model              string
+	Usage              map[string]any
+	NonStandardPricing bool
+	UsagePreliminary   bool
+	ChargePreliminary  bool
 }
 type Gateway struct {
 	embedded     EmbeddedProfiles
@@ -372,8 +375,9 @@ func (g *Gateway) invokeBridge(ctx context.Context, port int, id, effort string,
 		answer, err := g.sendProviderRequest(req, protocol, magpieconfig.LoopbackIdentity, wire, callbacks)
 		if attemptID != "" {
 			record := AttemptRecord{
-				InvocationID: result.InvocationID, AttemptID: attemptID, ProfileID: "external-magpie",
+				InvocationID: result.InvocationID, AttemptID: attemptID, ProfileID: "external-magpie", Provider: "external-magpie",
 				RequestedModel: id, ServedModel: answer.Model, Protocol: protocol, Usage: answer.Usage,
+				UsagePreliminary: answer.UsagePreliminary, ChargePreliminary: answer.ChargePreliminary,
 				Status: classifyAttempt(err, committed).status,
 			}
 			result.Attempts = append(result.Attempts, record)

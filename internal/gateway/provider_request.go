@@ -89,7 +89,7 @@ func (g *Gateway) sendProviderRequest(req *http.Request, protocol, key string, i
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var decoder providerDecoder
 		event, _ := readProviderJSON(io.LimitReader(resp.Body, 16<<10))
-		decoder.captureEvidence(protocol, event)
+		decoder.captureEvidence(protocol, event, true)
 		guard.sanitizeMetadata(&decoder.result)
 		if err := ctx.Err(); err != nil {
 			return decoder.result, err
@@ -503,7 +503,10 @@ func (g providerOutputGuard) sanitizeUsage(usage map[string]any) {
 		case map[string]any:
 			g.sanitizeUsage(value)
 		case json.Number:
-			if g.containsKey(value.String()) {
+			// Billing amounts can arrive in scientific notation. Check the
+			// decimal representation used by the normalized record as well.
+			decimal, err := value.Float64()
+			if g.check(value.String()) != nil || err == nil && g.check(strconv.FormatFloat(decimal, 'f', -1, 64)) != nil {
 				delete(usage, name)
 			}
 		case string:

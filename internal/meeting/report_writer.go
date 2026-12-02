@@ -115,7 +115,12 @@ func (e *Engine) composeReport(ctx context.Context, s *Session, m, projection re
 			return errors.New("记录与阶段稿超过报告复核的整体容量，已保留来源和阶段稿。")
 		}
 		callCtx := deliberation.WithInstructions(context.WithValue(ctx, sessionKey{}, fmt.Sprintf("%s-report-%d-%s", s.ID, r.Attempt, stage)), instructions)
-		raw, err := e.invoke(callCtx, seat, model, prompt, settings)
+		raw, err := e.invoke(callCtx, seat, model, prompt, settings, usageTarget{
+			sessionID: s.ID, purpose: callReport, reportAttempt: r.Attempt,
+		})
+		if errors.Is(err, errSaveModelUsage) {
+			return errSaveModelUsage
+		}
 		if err != nil {
 			return fmt.Errorf("%s席位未能完成%s，可检查连接后重试。", seat, map[string]string{"drafting": "起草", "reviewing": "复核", "revising": "修订"}[stage])
 		}

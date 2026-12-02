@@ -296,7 +296,10 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 			t.Error("unexpected effort")
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": output}}}})
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": output}}},
+			"usage":   map[string]int{"prompt_tokens": 100, "completion_tokens": 30, "total_tokens": 130},
+		})
 	}))
 	defer upstream.Close()
 	store, err := openSettings(t.TempDir())
@@ -377,6 +380,12 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 	}
 	if ts[0].Children[0].Name != "Rhea" {
 		t.Fatalf("lost the child name from the gateway response: %+v", ts[0].Children[0])
+	}
+	if s.Usage == nil || s.Rounds[0].Usage == nil || ts[0].Children[0].Usage == nil ||
+		s.Usage.Summary.TotalTokens != 1040 || s.Usage.Summary.AttemptCount != 8 ||
+		s.Usage.BySeat[s.Seats[0]].TotalTokens != 910 || s.Usage.BySeat[s.Seats[1]].TotalTokens != 130 ||
+		s.Rounds[0].Usage.Summary.TotalTokens != 780 || ts[0].Children[0].Usage.Summary.TotalTokens != 130 {
+		t.Fatalf("incomplete HTTP session usage: %+v", s.Usage)
 	}
 	if data, err := os.ReadFile(note); err != nil || string(data) != "old" {
 		t.Fatal("gateway model modified the project", err)
