@@ -47,27 +47,26 @@ var (
 )
 
 func credStatus(target string) (bool, error) {
-	raw, err := readCredential(target)
+	cred, err := readCredential(target)
 	if missingCredential(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	wipeCredential((*credentialW)(unsafe.Pointer(raw)))
-	freeCredential(raw)
+	wipeCredential(cred)
+	freeCredential(cred)
 	return true, nil
 }
 
 func credRead(target string) (string, bool, error) {
-	raw, err := readCredential(target)
+	cred, err := readCredential(target)
 	if missingCredential(err) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	cred := (*credentialW)(unsafe.Pointer(raw))
 	size := uint32(0)
 	var blob *byte
 	if cred != nil {
@@ -76,13 +75,13 @@ func credRead(target string) (string, bool, error) {
 	}
 	if cred == nil || blob == nil || size == 0 || size > credMaxCredentialBlob {
 		wipeCredential(cred)
-		freeCredential(raw)
+		freeCredential(cred)
 		return "", false, errMalformed
 	}
 	buf := make([]byte, size)
 	copy(buf, unsafe.Slice(blob, size))
 	wipeCredential(cred)
-	freeCredential(raw)
+	freeCredential(cred)
 	value := string(buf)
 	for i := range buf {
 		buf[i] = 0
@@ -140,21 +139,21 @@ func credDelete(target string) error {
 	return err
 }
 
-func readCredential(target string) (uintptr, error) {
+func readCredential(target string) (*credentialW, error) {
 	name, err := windows.UTF16PtrFromString(target)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var raw uintptr
-	err = winCall(procCredRead, uintptr(unsafe.Pointer(name)), uintptr(credTypeGeneric), 0, uintptr(unsafe.Pointer(&raw)))
+	var cred *credentialW
+	err = winCall(procCredRead, uintptr(unsafe.Pointer(name)), uintptr(credTypeGeneric), 0, uintptr(unsafe.Pointer(&cred)))
 	runtime.KeepAlive(name)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	if raw == 0 {
-		return 0, errMalformed
+	if cred == nil {
+		return nil, errMalformed
 	}
-	return raw, nil
+	return cred, nil
 }
 
 func wipeCredential(cred *credentialW) {
@@ -167,9 +166,9 @@ func wipeCredential(cred *credentialW) {
 	}
 }
 
-func freeCredential(raw uintptr) {
-	if raw != 0 {
-		_, _, _ = procCredFree.Call(raw)
+func freeCredential(cred *credentialW) {
+	if cred != nil {
+		_, _, _ = procCredFree.Call(uintptr(unsafe.Pointer(cred)))
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/research"
 	"scistation.local/desktop/internal/workspace"
@@ -33,8 +34,22 @@ type stdioClient struct {
 }
 
 func resolveFile(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 2048 {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 2048 || strings.ContainsAny(path, "\r\n\x00") {
 		return "", errors.New("请选择本机文件的完整绝对路径")
+	}
+	if runtime.GOOS == "windows" {
+		if strings.HasPrefix(path, `\\`) {
+			return "", errors.New("请选择本机文件的完整绝对路径")
+		}
+		rest := strings.TrimPrefix(path, filepath.VolumeName(path))
+		for _, seg := range strings.Split(rest, string(filepath.Separator)) {
+			if seg == "" {
+				continue
+			}
+			if !platformfs.ValidName(seg) {
+				return "", errors.New("请选择本机文件的完整绝对路径")
+			}
+		}
 	}
 	return filepath.EvalSymlinks(path)
 }
@@ -78,7 +93,7 @@ func InspectProgram(c *research.LabConnector) ([]string, error) {
 	argv := append([]string{path}, c.Arguments...)
 	name := programBaseName(path)
 	switch name {
-	case "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "env", "osascript", "open", "sudo", "xargs", "perl", "ruby", "swift", "npm", "npx", "uv", "uvx", "bun", "deno", "dash", "busybox", "make", "java", "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32":
+	case "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "env", "osascript", "open", "sudo", "xargs", "perl", "ruby", "swift", "npm", "npx", "uv", "uvx", "bun", "deno", "dash", "busybox", "make", "java", "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "py", "pythonw", "msiexec", "certutil", "bitsadmin":
 		return nil, errors.New("请选择已安装的 MCP 服务程序，或通过 Python / Node 指定本机脚本文件")
 	}
 	c.ScriptHash = ""
@@ -241,7 +256,7 @@ func ProcessEnvironment(dir string) ([]string, error) {
 			homePath = `\`
 		}
 		return []string{
-			"PATH=" + filepath.Join(system, "System32"),
+			"PATH=" + platformproc.ToolPath(),
 			"PATHEXT=.EXE",
 			"SystemRoot=" + system,
 			"COMSPEC=" + filepath.Join(system, "System32", "cmd.exe"),
@@ -254,6 +269,8 @@ func ProcessEnvironment(dir string) ([]string, error) {
 			"HOMEDRIVE=" + volume,
 			"HOMEPATH=" + homePath,
 			"LANG=en_US.UTF-8",
+			"PYTHONUTF8=1",
+			"PYTHONIOENCODING=utf-8",
 		}, nil
 	}
 	return []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, "TMPDIR=" + dir, "LANG=en_US.UTF-8"}, nil

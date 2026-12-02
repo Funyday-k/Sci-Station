@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,9 +124,22 @@ func waitState(t *testing.T, r *Run, status string) {
 }
 func TestMCPOverridesUseOnlyDisabledRegistrationNames(t *testing.T) {
 	fixture := "Name   Command Args Env Status Auth\nlocal-one   /fixture/path secret-placeholder ENV=***** enabled none\n\nName Url Bearer Token Env Var Status Auth\nother_2   https://example.invalid/private secret-placeholder enabled none\n"
+	want := `mcp_servers={local-one={enabled=false,command=` + strconv.Quote(disabledMCPCommand()) + `},other_2={enabled=false,url="http://127.0.0.1:9"}}`
 	val, err := disabledMCPConfig(strings.NewReader(fixture))
-	if err != nil || val != `mcp_servers={local-one={enabled=false,command="/usr/bin/false"},other_2={enabled=false,url="http://127.0.0.1:9"}}` {
-		t.Fatal(val, err)
+	if err != nil || val != want {
+		t.Fatalf("disabledMCPConfig = %q (%v), want %q", val, err, want)
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("SystemRoot", `D:\WinSys`)
+		if got := disabledMCPCommand(); got != "D:/WinSys/System32/false.exe" {
+			t.Fatalf("Windows disabledMCPCommand(custom SystemRoot) = %q", got)
+		}
+		t.Setenv("SystemRoot", "relative")
+		if got := disabledMCPCommand(); got != "C:/Windows/System32/false.exe" {
+			t.Fatalf("Windows disabledMCPCommand(fallback) = %q", got)
+		}
+	} else if got := disabledMCPCommand(); got != "/usr/bin/false" {
+		t.Fatalf("Unix disabledMCPCommand = %q", got)
 	}
 	for _, bad := range []string{"Name Unrecognized\nx test\n", "Name Url\na.b config\n", "Name Command\nx one\nx two\n"} {
 		if _, err := disabledMCPConfig(strings.NewReader(bad)); err == nil {

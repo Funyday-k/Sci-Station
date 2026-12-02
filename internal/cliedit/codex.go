@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,7 +156,7 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 				// Codex validates transports before applying the disabled flag.
 				// Give the disabled layer its own valid inert transport of the
 				// same type. Inherited tools and auth data are never invoked.
-				placeholder := `command="/usr/bin/false"`
+				placeholder := "command=" + strconv.Quote(disabledMCPCommand())
 				if transport == "Url" {
 					placeholder = `url="http://127.0.0.1:9"`
 				}
@@ -170,6 +171,17 @@ func disabledMCPConfig(in io.Reader) (string, error) {
 		}
 	}
 	return "mcp_servers={" + strings.Join(entries, ",") + "}", nil
+}
+
+func disabledMCPCommand() string {
+	if runtime.GOOS == "windows" {
+		root := os.Getenv("SystemRoot")
+		if !filepath.IsAbs(root) {
+			root = `C:\Windows`
+		}
+		return filepath.ToSlash(filepath.Join(filepath.Clean(root), "System32", "false.exe"))
+	}
+	return "/usr/bin/false"
 }
 func codexSessionEnv(executable string) []string {
 	// The CLI owns login and model selection. Never inherit arbitrary PATH or
