@@ -11,5 +11,6 @@ ADRs record decisions and their consequences. Use an [RFC](../rfcs/README.md) to
 | [ADR-0005](ADR-0005-project-records-and-conversion-recovery.md) | Accepted | Research project authority, record versions and local conversion receipts |
 | [ADR-0006](ADR-0006-frontend-build-layer.md) | Accepted | Zero-build native ES modules with opt-in JSDoc type checking |
 | [ADR-0007](ADR-0007-windows-desktop-release.md) | Accepted | Native desktop adapters and one release for macOS and Windows |
+| [ADR-0008](ADR-0008-embedded-magpie-core.md) | Accepted | In-process provider routing, OS-bound credentials and per-session usage |
 
 Use the following structure: **Status; Context; Decision; Alternatives; Consequences; Validation; References**. Accepted records remain as history; supersede them with a new linked ADR instead of rewriting the original decision. Rejected and superseded records remain indexed. Reference implementation paths and test names so the decision can be audited.
