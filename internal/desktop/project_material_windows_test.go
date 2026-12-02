@@ -3,13 +3,16 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"scistation.local/desktop/internal/research"
 )
@@ -19,15 +22,6 @@ func TestWindowsMaterialLauncherExecutesRealPythonWithMetacharacters(t *testing.
 	if err != nil {
 		t.Skipf("no fixed-location Windows Python installed: %v", err)
 	}
-	systemRoot, err := windowsSystemRoot()
-	if err != nil {
-		t.Skip("SystemRoot unavailable")
-	}
-	ps := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	if err := regularSystemFile(ps, filepath.Dir(ps)); err != nil {
-		t.Skipf("powershell.exe unavailable: %v", err)
-	}
-
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -47,17 +41,86 @@ func TestWindowsMaterialLauncherExecutesRealPythonWithMetacharacters(t *testing.
 	if err != nil {
 		t.Fatalf("stageMaterialScriptWindows failed: %v", err)
 	}
-	t.Cleanup(func() { _ = os.Remove(launcher) })
+	t.Cleanup(func() { _ = os.Remove(launcher.path) })
 
-	cmd := exec.CommandContext(t.Context(), ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher)
+	cmd, err := launcher.command(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd.Stdin = strings.NewReader("\n")
 	output, err := cmd.CombinedOutput()
 	want := "fixture: " + filepath.Dir(file) + " || " + file
 	if err != nil || !strings.Contains(string(output), want) {
 		t.Fatalf("launcher failed or altered working directory/arguments:\nwant substring: %q\nerr: %v\noutput:\n%s", want, err, output)
 	}
-	if _, err := os.Stat(launcher); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(launcher.path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("staged Windows terminal launcher was not self-deleted: %v", err)
+	}
+}
+
+func TestWindowsMaterialLauncherPassesLiteralPathsInPowerShell51(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "项目's ‘光谱’ [2026]")
+	interpreter := filepath.Join(root, "环境 ‘Python’ & tools", "研究’s runtime.exe")
+	if err := os.MkdirAll(filepath.Dir(interpreter), 0700); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", interpreter, "./testdata/material_launcher")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build native argument recorder: %v\n%s", err, output)
+	}
+	working := filepath.Join("code", "作者‘s [分析] & $HOME")
+	file := filepath.Join(project, working, "数据’s “图” `, 100%.py")
+	materialTestWrite(t, project, filepath.Join(working, filepath.Base(file)), "# fixture\n", 0600)
+
+	for _, tc := range []struct {
+		action   string
+		file     string
+		workDir  string
+		wantArgs []string
+		exitCode int
+	}{
+		{"run-terminal", file, filepath.Dir(file), []string{file}, 23},
+		{"create-venv", "", project, []string{"-m", "venv", ".venv"}, 0},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			launcher, err := stageMaterialScriptWindows(materialLaunch{
+				action: tc.action, project: project, file: tc.file, interpreter: interpreter,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(launcher.path) })
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd, err := launcher.command(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			version, err := exec.CommandContext(ctx, cmd.Path, "-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()").CombinedOutput()
+			if err != nil || !strings.HasPrefix(strings.TrimSpace(string(version)), "5.1.") {
+				t.Fatalf("expected Windows PowerShell 5.1: %q (%v)", version, err)
+			}
+			cmd.Stdin = strings.NewReader("\n")
+			output, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.exitCode {
+				t.Fatalf("expected exit code %d: %v\n%s", tc.exitCode, err, output)
+			}
+			data, err := os.ReadFile(filepath.Join(tc.workDir, "material-launch-args.json"))
+			if err != nil {
+				t.Fatalf("argument recorder did not write in %q: %v\n%s", tc.workDir, err, output)
+			}
+			var args []string
+			if err := json.Unmarshal(data, &args); err != nil || !slices.Equal(args, tc.wantArgs) {
+				t.Fatalf("native arguments = %q, want %q (%v)", args, tc.wantArgs, err)
+			}
+			if _, err := os.Stat(launcher.path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("staged Windows terminal launcher was not self-deleted: %v", err)
+			}
+		})
 	}
 }
 
@@ -125,23 +188,17 @@ func TestWindowsMaterialSystemPythonVSCodeAndValidation(t *testing.T) {
 		t.Fatalf("findVSCodeWindows = %q, %v; want %q", gotCode, err, codeExe)
 	}
 
-	// Verify PowerShell quoting and Windows path validation reject injection & reserved names.
-	quoted, err := materialPowerShellQuote(`C:\proj\it's & $env:SECRET %TEMP%`)
-	if err != nil || quoted != `'C:\proj\it''s & $env:SECRET %TEMP%'` {
-		t.Fatalf("materialPowerShellQuote = %q, %v", quoted, err)
-	}
-	for _, bad := range []string{"", "a\nb", "a\rb", "a\x00b"} {
-		if _, err := materialPowerShellQuote(bad); err == nil {
-			t.Fatalf("materialPowerShellQuote accepted %q", bad)
-		}
-	}
+	// Verify Windows path validation rejects invalid paths and reserved names.
 	for _, badPath := range []string{
+		"",
 		"relative.py",
 		`\\server\share\file.py`,
 		filepath.Join(home, "CON.txt"),
 		filepath.Join(home, "NUL") + `\.`,
 		filepath.Join(home, "NUL", "script.py"),
 		home + "\n",
+		home + "\r",
+		home + "\x00",
 	} {
 		if _, err := validateMaterialWindowsPath(badPath); err == nil {
 			t.Fatalf("validateMaterialWindowsPath accepted %q", badPath)
@@ -154,21 +211,7 @@ func TestWindowsMaterialSystemPythonVSCodeAndValidation(t *testing.T) {
 		t.Fatalf("Windows reveal confirmation = %q, expected Explorer wording", title)
 	}
 
-	// Verify staged create-venv script and VS Code workspace keep existing project tasks untouched.
-	createScript, err := stageMaterialScriptWindows(materialLaunch{
-		action:      "create-venv",
-		project:     home,
-		interpreter: pyLauncher,
-	})
-	if err != nil {
-		t.Fatalf("stageMaterialScriptWindows(create-venv) failed: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Remove(createScript) })
-	rawScript, err := os.ReadFile(createScript)
-	if err != nil || !strings.HasPrefix(string(rawScript), "\xef\xbb\xbf") || !strings.Contains(string(rawScript), "'-m' 'venv' '.venv'") {
-		t.Fatalf("unexpected create-venv script: %q (%v)", string(rawScript), err)
-	}
-
+	// Verify VS Code workspace staging keeps existing project tasks untouched.
 	materialTestWrite(t, home, ".vscode/tasks.json", `{"version":"2.0.0","tasks":[{"label":"Existing"}]}`+"\n", 0600)
 	wsPath, err := stageMaterialVSCodeWorkspace(materialLaunch{
 		project:     home,

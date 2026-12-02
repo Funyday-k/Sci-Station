@@ -136,7 +136,7 @@ func launchProjectMaterialWindows(ctx context.Context, m materialLaunch) error {
 			return err
 		}
 		if err := startWindowsMaterialTerminal(script); err != nil {
-			_ = os.Remove(script)
+			_ = os.Remove(script.path)
 			return err
 		}
 		return nil
@@ -153,13 +153,6 @@ func launchProjectMaterialWindows(ctx context.Context, m materialLaunch) error {
 	default:
 		return errors.New("未知的材料操作")
 	}
-}
-
-func materialPowerShellQuote(value string) (string, error) {
-	if value == "" || strings.ContainsAny(value, "\r\n\x00") {
-		return "", os.ErrInvalid
-	}
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'", nil
 }
 
 func validateMaterialWindowsPath(path string) (string, error) {
@@ -182,78 +175,88 @@ func validateMaterialWindowsPath(path string) (string, error) {
 	return clean, nil
 }
 
-func stageMaterialScriptWindows(m materialLaunch) (string, error) {
+type windowsMaterialScript struct {
+	path string
+	args []string
+}
+
+const windowsMaterialScriptSource = `param(
+    [string]$WorkingDirectory,
+    [string]$Interpreter,
+    [string]$MaterialFile
+)
+
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+Set-Location -LiteralPath $WorkingDirectory -ErrorAction Stop
+if ($MaterialFile) {
+    & $Interpreter $MaterialFile
+} else {
+    & $Interpreter '-m' 'venv' '.venv'
+}
+$code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
+Write-Host ''
+Write-Host ("Python exited with status " + $code + ". Press Enter to close.")
+Read-Host | Out-Null
+exit $code
+`
+
+func stageMaterialScriptWindows(m materialLaunch) (windowsMaterialScript, error) {
 	project, err := validateMaterialWindowsPath(m.project)
 	if err != nil {
-		return "", err
+		return windowsMaterialScript{}, err
 	}
 	interpreter, err := validateMaterialWindowsPath(m.interpreter)
 	if err != nil {
-		return "", err
+		return windowsMaterialScript{}, err
 	}
-	qInterpreter, err := materialPowerShellQuote(interpreter)
-	if err != nil {
-		return "", err
-	}
-	var workDir, invokeLine string
+	var args []string
 	switch m.action {
 	case "create-venv":
-		workDir = project
-		invokeLine = "& " + qInterpreter + " '-m' 'venv' '.venv'"
+		args = []string{project, interpreter}
 	case "run-terminal":
 		file, err := validateMaterialWindowsPath(m.file)
 		if err != nil {
-			return "", err
+			return windowsMaterialScript{}, err
 		}
-		workDir = filepath.Dir(file)
-		qFile, err := materialPowerShellQuote(file)
-		if err != nil {
-			return "", err
-		}
-		invokeLine = "& " + qInterpreter + " " + qFile
+		args = []string{filepath.Dir(file), interpreter, file}
 	default:
-		return "", errors.New("未知的材料操作")
+		return windowsMaterialScript{}, errors.New("未知的材料操作")
 	}
-	qWorkDir, err := materialPowerShellQuote(workDir)
-	if err != nil {
-		return "", err
-	}
-	// Prepend a UTF-8 BOM so Windows PowerShell 5.1 decodes non-ASCII paths accurately.
-	script := "\xef\xbb\xbf" + strings.Join([]string{
-		"Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
-		"Set-Location -LiteralPath " + qWorkDir + " -ErrorAction Stop",
-		invokeLine,
-		"$code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }",
-		"Write-Host ''",
-		`Write-Host ("Python exited with status " + $code + ". Press Enter to close.")`,
-		"Read-Host | Out-Null",
-		"exit $code",
-	}, "\r\n") + "\r\n"
 	file, err := os.CreateTemp("", "scistation-python-*.ps1")
 	if err != nil {
-		return "", err
+		return windowsMaterialScript{}, err
 	}
 	name := file.Name()
-	_, writeErr := file.WriteString(script)
+	_, writeErr := file.WriteString(windowsMaterialScriptSource)
 	closeErr := file.Close()
 	if writeErr != nil || closeErr != nil {
 		_ = os.Remove(name)
-		return "", errors.Join(writeErr, closeErr)
+		return windowsMaterialScript{}, errors.Join(writeErr, closeErr)
 	}
-	return name, nil
+	return windowsMaterialScript{path: name, args: args}, nil
 }
 
-func startWindowsMaterialTerminal(script string) error {
+func (script windowsMaterialScript) command(ctx context.Context) (*exec.Cmd, error) {
 	system, err := windowsSystemRoot()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	psDir := filepath.Join(system, "System32", "WindowsPowerShell", "v1.0")
 	ps := filepath.Join(psDir, "powershell.exe")
 	if err := regularSystemFile(ps, psDir); err != nil {
+		return nil, err
+	}
+	// The -File arguments bind to script parameters as literal strings.
+	args := []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script.path}
+	return exec.CommandContext(ctx, ps, append(args, script.args...)...), nil
+}
+
+func startWindowsMaterialTerminal(script windowsMaterialScript) error {
+	// The console stays open after the desktop request has returned.
+	cmd, err := script.command(context.Background())
+	if err != nil {
 		return err
 	}
-	cmd := exec.Command(ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
 	if err := cmd.Start(); err != nil {
 		return err
