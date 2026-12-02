@@ -87,21 +87,23 @@ func CodexRoute(ctx context.Context) (mode string, port int) {
 }
 
 type Child struct {
-	Effort      string `json:"effort,omitempty"`
-	ID          string `json:"id"`
-	Name        string `json:"name,omitempty"`
-	Nickname    string `json:"nickname,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
-	Task        string `json:"task"`
-	Model       string `json:"model"`
-	Status      string `json:"status"`
-	Text        string `json:"text"`
-	Error       string `json:"error"`
-	StartedAt   string `json:"started_at,omitempty"`
-	FinishedAt  string `json:"finished_at,omitempty"`
+	Usage       *ModelUsage `json:"usage,omitempty"`
+	Effort      string      `json:"effort,omitempty"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name,omitempty"`
+	Nickname    string      `json:"nickname,omitempty"`
+	DisplayName string      `json:"display_name,omitempty"`
+	Task        string      `json:"task"`
+	Model       string      `json:"model"`
+	Status      string      `json:"status"`
+	Text        string      `json:"text"`
+	Error       string      `json:"error"`
+	StartedAt   string      `json:"started_at,omitempty"`
+	FinishedAt  string      `json:"finished_at,omitempty"`
 }
 
 type Turn struct {
+	Usage                 *ModelUsage               `json:"usage,omitempty"`
 	ModelLabel            string                    `json:"model_label,omitempty"`
 	ModelSource           string                    `json:"model_source,omitempty"`
 	ProposedBoardUpdates  []boardUpdate             `json:"proposed_board_updates,omitempty"`
@@ -134,6 +136,10 @@ type ProjectRuleSnapshot struct {
 }
 
 type Round struct {
+	// A recovered provider write can update a previously settled round.
+	usageChanged bool
+
+	Usage             *ModelUsage           `json:"usage,omitempty"`
 	PromptOverride    *PromptOverride       `json:"prompt_override,omitempty"`
 	LabRun            *LabRunRecord         `json:"lab_run,omitempty"`
 	MaterialIDs       []string              `json:"material_ids,omitempty"`
@@ -186,6 +192,7 @@ type UserChange struct {
 }
 
 type Session struct {
+	Usage             *ModelUsage      `json:"usage,omitempty"`
 	AgendaPrompt      *PromptOverride  `json:"agenda_prompt_override,omitempty"`
 	LabThread         *LabThread       `json:"lab_thread,omitempty"`
 	Board             MeetingBoard     `json:"board"`
@@ -216,19 +223,20 @@ type Session struct {
 }
 
 type Summary struct {
-	LabThread  *LabThread `json:"lab_thread,omitempty"`
-	Members    []Member   `json:"members,omitempty"`
-	Preset     string     `json:"preset"`
-	ID         string     `json:"id"`
-	Topic      string     `json:"topic"`
-	Title      string     `json:"title,omitempty"`
-	ProjectID  string     `json:"project_id,omitempty"`
-	Project    string     `json:"project"`
-	Seats      []string   `json:"seats"`
-	Status     string     `json:"status"`
-	CreatedAt  string     `json:"created_at"`
-	UpdatedAt  string     `json:"updated_at"`
-	RoundCount int        `json:"round_count"`
+	Usage      *UsageRollup `json:"usage,omitempty"`
+	LabThread  *LabThread   `json:"lab_thread,omitempty"`
+	Members    []Member     `json:"members,omitempty"`
+	Preset     string       `json:"preset"`
+	ID         string       `json:"id"`
+	Topic      string       `json:"topic"`
+	Title      string       `json:"title,omitempty"`
+	ProjectID  string       `json:"project_id,omitempty"`
+	Project    string       `json:"project"`
+	Seats      []string     `json:"seats"`
+	Status     string       `json:"status"`
+	CreatedAt  string       `json:"created_at"`
+	UpdatedAt  string       `json:"updated_at"`
+	RoundCount int          `json:"round_count"`
 
 	HasResearchCitations bool `json:"-"`
 }
@@ -242,6 +250,7 @@ type Engine struct {
 	managedRoot         string
 	previousRoots       []string
 	readReviews         readReviewQueue
+	usageRetries        deferredModelUsage
 	presence            boardPresenceHub
 	projectRuleSnapshot func(ProjectScope) (ProjectRuleSnapshot, error)
 	projectAccess       func(string, func(*os.Root) error) error
@@ -287,7 +296,7 @@ func NewWithProjectAccess(dir string, call func(context.Context, string, string,
 		return nil, err
 	}
 	e := &Engine{dir: abs, projectAccess: access, call: call, settings: settings, cancels: make(map[string]context.CancelFunc), activeRounds: make(map[string]int)}
-	if err := e.visitSessions(nil); err != nil {
+	if err := e.visitSessions(true, nil); err != nil {
 		return nil, err
 	}
 	return e, nil

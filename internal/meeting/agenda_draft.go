@@ -184,11 +184,14 @@ func (e *Engine) runAgendaDraft(ctx context.Context, stop context.CancelFunc, sn
 	promptSnapshot, err := e.Get(snapshot.ID)
 	var raw string
 	if err == nil {
-		raw, err = e.invoke(callCtx, seat, settings.Models[seat], agendaDraftPrompt(promptSnapshot), settings)
+		raw, err = e.invoke(callCtx, seat, settings.Models[seat], agendaDraftPrompt(promptSnapshot), settings,
+			usageTarget{sessionID: snapshot.ID, purpose: callAgenda})
 	}
 	var items []AgendaInput
 	var board json.RawMessage
-	if err != nil {
+	if errors.Is(err, errSaveModelUsage) {
+		err = errSaveModelUsage
+	} else if err != nil {
 		err = errors.New("首席未能返回议程，可检查模型连接后重试。")
 	} else {
 		items, board, err = parseAgendaDraft(raw)

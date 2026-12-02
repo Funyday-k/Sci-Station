@@ -265,6 +265,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
+	case "usage":
+		a.workspaceUsage(w, r)
+		return
 	case "materials":
 		a.uploadMaterial(w, r)
 		return
@@ -382,11 +385,8 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				reject(w, http.StatusInternalServerError, "无法访问圆桌存档目录，请检查目录和本机权限后重试。")
 				return
 			}
-			if a.research != nil {
-				allowed, err := a.research.ModuleEnabled("", "ai-lab")
-				if err != nil || !allowed {
-					list = slices.DeleteFunc(list, func(s meeting.Summary) bool { return s.ProjectID == "" && s.Project != "" })
-				}
+			if !a.pathOnlySessionsVisible() {
+				list = slices.DeleteFunc(list, func(s meeting.Summary) bool { return s.ProjectID == "" && s.Project != "" })
 			}
 			reply(w, 200, map[string]any{"sessions": list, "unreadable_sessions": unreadable})
 			return

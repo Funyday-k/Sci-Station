@@ -366,8 +366,8 @@ func (e *Engine) assessContinuous(ctx context.Context, s *Session) (ContinuousVe
 		addOptions(source.ID, source.Text, 2)
 	}
 	var hostDirection string
-	if start := s.Continuous.StartRound; start > 0 && start <= len(s.Rounds) {
-		hostDirection = s.Rounds[start-1].Note
+	if source := s.Continuous.hostDirectionRound(); source > 0 && source <= len(s.Rounds) {
+		hostDirection = s.Rounds[source-1].Note
 	}
 	material := map[string]any{
 		"goal": s.Continuous.Config.Goal, "acceptance_criteria": s.Continuous.Config.Criteria,
@@ -399,7 +399,8 @@ func (e *Engine) assessContinuous(ctx context.Context, s *Session) (ContinuousVe
 		}
 	}
 	ctx = deliberation.WithInstructions(ctx, rules)
-	raw, err := e.invoke(ctx, reviewer, model, prompt, settings)
+	target := usageTarget{sessionID: s.ID, purpose: callContinuousReview, round: last.Number}
+	raw, err := e.invoke(ctx, reviewer, model, prompt, settings, target)
 	if err != nil {
 		return ContinuousVerdict{}, err
 	}
@@ -415,7 +416,7 @@ func (e *Engine) assessContinuous(ctx context.Context, s *Session) (ContinuousVe
 		return ContinuousVerdict{}, validationErr
 	}
 	fixCtx := context.WithValue(ctx, sessionKey{}, fmt.Sprintf("%s-continuous-review-%d-fix", s.ID, last.Number))
-	raw, err = e.invoke(fixCtx, reviewer, model, prompt+correction, settings)
+	raw, err = e.invoke(fixCtx, reviewer, model, prompt+correction, settings, target)
 	if err != nil {
 		return ContinuousVerdict{}, err
 	}

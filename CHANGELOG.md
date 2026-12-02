@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- AI Lab and Roundtable now save per-attempt token usage and reported or offline-estimated costs. The desktop API returns session, round, seat and workspace totals with measurement and pricing coverage. Continuous Progress accepts a soft token budget and pauses for host confirmation when a settled round reaches it or lacks the counts needed to evaluate it.
+
 - AI Lab and Roundtable can use workspace-configured OpenAI, Anthropic, Gemini, DeepSeek, Ollama, vLLM and custom compatible models. Explicit routes can rotate stored key slots and switch models before an answer starts. Existing direct profiles keep their model IDs and OS credentials. The standalone Magpie connection now requires opt-in.
 
 - Settings now uses `/settings`. Roundtable creation uses `members` and the `projectId` field for project IDs. Removed the prototype recovery command, path-indexed rule archive and obsolete AI Lab Roundtable template picker. Discussion rounds are read-only.

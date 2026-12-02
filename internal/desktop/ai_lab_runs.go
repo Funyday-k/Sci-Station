@@ -52,6 +52,7 @@ type labRunEvent struct {
 
 type labRunInspection struct {
 	Number        int                           `json:"number"`
+	Usage         *meeting.UsageRollup          `json:"usage,omitempty"`
 	Record        *meeting.LabRunRecord         `json:"record,omitempty"`
 	Status        string                        `json:"status"`
 	Scope         string                        `json:"scope"`
@@ -87,7 +88,7 @@ func labAuditText(s string) string {
 }
 
 func inspectLabRun(room *meeting.Session, round meeting.Round) labRunInspection {
-	result := labRunInspection{Number: round.Number, Status: "unknown", Scope: "project", StartedAt: round.CreatedAt,
+	result := labRunInspection{Number: round.Number, Usage: round.Usage.Rollup(), Status: "unknown", Scope: "project", StartedAt: round.CreatedAt,
 		Topic: labAuditText(room.Topic), Note: labAuditText(round.Note), Rules: round.ProjectRules, Plugins: []labRunVersion{}, Files: []labRunVersion{},
 		Sources: []labRunSource{}, Timeline: []labRunEvent{}}
 	if room.ProjectID == "" {

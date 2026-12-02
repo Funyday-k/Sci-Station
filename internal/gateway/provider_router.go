@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,14 +28,19 @@ type EmbeddedProfiles interface {
 // AttemptRecord contains only public identifiers and sanitized usage evidence.
 // Each outbound call, including a failed image attempt, owns a distinct ID.
 type AttemptRecord struct {
-	AttemptID      string         `json:"attempt_id"`
-	InvocationID   string         `json:"invocation_id"`
-	ProfileID      string         `json:"profile_id"`
-	RequestedModel string         `json:"requested_model"`
-	ServedModel    string         `json:"served_model,omitempty"`
-	Protocol       string         `json:"protocol"`
-	Status         string         `json:"status"`
-	Usage          map[string]any `json:"usage,omitempty"`
+	AttemptID          string         `json:"attempt_id"`
+	InvocationID       string         `json:"invocation_id"`
+	ProfileID          string         `json:"profile_id"`
+	Provider           string         `json:"provider,omitempty"`
+	RequestedModel     string         `json:"requested_model"`
+	ServedModel        string         `json:"served_model,omitempty"`
+	Protocol           string         `json:"protocol"`
+	Status             string         `json:"status"`
+	Usage              map[string]any `json:"usage,omitempty"`
+	AlternateEndpoint  bool           `json:"alternate_endpoint,omitempty"`
+	NonStandardPricing bool           `json:"nonstandard_pricing,omitempty"`
+	UsagePreliminary   bool           `json:"usage_preliminary,omitempty"`
+	ChargePreliminary  bool           `json:"charge_preliminary,omitempty"`
 }
 
 type InvocationResult struct {
@@ -312,8 +318,10 @@ func (g *Gateway) dispatch(ctx context.Context, result *InvocationResult, m rout
 		}
 		result.Attempts = append(result.Attempts, AttemptRecord{
 			AttemptID: attemptID, InvocationID: result.InvocationID,
-			ProfileID: safeField(m.profile.ID), RequestedModel: safeField(m.model.Model), ServedModel: answer.Model,
+			ProfileID: safeField(m.profile.ID), Provider: safeField(m.profile.Kind), RequestedModel: safeField(m.model.Model), ServedModel: answer.Model,
 			Protocol: safeField(m.model.PreferredProtocol), Status: outcome.status, Usage: answer.Usage,
+			AlternateEndpoint: !isPresetProviderOrigin(m.profile), NonStandardPricing: answer.NonStandardPricing,
+			UsagePreliminary: answer.UsagePreliminary, ChargePreliminary: answer.ChargePreliminary,
 		})
 	} else {
 		outcome.retryable = false
@@ -322,6 +330,15 @@ func (g *Gateway) dispatch(ctx context.Context, result *InvocationResult, m rout
 		result.Text = answer.Text
 	}
 	return outcome, err
+}
+
+// A profile can use native protocol shapes with an independent billing origin.
+func isPresetProviderOrigin(profile ProviderProfile) bool {
+	selected, selectedErr := url.Parse(profile.BaseURL)
+	preset, presetErr := url.Parse(providerPresets[profile.Kind].baseURL)
+	return selectedErr == nil && presetErr == nil && selected.Scheme == "https" &&
+		preset.Scheme == selected.Scheme && preset.Hostname() == selected.Hostname() &&
+		(selected.Port() == "" || selected.Port() == "443")
 }
 
 var errRejectedSlot = errors.New("所选模型的凭据已被拒绝，请更新相应凭据")

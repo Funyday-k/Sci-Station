@@ -3,6 +3,7 @@ package meeting
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,11 +12,26 @@ import (
 	"scistation.local/desktop/internal/deliberation"
 )
 
+// TokenBudget is disabled when omitted. An explicit JSON budget must be positive.
+type TokenBudget int64
+
+var errInvalidTokenBudget = errors.New("持续推进的 token 预算必须为正整数，省略时不限制")
+
+func (b *TokenBudget) UnmarshalJSON(data []byte) error {
+	var tokens int64
+	if err := json.Unmarshal(data, &tokens); err != nil || tokens <= 0 {
+		return errInvalidTokenBudget
+	}
+	*b = TokenBudget(tokens)
+	return nil
+}
+
 type ContinuousConfig struct {
-	Goal         string `json:"goal"`
-	Criteria     string `json:"criteria,omitempty"`
-	MaxRounds    int    `json:"max_rounds"`
-	SummaryEvery int    `json:"summary_every"`
+	Goal            string      `json:"goal"`
+	Criteria        string      `json:"criteria,omitempty"`
+	MaxRounds       int         `json:"max_rounds"`
+	SummaryEvery    int         `json:"summary_every"`
+	MaxTokensBudget TokenBudget `json:"max_tokens_budget,omitempty"`
 }
 
 type ContinuousState struct {
@@ -32,9 +48,29 @@ type ContinuousState struct {
 	Stalled      int                   `json:"stalled,omitempty"`
 	LastResult   string                `json:"last_result,omitempty"`
 	Checkpoint   *ContinuousCheckpoint `json:"checkpoint,omitempty"`
+
+	HostDirectionRound int `json:"host_direction_round,omitempty"`
 }
 
+const (
+	tokenBudgetReached      = "token_budget_reached"
+	tokenBudgetUnmeasurable = "token_budget_unmeasurable"
+)
+
 func (c *ContinuousState) active() bool { return c != nil && c.Status == "active" }
+
+// hostDirectionRound identifies the round carrying the host's instruction.
+// Older records used the start of the current window for both purposes.
+func (c *ContinuousState) hostDirectionRound() int {
+	if c.HostDirectionRound > 0 {
+		return c.HostDirectionRound
+	}
+	return c.StartRound
+}
+
+func (c *ContinuousState) budgetPaused() bool {
+	return c != nil && c.Status == "paused" && (c.Reason == tokenBudgetReached || c.Reason == tokenBudgetUnmeasurable)
+}
 
 func continuousConfig(input ContinuousConfig, topic string) (ContinuousConfig, error) {
 	input.Goal = strings.TrimSpace(input.Goal)
@@ -50,6 +86,9 @@ func continuousConfig(input ContinuousConfig, topic string) (ContinuousConfig, e
 	}
 	if input.MaxRounds < 1 || input.MaxRounds > 60 || input.SummaryEvery < 2 || input.SummaryEvery > 12 {
 		return input, errors.New("持续推进每次可运行 1–60 轮，摘要间隔为 2–12 轮")
+	}
+	if input.MaxTokensBudget < 0 {
+		return input, errInvalidTokenBudget
 	}
 	if utf8.RuneCountInString(input.Goal) > maxInputCharacters || utf8.RuneCountInString(input.Criteria) > maxInputCharacters {
 		return input, errors.New("目标和验收条件各限 12000 字")
@@ -72,12 +111,22 @@ func (s *Session) armContinuous(input *ContinuousConfig, preset, note string) er
 	next := &ContinuousState{Config: cfg, Status: "active", Stage: "round", StartRound: len(s.Rounds) + 1}
 	if prior != nil && prior.Config.Goal == cfg.Goal && prior.Config.Criteria == cfg.Criteria {
 		next.Checkpoint = prior.Checkpoint
-		if !prior.Manual && prior.Status == "paused" && note == "" && len(s.Rounds) > 0 && s.Rounds[len(s.Rounds)-1].Preset == preset {
+		if s.canResumeContinuous(prior, cfg, preset, note) {
 			next.Next = prior.Next
+			if prior.budgetPaused() {
+				next.Target = prior.Target
+				next.HostDirectionRound = prior.hostDirectionRound()
+			}
 		}
 	}
 	s.Continuous = next
 	return nil
+}
+
+func (s *Session) canResumeContinuous(prior *ContinuousState, cfg ContinuousConfig, preset, note string) bool {
+	return prior != nil && !prior.Manual && prior.Status == "paused" && note == "" &&
+		prior.Config.Goal == cfg.Goal && prior.Config.Criteria == cfg.Criteria &&
+		len(s.Rounds) > 0 && s.Rounds[len(s.Rounds)-1].Preset == preset
 }
 
 // Once the subjects of a round have spoken, persist its agenda outcome once.
@@ -113,6 +162,37 @@ func pauseContinuous(s *Session, reason string) {
 	c := s.Continuous
 	c.Status, c.Stage, c.Reason = "paused", "", reason
 	addEvent(s, "continuous_paused", "", reason)
+}
+
+// Budget windows start with an explicit start or resume. Prior rounds remain in
+// the session ledger, even when their usage is missing or their budget ran out.
+func (s *Session) continuousBudgetPauseReason() string {
+	c := s.Continuous
+	if !c.active() || c.Config.MaxTokensBudget <= 0 {
+		return ""
+	}
+	if c.StartRound < 1 || c.StartRound > len(s.Rounds) {
+		return tokenBudgetUnmeasurable
+	}
+	var evidence scopeUsage
+	for i := c.StartRound - 1; i < len(s.Rounds); i++ {
+		evidence.include(s.Rounds[i].usageEvidence(""))
+	}
+	summary := evidence.summarize()
+	if summary.TotalTokens >= int64(c.Config.MaxTokensBudget) {
+		return tokenBudgetReached
+	}
+	if !summary.TokenCoverageComplete() {
+		return tokenBudgetUnmeasurable
+	}
+	return ""
+}
+
+func pauseContinuousAtBoundary(s *Session, fallback string) {
+	if reason := s.continuousBudgetPauseReason(); reason != "" {
+		fallback = reason
+	}
+	pauseContinuous(s, fallback)
 }
 
 func repeatKey(r Round) string {
@@ -153,7 +233,7 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 		recordRoundEnd(s, false, "")
 		c.SettledRound = len(s.Rounds)
 		if s.Status != "ready" {
-			pauseContinuous(s, "本轮有席位未完成，请检查记录后再继续。")
+			pauseContinuousAtBoundary(s, "本轮有席位未完成，请检查记录后再继续。")
 		} else {
 			s.Status, c.Stage = "running", "review"
 			snapshot = s
@@ -214,19 +294,27 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 		if err != nil {
 			return err
 		}
-		if ctx.Err() != nil || s.CancelRequested {
-			return context.Canceled
-		}
 		state := s.Continuous
 		if cp != nil {
 			state.Checkpoint = cp
 			s.Rounds[len(s.Rounds)-1].Checkpoint = cp
 			addEvent(s, "continuous_summary", "", fmt.Sprintf("已压缩至第 %d 轮", cp.ThroughRound))
+			// The checkpoint survives even if planning the next round fails.
+			if err := e.save(s); err != nil {
+				return err
+			}
 		}
+		if ctx.Err() != nil || s.CancelRequested {
+			return context.Canceled
+		}
+		budgetReason := s.continuousBudgetPauseReason()
 		switch {
 		case done:
 			s.Status, state.Status, state.Stage, state.Next = "ready", "completed", "", ""
 			addEvent(s, "continuous_completed", "", v.Reason)
+		case budgetReason != "":
+			s.Status = "ready"
+			pauseContinuous(s, budgetReason)
 		case v.Decision == "blocked":
 			s.Status = "ready"
 			pauseContinuous(s, v.Reason)

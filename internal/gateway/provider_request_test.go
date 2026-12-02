@@ -364,10 +364,10 @@ func TestProviderWireWithholdsRecognizedCredentialPrefixes(t *testing.T) {
 
 func TestNumericCredentialRedactedFromWireEvidence(t *testing.T) {
 	const key = "1234567890123456"
-	result := completion{Usage: map[string]any{"prompt_tokens": json.Number(key), "prompt_tokens_details": map[string]any{"cached_tokens": json.Number(key)}, "total_tokens": json.Number("3")}}
+	result := completion{Usage: map[string]any{"prompt_tokens": json.Number(key), "prompt_tokens_details": map[string]any{"cached_tokens": json.Number(key)}, "total_tokens": json.Number("3"), "cost": json.Number("1.234567890123456e15")}}
 	newProviderOutputGuard(key, nil).sanitizeMetadata(&result)
 	data, err := json.Marshal(result.Usage)
-	if err != nil || strings.Contains(string(data), key) || result.Usage["total_tokens"] != json.Number("3") {
+	if err != nil || strings.Contains(string(data), key) || result.Usage["total_tokens"] != json.Number("3") || result.Usage["cost"] != nil {
 		t.Fatal("invalid sanitized usage evidence")
 	}
 }
