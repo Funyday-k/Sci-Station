@@ -72,7 +72,11 @@ select a title to return to it, or close the pane with **×** or Escape.
 
 ## Review decision
 
-The maintainer chose one AI entry, a left conversation pane collapsed by default,
-and recognizable icons for buttons.
-Review the category order, project tree and shared AI layout before production changes. The main branch does not need to pick up this draft
-to review it. This proposal does not close the issue.
+The maintainer approved the interactive prototype at commit `949709a` in
+[PR #85](https://github.com/Funyday-k/Sci-Station/pull/85). The approved design
+covers the six Settings categories, instant-apply appearance preferences, the
+project tree, and one AI entry shared by Chat and Roundtable. Conversation
+management opens in a left secondary pane that starts collapsed. Familiar
+actions use icons with localized accessible names.
+
+Issue #72 tracks implementation and native acceptance in the two follow-up PRs.
