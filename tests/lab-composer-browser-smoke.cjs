@@ -150,14 +150,17 @@ async function main(binary) {
     assert.match(JSON.parse(stashed).imports[0].revision,/\S+/);
     await $("project").selectOption(project.id);
     await restoredQuestion();
+    const from = page.url();
     const settings=page.locator('[data-workspace-settings] a[data-section="settings"]');
     if(!await settings.isVisible()) await $("workspace-nav-toggle").click();
     await settings.click();
-    await page.waitForURL(url=>url.searchParams.get("view")==="settings");
+    await page.waitForURL(url=>url.pathname==="/settings" && url.searchParams.get("project")===project.id);
+    await page.locator('#settings-panel-general:not([hidden])').waitFor();
     const settingsBack=$("workspace-settings-back");
     await settingsBack.waitFor({state:"attached"});
     if(!await settingsBack.isVisible()) await $("workspace-nav-toggle").click();
     await settingsBack.click();
+    await page.waitForURL(from);
     await restoredQuestion();
     await page.setViewportSize({width:900,height:620});
     await page.locator('[data-ai-mode="roundtable"]').click();

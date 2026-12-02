@@ -103,21 +103,24 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method != http.MethodHead {
 		var storage storageLocations
+		var about settingsAbout
 		if archive != nil {
 			surface = workspaceSurface{name: "session-transcript", title: "会话记录", page: transcriptPage}
 		} else if surface.name == "settings" {
 			storage = a.storageLocations()
+			about = a.settingsAbout()
 		}
 		_ = surface.page.Execute(w, struct {
 			Title, Surface              string
 			Desktop, Pane, AI, Settings bool
 			Storage                     storageLocations
+			About                       settingsAbout
 			Archive                     *meeting.Session
 		}{
 			Title: surface.title, Surface: surface.name, Desktop: a.desktop, Pane: surface.pane,
 			AI:       surface.name == "lab" || surface.name == "studio",
 			Settings: surface.name == "settings",
-			Storage:  storage, Archive: archive,
+			Storage:  storage, About: about, Archive: archive,
 		})
 	}
 	return true

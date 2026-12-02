@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const appleIntegrationsSupported = false
+
 func systemCalendarEvents() ([]calendarItem, error) {
 	return nil, errors.New("系统日历需要 macOS 桌面应用")
 }

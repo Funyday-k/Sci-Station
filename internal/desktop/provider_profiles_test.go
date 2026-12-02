@@ -67,7 +67,7 @@ func TestProviderProfilePreservesExtensionsAndFailedWrites(t *testing.T) {
 	if err != nil || !bytes.Contains(updated, []byte(`"future":{"opaque":true}`)) || !bytes.Contains(updated, []byte(`"future_field":{"revision":4}`)) {
 		t.Fatal("unknown fields were discarded", err)
 	}
-	if err := store.updateKey(profile.ID, "fixture-temporary-secret"); err != nil {
+	if err := store.updateKey(profile.ID, "fixture-temporary-secret", nil); err != nil {
 		t.Fatal(err)
 	}
 	second := profile
@@ -81,7 +81,7 @@ func TestProviderProfilePreservesExtensionsAndFailedWrites(t *testing.T) {
 	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(updated, after) {
 		t.Fatal("key operations touched the profile file", err)
 	}
-	if err := store.updateKey(profile.ID, ""); err != nil {
+	if err := store.updateKey(profile.ID, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.upsert(second); err != nil {
@@ -100,6 +100,73 @@ func TestProviderProfilePreservesExtensionsAndFailedWrites(t *testing.T) {
 	}
 	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, unknown) {
 		t.Fatal("unsupported profile file was altered", err)
+	}
+}
+
+func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
+	const oldKey = "fixture-previous-endpoint-key"
+	const newKey = "fixture-current-endpoint-key"
+	keys := providerFixtureKeys()
+	store, err := openProviderProfiles(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := store.upsert(gateway.CompatibleProfile{
+		Name: "Fixture", BaseURL: "https://EXAMPLE.test/v1/", Model: "fixture-model",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &apiServer{}
+	post := func(action, key string, expected *string, wantStatus int) {
+		t.Helper()
+		input := map[string]string{"action": action, "id": profile.ID, "key": key}
+		if expected != nil {
+			input["expected_base_url"] = *expected
+		}
+		body, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/api/studio/provider-profiles", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+		server.applyProviderAction(store, w, r)
+		if w.Code != wantStatus {
+			t.Fatalf("%s returned %d, want %d: %s", action, w.Code, wantStatus, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), oldKey) || strings.Contains(w.Body.String(), newKey) {
+			t.Fatal("HTTP API exposed a provider key")
+		}
+	}
+
+	old := keys(profile.ID, profile.BaseURL).(*mockMinerKeychain)
+	old.err = errors.New("fixture credential store unavailable")
+	post("set_key", oldKey, &profile.BaseURL, http.StatusServiceUnavailable)
+	if old.value != "" || len(store.Profiles()) != 1 {
+		t.Fatal("failed key write changed the credential or saved profile")
+	}
+	old.err = nil
+	post("set_key", oldKey, &profile.BaseURL, http.StatusOK)
+	if old.value != oldKey {
+		t.Fatal("retry did not store the key at the confirmed endpoint")
+	}
+	post("clear_key", "", nil, http.StatusOK)
+
+	current := profile
+	current.BaseURL = "https://other.example.test/v1"
+	if _, err := store.upsert(current); err != nil {
+		t.Fatal(err)
+	}
+	post("set_key", newKey, nil, http.StatusOK)
+	next := keys(current.ID, current.BaseURL).(*mockMinerKeychain)
+	post("set_key", oldKey, &profile.BaseURL, http.StatusConflict)
+	post("clear_key", "", &profile.BaseURL, http.StatusConflict)
+	if old.value != "" || next.value != newKey {
+		t.Fatal("stale key request changed a credential")
+	}
+	post("clear_key", "", &current.BaseURL, http.StatusOK)
+	if next.value != "" {
+		t.Fatal("correct endpoint did not clear its key")
 	}
 }
 

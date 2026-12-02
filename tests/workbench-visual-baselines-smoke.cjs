@@ -442,7 +442,7 @@ function screenRoute(screenId, fixtures) {
     case "reader":
       return `/reader?paper=${encodeURIComponent(fixtures.paper.id)}&project=${encodeURIComponent(fixtures.project.id)}`;
     case "settings-storage":
-      return "/studio?view=settings";
+      return "/studio?view=settings&section=storage";
     default:
       throw new Error(`Unknown screen id: ${screenId}`);
   }
@@ -496,14 +496,10 @@ async function waitForScreenReady(session, step, fixtures) {
               image?.complete && image.naturalWidth > 0);
           }
           if (screen === "settings-storage") {
-            const tab = document.querySelector("#settings-tab-storage");
-            const panel = document.querySelector("#settings-panel-storage");
-            if (!tab || !panel) return false;
-            if (panel.hidden) {
-              tab.click();
-              return false;
-            }
-            return true;
+            const tab = document.querySelector('#settings-tab-storage[aria-selected="true"]');
+            const section = document.getElementById("settings-section-storage");
+            const dataPath = document.getElementById("storage-data-path");
+            return Boolean(tab && section?.getClientRects().length && dataPath?.textContent.trim());
           }
           return false;
         },

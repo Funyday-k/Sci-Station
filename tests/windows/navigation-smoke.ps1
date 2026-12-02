@@ -356,13 +356,23 @@ try {
         Write-SmokeFailure 'The isolated workspace was not created by the packaged executable.'
     }
     Invoke-Element (Wait-NamedElement $windowElement @('Settings', '设置') 'Settings link' -ControlType 'ControlType.Hyperlink')
-    Invoke-Element (Wait-NamedElement $windowElement @('Model sources', '模型来源') 'Model sources' -ControlType 'ControlType.TabItem')
-    # This section is hidden until the native window delivers its capability.
-    [void](Wait-NamedElement $windowElement @('Direct models', '直接模型') 'Native provider settings' -IncludeOffscreen)
+    [void](Wait-NamedElement $windowElement @('General & Appearance', '通用与外观') 'General & Appearance heading' -ControlType 'ControlType.Text')
+    Invoke-Element (Wait-NamedElement $windowElement @('Models & Providers', '模型与服务商') 'Models & Providers tab' -ControlType 'ControlType.TabItem')
+    [void](Wait-NamedElement $windowElement @('Direct providers', '直连服务商') 'Native provider settings' -IncludeOffscreen)
     # The empty-profile status is rendered only after the authenticated GET
     # succeeds. It can be below the fold on a small runner display.
-    [void](Wait-NamedElement $windowElement @('*本机 HTTP 服务可以留空。') 'Authenticated provider list' -IncludeOffscreen)
+    [void](Wait-NamedElement $windowElement @('No direct providers yet', '尚未添加直连服务商') 'Authenticated provider list' -IncludeOffscreen)
     Write-Output 'PASS native WebView2 document received its capability and read the isolated provider list.'
+
+    Invoke-Element (Wait-NamedElement $windowElement @('Workspace & Storage', '工作区与存储') 'Workspace & Storage tab' -ControlType 'ControlType.TabItem')
+    [void](Wait-NamedElement $windowElement @('Calendar & Reminders', '日历与提醒') 'Calendar integration' -IncludeOffscreen)
+    [void](Wait-NamedElement $windowElement @('Unavailable', '不支持') 'Calendar unavailable on Windows' -IncludeOffscreen)
+    $calendarControls = @(Get-NamedElements $windowElement @('Sync new tasks to Apple Reminders', '将新任务自动同步到 Apple 提醒事项',
+        'Open system calendar', '打开系统日历') -IncludeOffscreen)
+    if ($calendarControls.Count -gt 0) {
+        Write-SmokeFailure 'Apple Calendar and Reminders exposed a control on Windows.'
+    }
+    Write-Output 'PASS native WebView2 shows the Calendar integration as unavailable on Windows.'
 
     $process.Refresh()
     if ($process.HasExited -or -not $process.CloseMainWindow()) {

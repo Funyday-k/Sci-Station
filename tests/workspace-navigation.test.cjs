@@ -78,7 +78,7 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
     createElement: () => ({dataset: {}, setAttribute() {}, append() {}}),
     addEventListener() {},
   };
-  const startHref = origin + "/reader?paper=p1#quote=42";
+  const startHref = origin + "/reader?paper=p1&project=P#quote=42";
   const location = new URL(startHref);
   const visited = [];
   location.assign = value => visited.push(value);
@@ -87,15 +87,17 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
     window, document, history, location, sessionStorage, URL, URLSearchParams, CustomEvent, Event, performance,
     fetch: async () => ({ok: true}),
   });
-  assert.equal(window.SciStationNav.command("settings"), true);
-  assert.deepEqual(visited, ["/settings"]);
+  const shortcut = window.SciStationNav.keyCommand({metaKey: true, key: ","});
+  assert.equal(shortcut, "settings");
+  assert.equal(window.SciStationNav.command(shortcut), true);
+  assert.deepEqual(visited, ["/settings?project=P"]);
   const entry = JSON.parse(sessionStorage.getItem("sci.settings.entry"));
   assert.equal(entry.from, startHref);
-  assert.equal(entry.to, origin + "/settings");
+  assert.equal(entry.to, origin + "/settings?project=P");
 
   // Re-entering on /settings consumes sci.settings.entry and wires the Back link.
   const settingsWindow = new EventTarget();
-  const settingsLocation = new URL(origin + "/settings");
+  const settingsLocation = new URL(entry.to);
   const settingsHistory = {state: null, replaceState(s) { this.state = s; }};
   vm.runInNewContext(read("workspace-nav.js"), {
     window: settingsWindow, document, history: settingsHistory, location: settingsLocation, sessionStorage,
@@ -104,30 +106,93 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
   assert.equal(sessionStorage.getItem("sci.settings.entry"), null);
   assert.equal(settingsHistory.state.settingsReturn, startHref);
   assert.equal(backLink.href, startHref);
+  settingsLocation.searchParams.set("section", "models");
+  settingsLocation.assign = () => assert.fail("Cmd+, in Settings must retain the current history entry");
+  assert.equal(settingsWindow.SciStationNav.command(shortcut), true);
+  assert.equal(settingsHistory.state.settingsReturn, startHref);
 });
 
-test("Settings boots the requested section and falls back for unrecognized section values", () => {
-  const form = Object.assign(new EventTarget(), {elements: {namedItem: () => null}});
-  const elements = new Map([["settings-form", form]]);
-  for (const match of read("settings.html").matchAll(/id="(settings-tab-[^"]+)"[^>]*data-settings-page="([^"]+)"/g)) {
-    elements.set(match[1], {dataset: {settingsPage: match[2]}});
-  }
-  for (const [route, expected] of [
-    ["/settings?section=appearance", "appearance"],
-    ["/settings?section=unknown", "models"],
-    ["/settings?section=notes%22", "models"],
-    ["/studio?view=plugins&section=notes%22", "plugins"],
-  ]) {
-    const selected = [], requested = [];
-    const window = Object.assign(new EventTarget(), {RoundtableSettingsNav: {select: key => selected.push(key)}});
-    const document = Object.assign(new EventTarget(), {getElementById: id => elements.get(id)});
-    vm.runInNewContext(read("settings.js"), {
-      window, document, URL, location: new URL(route, origin),
-      fetch: path => { requested.push(path); return new Promise(() => {}); },
+test("Settings restores all deep links and keyboard navigation across the six categories", () => {
+  const markup = read("settings.html");
+  const keys = [...markup.matchAll(/data-settings-page="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(keys, ["general", "models", "ai", "storage", "extensions", "about"]);
+  const window = new EventTarget();
+  const nav = new EventTarget();
+  const elements = new Map();
+  const document = {
+    querySelector: () => nav,
+    getElementById: id => elements.get(id),
+  };
+  for (const [, tag, id] of markup.matchAll(/<(\w+)[^>]*?\bid="([^"]+)"/g)) {
+    elements.set(id, {id, tagName: tag.toUpperCase(), dataset: {},
+      focus() { document.activeElement = this; },
+      scrollIntoView() { document.scrolled = this; },
     });
-    assert.deepEqual(selected, [expected], route);
-    assert.deepEqual(requested, ["/api/studio/settings"], route);
   }
+  const tabs = keys.map(key => Object.assign(elements.get("settings-tab-" + key), {
+    dataset: {settingsPage: key},
+    getAttribute: name => name === "aria-controls" ? "settings-panel-" + key : undefined,
+    setAttribute(name, value) { this[name] = value; },
+  }));
+  nav.querySelectorAll = () => tabs;
+  const location = new URL("/settings", origin);
+  const commits = [];
+  window.SciStationNav = {commitURL(url, mode) {
+    commits.push(mode);
+    location.href = url.href;
+  }};
+  vm.runInNewContext(read("settings-nav.js"), {window, document, location, URL, CustomEvent});
+  const check = category => {
+    for (const tab of tabs) {
+      const selected = tab.dataset.settingsPage === category;
+      assert.equal(tab["aria-selected"], String(selected));
+      assert.equal(tab.tabIndex, selected ? 0 : -1);
+      assert.equal(elements.get(tab.getAttribute("aria-controls")).hidden, !selected);
+    }
+  };
+  for (const [route, selected, target] of [
+    ["/settings", "general"], ["/studio?view=settings", "general"],
+    ...keys.map(key => ["/studio?view=plugins&section=" + key, key,
+      key === "models" ? "provider-profiles" : key === "storage" ? "settings-section-storage" : undefined]),
+    ["/settings?section=appearance", "general", "settings-section-appearance"],
+    ...["tools", "collaboration", "prompts"].map(key => ["/settings?section=" + key, "ai", "settings-section-" + key]),
+    ...["modules", "calendar"].map(key => ["/settings?section=" + key, "storage", "settings-section-" + key]),
+    ["/settings?section=plugins", "extensions", "settings-section-plugins"],
+    ["/studio?view=plugins", "extensions", "settings-section-plugins"],
+    ["/settings?section=notes%22", "general"],
+    ["/studio?view=plugins&section=unknown", "extensions", "settings-section-plugins"],
+  ]) {
+    location.href = origin + route;
+    window.dispatchEvent(new Event("popstate"));
+    check(selected);
+    if (target) {
+      assert.equal(document.activeElement?.id, target, route);
+      assert.equal(document.scrolled?.id, target, route);
+    }
+    if (target === "settings-section-modules") assert.ok(document.scrolled.open);
+  }
+  assert.deepEqual(commits, []);
+
+  location.href = origin + "/studio?view=plugins&section=models&project=P#source";
+  window.RoundtableSettingsNav.restore();
+  tabs[1].focus();
+  for (const [key, expected] of [
+    ["ArrowUp", "general"], ["ArrowLeft", "about"], ["ArrowRight", "general"], ["ArrowDown", "models"],
+    ["End", "about"], ["Home", "general"],
+  ]) {
+    nav.dispatchEvent(Object.assign(new Event("keydown", {cancelable: true}), {key}));
+    check(expected);
+    assert.equal(document.activeElement.dataset.settingsPage, expected);
+    assert.equal(location.searchParams.get("project"), "P");
+    assert.equal(location.hash, "#source");
+    assert.equal(location.searchParams.get("view"), "settings");
+    assert.equal(location.searchParams.get("section"), expected === "general" ? null : expected);
+  }
+  assert.equal(commits[0], "push");
+  window.RoundtableSettingsNav.select("plugins");
+  assert.equal(commits.at(-1), "push");
+  assert.equal(location.searchParams.get("view"), "plugins");
+  check("extensions");
 });
 
 test("AI commands stay unavailable until the active workspace confirms its module", async () => {

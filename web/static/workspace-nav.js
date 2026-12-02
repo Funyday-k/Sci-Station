@@ -195,7 +195,7 @@
     updateModes(url);
     const returnToTable = document.getElementById("back-to-table");
     if (returnToTable) {
-      const pluginsOpen = url.searchParams.get("section") === "plugins" || url.searchParams.get("view") === "plugins";
+      const pluginsOpen = document.getElementById("settings-tab-extensions")?.getAttribute("aria-selected") === "true";
       returnToTable.hidden = !pluginsOpen || !aiAvailable(url.searchParams.get("project"));
     }
     const visible = destinations(url).filter(item=>enabled(globalModules,globalSections[item.key]));
@@ -258,6 +258,7 @@
       rootAction({openWorkspace:"open",createWorkspace:"create",revealWorkspace:"reveal",renameWorkspace:"rename",forgetWorkspace:"forget"}[key]);return true;
     }
     const url=currentURL();
+    if (key === "settings" && isSettings(url)) return true;
     if (key === "plugins" && isSettings(url) && window.RoundtableSettingsNav) {
       window.RoundtableSettingsNav.select("plugins");
       return true;

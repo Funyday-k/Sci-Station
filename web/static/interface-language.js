@@ -19,6 +19,8 @@
   let preference = "system";
   let language = "zh-Hans";
   let loadSerial = 0;
+  let saving = false;
+  let loaded = false;
   let catalog = {};
   const preferredLanguage = () => navigator.languages?.[0] || navigator.language;
   const message = (key, ...values) => catalog[key] ? translate(catalog, language, key, values) : undefined;
@@ -63,23 +65,26 @@
   }
 
   async function refresh() {
+    if (saving) return;
     const serial = ++loadSerial;
+    const picker = document.querySelector("#interface-language");
     try {
-      const [next] = await Promise.all([request().catch(() => preference), catalogReady]);
-      if (serial === loadSerial) update(next);
+      const [result] = await Promise.allSettled([request(), catalogReady]);
+      if (serial !== loadSerial) return;
+      if (result.status === "fulfilled") {
+        loaded = true;
+        update(result.value);
+        if (picker) {
+          picker.disabled = false;
+          document.querySelector("#interface-language-status").textContent = "";
+        }
+      } else {
+        update(preference);
+        if (picker) document.querySelector("#interface-language-status").textContent = result.reason.message;
+      }
     } catch (_) {
       // Keep the existing visible language if a root is unavailable.
     }
-  }
-
-  async function save(next) {
-    const selected = await request({
-      method: "PATCH",
-      headers: {"Content-Type": "application/json", "X-Roundtable": "1"},
-      body: JSON.stringify({language: next}),
-    });
-    ++loadSerial;
-    update(selected);
   }
 
   const ready = document.readyState === "loading"
@@ -94,17 +99,33 @@
     const status = document.querySelector("#interface-language-status");
     if (!picker) return;
     picker.value = preference;
-    picker.disabled = false;
+    picker.disabled = !loaded;
+    window.addEventListener("beforeunload", event => {
+      if (saving) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
     window.addEventListener("sci:language", () => { picker.value = preference; });
     picker.addEventListener("change", async () => {
+      if (saving || !loaded) return;
+      const next = picker.value;
+      saving = true;
+      ++loadSerial;
       picker.disabled = true;
+      status.textContent = text("正在保存…", "Saving…");
       try {
-        await save(picker.value);
+        update(await request({
+          method: "PATCH",
+          headers: {"Content-Type": "application/json", "X-Roundtable": "1"},
+          body: JSON.stringify({language: next}),
+        }));
         status.textContent = text("已保存", "Saved");
       } catch (error) {
         picker.value = preference;
-        status.textContent = error.message;
+        status.textContent = text("未能保存，已恢复原值。", "Could not save. Restored the saved language. ") + error.message;
       } finally {
+        saving = false;
         picker.disabled = false;
       }
     });

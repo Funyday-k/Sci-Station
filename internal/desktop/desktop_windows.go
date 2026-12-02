@@ -9,6 +9,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
+const nativeDesktopRenderer = "WebView2"
+
 func runDesktop(explicit string, port int) error {
 	roots, err := rootRegistry()
 	if err != nil {
