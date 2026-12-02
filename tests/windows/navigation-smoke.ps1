@@ -379,8 +379,8 @@ try {
         Wait-SavedRoute $Route
     }
 
-    $home = Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch'
-    $localized = $home.Current.Name -eq '编辑布局'
+    $editLayoutControl = Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch'
+    $localized = $editLayoutControl.Current.Name -eq '编辑布局'
     $workspaceMenu = if ($localized) { '工作区' } else { 'Workspace' }
     $homeMenu = if ($localized) { '首页' } else { 'Home' }
     $libraryMenu = if ($localized) { '文献库' } else { 'Library' }
