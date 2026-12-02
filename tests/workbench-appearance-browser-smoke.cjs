@@ -189,6 +189,7 @@ async function smoke(binary) {
       await expect(page.locator("#question")).toHaveCSS("background-color", theme.surface);
       await assertReadable(page.locator("#question"), theme.text);
       await assertReadable(page.locator('label:has(#question)'), theme.small);
+      await page.locator("#lab-assistant-settings > summary").click();
       await page.locator("#project").selectOption(project.id);
       await expect(page.locator("#lab-start")).toBeEnabled();
       await expect(page.locator("#lab-start")).toHaveCSS("background-color", theme.accent);

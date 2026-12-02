@@ -403,6 +403,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				Continuous             *meeting.ContinuousConfig `json:"continuous"`
 				MaterialIDs            []string                  `json:"material_ids"`
 				StartAgenda            *bool                     `json:"start_agenda_draft"`
+				ConversationMode       json.RawMessage           `json:"conversation_mode"`
 			}
 			if !jsonBody(w, r, &b) {
 				return
@@ -421,6 +422,17 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			scope.ConversationGeneration = b.ConversationGeneration
+			var mode meeting.ConversationMode
+			if b.ConversationMode == nil {
+				mode = meeting.ConversationRoundtable
+			} else if err := json.Unmarshal(b.ConversationMode, &mode); err != nil {
+				reject(w, 400, "未知对话模式")
+				return
+			}
+			if err := mode.Validate(len(b.Members)); err != nil {
+				fail(w, err)
+				return
+			}
 			members, err := a.validateMembers(r.Context(), b.Members)
 			if err != nil {
 				fail(w, err)
@@ -437,7 +449,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				}
 				items = append(items, item)
 			}
-			s, e := a.meetings.CreateScopedConfiguredWithMaterials(b.Topic, scope, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
+			s, e := a.meetings.CreateConversation(b.Topic, scope, mode, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
 			if e != nil {
 				fail(w, e)
 				return

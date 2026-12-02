@@ -123,6 +123,27 @@ async function main(binary) {
     const projectRow=id=>page.locator('[data-row-project="'+id+'"]');
     const projectLink=id=>projectRow(id).locator('[data-row-part="link"]');
     const modulesFor=id=>projectRow(id).locator(".project-modules");
+    const treeSection = page.locator("#workspace-projects");
+    const allProjects = treeSection.locator("#workspace-all-projects");
+    const globalNavigation = page.locator("#workspace-sidebar [data-workspace-nav]");
+    const onlyAI = globalNavigation.locator('[href^="/lab"],[href^="/studio"]');
+    await goto("/research");
+    await allProjects.waitFor();
+    assert.equal(await allProjects.count(), 1);
+    assert.equal(await globalNavigation.locator("[data-section=projects]").count(), 0);
+    assert.equal(await onlyAI.count(), 1);
+    assert.equal(await onlyAI.getAttribute("data-section"), "lab");
+    const y = (await treeSection.boundingBox()).y;
+    await allProjects.click();
+    await page.waitForURL("**/research?view=projects");
+    await allProjects.and(page.locator('[aria-current="page"]')).waitFor();
+    assert.equal((await treeSection.boundingBox()).y, y);
+    await page.goto(host.origin + "/tools?tab=discover");
+    await page.locator(".tools-navigation").waitFor();
+    assert.equal((await treeSection.boundingBox()).y, y);
+    assert.ok(await treeSection.evaluate(tree => tree.getBoundingClientRect().bottom <=
+      document.querySelector(".tools-navigation").getBoundingClientRect().top + 1));
+
     const edit=page.locator("#project-editor");
     const rowMenu=page.locator("#project-row-menu");
     const focusedRow=async(id,part)=>{
@@ -153,7 +174,7 @@ async function main(binary) {
     await modulesFor(a.id).locator('[data-tab-key="lab"][aria-current="page"]').waitFor();
     assert.equal(await modulesFor(a.id).locator('[data-tab-key="meetings"]').count(),0);
     assert.equal(await modulesFor(b.id).locator('[data-tab-key="lab"]').count(),0);
-    await page.setViewportSize({width:900,height:620});
+    await page.setViewportSize({width:760,height:620});
     await page.locator("#workspace-nav-toggle").click();await projectLink(b.id).waitFor();
     await projectRow(b.id).locator(".project-more").click();
     await rowMenu.getByRole("menuitem",{name:/编辑项目信息|Edit project info/}).click();
@@ -386,7 +407,9 @@ async function main(binary) {
     for (const [width,height] of [[1440,900],[900,620]]) {
       await page.setViewportSize({width,height});
       await page.goto(host.origin+"/studio");
-      if (width<1000) await page.locator("#workspace-session-toggle").click();
+      const conversations = page.locator("#workspace-session-sidebar");
+      assert.equal(await conversations.isHidden(), true);
+      await page.locator("#workspace-session-toggle").click();
       await page.locator("#history-open-"+archive.id).click();
       await page.locator('body[data-workspace-surface="session-transcript"]').waitFor();
       await page.getByRole("heading",{name:archive.title}).waitFor();

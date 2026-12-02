@@ -7,8 +7,6 @@ export function revealRoomTarget(
     $,
     state,
     switchView,
-    compactWorkspace,
-    setChatVisible,
     showRoomDrawer,
     openRoomTab,
     scrollToMessage,
@@ -17,7 +15,6 @@ export function revealRoomTarget(
 ) {
   if (state.view !== "table") switchView("table");
   if (agenda) {
-    if (compactWorkspace) setChatVisible(false);
     showRoomDrawer("agenda-toggle");
   } else {
     openRoomTab("chat");

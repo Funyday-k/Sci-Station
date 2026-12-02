@@ -73,7 +73,6 @@ export function createIntegrationsController(deps) {
         $,
         state,
         switchView: deps.layout.switchView,
-        compactWorkspace: deps.layout.getCompactWorkspace(),
         setChatVisible: deps.layout.setChatVisible,
         showRoomDrawer: deps.layout.showRoomDrawer,
         openRoomTab: deps.layout.openRoomTab,

@@ -76,7 +76,7 @@ test('dynamic workspace destinations use the active locale', async t => {
   t.after(() => { delete globalThis.SciStationI18n; });
   const {destinations} = require('../web/static/workspace-nav.js');
   const url = new URL('http://127.0.0.1/research?view=papers');
-  assert.equal(destinations(url).find(item => item.active).name, '论文库');
+  assert.equal(destinations(url).find(item => item.active).name, '文献库');
   app.navigator.languages = ['en-GB'];
   app.window.dispatchEvent(new Event('languagechange'));
   assert.equal(destinations(url).find(item => item.active).name, 'Library');

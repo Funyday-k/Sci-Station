@@ -1,7 +1,16 @@
 // Session history list, title generation, context menu, and project path dialog (#79).
 
+import { sessionProjectKey } from "./projects.js";
 import { setIcon } from "./dom.js";
 import { cleanTitle, historyId } from "./state.js";
+
+export function scopedRoundtables(sessions, scope) {
+  return sessions.filter((session) => session.conversation_mode === "roundtable" && sessionProjectKey(session) === scope);
+}
+
+export function archivedRoundtables(sessions) {
+  return sessions.filter((session) => session.conversation_mode === "roundtable" && !session.project_id && session.project);
+}
 
 export function createHistoryController(deps) {
   const { $, state, api, identity } = deps;
@@ -114,29 +123,48 @@ export function createHistoryController(deps) {
     ]);
     if (key === state.historyKey) return;
     state.historyKey = key;
-    const rows = new Map();
-    for (const session of state.sessions) {
+    const archive = $("studio-legacy-archive");
+    const legacy = archivedRoundtables(state.sessions);
+    archive.hidden = !legacy.length;
+    archive.querySelector("ul").replaceChildren(...legacy.map((item) => {
+      const li = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = "/studio?session=" + encodeURIComponent(item.id);
+      link.textContent = identity.sessionTitle(item);
+      if (item.id === state.selected) link.setAttribute("aria-current", "page");
+      link.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+        deps.openSession(item.id);
+      });
+      li.append(link);
+      return li;
+    }));
+    const rows = [];
+    for (const session of scopedRoundtables(state.sessions, state.activeProject)) {
       const row = document.createElement("div");
       row.className = `history-row${session.id === state.selected ? " selected" : ""}`;
       row.dataset.sessionId = session.id;
       const button = document.createElement("button");
-      button.className = "history-item";
+      button.className = "button history-item";
       button.type = "button";
       button.id = historyId("open", session.id);
       if (session.id === state.selected) button.setAttribute("aria-current", "page");
       const title = document.createElement("span");
       title.className = "history-topic";
       title.textContent = identity.sessionTitle(session);
+      const icon = window.RoundtableIcons?.iconNode?.("roundtable");
+      if (icon) button.append(icon);
       button.append(title);
       button.addEventListener("click", () => deps.openSession(session.id));
       const more = document.createElement("button");
       more.className = "history-more icon-button";
       more.type = "button";
       more.id = historyId("more", session.id);
-      more.setAttribute("aria-label", `${identity.sessionTitle(session)}的更多操作`);
+      more.setAttribute("aria-label", (window.SciStationI18n?.text("更多操作", "More actions") ?? "更多操作") + " · " + title.textContent);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(state.menuSession === session.id));
-      more.title = "更多操作";
+      more.title = more.getAttribute("aria-label");
       setIcon(more, "more");
       more.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -160,9 +188,15 @@ export function createHistoryController(deps) {
       });
       row.addEventListener("keydown", menuKey);
       row.append(button, more);
-      rows.set(session.id, row);
+      rows.push(row);
     }
-    deps.getProjects().render(state.sessions, rows, state.selected, state.activeProject);
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty-row";
+      empty.textContent = window.SciStationI18n?.text("暂无圆桌会话", "No roundtables yet") ?? "暂无圆桌会话";
+      rows.push(empty);
+    }
+    $("history").replaceChildren(...rows);
   }
 
   function requestTitle(id, { force = false } = {}) {

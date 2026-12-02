@@ -5555,6 +5555,10 @@
       "Session": {
         "type": "object",
         "properties": {
+          "conversation_mode": {
+            "$ref": "#/components/schemas/ConversationMode",
+            "description": "新会话和会话详情包含原始对话模式；旧会话的详情按存档内容推断。"
+          },
           "id": {
             "type": "string",
             "pattern": "^[0-9a-f]{32}$"
@@ -5712,6 +5716,10 @@
       "SessionSummary": {
         "type": "object",
         "properties": {
+          "conversation_mode": {
+            "$ref": "#/components/schemas/ConversationMode",
+            "description": "原始对话模式；旧会话按存档内容推断。"
+          },
           "id": {
             "type": "string"
           },
@@ -5775,6 +5783,7 @@
           }
         },
         "required": [
+          "conversation_mode",
           "id",
           "topic",
           "project",
@@ -5786,9 +5795,18 @@
           "preset"
         ]
       },
+      "ConversationMode": {
+        "type": "string",
+        "enum": ["single", "roundtable"]
+      },
       "CreateSession": {
         "type": "object",
         "properties": {
+          "conversation_mode": {
+            "$ref": "#/components/schemas/ConversationMode",
+            "default": "roundtable",
+            "description": "single 创建单人对话，须提交一位成员；roundtable 创建圆桌，可含一位或多位成员。"
+          },
           "topic": {
             "type": "string",
             "description": "非空；最多 12000 个 Unicode codepoints。",

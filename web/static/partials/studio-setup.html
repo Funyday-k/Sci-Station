@@ -1,5 +1,7 @@
 {{define "studioSetup"}}
                 <form id="create-form" class="setup-panel" hidden>
+                  <div class="studio-draft-options page-scroll">
+                  <div class="ai-reading-column">
                   <section id="studio-mode-import" class="setup-section" aria-labelledby="studio-mode-import-title" hidden>
                     <h2 id="studio-mode-import-title" data-en="From single chat">从单人对话转来</h2>
                     <a id="studio-mode-source" data-en="Open original chat" hidden>查看原会话</a>
@@ -11,29 +13,17 @@
                     <button id="studio-mode-apply" class="button secondary" type="button" data-en="Add to draft">加入草稿</button>
                     <button id="studio-mode-dismiss" class="text-button" type="button" data-en="Dismiss">忽略</button>
                   </section>
+                  <details id="studio-setup-controls" class="disclosure ai-session-options">
+                    <summary data-en="Seats &amp; rounds">席位与轮次</summary>
+                    <div class="disclosure-body studio-setup-body">
+                        <div class="setup-project">
+                          <label for="create-project" data-en="Project (optional)">项目（可选）</label>
+                          <select id="create-project" aria-describedby="create-project-access"></select>
+                        </div>
                   <fieldset class="setup-section preset-section" aria-describedby="create-project-access">
                     <legend data-en="Preset">讨论预设</legend>
                     <div id="preset-options"></div>
                   </fieldset>
-                  <section id="create-composer" class="setup-section">
-                    <label for="new-topic" data-en="Topic">会议议题</label>
-                    <div class="composer-surface">
-                      <div id="create-materials"></div>
-                      <div class="mention-field">
-                        <textarea id="new-topic" data-enter-submit="create-submit" rows="3" data-l10n-placeholder="roundtableTopicPlaceholder" aria-describedby="new-topic-limit new-topic-mention-status" placeholder="讨论什么问题？输入 @ 可指定首席。" required></textarea>
-                        <div id="new-topic-mention-list" hidden></div>
-                      </div>
-                      <span id="new-topic-mention-status" class="composer-recipient" role="status"></span>
-                      <small id="new-topic-limit" class="input-limit" hidden></small>
-                      <div class="composer-bottom">
-                        <div class="setup-project">
-                          <label class="sr-only" for="create-project" data-en="Project">项目</label>
-                          <select id="create-project" aria-describedby="create-project-access"></select>
-                        </div>
-                        <button id="create-commands" type="button" aria-label="添加与工具" data-en-aria-label="Add and tools" title="添加与工具"></button>
-                      </div>
-                    </div>
-                  </section>
                   <section id="seats-section" class="setup-section seats-section is-empty" aria-labelledby="member-title">
                     <div class="setup-section-heading">
                       <h2 id="member-title" data-en="Seats">席位</h2>
@@ -83,7 +73,7 @@
                         <small id="create-project-access" class="discussion-access" role="status"></small>
                       </div>
                       <div id="create-continuous" class="continuous-panel" data-continuous-prefix="create">
-                        <label class="continuous-toggle" for="create-continuous-enabled"><input id="create-continuous-enabled" type="checkbox" aria-controls="create-continuous-options" /><span data-en="Continuous progress">配置持续推进</span></label>
+                        <label class="continuous-toggle" for="create-continuous-enabled"><input id="create-continuous-enabled" type="checkbox" role="switch" aria-controls="create-continuous-options" /><span data-en="Continuous progress">配置持续推进</span></label>
                         <div id="create-continuous-options" class="continuous-options" hidden>
                           <p class="continuous-setup-hint" data-en="Review the agenda after creation, then start continuous rounds.">创建后请先核对议程，再点击「开始持续推进」。</p>
                           <details open><summary data-en="Parameters">参数</summary><div class="continuous-fields">
@@ -96,6 +86,27 @@
                       </div>
                     </div>
                   </details>
-                  <div class="setup-footer"><button id="create-submit" class="button primary" type="submit" data-en="Start roundtable" disabled>创建圆桌</button></div>
+                      <div id="studio-project-management" class="studio-project-management"></div>
+                      <button type="button" class="button action-link" data-studio-transfer-to-chat data-en="Copy context to Chat…">复制上下文到 Chat…</button>
+                    </div>
+                  </details>
+                  </div>
+                  </div>
+                  <section id="create-composer" class="studio-draft-composer ai-reading-column">
+                    <label class="sr-only" for="new-topic" data-en="Topic">会议议题</label>
+                    <div class="composer-surface ai-composer-surface">
+                      <div id="create-materials"></div>
+                      <div class="mention-field">
+                        <textarea id="new-topic" data-enter-submit="create-submit" rows="3" data-l10n-placeholder="roundtableTopicPlaceholder" aria-describedby="new-topic-limit new-topic-mention-status" placeholder="讨论什么问题？输入 @ 可指定首席。" required></textarea>
+                        <div id="new-topic-mention-list" hidden></div>
+                      </div>
+                      <span id="new-topic-mention-status" class="composer-recipient" role="status"></span>
+                      <small id="new-topic-limit" class="input-limit" hidden></small>
+                      <div class="composer-bottom">
+                        <button class="icon-button" id="create-commands" type="button" aria-label="添加与工具" data-en-aria-label="Add and tools" title="添加与工具"></button>
+                        <button id="create-submit" class="button primary icon-button" type="submit" aria-label="创建圆桌" data-en-aria-label="Start roundtable" title="创建圆桌" disabled><svg class="ui-icon" data-ui-icon="send" width="16" height="16" aria-hidden="true"></svg></button>
+                      </div>
+                    </div>
+                  </section>
                 </form>
 {{end}}

@@ -1,3 +1,4 @@
+import {lastSession, rememberSession} from "../ai-session.js";
 import {canRetry, mount as mountRunAudit, retry as retryRunAudit} from "./run-audit.js";
 import {projectRows, render as renderArtifacts} from "./artifacts.js";
 import {inspection as evidenceInspection} from "./evidence.js";
@@ -7,10 +8,10 @@ const studio = "/api/studio/";
 const chars = text => Array.from(text);
 const text = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
 
-export function mountRunController({req, tell, form, scopeAvailable, rememberDraft, restoreModeDraft, restoreTemplate, resetTemplate, checkedMaterials, skillForRun, currentResource, consumeResource, setResource}) {
+export function mountRunController({req, tell, form, scopeAvailable, workspace, scopeLabel, rememberDraft, restoreModeDraft, restoreTemplate, resetTemplate, checkedMaterials, canLeaveTemplate, skillForRun, currentResource, consumeResource, setResource}) {
   const $ = id => document.getElementById(id);
   const {statusText, scopeQuery, ownsRun, createSingle, advance, threadTitle, threadDetails, matchingThreads, createDraft, recordedSource, messageText} = window.SciLabRun;
-  let project = null, existingTasks = [], generation = 0;
+  let project = null, existingTasks = [], generation = 0, selectionEpoch = 0;
   let enabledModules = null;
   const recentRooms = new Map();
   let visibleRoom = null, renameTarget = null, painted = "", scrollOnOpen = false;
@@ -59,9 +60,16 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     });
   }
 
+  function rememberChat(id) {
+    if (project && scopeAvailable()) {
+      rememberSession(workspace(), project.id, project.conversationGeneration || 0, "single", id);
+    }
+  }
+
   function lookAt(id) {
     const changed = active !== id;
     if (changed) {
+      selectionEpoch++;
       rememberComposition();
       sources.stopFileUpload();
       resetComposition();
@@ -132,7 +140,6 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const uploading = sources.isUploading();
     const canAttach = writable && enabled && !restoringDraft && !sending;
     $("lab-workspace").dataset.labState = active ? "conversation" : "new";
-    $("lab-empty").hidden = Boolean(active);
     $("lab-opening-chat").hidden = !active || Boolean(visibleRoom);
     $("lab-thread-actions").hidden = !visibleRoom;
     $("lab-composer").hidden = !writable && !running;
@@ -166,14 +173,24 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     memberEditor.update(visibleRoom, sending || Boolean(locked));
     $("lab-readonly").hidden = Boolean(!active || !visibleRoom || writable || running);
     $("lab-readonly").textContent = archived ? text("此对话已归档。", "This chat is archived.") : text("此对话已结束。", "This conversation is closed.");
-    $("lab-run-state").textContent = visibleRoom ? [threadTitle(visibleRoom), archived ? text("已归档", "Archived") : "", statusText(visibleRoom.status)].filter(Boolean).join(" · ") : "";
-    $("lab-run-state").title = $("lab-run-state").textContent;
+    const title = $("ai-session-title");
+    title.textContent = visibleRoom ? threadTitle(visibleRoom) : active ? text("对话", "Chat") : text("新对话", "New chat");
+    title.title = title.textContent;
+    $("ai-session-scope").textContent = scopeLabel();
+    $("lab-transfer-out").disabled = !enabled || (!visibleRoom && Boolean(active));
   }
 
-  function dismissThreadNavigation() {
-    const layout = window.SciShellLayout;
-    if (layout?.dismissSessionNav) layout.dismissSessionNav(true);
-    else layout?.dismissProjectNav();
+  function canChangeSelection() {
+    if (sources.isUploading()) {
+      tell(text("请等文件添加完成后再切换对话。", "Wait for files to finish attaching before changing conversations."));
+      return false;
+    }
+    return canLeaveTemplate() && (rememberComposition() || confirm(text(
+      "部分草稿无法保存。继续切换？", "Some draft changes could not be saved. Switch conversations anyway?")));
+  }
+
+  function dismissThreadNavigation(restoreFocus = false) {
+    window.SciShellLayout?.dismissSessionNav?.(restoreFocus, true);
   }
 
   function displayHistory() {
@@ -181,21 +198,29 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const focused = document.activeElement?.dataset.labThread;
     $("lab-history").replaceChildren(...rows.map(room => {
       const item = document.createElement("li"), button = document.createElement("button"), title = document.createElement("span"), detail = document.createElement("span");
-      button.type = "button"; button.dataset.labThread = room.id; button.setAttribute("aria-current", String(room.id === active));
+      button.type = "button"; button.className = "button ghost"; button.dataset.labThread = room.id; button.setAttribute("aria-current", String(room.id === active));
       title.className = "lab-thread-title"; title.textContent = threadTitle(room); button.title = title.textContent;
       detail.className = "lab-thread-meta"; detail.textContent = (room.lab_thread?.archived_at ? text("已归档 · ", "Archived · ") : "") + threadDetails(room);
       button.append(title, detail); item.append(button);
-      button.onclick = () => { dismissThreadNavigation(); void openRun(room.id); };
+      button.onclick = () => {
+        if (active !== room.id && !canChangeSelection()) return;
+        dismissThreadNavigation(true);
+        void openRun(room.id);
+      };
       return item;
     }));
     if (focused) $("lab-history").querySelector(`[data-lab-thread="${CSS.escape(focused)}"]`)?.focus();
     $("lab-thread-empty").hidden = rows.length > 0;
   }
 
-  async function selectProject(next, sessions) {
+  async function selectProject(next, sessions, {restoreRemembered}) {
     if (retired) return;
+    selectionEpoch++;
     rememberComposition();
-    const token = ++generation, requested = new URL(location.href).searchParams.get("run");
+    const token = ++generation, route = new URL(location.href).searchParams;
+    const recalled = restoreRemembered && next && !route.has("run") && !route.has("fromRoundtable") && !route.has("tools")
+      ? lastSession(workspace(), next.id, next.conversationGeneration || 0, "single") : "";
+    const requested = route.get("run") || recalled;
     sources.stopFileUpload();
     window.SciStationReadReview?.update($("lab-read-review"), null);
     project = next; sources.setRecords([]); existingTasks = []; restoringDraft = null;
@@ -208,14 +233,20 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("lab-thread-search").value = ""; $("lab-show-archived").checked = false;
     $("local-record").replaceChildren(); sources.chooseRecord(); sources.displaySelected();
     $("lab-result").hidden = true;
-    history = [...recentRooms.values(), ...sessions.filter(s => !recentRooms.has(s.id))].filter(s => ownsRun(s, project)); displayHistory();
+    const owned = [...recentRooms.values(), ...sessions.filter(s => !recentRooms.has(s.id))].filter(s => ownsRun(s, project));
+    history = owned.filter(room => room.conversation_mode === "single");
+    displayHistory();
     if (!project) { lookAt(""); return; }
-    const linked = history.find(s => s.id === requested);
+    // Existing direct links can open a one-seat run even if it was created outside Chat.
+    const linked = (route.has("run") ? owned : history).find(s => s.id === requested);
     if (linked) {
       $("lab-show-archived").checked = Boolean(linked.lab_thread?.archived_at);
       displayHistory();
       void openRun(requested);
-    } else { lookAt(""); restoreAttachments(); }
+    } else {
+      lookAt(""); restoreAttachments();
+      if (!restoreRemembered && !route.has("run")) rememberChat("");
+    }
     const prefix = "/api/research/projects/" + encodeURIComponent(project.id) + "/";
     const config = await window.SciStationModules.load(project.id);
     if (generation !== token) return;
@@ -347,6 +378,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     if (active) { displayHistory(); return; }
     sources.consumeSelection(used, inherited); consumeResource(data.resource);
     lookAt(room.id);
+    rememberChat(room.id);
     void replyDraft.select(project, room.id);
     displayHistory(); renderRun(room);
     try {
@@ -362,10 +394,13 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     for (const [index, material] of (room.materials || []).entries()) {
       const source = recordedSource(material, project?.id, index);
       if (!source) continue;
-      const title = document.createElement("h3"), quote = document.createElement("blockquote"), link = document.createElement("a");
+      const entry = document.createElement("div"), title = document.createElement("h3");
+      const quote = document.createElement("blockquote"), link = document.createElement("a");
+      entry.className = "ai-source";
       title.textContent = source.id + " · " + source.title; quote.textContent = source.quote;
       link.href = source.href; link.textContent = source.label;
-      entries.push(title, quote, link);
+      entry.append(title, quote, link);
+      entries.push(entry);
     }
     $("lab-citation-items").replaceChildren(...entries); $("lab-citations").hidden = !entries.length;
   }
@@ -373,8 +408,10 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   function userMessage(value, initial = false) {
     const body = messageText(value, initial);
     if (!body) return null;
-    const message = document.createElement("p");
-    message.className = "lab-turn-user";
+    const article = document.createElement("article"), heading = document.createElement("h3"), message = document.createElement("p");
+    article.className = "ai-message ai-message-user lab-turn-user";
+    heading.textContent = text("你", "You");
+    article.append(heading, message);
     const origin = body.match(/(?:^|\n)Source Roundtable: (\/studio\?[^\n ]+)\s*$/);
     if (origin) {
       const query = new URL(origin[1], location.origin).searchParams;
@@ -382,11 +419,11 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
       if (bound && /^[a-f0-9]{32}$/.test(query.get("session") || "")) {
         const link = document.createElement("a"); link.href = origin[1]; link.textContent = text("打开来源圆桌", "Open source Roundtable");
         message.textContent = body.slice(0, origin.index).trim(); message.append(document.createElement("br"), link);
-        return message;
+        return article;
       }
     }
     message.textContent = body;
-    return message;
+    return article;
   }
 
   function renderRun(room) {
@@ -416,7 +453,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
       if (round.note && !round.lab_run?.retry_of_round) { const note = userMessage(round.note); if (note) turns.push(note); }
       for (const turn of round.turns || []) {
         const article = document.createElement("article"), heading = document.createElement("h3");
-        article.className = "lab-turn-answer";
+        article.className = "ai-message lab-turn-answer";
         heading.textContent = [turn.model_label || turn.model || turn.seat, turn.status !== "done" ? statusText(turn.status) : ""].filter(Boolean).join(" · ");
         if (round.lab_run?.retry_of_round) heading.textContent += text(` · 重试第 ${round.lab_run.retry_of_round} 轮`, ` · Retry of turn ${round.lab_run.retry_of_round}`);
         const structured = turn.status === "done" && projectRows(room.topic, turn.text, room.materials || [], round.number, existingTasks, project.id);
@@ -446,12 +483,13 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const changed = active !== id;
     lookAt(id);
     if (changed) { $("lab-thread-actions").open = false; displayHistory(); }
-    if (!id) { $("lab-result").hidden = true; return; }
+    if (!id) { rememberChat(""); $("lab-result").hidden = true; return; }
     const token = generation;
     try {
       const room = await req(sessionURL(id));
       if (token !== generation || active !== id) return;
       if (!ownsRun(room, project)) { lookAt(""); $("lab-result").hidden = true; throw Error("此会话不属于当前项目。"); }
+      if (changed && room.conversation_mode === "single") rememberChat(room.id);
       void replyDraft.select(project, room.id);
       renderRun(room); if (room.status === "running") schedule(id);
     } catch (error) { if (token === generation && active === id) { $("lab-opening-chat").hidden = true; tell(error.message); } }
@@ -512,7 +550,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   async function cancel() {
     const id = active, token = generation;
-    if (!history.some(s => s.id === id && ownsRun(s, project))) return;
+    if (!scopeAvailable() || !ownsRun(visibleRoom, project) || visibleRoom.id !== id) return;
     const room = await req(sessionURL(id) + "/cancel", "POST", {});
     if (token === generation && id === active) { renderRun(room); schedule(id); }
   }
@@ -524,7 +562,13 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   $("local-rank").onchange = sources.updateSearchOptions;
   $("lab-thread-search").oninput = displayHistory;
   $("lab-show-archived").onchange = displayHistory;
-  bind("lab-new-thread", async () => { dismissThreadNavigation(); await openRun(""); $("question").focus(); });
+  bind("lab-new-thread", async () => {
+    if (active && !canChangeSelection()) return;
+    dismissThreadNavigation();
+    await openRun("");
+    if ($("question").disabled) $("ai-session-title").focus();
+    else $("question").focus();
+  });
   $("lab-edit-model").addEventListener("click", () => {
     const member = effectiveMember(visibleRoom);
     if (member && !memberLock(visibleRoom)) memberEditor.open(visibleRoom, member.id, $("lab-edit-model"));
@@ -574,6 +618,9 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("question").placeholder = text("输入研究问题…", "Ask a research question…");
     $("lab-reply").placeholder = text("继续追问…", "Ask a follow-up…");
     $("lab-thread-search").placeholder = text("搜索对话", "Search chats");
+    for (const id of ["lab-start", "lab-resume", "lab-stop", "lab-draft-trigger"]) {
+      $(id).title = $(id).getAttribute("aria-label");
+    }
     displayHistory(); updateComposer(); showModelLabel();
     if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
   }
@@ -600,13 +647,14 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   function retireProject(id) {
     if (project?.id !== id) return;
-    retired = true; generation++; clearTimeout(pollTimer); sources.stopFileUpload();
+    retired = true; generation++; selectionEpoch++;
+    clearTimeout(pollTimer); sources.stopFileUpload();
     questionDraft.retire(); replyDraft.retire(); resetComposition(); updateComposer();
   }
 
   return {
-    selectProject, updateComposer, ensureModels, compositionState, rememberComposition, importTransfer, retireProject,
-    activeRoom: () => visibleRoom, activeThread: () => active,
+    selectProject, updateComposer, ensureModels, compositionState, rememberComposition, canChangeSelection, importTransfer, retireProject,
+    activeRoom: () => visibleRoom, activeThread: () => active, selectionEpoch: () => selectionEpoch,
     restoringDraft: () => Boolean(restoringDraft),
     hasUnsavedInput: () => Boolean(sources.isUploading() || questionDraft.unsaved() || replyDraft.unsaved()),
     handoffDraftStamp: () => JSON.stringify([active, sources.getSelected().map(item => item.citation), sources.getImportedMaterials().map(item => item.id), currentResource()]),

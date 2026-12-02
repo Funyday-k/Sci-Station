@@ -399,9 +399,6 @@ async function enterAndRun(app, ui, fixture, gateway) {
   await ui.set("#sessionSelect", meeting.id);
   await ui.click("#submitHandoff");
   await ui.visible("#chat-toolbar");
-  const collapsed = await ui.evaluate(() =>
-    document.querySelector("#room-chat-toggle[aria-expanded='false']")?.getClientRects().length > 0);
-  if (collapsed) await ui.click("#room-chat-toggle");
   await ui.visible("#run-form");
   await eventually(async () => (await ui.visible("#run-note")).value.includes("第 2 页"), "reader draft arrives in studio");
   const destination = new URL(await ui.evaluate(() => location.href));
@@ -418,6 +415,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
   assert.deepEqual(turns.map(turn => turn.text).sort(), [...statements].sort());
   assert.ok(turns.every(turn => turn.status === "done"));
   for (const text of statements) await ui.visible("#rounds .message-body", text);
+  await ui.click("#studio-room-controls > summary");
   await ui.click("#room-tab-opinions");
   await ui.visible("#meeting-opinions");
   const sourceID = "round-1-" + turns[0].seat;

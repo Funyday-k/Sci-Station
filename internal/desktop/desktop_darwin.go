@@ -19,12 +19,12 @@ func runDesktop(explicit string, port int) error {
 	}
 	h := &desktopHost{roots: roots}
 	h.app = application.New(application.Options{Name: "Sci-Station", Description: "A local workspace for research conversations",
-		OnShutdown: h.session.shutdown,
+		OnShutdown: h.shutdown,
 		ShouldQuit: func() bool {
 			if h.drained.Load() {
 				return true
 			}
-			if h.closing.CompareAndSwap(false, true) {
+			if h.beginClosing() {
 				prepareNativeQuit()
 				go func() { h.session.shutdown(); h.drained.Store(true); h.app.Quit() }()
 			}
@@ -63,11 +63,11 @@ func runDesktop(explicit string, port int) error {
 		h.onNavigated()
 	})
 	configureNativeLaunch(h.app, h.window)
-	h.menu(language, h.session.active.globalAIEnabled())
+	h.menu(language, h.session.active.menuDestinations())
 	h.app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		go h.refreshMenu()
 	})
-	defer h.session.shutdown()
+	defer h.shutdown()
 	return h.app.Run()
 }
 

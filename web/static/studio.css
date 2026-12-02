@@ -121,13 +121,6 @@ a {
   min-height: 32px;
   padding: 5px 10px;
 }
-.new-button {
-  width: 100%;
-  background: var(--bg-surface);
-  border-color: var(--line);
-  color: var(--ink-primary);
-  font-size: var(--text-sm);
-}
 .icon-button {
   width: 32px;
   height: 32px;
@@ -147,17 +140,6 @@ a {
 }
 .icon-button:hover {
   background: var(--bg-subtle);
-}
-.history-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 22px 6px 8px;
-}
-.history-label h2 {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  margin: 0;
 }
 .history {
   flex: 1;
@@ -276,11 +258,7 @@ a {
   max-height: 250px;
   overflow: auto;
 }
-.host-message {
-  flex-direction: row-reverse;
-  margin-left: 12%;
-  max-width: 88%;
-}
+.host-message { flex-direction: row-reverse; }
 .turn-error {
   color: var(--danger);
   padding: 10px 0 0;
@@ -334,10 +312,6 @@ a {
   .app {
     grid-template-columns: 190px minmax(0, 1fr);
   }
-  .host-message {
-    margin-left: 8%;
-    max-width: 92%;
-  }
 }
 @container (max-width: 760px) {
   .app {
@@ -348,10 +322,6 @@ a {
   }
   .page-heading h1 {
     font-size: var(--text-xl);
-  }
-  .host-message {
-    max-width: 94%;
-    margin-left: 6%;
   }
   .notice {
     padding: 9px 13px;
@@ -369,11 +339,6 @@ a {
   .table-page > .page-scroll {
     padding-top: 18px;
   }
-}
-.view-title {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  margin-right: auto;
 }
 .table-page {
   flex-direction: row;
@@ -678,8 +643,6 @@ body {
   min-height: 0;
   overflow: hidden;
 }
-.sidebar > .new-button,
-.sidebar > .history-label,
 .composer,
 .review-heading,
 .editor-toolbar {
@@ -729,3 +692,7 @@ body {
 @container (max-width: 700px) {
   .continuous-fields { grid-template-columns: 1fr; }
 }
+
+#studio-session-sidebar .history-item { display: flex; justify-content: start; align-items: center; gap: var(--space-2); white-space: normal; }
+#studio-session-sidebar .history-item svg { flex: none; width: 16px; height: 16px; }
+#studio-session-sidebar .history-row.selected { background: var(--accent-soft); box-shadow: none; }

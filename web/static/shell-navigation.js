@@ -4,6 +4,7 @@
   const url="/api/research/interface/layout";
   let state=null, writes=Promise.resolve();
   const narrow=matchMedia("(max-width:999px)");
+  const narrowAI=matchMedia("(max-width:780px)");
   const assets=new Map();
   function loadAsset(path, before) {
     if(assets.has(path))return assets.get(path);
@@ -116,127 +117,161 @@
   const primaryToggle = document.getElementById("workspace-nav-toggle");
   const sessions = document.getElementById("workspace-session-sidebar");
   const sessionToggle = document.getElementById("workspace-session-toggle");
-  let compactPanel = null, settingsMode = document.body.dataset.workspaceSurface === "settings";
-  let settingsExpanded = true, sessionsExpanded = false;
+  const scrim = document.getElementById("workspace-nav-scrim");
+  const sidebarBreakpoint = sessions ? narrowAI : narrow;
+  let projectDrawerOpen = false;
+  let settingsMode = document.body.dataset.workspaceSurface === "settings";
+  let settingsExpanded = true, sessionOverride, sessionWrite;
 
   function setExpanded(panel, toggle, expanded) {
     panel.hidden = !expanded;
     panel.inert = !expanded;
     toggle.setAttribute("aria-expanded", String(expanded));
   }
-  function updateNavigation() {
+  function placeSessionToggle(treeOpen) {
+    const slot = treeOpen && primary.querySelector("[data-workspace-ai-entry]");
+    if (slot) {
+      if (sessionToggle.parentElement !== slot) slot.append(sessionToggle);
+    } else if (sessionToggle.previousElementSibling !== primaryToggle) {
+      primaryToggle.after(sessionToggle);
+    }
+  }
+  function updateNavigation(restoreSessionFocus = false) {
     const url = new URL(location.href);
     const settings = window.SciStationNav.isSettings(url);
     const modeChanged = settings !== settingsMode;
     if (modeChanged) {
-      compactPanel = null;
+      projectDrawerOpen = false;
       settingsExpanded = true;
       settingsMode = settings;
     }
-    const treeOpen = narrow.matches ? compactPanel === primary : settings ? settingsExpanded : state?.treeExpanded !== false;
-    const sessionsAvailable = sessions && !settings && window.SciStationNav.aiAvailable(url.searchParams.get("project"));
-    const sessionPersisted = state ? state.sessionSidebar === true : sessionsExpanded;
-    const chatsOpen = Boolean(sessionsAvailable && (narrow.matches ? compactPanel === sessions : sessionPersisted));
-    document.body.classList.toggle("workspace-nav-collapsed", !narrow.matches && !treeOpen);
-    document.body.classList.toggle("workspace-nav-open", narrow.matches && treeOpen);
-    document.body.classList.toggle("workspace-session-expanded", chatsOpen);
+    const compact = sidebarBreakpoint.matches;
+    const sessionsAvailable = Boolean(sessions && !settings && window.SciStationNav.aiAvailable(url.searchParams.get("project")));
+    const sessionsOpen = sessionsAvailable && (sessionOverride ?? state?.sessionSidebar === true);
+    const treeOpen = compact ? projectDrawerOpen && !sessionsOpen : settings ? settingsExpanded : state?.treeExpanded !== false;
+    document.body.classList.toggle("workspace-nav-compact", compact);
+    document.body.classList.toggle("workspace-nav-collapsed", !compact && !treeOpen);
+    document.body.classList.toggle("workspace-nav-open", compact && treeOpen);
+    document.body.classList.toggle("workspace-session-expanded", sessionsOpen);
+    const focused = document.activeElement;
+    const restore = restoreSessionFocus || focused === sessionToggle ||
+      (!sessionsOpen && sessions?.contains(focused));
     setExpanded(primary, primaryToggle, treeOpen);
     if (sessions) {
+      placeSessionToggle(treeOpen);
       sessionToggle.hidden = !sessionsAvailable;
-      setExpanded(sessions, sessionToggle, chatsOpen);
+      setExpanded(sessions, sessionToggle, sessionsOpen);
+      const target = sessionsAvailable ? sessionToggle : primaryToggle;
+      if (restore && document.activeElement !== target) target.focus();
     }
-    document.getElementById("workspace-nav-scrim").hidden = !narrow.matches || !compactPanel;
+    scrim.hidden = !compact || !(treeOpen || sessionsOpen);
     if (modeChanged) {
       const target = settings ? (treeOpen ? document.getElementById("workspace-settings-back") : primaryToggle) :
         (treeOpen ? document.querySelector("[data-workspace-settings] a") : primaryToggle);
       target?.focus({preventScroll:true});
     }
   }
-  function dismissPanel(panel, restoreFocus) {
-    if (!panel || compactPanel !== panel) return;
-    compactPanel = null;
+  function dismissProjectNav(restoreFocus = false) {
+    if (!sidebarBreakpoint.matches || !projectDrawerOpen) return;
+    projectDrawerOpen = false;
     updateNavigation();
-    if (restoreFocus) (panel === primary ? primaryToggle : sessionToggle).focus();
+    if (restoreFocus) primaryToggle.focus();
   }
-  const dismissProjectNav = (restoreFocus = false) => dismissPanel(primary, restoreFocus);
-  const dismissSessionNav = (restoreFocus = false) => dismissPanel(sessions, restoreFocus);
-  function togglePanel(panel) {
-    if (narrow.matches) {
-      if (compactPanel === panel) { dismissPanel(panel, true); return; }
-      compactPanel = panel;
+  function setSessionOpen(expanded, restoreFocus) {
+    sessionOverride = expanded;
+    if (expanded) projectDrawerOpen = false;
+    updateNavigation();
+    if (expanded) {
+      const selected = sessions.querySelector('[aria-current="true"],[aria-current="page"]');
+      (selected || sessions.querySelector("#lab-new-thread,#new-session"))?.focus();
+    } else if (restoreFocus) sessionToggle.focus();
+    // Keep both modes on the same, existing layout preference. The optimistic
+    // value stays in effect until the latest write completes.
+    const write = ready.then(() => save({sessionSidebar:expanded})).catch(() => {});
+    sessionWrite = write;
+    void write.then(() => {
+      if (sessionWrite !== write) return;
+      sessionWrite = undefined;
+      sessionOverride = undefined;
       updateNavigation();
-      const selected = settingsMode ? panel.querySelector('[aria-selected="true"]') :
-        panel.querySelector('[data-project][aria-current]') || panel.querySelector('[aria-current]');
-      const fallback = panel === primary ? panel.querySelector("a") : panel.querySelector("#lab-new-thread,#new-session");
-      (selected || fallback)?.focus();
-      return;
+    });
+  }
+  const flushSessionSidebar = () => sessionWrite;
+  function dismissSessionNav(restoreFocus = false, compactOnly = false) {
+    if (sessions && !sessions.hidden && (!compactOnly || sidebarBreakpoint.matches)) {
+      setSessionOpen(false, restoreFocus);
     }
-    if (panel === sessions) {
-      const next = !(state ? state.sessionSidebar === true : sessionsExpanded);
-      sessionsExpanded = next;
-      if (state) {
-        save({sessionSidebar: next}).then(() => {
-          if (!next) sessionToggle.focus();
-        }).catch(() => {});
-        return;
-      }
-      updateNavigation();
-      if (!next) sessionToggle.focus();
-      return;
+  }
+  function toggleProjectNav() {
+    if (sidebarBreakpoint.matches) {
+      if (projectDrawerOpen) { dismissProjectNav(true); return; }
+      projectDrawerOpen = true;
+      if (sessions && !sessions.hidden) dismissSessionNav();
+      else updateNavigation();
+      const selected = settingsMode ? primary.querySelector('[aria-selected="true"]') :
+        primary.querySelector('[data-project][aria-current]') || primary.querySelector('[aria-current]');
+      (selected || primary.querySelector("a"))?.focus();
     } else if (settingsMode) {
       settingsExpanded = !settingsExpanded;
       updateNavigation();
       if (!settingsExpanded) primaryToggle.focus();
-      return;
-    } else {
-      if (state) {
-        const next = !state.treeExpanded;
-        save({treeExpanded: next}).then(() => {
-          if (!next) primaryToggle.focus();
-        }).catch(() => {});
-      }
-      return;
+    } else if (state) {
+      const next = !state.treeExpanded;
+      save({treeExpanded: next}).then(() => {
+        if (!next) primaryToggle.focus();
+      }).catch(() => {});
     }
   }
-  primaryToggle.onclick = () => togglePanel(primary);
+  function activeDrawer() {
+    if (!sidebarBreakpoint.matches) return null;
+    if (sessions && !sessions.hidden) return sessions;
+    return primary.hidden ? null : primary;
+  }
+  function dismissDrawer(restoreFocus) {
+    if (activeDrawer() === sessions && sessions) dismissSessionNav(restoreFocus);
+    else dismissProjectNav(restoreFocus);
+  }
+  function insideDrawer(target, drawer) {
+    return drawer.contains(target) || target.closest(
+      ".workspace-bar,#workspace-nav-scrim,#project-row-menu,#history-menu,dialog"
+    );
+  }
+  primaryToggle.onclick = toggleProjectNav;
   if (sessions) {
-    sessionToggle.onclick = () => togglePanel(sessions);
-    document.getElementById("workspace-session-close").onclick = () => {
-      if (narrow.matches) dismissSessionNav(true);
-      else togglePanel(sessions);
-    };
+    sessionToggle.onclick = () => setSessionOpen(sessions.hidden, true);
+    document.getElementById("workspace-session-close").onclick = () => dismissSessionNav(true);
   }
   document.getElementById("workspace-nav-close").onclick = () => dismissProjectNav(true);
-  document.getElementById("workspace-nav-scrim").onclick = () => dismissPanel(compactPanel, true);
-  // Let an open menu or dialog handle Escape before dismissing its drawer.
+  scrim.onclick = () => dismissDrawer(true);
   window.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.key !== "Escape" || !compactPanel || document.querySelector("dialog[open]")) return;
+    if (event.defaultPrevented || event.key !== "Escape" || event.isComposing ||
+        event.target.closest?.("select") || document.querySelector("dialog[open], [popover]:popover-open")) return;
+    const panel = activeDrawer() || (sessions && !sessions.hidden ? sessions : null);
+    if (!panel) return;
     event.preventDefault();
     const disclosure = event.target.closest?.("details[open]");
-    if (disclosure && compactPanel.contains(disclosure)) {
+    if (disclosure && panel.contains(disclosure)) {
       disclosure.open = false;
       disclosure.querySelector("summary")?.focus();
-    } else dismissPanel(compactPanel, true);
+    } else if (panel === sessions) dismissSessionNav(true);
+    else dismissProjectNav(true);
   });
   document.addEventListener("click", event => {
-    if (!compactPanel) return;
+    const drawer = activeDrawer();
+    if (!drawer) return;
     if (event.target.closest("#presets button,[data-settings-page]")) {
-      dismissPanel(compactPanel, true);
-    } else if (!event.target.closest("#workspace-sidebar,#workspace-session-sidebar,#workspace-nav-toggle,#workspace-session-toggle,#project-row-menu,#history-menu,dialog")) {
-      dismissPanel(compactPanel, false);
-    }
+      dismissDrawer(true);
+    } else if (!insideDrawer(event.target, drawer)) dismissDrawer(false);
   });
   document.addEventListener("focusin", event => {
-    if (compactPanel && !event.target.closest("#workspace-sidebar,#workspace-session-sidebar,#workspace-nav-toggle,#workspace-session-toggle,#workspace-nav-scrim,#project-row-menu,#history-menu,dialog")) {
-      dismissPanel(compactPanel, false);
-    }
+    const drawer = activeDrawer();
+    if (drawer && !insideDrawer(event.target, drawer)) dismissDrawer(false);
   });
-  narrow.addEventListener("change", () => {
+  sidebarBreakpoint.addEventListener("change", () => {
     const focused = document.activeElement;
-    compactPanel = null;
+    projectDrawerOpen = false;
     updateNavigation();
     if (primary.hidden && primary.contains(focused)) primaryToggle.focus();
-    if (sessions?.hidden && sessions.contains(focused) && !sessionToggle.hidden) sessionToggle.focus();
   });
   updateNavigation();
   function navigate(destination, {from} = {}) {
@@ -244,6 +279,6 @@
     location.assign(destination);
   }
   function decorateTabs(container,ids){decorateStrip(container,ids,"tabs","tabKey");}
-  window.SciShellLayout={request,ready,save,loadAsset,loadViewAssets,navigate,top,ordered,decorateTop,decorateTabs,updateNavigation,dismissProjectNav,dismissSessionNav,get state(){return state;}};
+  window.SciShellLayout={request,ready,save,loadAsset,loadViewAssets,navigate,top,ordered,decorateTop,decorateTabs,updateNavigation,dismissProjectNav,dismissSessionNav,flushSessionSidebar,get state(){return state;}};
   for(const q of [narrow,matchMedia("(min-width:1400px)"),matchMedia("(min-width:760px)")])q.addEventListener("change",()=>window.SciResearch?.updateNav());
 })();

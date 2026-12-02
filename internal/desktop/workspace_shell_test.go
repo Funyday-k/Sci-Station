@@ -67,6 +67,11 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			}
 			first := page[contextStart:sessions]
 			second := page[sessions:toolbar]
+			for _, id := range []string{"ai-session-title", "ai-session-scope", "ai-conversations-title", "workspace-session-toggle", "workspace-session-close"} {
+				if strings.Count(page, `id="`+id+`"`) != 1 {
+					t.Errorf("%s: expected one shared AI control %s", route, id)
+				}
+			}
 			if !strings.Contains(first, `id="workspace-projects"`) || strings.Contains(second, `id="workspace-projects"`) {
 				t.Errorf("%s: project tree must stay in primary navigation", route)
 			}
@@ -473,6 +478,39 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 	for _, forbidden := range []string{`data-workspace-nav`, `id="workspace-sidebar"`, `fetch(`} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("/dev/ui-kit unexpectedly contains %q", forbidden)
+		}
+	}
+}
+
+func TestWorkspaceNativeMenuScopeFollowsNativeNavigation(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	api.desktop = true
+	changes := 0
+	api.navigation.onNativeMenuChanged(func() { changes++ })
+	for _, test := range []struct {
+		agent, route, wantProject string
+		event, wantChanges        int
+	}{
+		{desktopUserAgent, "/research?project=first", "first", 10, 1},
+		{"Browser", "/research?project=other", "first", 30, 1},
+		{desktopUserAgent, "/lab?project=second", "second", 20, 2},
+		{desktopUserAgent, "/research?project=older", "second", 15, 2},
+		{desktopUserAgent, "/studio?project=second", "second", 40, 2},
+		{desktopUserAgent, "/research", "", 50, 3},
+	} {
+		body := `{"route":` + strconv.Quote(test.route) + `,"event":` + strconv.Itoa(test.event) + `}`
+		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/workspace/navigation", strings.NewReader(body))
+		request.Header.Set("X-Roundtable", "1")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("User-Agent", test.agent)
+		response := httptest.NewRecorder()
+		api.serve(8765).ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("save %s from %s: %d %s", test.route, test.agent, response.Code, response.Body.String())
+		}
+		if project := api.navigation.currentNativeProject(); project != test.wantProject || changes != test.wantChanges {
+			t.Errorf("save %s from %s updated menu to %q (%d times), want %q (%d times)",
+				test.route, test.agent, project, changes, test.wantProject, test.wantChanges)
 		}
 	}
 }

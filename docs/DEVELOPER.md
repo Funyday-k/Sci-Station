@@ -44,18 +44,13 @@ The [workspace shell](../web/static/workspace-shell.html) renders navigation, th
 
 Roundtable declares feature assets in inert `template[data-view-assets]` groups in `studio.html`. The shell activates them at their declared cascade position. Project navigation, handoff and composer controls are shared by setup and the room. Creating a meeting prepares the room before submitting the draft. Document review and plugin tools load at their own entry points, and the AI rail can request the shared Markdown renderer separately.
 
-The sidebar and native Workspace menu open one AI destination. The shared switch selects single chat at `/lab` or a discussion at `/studio`. Settings has its own route at `/settings`. Link directly to a category or control with `/settings?section=…`. Project context comes from the route or the saved session. Switching modes prepares a scoped transfer for explicit review. Both conversation engines keep their own sessions, run controls and approvals.
+The sidebar has one AI entry. The native Workspace menu groups Chat and Roundtable under AI. The header changes between Chat at `/lab` and Roundtable at `/studio`. Each mode remembers its last conversation or empty state within the current workspace and project scope. Starting a run and transferring context for review remain explicit actions. Settings has its own route at `/settings`. Link directly to a category or control with `/settings?section=…`.
 
 ## Workbench layout rules
 
 UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and visual grammar ("Quiet Chrome, Rich Content") defined in the [UI Design System](UI-DESIGN-SYSTEM.md), alongside these layout and interaction rules across all desktop surfaces:
 
-- **Three AI concepts, one entry point each:**
-  - *Ask* — quick assistance scoped to the current object (paper, note, task or meeting), opened in the context rail;
-  - *Chat* — persisted single-agent conversation session (`/lab`);
-  - *Roundtable* — multi-seat meeting (`/studio`).
-
-  In-room views such as meeting chat and discussion stances are tabs inside the room side panel, never separate global entries.
+- **Workspace navigation.** The All projects index sits under My Projects. The tree precedes the route-specific sidebar block on every workspace surface. Ask opens in the current object's context rail. Chat and Roundtable share a header switch and a Conversations button. History starts collapsed and opens in the compact drawer at widths up to 780 px. Closing the pane returns keyboard focus to its button.
 - **Horizontal bars:** render at most two horizontal bars above the main content area (the global workspace bar plus at most one page bar), with an optional single-line status foot below content.
 - **Sidebars:** show at most one sidebar by default. Secondary sidebars (such as conversation history or an inspector) stay collapsed by default or fold into tabs / an icon rail so default sidebar chrome does not crowd the main content region.
 - **Primary actions:** place at most one primary-styled action per page. Secondary and lower-frequency actions use secondary, ghost, action-link or overflow-menu controls.

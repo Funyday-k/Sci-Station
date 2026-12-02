@@ -38,6 +38,7 @@ async function main(origin,project,other,program,script,log){
     assert.equal(fs.readFileSync(log,"utf8").split("\n").filter(x=>x==="tools/call").length,1);
     await page.locator("#lab-tools-dialog footer [data-lab-close]").click();
     assert.equal(await page.locator("#source").isVisible(),true);
+    await page.locator("#lab-assistant-settings > summary").click();
     await page.locator("#project").selectOption(other);
     await page.locator("#lab-tools").click();
     await page.locator('[data-lab-tool="connectors"]').click();

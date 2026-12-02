@@ -292,7 +292,7 @@ test("sending an annotation hands a frozen quote and source identity to the chos
   const draft=JSON.parse(memory.get("sci-station.paper-handoff"));
   assert.deepEqual(draft,{projectId:"project",paperId:"P1",title:"Paper",page:1,quote:"Evidence",
     fingerprint:"verified",annotationId:"ann",selectionStart:0,selectionEnd:8,sessionId:"round"});
-  assert.equal(getDestination(),"http://localhost/studio?project=project&session=round");
+  assert.equal(getDestination(),"http://localhost/studio?project=project&session=round&fromReader=1");
 });
 
 test("a Reader excerpt is sent only to the chosen project folder generation",async()=>{

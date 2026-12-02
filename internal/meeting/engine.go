@@ -193,6 +193,7 @@ type UserChange struct {
 
 type Session struct {
 	Usage             *ModelUsage      `json:"usage,omitempty"`
+	ConversationMode  ConversationMode `json:"conversation_mode,omitempty"`
 	AgendaPrompt      *PromptOverride  `json:"agenda_prompt_override,omitempty"`
 	LabThread         *LabThread       `json:"lab_thread,omitempty"`
 	Board             MeetingBoard     `json:"board"`
@@ -223,20 +224,22 @@ type Session struct {
 }
 
 type Summary struct {
-	Usage      *UsageRollup `json:"usage,omitempty"`
-	LabThread  *LabThread   `json:"lab_thread,omitempty"`
-	Members    []Member     `json:"members,omitempty"`
-	Preset     string       `json:"preset"`
-	ID         string       `json:"id"`
-	Topic      string       `json:"topic"`
-	Title      string       `json:"title,omitempty"`
-	ProjectID  string       `json:"project_id,omitempty"`
-	Project    string       `json:"project"`
-	Seats      []string     `json:"seats"`
-	Status     string       `json:"status"`
-	CreatedAt  string       `json:"created_at"`
-	UpdatedAt  string       `json:"updated_at"`
-	RoundCount int          `json:"round_count"`
+	ConversationMode ConversationMode `json:"conversation_mode"`
+	Usage            *UsageRollup     `json:"usage,omitempty"`
+
+	LabThread  *LabThread `json:"lab_thread,omitempty"`
+	Members    []Member   `json:"members,omitempty"`
+	Preset     string     `json:"preset"`
+	ID         string     `json:"id"`
+	Topic      string     `json:"topic"`
+	Title      string     `json:"title,omitempty"`
+	ProjectID  string     `json:"project_id,omitempty"`
+	Project    string     `json:"project"`
+	Seats      []string   `json:"seats"`
+	Status     string     `json:"status"`
+	CreatedAt  string     `json:"created_at"`
+	UpdatedAt  string     `json:"updated_at"`
+	RoundCount int        `json:"round_count"`
 
 	HasResearchCitations bool `json:"-"`
 }

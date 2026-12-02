@@ -45,7 +45,7 @@
     const paper=reader()?window.SciShellReader?.():inspectedPaper || (selection.length===1?selection[0]:null);
     const note=data?.notes?.find(n=>n.id===(selectedObject ? selectedObject.note : params.get("note")));
     const task=data?.tasks?.find(t=>t.id===(selectedObject ? selectedObject.task : params.get("task")));
-    const title=(!inspectedPaper && selection.length>1 ? text("已选 "+selection.length+" 篇文献",selection.length+" papers selected") : "") || paper?.title || note?.title || task?.title || meeting?.title || document.getElementById("view-title")?.textContent ||
+    const title=(!inspectedPaper && selection.length>1 ? text("已选 "+selection.length+" 篇文献",selection.length+" papers selected") : "") || paper?.title || note?.title || task?.title || meeting?.title || document.getElementById("ai-session-title")?.textContent ||
       (data?.project && view==="overview" ? data.project.name : document.title.split(" · ")[0]);
     const noteExcerpt=note ? Array.from((note.body || "").replace(/\r\n?/g,"\n")).slice(0,1000).join("").trim() : "";
     const meetingExcerpt=meeting?.topic ? Array.from(meeting.topic.replace(/\r\n?/g,"\n")).slice(0,1000).join("").trim() : "";

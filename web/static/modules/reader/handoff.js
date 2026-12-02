@@ -90,6 +90,7 @@ export async function submitHandoff() {
     path.searchParams.set('project', projectId);
     if (sessionId)
       path.searchParams.set('session', sessionId);
+    path.searchParams.set('fromReader', '1');
     location.assign(path);
   } catch (e) {
     dialog.close();

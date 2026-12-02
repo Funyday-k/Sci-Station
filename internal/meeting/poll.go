@@ -58,6 +58,7 @@ func (e *Engine) Snapshot(id string, current func(string) bool) (*Session, strin
 		if err = e.recover(result); err != nil {
 			return err
 		}
+		result.ConversationMode = result.historyMode()
 		revision, err = e.diskRevision(id)
 		return err
 	})

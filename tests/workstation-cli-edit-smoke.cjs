@@ -97,6 +97,7 @@ async function openPanel(app, ui, fixture) {
     project: fixture.project.id, session: fixture.meeting.id
   });
   await ui.navigate(destination);
+  await ui.click("#studio-room-controls > summary");
   await ui.click("#cli-edit-open");
   await ui.visible("#cli-edit-dialog");
   const scope = await ui.visible("#cli-edit-scope", fixture.project.id);

@@ -209,6 +209,13 @@ func (e *Engine) CreateConfiguredWithMaterials(topic, project string, members []
 }
 
 func (e *Engine) CreateScopedConfiguredWithMaterials(topic string, scope ProjectScope, members []Member, preset string, continuous *ContinuousConfig, materialIDs []string, agenda ...AgendaInput) (*Session, error) {
+	return e.CreateConversation(topic, scope, ConversationRoundtable, members, preset, continuous, materialIDs, agenda...)
+}
+
+func (e *Engine) CreateConversation(topic string, scope ProjectScope, mode ConversationMode, members []Member, preset string, continuous *ContinuousConfig, materialIDs []string, agenda ...AgendaInput) (*Session, error) {
+	if err := mode.Validate(len(members)); err != nil {
+		return nil, err
+	}
 	if len(members) == 0 {
 		return nil, errors.New("请选择至少一位参会成员")
 	}
@@ -232,7 +239,7 @@ func (e *Engine) CreateScopedConfiguredWithMaterials(topic string, scope Project
 	if scope.Global && (scope.ID != "" || scope.Directory != "") {
 		return nil, errors.New("全局圆桌不能关联项目目录")
 	}
-	s := &Session{Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: configured, Seats: seats, Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
+	s := &Session{ConversationMode: mode, Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: configured, Seats: seats, Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
 	if !scope.Global {
 		validated, err := workspace.Validate(scope.Directory)
 		if err != nil {
@@ -318,7 +325,7 @@ func (e *Engine) ListWithRecovery() ([]Summary, []sessionstore.Unreadable, error
 		researchCitations := slices.ContainsFunc(s.Materials, func(material Material) bool {
 			return strings.HasPrefix(material.Excerpt, PaperExcerptMarker) || strings.HasPrefix(material.Excerpt, ProjectExcerptMarker)
 		})
-		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations, Usage: s.Usage.Rollup()})
+		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, ConversationMode: s.historyMode(), LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations, Usage: s.Usage.Rollup()})
 	})
 	if err != nil {
 		return nil, nil, err

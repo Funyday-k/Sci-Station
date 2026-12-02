@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="/static/project-sidebar.css">
 </head>
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
+  <button id="workspace-nav-scrim" class="button" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航" data-l10n-aria-label="workspaceNavigation">
     <div class="workspace-sidebar-heading workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <a class="workspace-brand" href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
@@ -33,15 +34,16 @@
     <div class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <nav data-workspace-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
       <div id="workspace-context" class="workspace-context">
-        {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
         <section id="workspace-projects" aria-label="科研项目" data-l10n-aria-label="projectNavigation">
           <div class="project-heading">
             <strong data-l10n-text="myProjects">我的项目</strong>
-            <button type="button" id="new-project" class="icon" aria-label="新建项目" title="新建项目"
+            <button type="button" id="new-project" class="icon-button" aria-label="新建项目" title="新建项目"
               data-l10n-title="toolbarNewProject" data-l10n-aria-label="toolbarNewProject"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
           </div>
+          <a id="workspace-all-projects" href="/research?view=projects" data-section="projects"><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span class="workspace-nav-label" data-l10n-text="routeAllProjects">所有项目</span></a>
           <nav id="projectnav" aria-label="科研项目" data-l10n-aria-label="projectNavigation"></nav>
         </section>
+        {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
       </div>
     </div>
     <div class="workspace-sidebar-footer workspace-main-nav"{{if .Settings}} hidden{{end}}>
@@ -55,18 +57,21 @@
     {{end}}
   </aside>
   {{if .AI}}
-  <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-label="会话管理" data-en-aria-label="Conversations" hidden inert>
-    <button id="workspace-session-close" class="workspace-icon" type="button" aria-label="关闭会话栏" data-en-aria-label="Close conversations"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+  <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-labelledby="ai-conversations-title" hidden inert>
+    <div class="workspace-session-heading">
+      <h2 id="ai-conversations-title" data-l10n-text="conversations">对话管理</h2>
+      <button id="{{if eq .Surface "lab"}}lab-new-thread{{else}}new-session{{end}}" class="icon-button workspace-icon" type="button" aria-label="新建对话" title="新建对话" data-l10n-aria-label="newConversation" data-l10n-title="newConversation"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
+      <button id="workspace-session-close" class="icon-button workspace-icon" type="button" aria-label="收起对话管理" title="收起对话管理" data-l10n-aria-label="closeConversations" data-l10n-title="closeConversations"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    </div>
     <div class="workspace-sidebar-scroll">
       {{template "sidebar" .}}
     </div>
   </aside>
   {{end}}
-  <button id="workspace-nav-scrim" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <header class="workspace-bar">
     <div class="workspace-bar-start">
       <button id="workspace-nav-toggle" class="workspace-icon" type="button" aria-controls="workspace-sidebar" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
-      {{if .AI}}<button id="workspace-session-toggle" class="workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="切换会话栏" data-en-aria-label="Toggle conversations"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg></button>{{end}}
+      {{if .AI}}<button id="workspace-session-toggle" class="icon-button workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="对话管理" title="对话管理" data-l10n-aria-label="toggleConversations" data-l10n-title="toggleConversations" hidden><svg class="ui-icon" data-ui-icon="history" aria-hidden="true"></svg></button>{{end}}
       <div class="workspace-history">
         <button type="button" class="workspace-icon" data-command="back" aria-label="后退" title="后退" data-l10n-aria-label="back" data-l10n-title="back"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg></button>
         <button type="button" class="workspace-icon" data-command="forward" aria-label="前进" title="前进" data-l10n-aria-label="forward" data-l10n-title="forward"><svg class="ui-icon" data-ui-icon="chevronRight" aria-hidden="true"></svg></button>
@@ -74,8 +79,8 @@
     </div>
     <div id="workspace-breadcrumb">{{block "breadcrumb" .}}<span data-workspace-location>{{.Title}}</span>{{end}}</div>
     {{if .AI}}<nav id="workspace-ai-modes" aria-label="AI 模式" data-en-aria-label="AI mode" hidden>
-      <a data-ai-mode="single" aria-disabled="true" data-en="Chat">单人对话</a>
-      <a data-ai-mode="roundtable" aria-disabled="true" data-en="Roundtable">圆桌讨论</a>
+      <a class="button" data-ai-mode="single" aria-disabled="true"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="chat">Chat</span></a>
+      <a class="button" data-ai-mode="roundtable" aria-disabled="true"><svg class="ui-icon" data-ui-icon="roundtable" aria-hidden="true"></svg><span data-l10n-text="roundtable">圆桌</span></a>
     </nav>{{end}}
     <div class="workspace-bar-end">
       <div id="workspace-tools">{{block "tools" .}}{{end}}</div>
@@ -158,3 +163,9 @@
   </section>
 </body>
 </html>
+{{define "aiConversationHeading"}}
+<header class="ai-conversation-heading">
+  <h1 id="ai-session-title" tabindex="-1"></h1>
+  <p id="ai-session-scope"></p>
+</header>
+{{end}}

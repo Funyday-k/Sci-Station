@@ -11,27 +11,17 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const one = { id: "one", path: "/work/one", name: "one" };
 const two = { id: "two", path: "/work/two", name: "two" };
 
-test("a mounted composer opens settings on the meeting controller available when the command runs", () => {
+test("the live composer offers message tools and the disclosure owns round configuration", () => {
   const { $ } = fakeDOM();
-  const window = {};
-  const sandbox = vm.createContext({ window, $ });
-  const { mountComposerCommands } = loadESMInContext("modules/studio/composer.js", sandbox);
-  let meetingActions;
-  const menu = mountComposerCommands({
-    prefix: "run",
-    root: {},
-    materials: {},
-    mention: {},
-    mentionsAvailable: () => false,
-    otherCommands: [],
-    openMeetingSettings: (input) => meetingActions.openSettings(input),
-    $,
-    mountMenu: (controls) => controls,
+  const { mountComposerCommands } = loadESMInContext("modules/studio/composer.js", { window: {} });
+  const controls = mountComposerCommands({
+    prefix: "run", root: {}, materials: {}, mention: {}, mentionsAvailable: () => false, $,
+    mountMenu: controls => controls,
   });
-  let focused;
-  meetingActions = { openSettings: (input) => { focused = input; } };
-  menu.commands().find((item) => item.label === "持续推进设置").run();
-  assert.equal(focused, $("run-continuous-goal"));
+  assert.deepEqual(Array.from(controls.commands(), item => item.label), ["添加图片", "添加文件", "@ 点名席位"]);
+  const room = read("partials/studio-room.html");
+  assert.ok(room.indexOf('id="studio-room-controls"') < room.indexOf('id="run-continuous-enabled"'));
+  assert.ok(room.indexOf('id="run-continuous-enabled"') < room.indexOf('id="run-form"'));
 });
 
 test("opening a Roundtable source replaces the anchor and keeps the history position", () => {
@@ -363,6 +353,33 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   assert.equal($("new-topic").value,"Current folder topic");
 });
 
+test("registered project setup migrates once and global drafts remain isolated by workspace", async () => {
+  const { $, document } = fakeDOM();
+  const window = { addEventListener() {}, RoundtableSeating: { mount: () => ({ render() {} }) } };
+  continuous(window, document);
+  vm.runInNewContext(read("studio-setup.js"), {window, document, Option: function(text,value) { this.text=text; this.value=value; }});
+  const key = "studio.setup-drafts.v1";
+  const store = new Map([[key, JSON.stringify({p:{topic:"Legacy project"}, "@global":{topic:"Unknown workspace"}})]]);
+  const setup = window.RoundtableSetup.mount({
+    api: async () => ({models:[]}), assetFor: () => "", storageGet:key => store.get(key), storageSet:(key,value) => store.set(key,value),
+  });
+  const globalProject = {id:"@global", global:true};
+  setup.open(globalProject, "/first");
+  assert.equal($("new-topic").value, "");
+  $("new-topic").value = "First workspace draft";
+  $("new-topic").listeners.input();
+  setup.open(globalProject, "/second");
+  assert.equal($("new-topic").value, "");
+  setup.open(globalProject, "/first");
+  assert.equal($("new-topic").value, "First workspace draft");
+  setup.open({id:"p"}, "/first");
+  assert.equal($("new-topic").value, "Legacy project");
+  setup.open({id:"p"}, "/second");
+  assert.equal($("new-topic").value, "");
+  assert.equal(JSON.parse(store.get(key))["@global"].topic, "Unknown workspace");
+  await new Promise(resolve => setImmediate(resolve));
+});
+
 test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
   const { $, document } = fakeDOM();
   const editor=$("project-editor"),confirm=$("project-directory-reset"),form=editor.querySelector("form");
@@ -386,6 +403,7 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   const window={addEventListener() {},dispatchEvent:event=>events.push(event),SciProjectSidebar:{refresh:async()=>{}},
     SciStationNav:{projectBadge:()=>"",isSettings:()=>false},
     SciShellLayout:{request:async(route,method,body)=>{
+      if(route === "/api/health") return {workspace:"local"};
       if(route.endsWith("/pick-project")) {picks++;return {path:chosen};}
       if(route.endsWith("/directory")) {
         directoryCalls.push(plain(body));
@@ -407,7 +425,7 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   });
   const key="studio.setup-drafts.v1", transfer="sci-station.roundtable-to-lab.v1";
   const ownDraft="sci-station.lab-mode-draft.v1:p::fixture", otherDraft="sci-station.lab-mode-draft.v1:other::fixture";
-  const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
+  const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p|local":{},"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
   const sessionStorage=webStorage({[ownDraft]:"{}",[otherDraft]:"{}",[transfer]:JSON.stringify({projectId:"p"})});
   vm.runInNewContext(read("project-editor.js"),{window,document,URL,location,localStorage,sessionStorage,
     CustomEvent:class {constructor(type,{detail}) {this.type=type;this.detail=detail;}},
@@ -460,7 +478,7 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   assert.equal(sessionStorage.getItem(ownDraft),null);
   assert.equal(sessionStorage.getItem(transfer),null);
   assert.equal(sessionStorage.getItem(otherDraft),"{}");
-  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}});
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}});
   assert.deepEqual(plain(events.filter(event=>event.type==="sci:project-conversations-reset").map(event=>event.detail)),[{id:"p",generation:1}]);
 });
 
@@ -697,7 +715,7 @@ test("setup shows read-only discussion in every preset and no project directorie
   }
   setup.open({id: "@global", path: "", global: true});
   assert.equal($("create-project-access").textContent, "此会话无项目文件权限");
-  const html = read("studio.html") + "\n" + read("partials/studio-setup.html");
+  const html = read("partials/studio-setup.html") + read("partials/studio-room.html");
   assert.match(html, /配置持续推进/);
   assert.match(html, /创建后请先核对议程，再点击「开始持续推进」/);
   assert.ok(html.indexOf("id=\"create-project-access\"") < html.indexOf("id=\"create-continuous\""));
@@ -770,7 +788,7 @@ test("create refuses a stale path and retains the current draft on a request fai
   assert.deepEqual(plain(calls[0]), plain(calls[1]));
   assert.deepEqual(plain(calls[1]), {
     endpoint: "/sessions",
-    payload: { topic: "same draft", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
+    payload: { topic: "same draft", conversation_mode: "roundtable", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
   });
 });
 
@@ -918,4 +936,44 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     continuous: {manual:true,status:"completed",config:{max_rounds:8,summary_every:4}},
   });
   assert.equal($("run-continuous-enabled").disabled, true, "closed meetings cannot re-enable continuous mode");
+});
+
+test("missing recalled rooms clear selection and transient reads keep retry and navigation usable", async () => {
+  const { $, document } = fakeDOM();
+  const noop = () => {};
+  const location = new URL("http://localhost/studio?project=one");
+  const window = {SciStationNav:{route:() => "/studio?project=one&new=1"}};
+  const scope = {id:"one",name:"One"};
+  const ctx = {window,document,location,URL,clearTimeout,Option:function(text,value){this.text=text;this.value=value;}};
+  const {createSessionFlowController} = loadESMInContext("modules/studio/session-flow.js",ctx);
+  const {createStudioState} = loadESMInContext("modules/studio/state.js",ctx);
+  const state = createStudioState();
+  state.workspace = "root";
+  state.sessions = [{id:"lost",project_id:scope.id}];
+  window.RoundtableChildren={close:noop};
+  const errors=[], remembered=[];
+  const empty={reset:noop,close:noop,suspend:noop,update:noop,updateSession:noop,open:noop,showRulesFor:noop,available:() => [scope]};
+  let responseCode=404;
+  const flow = createSessionFlowController({
+    $,state,api:async()=>{throw Object.assign(Error("Unreadable room"),{status:responseCode});},
+    showError:(error,retry)=>errors.push({error,retry}), clearError:noop, paintTextLimit:noop,
+    layout:{clearBoard:noop,resetRoomDisclosures:noop,switchView:noop,renderHeading:noop},
+    files:{closeChanges:noop,resetFiles:noop}, rounds:{renderSeats:noop},history:{renderHistory:noop},
+    recovery:{reveal:noop}, scienceMeeting:{update:noop},
+    getSetup:()=>empty,getProjects:()=>empty,getReportUI:()=>empty,getPluginsUI:()=>empty,
+    getBoard:()=>empty,getContinuousUI:()=>empty,getCreateCommands:()=>empty,getRunMaterials:()=>empty,
+    rememberSelection:id=>remembered.push(id),
+  });
+  await flow.openSession("lost",{rememberedScope:scope.id});
+  assert.equal(state.selected,null);
+  assert.equal(state.draftOpen,true);
+  assert.equal(state.activeProject,scope.id);
+  assert.deepEqual(remembered,[""]);
+  assert.equal($("new-topic").focused,undefined,"restoring the page leaves pane focus alone");
+  responseCode=503;
+  await flow.openSession("lost",{rememberedScope:scope.id});
+  assert.equal(state.selected,"lost");
+  assert.equal(state.loadingSession,false);
+  assert.equal(typeof errors.at(-1).retry,"function");
+  assert.deepEqual(remembered,[""],"a transient read cannot retire the remembered room");
 });

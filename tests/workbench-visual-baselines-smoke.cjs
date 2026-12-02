@@ -451,21 +451,15 @@ function screenRoute(screenId, fixtures) {
   }
 }
 
-async function expectMeetingPanes(session, mode) {
+async function expectMeetingPane(session, mode) {
   await eventually(() => session.evaluate(mode => {
-    const workspace = document.querySelector(".workspace-region").getBoundingClientRect();
     const grid = document.getElementById("board-workspace").getBoundingClientRect();
     const board = document.getElementById("meeting-board").getBoundingClientRect();
     const chat = document.getElementById("room-chat").getBoundingClientRect();
-    if (window.innerWidth !== 1380 || grid.height <= 0) return false;
-    if (mode === "split") {
-      return workspace.width > 900 && board.width > 0 && board.height > 0 &&
-        chat.width > 0 && chat.height > 0 && Math.abs(board.right - chat.left) <= 1;
-    }
     const [visible, hidden] = mode === "board" ? [board, chat] : [chat, board];
-    return workspace.width <= 900 && hidden.width === 0 && visible.height > 0 &&
-      Math.abs(visible.left - grid.left) <= 1 && Math.abs(visible.right - grid.right) <= 1;
-  }, mode), `meeting panes in ${mode} layout with a fixed 1380px viewport`, 5000);
+    return innerWidth === 1380 && grid.height > 0 && hidden.width === 0 &&
+      visible.height > 0 && Math.abs(visible.left - grid.left) <= 1 && Math.abs(visible.right - grid.right) <= 1;
+  }, mode), `full-width ${mode} at a fixed 1380px viewport`, 5000);
 }
 
 async function waitForScreenReady(session, step, fixtures) {
@@ -528,6 +522,9 @@ async function checkRoomMotion(session, theme) {
   // The fixture has two idle seats and an empty transcript. Sample the running
   // state on a rendered participant and a timestamp without starting a round.
   function readMotion() {
+    const controls = document.getElementById("studio-room-controls");
+    const wasCollapsed = !controls.open;
+    controls.open = true;
     const toggle = document.getElementById("participants-toggle");
     const wasClosed = document.getElementById("participants-panel").hidden;
     if (wasClosed) toggle.click();
@@ -548,6 +545,7 @@ async function checkRoomMotion(session, theme) {
       seat.classList.toggle("active", wasActive);
       timestamp.remove();
       if (wasClosed) toggle.click();
+      if (wasCollapsed) controls.open = false;
     }
   }
   assert.deepEqual(await session.evaluate(readMotion), {
@@ -901,7 +899,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
 
         const wideMeeting = step.screen === "roundtable-room" && step.viewport === "1380x900";
         if (wideMeeting) {
-          await expectMeetingPanes(session, "split");
+          await expectMeetingPane(session, "chat");
           await eventually(() => session.evaluate(() => !document.getElementById("shell-assist").disabled),
             "meeting context rail available");
         }
@@ -927,30 +925,24 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
           assert.ok(openState.overflowX <= 1, `${step.screen}@${step.viewport} rail-open horizontal overflow: ${openState.overflowX}px`);
           assert.deepEqual(openState.issues, [], `${step.screen}@${step.viewport} rail-open control overlap/clipping`);
           if (wideMeeting) {
-            await expectMeetingPanes(session, "board");
-            await session.evaluate(() => document.getElementById("room-chat-toggle").click());
-            await expectMeetingPanes(session, "chat");
-            await session.evaluate(() => document.getElementById("rail-to-board").click());
-            await expectMeetingPanes(session, "board");
-            await session.evaluate(() => document.getElementById("workspace-nav-toggle").click());
-            await expectMeetingPanes(session, "split");
+            await expectMeetingPane(session, "chat");
             await session.evaluate(() => {
               const note = document.getElementById("run-note");
               note.value = "Synthetic meeting draft";
               note.dispatchEvent(new Event("input", {bubbles: true}));
-              document.getElementById("workspace-nav-toggle").click();
+              document.getElementById("room-chat-toggle").click();
             });
-            await expectMeetingPanes(session, "chat");
+            await expectMeetingPane(session, "board");
+            await session.evaluate(() => document.getElementById("room-chat-toggle").click());
+            await expectMeetingPane(session, "chat");
             const retainedDraft = await session.evaluate(() => {
               const note = document.getElementById("run-note");
               const draft = note.value;
               note.value = "";
               note.dispatchEvent(new Event("input", {bubbles: true}));
-              document.getElementById("rail-to-board").click();
               return draft;
             });
             assert.equal(retainedDraft, "Synthetic meeting draft");
-            await expectMeetingPanes(session, "board");
           }
           await session.screenshot(path.join(outputDir, `${step.screen}__${step.viewport}__rail-open.png`));
           await session.evaluate(() => {
@@ -965,7 +957,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
             `context rail closed on ${step.screen}@${step.viewport}`,
             5000
           );
-          if (wideMeeting) await expectMeetingPanes(session, "split");
+          if (wideMeeting) await expectMeetingPane(session, "chat");
         }
       }
     }
