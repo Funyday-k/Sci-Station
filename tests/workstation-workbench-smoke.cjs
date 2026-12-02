@@ -7,15 +7,15 @@ const assert = require("node:assert/strict");
 const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const path = require("node:path");
-const {buildNativeFixture, webkitDriver, listen, closeServer, fixtureHome,
+const {buildNativeFixture, webkitDriver, listen, closeServer, enableExternalMagpieFixture, fixtureHome,
   launch, eventually, localGateway, sourcePDF} = require("./workstation-workflow-smoke.cjs");
 
 const title = "Solar capture with orbital precession and velocity-dependent dark-matter scattering";
 const projectName = "Solar capture and orbital transport across long-baseline numerical ensembles";
 const otherName = "Gamma-ray response for atmospheric Cherenkov telescope observations";
 const taskName = "Check the low-velocity interpolation against the published solar model";
-const reasoningModel = "fixture/first";
-const automaticModel = "fixture/second";
+const reasoningModel = "external-magpie/fixture/first";
+const automaticModel = "external-magpie/fixture/second";
 const reasoningLevels = ["low", "medium", "high"];
 const routes = {
   home: '[data-workspace-nav] [data-section="home"]',
@@ -47,7 +47,7 @@ async function seed(app) {
 }
 
 async function fixture(source, base) {
-  const gateway = await localGateway({reasoningLevels:{[reasoningModel]:reasoningLevels}});
+  const gateway = await localGateway({reasoningLevels:{"fixture/first":reasoningLevels}});
   const mailbox = path.join(base, "driver");
   const dataDir = path.join(base, "workspace");
   try {
@@ -55,6 +55,7 @@ async function fixture(source, base) {
     await mkdir(path.dirname(spec), {recursive:true});
     await writeFile(spec, "// Local model catalog fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const binary = await buildNativeFixture(source, base);
     const probe = await listen();
     const port = probe.address().port;

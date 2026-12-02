@@ -9,14 +9,14 @@ const assert = require("node:assert/strict");
 const {mkdtemp, mkdir, readFile, realpath, rm, writeFile} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const path = require("node:path");
-const {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer,
+const {buildNativeFixture, chromeDriver, webkitDriver, enableExternalMagpieFixture, fixtureHome, listen, closeServer,
   localGateway, launch, eventually} = require("./workstation-workflow-smoke.cjs");
 
 const file = "result.md";
 const initial = Buffer.from("Fixture heading\noriginal\nUnrelated line\n");
 const edited = Buffer.from("Fixture heading\nreviewed\nUnrelated line\n");
 const sentinel = Buffer.from("Outside the granted edit range.\n");
-const model = "fixture/first";
+const model = "external-magpie/fixture/first";
 
 async function offlineCodexProvider(home) {
   // Same SSE conversation as the native Go test. The installed Codex owns the
@@ -163,6 +163,7 @@ async function main() {
     await writeFile(spec, "// Magpie registration fixture.\n");
     gateway = await localGateway();
     const environment = await fixtureHome(base, gateway.port, spec);
+    await enableExternalMagpieFixture(data, gateway.port);
     const scratch = path.join(base, "scratch");
     await mkdir(scratch, {mode: 0o700});
     // Pass an allowlist to the app, and then to the native CLI. The fixture

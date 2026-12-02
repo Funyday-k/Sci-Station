@@ -22,6 +22,7 @@ const {
   listen,
   closeServer,
   localGateway,
+  enableExternalMagpieFixture,
   fixtureHome,
   launch,
   eventually,
@@ -367,7 +368,7 @@ async function openPlaywrightSession(playwright, origin) {
   };
 }
 
-async function seedSyntheticFixtures(host) {
+async function seedSyntheticFixtures(host, plan) {
   const api = host.request;
   const project = await api("/api/research/projects", "POST", {
     name: "Synthetic Visual Baseline Project",
@@ -412,10 +413,12 @@ async function seedSyntheticFixtures(host) {
     tags: ["project_brief"],
   }, 201);
 
+  if (!plan.some(step => step.screen === "roundtable-room")) return {project, paper};
+
   const meeting = await api("/api/studio/sessions", "POST", {
     topic: "Synthetic roundtable baseline review",
     projectId: project.id,
-    members: [{model: "fixture/first"}, {model: "fixture/second"}],
+    members: [{model: "external-magpie/fixture/first"}, {model: "external-magpie/fixture/second"}],
     preset: "work",
     start_agenda_draft: true,
   }, 201);
@@ -688,12 +691,15 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Offline synthetic model catalog fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    // The historical Reader predates the v2 provider profile and namespaced model IDs.
+    if (readerComparison !== "historical") await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const {port} = probe.address();
     await closeServer(probe);
 
-    host = await launch(binary, port, path.join(base, "root"), env, "serve");
-    const fixtures = await seedSyntheticFixtures(host);
+    host = await launch(binary, port, dataDir, env, "serve");
+    const fixtures = await seedSyntheticFixtures(host, plan);
     const playwright = tryLoadPlaywright();
     session = playwright
       ? await openPlaywrightSession(playwright, host.origin)
@@ -1040,6 +1046,7 @@ module.exports = {
   buildCapturePlan,
   resolveOutputDir,
   resolveChromeBinary,
+  seedSyntheticFixtures,
   runVisualBaselines,
 };
 

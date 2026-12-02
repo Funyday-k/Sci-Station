@@ -57,6 +57,7 @@ if [[ "$VERSION" != "$BUNDLE_VERSION" ]]; then
 	/usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string Sci-Station $VERSION" "$CONTENTS/Info.plist"
 fi
 cp -X packaging/macos/roundtable.icns packaging/magpie/sci-station.agent.js "$CONTENTS/Resources/"
+cp -X LICENSE "$CONTENTS/Resources/LICENSE.txt"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 /usr/bin/codesign --force --options runtime --timestamp=none --sign - "$STAGED_APP"
 SCI_STATION_BUILD_NUMBER="$BUILD_NUMBER" ./packaging/macos/verify.sh "$STAGED_APP"

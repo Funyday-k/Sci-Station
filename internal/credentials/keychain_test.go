@@ -1,6 +1,7 @@
 package credentials
 
 import (
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,5 +32,46 @@ func TestAccountUsesCanonicalDataDirectory(t *testing.T) {
 	other, err := accountForDirectory(second)
 	if err != nil || other == original {
 		t.Fatalf("different data directories must have independent credentials: %v", err)
+	}
+}
+
+// Run on a native release test host with a disposable OS login. The normal
+// unit suite exercises the same bindings through an isolated vault fixture.
+func TestNativeProviderSlotRoundTrip(t *testing.T) {
+	if os.Getenv("SCI_STATION_PROVIDER_VAULT_SMOKE") != "1" {
+		t.Skip("set SCI_STATION_PROVIDER_VAULT_SMOKE=1 to exercise the OS credential store")
+	}
+	accounts, err := OpenProviders(t.TempDir())
+	if err != nil || accounts == nil {
+		t.Fatal("native credential store unavailable", err)
+	}
+	const endpoint = "https://fixture.invalid/v1"
+	const profile = "provider-slot-fixture"
+	slot := ProviderSlotStore(accounts, profile, endpoint, "secondary")
+	token := "fixture-" + rand.Text()
+	if err := slot.Save(token); err != nil {
+		t.Fatal("save isolated OS credential:", err)
+	}
+	t.Cleanup(func() {
+		if err := slot.Delete(); err != nil {
+			t.Error("remove isolated OS credential:", err)
+		}
+	})
+	got, err := ProviderSlotStore(accounts, profile, endpoint, "secondary").Resolve()
+	if err != nil || got != token {
+		t.Fatal("saved slot did not resolve through the OS credential store", err)
+	}
+	for _, other := range []Store{ProviderSlotStore(accounts, profile, endpoint, DefaultProviderSlot), ProviderSlotStore(accounts, profile, "https://other.invalid/v1", "secondary")} {
+		configured, err := other.Configured()
+		if err != nil || configured {
+			t.Fatal("unrelated OS credential binding", err)
+		}
+	}
+	if err := slot.Delete(); err != nil {
+		t.Fatal("delete isolated OS credential:", err)
+	}
+	configured, err := slot.Configured()
+	if err != nil || configured {
+		t.Fatal("OS credential still configured after deletion", err)
 	}
 }

@@ -4,7 +4,7 @@ const {mkdir,mkdtemp,realpath,rm,writeFile}=require("node:fs/promises");
 const path=require("node:path");
 const {tmpdir}=require("node:os");
 const {chromium}=require("playwright");
-const {listen,closeServer,localGateway,fixtureHome,launch,sourcePDF}=require("./workstation-workflow-smoke.cjs");
+const {listen,closeServer,localGateway,enableExternalMagpieFixture,fixtureHome,launch,sourcePDF}=require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base=await mkdtemp(path.join(await realpath(tmpdir()),"sci-shell-layout-"));
@@ -14,8 +14,10 @@ async function main(binary) {
     const spec=path.join(base,"Smoke.app","Contents","Resources","sci-station.agent.js");
     await mkdir(path.dirname(spec),{recursive:true}); await writeFile(spec,"// Offline registration fixture.\n");
     const fixtureEnvironment=await fixtureHome(base,gateway.port,spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe=await listen(),port=probe.address().port;await closeServer(probe);
-    const startHost=()=>launch(binary,port,path.join(base,"root"),fixtureEnvironment,"serve");
+    const startHost=()=>launch(binary,port,dataDir,fixtureEnvironment,"serve");
     host=await startHost();
     const api=host.request;
     const a=await api("/api/research/projects","POST",{name:"Solar fixture"},201);
@@ -298,7 +300,7 @@ async function main(binary) {
     await page.locator("#shell-assist").click();
     await page.locator("#rail-excerpt").filter({hasText:quote}).waitFor();
     await page.waitForFunction(()=>!!document.querySelector("#rail-model")?.value);
-    assert.equal(await page.locator("#rail-model").inputValue(),"fixture/first");
+    assert.equal(await page.locator("#rail-model").inputValue(),"external-magpie/fixture/first");
     await page.locator("#rail-prompt").fill("Explain this fixture's scope without changing any files.");
     await page.locator("#rail-close").click();
     await mode("hidden");

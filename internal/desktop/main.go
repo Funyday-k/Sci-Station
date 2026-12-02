@@ -230,9 +230,7 @@ func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding,
 	if e != nil {
 		return nil, e
 	}
-	if desktop {
-		setupProviderProfiles(pref, dir, binding.ID)
-	}
+	setupProviderProfiles(pref, dir, binding.ID, desktop)
 	gateway := studioGateway(pref)
 	call := gatewayCall(gateway)
 	lab, e := research.New(filepath.Join(dir, "research"))

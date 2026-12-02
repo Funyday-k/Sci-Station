@@ -24,6 +24,7 @@ DRIVER = ROOT / "tests" / "macos-close-driver.m"
 EXIT_DEADLINE = 10
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 CLOSE_MODEL = "codex/close-fixture"
+CLOSE_PICKER_MODEL = "external-magpie/" + CLOSE_MODEL
 
 
 def free_port():
@@ -64,10 +65,6 @@ def launch(binary, directory, port, mode, gesture=None):
     # Go, CFPreferences, and Magpie must all see an empty user environment.
     test_home = directory.parent / "home"
     test_home.mkdir(exist_ok=True)
-    system_settings = test_home / ".config/magpie/settings.json"
-    if not system_settings.exists():
-        system_settings.parent.mkdir(parents=True)
-        system_settings.write_text(json.dumps({"port": free_port()}))
     env = {"SCI_STATION_WORKSPACE_REGISTRY": str(directory.parent / "registry"), "HOME": str(test_home), "CFFIXED_USER_HOME": str(test_home),
            "XDG_CONFIG_HOME": str(test_home / ".config"), "PATH": "/usr/bin:/bin"}
     marker = directory.parent / "gesture"
@@ -164,15 +161,17 @@ def active_close(binary, directory, port, gesture, project_id, gateway, notes_ur
     cli.chmod(0o700)
     gateway.started.clear()
     gateway.disconnected.clear()
+    (directory / "provider-profiles.json").write_text(json.dumps({
+        "version": 2, "profiles": [], "external_magpie": {"enabled": True, "port": gateway.server_port},
+    }))
     with launch(binary, directory, port, "app", gesture) as (proc, marker):
         assert_note(port, notes_url, note)
-        api(port, "/api/studio/settings", {"magpie_port": gateway.server_port})
         models = api(port, "/api/studio/models")["models"]
-        if CLOSE_MODEL not in {model["id"] for model in models}:
+        if CLOSE_PICKER_MODEL not in {model["id"] for model in models}:
             raise RuntimeError("The loopback gateway did not publish the close smoke model")
         session = api(port, "/api/studio/sessions", {
             "topic": f"Test {gesture}", "projectId": project_id,
-            "members": [{"model": CLOSE_MODEL, "effort": "auto"}],
+            "members": [{"model": CLOSE_PICKER_MODEL, "effort": "auto"}],
             "preset": "work", "start_agenda_draft": False,
         })
         url = "/api/studio/sessions/" + session["id"]

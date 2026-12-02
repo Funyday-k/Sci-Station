@@ -18,6 +18,7 @@
     saved: ["已保存连接。", "Connection saved."],
     savedWithKey: ["已保存连接及 API 密钥。", "Connection and API key saved."],
     keyFailed: ["连接已保存，但无法保存 API 密钥。请检查密钥和系统凭据库后重试保存。", "The connection was saved, but the API key could not be saved. Check the key and system credential store, then try saving again."],
+    profileChanged: ["配置已在其他位置更改，请重新读取后再编辑。", "The provider changed elsewhere. Reload the list before editing it."],
     endpointChanged: ["服务地址已在其他位置更改。请重新读取并确认当前连接，再修改 API 密钥。", "The endpoint changed elsewhere. Reload the provider list to review the current connection before editing its API key."],
     clearQuestion: ["清除此服务商已保存的 API 密钥？", "Clear the saved API key for this provider?"],
     clearFailed: ["无法清除 API 密钥。请检查系统凭据库。", "Could not clear the API key. Check the system credential store."],
@@ -63,6 +64,9 @@
   async function request(input, failure = copy.loadFailed) {
     const headers = {"X-Sci-Station-Credential-Session": proof};
     const options = {headers};
+    if ((input?.action === "save" || input?.action === "remove") && selected()?.revision) {
+      headers["If-Match"] = JSON.stringify(selected().revision);
+    }
     if (input) {
       headers["Content-Type"] = "application/json";
       headers["X-Roundtable"] = "1";
@@ -73,8 +77,8 @@
     const response = await fetch("/api/studio/provider-profiles", options).catch(() => null);
     const data = await response?.json().catch(() => null);
     if (response?.ok && data && (input?.action !== "save" || data.id)) return data;
-    if (response?.status === 409 && (input?.action === "set_key" || input?.action === "clear_key")) {
-      throw new ProviderError(copy.endpointChanged);
+    if (response?.status === 409) {
+      throw new ProviderError(input?.action === "save" || input?.action === "remove" ? copy.profileChanged : copy.endpointChanged);
     }
     if (input?.action === "save" && !input.profile.id && (!response || response.ok)) {
       throw new ProviderError(copy.saveUncertain);
@@ -180,7 +184,7 @@
     } catch (error) {
       const message = error instanceof ProviderError ? error.translations : fallback;
       if (message === copy.invalidNumbers) $("advanced").open = true;
-      if (message === copy.saveUncertain || message === copy.endpointChanged) {
+      if (message === copy.saveUncertain || message === copy.endpointChanged || message === copy.profileChanged) {
         reviewRequired = true;
         $("retry").hidden = false;
       }

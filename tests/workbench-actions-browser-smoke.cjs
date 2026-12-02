@@ -4,7 +4,7 @@ const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
 const {chromium} = require("playwright");
-const {listen, closeServer, localGateway, fixtureHome, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
+const {listen, closeServer, localGateway, enableExternalMagpieFixture, fixtureHome, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base = await mkdtemp(path.join(await realpath(tmpdir()), "sci-workbench-actions-"));
@@ -15,10 +15,12 @@ async function main(binary) {
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Offline registration fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const port = probe.address().port;
     await closeServer(probe);
-    app = await launch(binary, port, path.join(base, "root"), env, "serve");
+    app = await launch(binary, port, dataDir, env, "serve");
 
     const project = await app.request("/api/research/projects", "POST", {name: "Action fixture"}, 201);
     const archived = await app.request("/api/research/projects", "POST", {name: "Archived fixture"}, 201);

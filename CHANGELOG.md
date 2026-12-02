@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- AI Lab and Roundtable can use workspace-configured OpenAI, Anthropic, Gemini, DeepSeek, Ollama, vLLM and custom compatible models. Explicit routes can rotate stored key slots and switch models before an answer starts. Existing direct profiles keep their model IDs and OS credentials. The standalone Magpie connection now requires opt-in.
+
 - Settings now uses `/settings`. Roundtable creation uses `members` and the `projectId` field for project IDs. Removed the prototype recovery command, path-indexed rule archive and obsolete AI Lab Roundtable template picker. Discussion rounds are read-only.
 
 - Settings now opens to General & Appearance and applies display preferences immediately. Six categories group providers, AI tools, storage, extensions and app information. Direct links to Settings sections open their original controls.

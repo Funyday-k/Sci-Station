@@ -36,6 +36,7 @@ func TestLocalModelSelection(t *testing.T) {
 	}{
 		{"model and address", "http://127.0.0.1:4242/v1", "", nil},
 		{"localhost alias", "http://localhost:4242/v1", "", nil},
+		{"port override", "http://127.0.0.1:3425/v1", "", ErrConfig},
 		{"old public identity field", "http://localhost:4242/v1", LoopbackIdentity, ErrConfig},
 		{"old custom identity field", "http://localhost:4242/v1", "private-test-value", ErrConfig},
 		{"external address", "https://example.invalid/v1", "", ErrConfig},
@@ -46,11 +47,11 @@ func TestLocalModelSelection(t *testing.T) {
 				fields["gatewayKey"] = test.extra
 			}
 			write(filepath.Join(config, AgentID, "connection.json"), fields)
-			got, err := Load(3425)
-			if !errors.Is(err, test.want) || got.Connected != (test.want == nil) {
-				t.Fatalf("connected=%v, err=%v", got.Connected, err)
+			got, err := Load(4242)
+			if !errors.Is(err, test.want) || got.Connected != (test.want == nil) || got.Port != 4242 {
+				t.Fatalf("config=%+v, err=%v", got, err)
 			}
-			if got.Connected && (got.Model != "fixture/model" || got.Port != 4242) {
+			if got.Connected && got.Model != "fixture/model" {
 				t.Fatalf("unexpected connection: %+v", got)
 			}
 		})

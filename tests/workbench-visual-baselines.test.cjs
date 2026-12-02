@@ -83,3 +83,35 @@ test("only current capture plans exercise the post-redesign workspace containers
   assert.equal(baselines.checksWorkspaceLayout(reader), true);
   assert.equal(plan.filter(step => baselines.checksWorkspaceLayout(step, "current")).length, 8);
 });
+
+test("the Reader reference can be seeded without a model catalog", async () => {
+  const host = {request: async route => {
+    assert.ok(route.startsWith("/api/research/"), `unexpected Reader fixture request: ${route}`);
+    return {id: route};
+  }};
+
+  const {project, paper} = await baselines.seedSyntheticFixtures(host, [{screen: "reader"}]);
+  assert.equal(project.id, "/api/research/projects");
+  assert.equal(paper.id, "/api/research/papers");
+});
+
+test("the full capture seeds both external seats and reads the published board", async () => {
+  const studioRequests = [];
+  const host = {request: async (route, method = "GET", body) => {
+    if (route.startsWith("/api/research/")) return {id: "research-fixture"};
+    studioRequests.push({route, method});
+    if (method === "POST") {
+      assert.deepEqual(body.members.map(member => member.model),
+        ["external-magpie/fixture/first", "external-magpie/fixture/second"]);
+      return {id: "meeting"};
+    }
+    return {board: {state: "published"}};
+  }};
+
+  const {meeting} = await baselines.seedSyntheticFixtures(host, baselines.buildCapturePlan());
+  assert.equal(meeting.id, "meeting");
+  assert.deepEqual(studioRequests, [
+    {route: "/api/studio/sessions", method: "POST"},
+    {route: "/api/studio/sessions/meeting", method: "GET"},
+  ]);
+});

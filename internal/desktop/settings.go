@@ -47,22 +47,6 @@ func openSettings(dir string) (*settingsStore, error) {
 		ColorTheme: "iris",
 		TextSize:   "standard",
 	}
-	// Import only Magpie's port as an initial default. Its sign-ins stay in Magpie.
-	base, err := os.UserHomeDir()
-	if err == nil {
-		config := os.Getenv("XDG_CONFIG_HOME")
-		if config == "" {
-			config = filepath.Join(base, ".config")
-		}
-		if b, e := os.ReadFile(filepath.Join(config, "magpie", "settings.json")); e == nil {
-			var local struct {
-				Port int `json:"port"`
-			}
-			if json.Unmarshal(b, &local) == nil && local.Port > 0 && local.Port <= 65535 {
-				p.MagpiePort = local.Port
-			}
-		}
-	}
 	s := &settingsStore{file: filepath.Join(dir, "settings.json")}
 	b, e := workspace.ManagedReadFile(s.file)
 	if e == nil {
@@ -84,6 +68,18 @@ func (s *settingsStore) get() preferences {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.prefs
+}
+
+// externalMagpiePort returns zero when the standalone bridge is disabled.
+func (s *settingsStore) externalMagpiePort() int {
+	if s == nil || s.providerProfiles == nil {
+		return 0
+	}
+	bridge := s.providerProfiles.ProviderConfig().ExternalMagpie
+	if !bridge.Enabled || bridge.Port < 1 || bridge.Port > 65535 {
+		return 0
+	}
+	return bridge.Port
 }
 
 func (s *settingsStore) meetingSettings() meeting.Settings {
