@@ -25,9 +25,8 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 
 ## KNOW-001 — Knowledge Architecture V1
 
-- GitHub tracking: [Issue #5](https://github.com/Funyday-k/Sci-Station/issues/5).
-- Status: proposed. [RFC-0001](rfcs/RFC-0001-knowledge-architecture.md) and its [review and recovery proposal](rfcs/knowledge-v1-review-and-recovery.md) preserve the work from [draft PR #12](https://github.com/Funyday-k/Sci-Station/pull/12) for the current host.
-- Acceptance before implementation includes stable identity, valid source locators, reviewed revisions, relations, storage, conflict behavior, archive/rebuild and recovery. An accepted RFC and ADR are required before assigning a persisted format.
+- Design accepted in [RFC-0001](rfcs/RFC-0001-knowledge-architecture.md) and [ADR-0009](architecture/ADR-0009-knowledge-architecture-v1.md) for [Issue #80](https://github.com/Funyday-k/Sci-Station/issues/80), part of [Epic #82](https://github.com/Funyday-k/Sci-Station/issues/82). The original requirement is [Issue #5](https://github.com/Funyday-k/Sci-Station/issues/5).
+- Production implementation and verification are tracked in [Issue #81](https://github.com/Funyday-k/Sci-Station/issues/81), covering reviewed claims and relations, source health, conflict recovery, immutable history and graph projection.
 
 ## REL-001 — Verified certificate-free public distribution
 
