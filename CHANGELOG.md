@@ -17,6 +17,7 @@ Development, validation, versioning, and release conventions are maintained in `
 - Parse RFC 8089 Windows `file:///C:/...` workspace URIs in Cursor project discovery and avoid false symlink errors on Windows case/short-path variants when opening library PDFs while still rejecting symlinks and NTFS directory junctions.
 - Eliminate `unsafe.Pointer` conversion warnings in Windows Credential Manager (`internal/credentials/credential_windows.go`), prevent Windows confirmation dialogs from deadlocking if dismissed without matching a button callback (`internal/desktop/desktop_windows.go`), and close resumed thread handles immediately per helper call in Windows process supervision (`internal/platformproc/supervise_windows.go`).
 - Enable native Project Material actions on Windows (File Explorer reveal, default app open, VS Code workspace/task launch, PowerShell terminal execution with literal single-quoted arguments, and `.venv\Scripts\python.exe` virtual environment detection).
+- Use an inert Windows system command path in Codex MCP isolation overrides, harden Windows local stdio MCP servers against UNC/reserved paths and LOLBins while enforcing UTF-8 Python stdio and `platformproc.ToolPath()`, and extend Windows CI / Python governance test portability (`go vet ./...`, Project Materials, and Git Bash resolution).
 
 ## [0.1.0-beta] - 2026-11-30
 

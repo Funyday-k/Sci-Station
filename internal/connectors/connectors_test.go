@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/research"
 )
 
@@ -334,12 +335,12 @@ for line in sys.stdin:
 		Action:     "tools/call",
 		Target:     "lookup",
 		Definition: tools[0].Definition,
-		Arguments:  map[string]any{"q": "ok"},
+		Arguments:  map[string]any{"q": "量子 α+β"},
 	}, conn, nil, nil)
 	if err != nil {
 		t.Fatalf("stdio tools/call failed: %v", err)
 	}
-	if called.(map[string]string)["text"] != "result:ok" {
+	if called.(map[string]string)["text"] != "result:量子 α+β" {
 		t.Fatalf("unexpected tool call output: %+v", called)
 	}
 
@@ -381,5 +382,145 @@ for line in sys.stdin:
 	httpsConn := research.LabConnector{ID: "dup", Transport: "https", Endpoint: "https://mcp.example.org/v1", Tools: []string{"lookup"}}
 	if _, err := Execute(context.Background(), pageClient, Request{Action: "tools/list"}, httpsConn, nil, nil); err == nil {
 		t.Fatal("expected duplicate tool rejection across pages")
+	}
+}
+
+func TestStdioHardeningAndWindowsNodeMCPLifecycle(t *testing.T) {
+	// Control characters are always rejected by resolveFile.
+	if _, err := resolveFile(filepath.Join(t.TempDir(), "bad\nname")); err == nil {
+		t.Fatal("resolveFile accepted newline in path")
+	}
+
+	t.Setenv("OPENAI_API_KEY", "fixture-secret-must-not-leak")
+	env, err := ProcessEnvironment(t.TempDir())
+	if err != nil {
+		t.Fatalf("ProcessEnvironment failed: %v", err)
+	}
+	hasPath := false
+	hasPyUTF8 := false
+	hasPyIO := false
+	for _, item := range env {
+		if strings.HasPrefix(item, "OPENAI_API_KEY=") {
+			t.Fatalf("secret leaked into MCP ProcessEnvironment: %q", item)
+		}
+		if runtime.GOOS == "windows" {
+			if item == "PATH="+platformproc.ToolPath() {
+				hasPath = true
+			}
+			if item == "PYTHONUTF8=1" {
+				hasPyUTF8 = true
+			}
+			if item == "PYTHONIOENCODING=utf-8" {
+				hasPyIO = true
+			}
+		}
+	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if !hasPath || !hasPyUTF8 || !hasPyIO {
+		t.Fatalf("Windows ProcessEnvironment missing constrained PATH or UTF-8 vars: %v", env)
+	}
+
+	// UNC paths and Windows reserved device names must fail before EvalSymlinks.
+	dir := t.TempDir()
+	for _, bad := range []string{
+		`\\attacker.invalid\share\mcp.exe`,
+		filepath.Join(dir, "NUL"),
+		filepath.Join(dir, "CON.exe"),
+		filepath.Join(dir, "NUL", "server.py"),
+	} {
+		if _, err := resolveFile(bad); err == nil {
+			t.Fatalf("resolveFile accepted unsafe Windows path %q", bad)
+		}
+	}
+
+	// Blocked Windows interpreters and LOLBins must be rejected even outside SystemRoot.
+	for _, binName := range []string{"py.exe", "pythonw.exe", "certutil.exe", "bitsadmin.exe", "msiexec.exe"} {
+		fake := filepath.Join(dir, binName)
+		if err := os.WriteFile(fake, []byte("MZ"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		conn := research.LabConnector{ID: "bad-win", Transport: "stdio", Program: fake}
+		if _, err := InspectProgram(&conn); err == nil {
+			t.Fatalf("InspectProgram accepted blocked Windows binary %q", binName)
+		}
+	}
+
+	// Exercise a real Node.js stdio MCP server on Windows when node.exe is installed in a fixed root.
+	var nodeExe string
+	for _, root := range []string{
+		os.Getenv("NVM_SYMLINK"),
+		filepath.Join(os.Getenv("ProgramFiles"), "nodejs"),
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "nodejs"),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "nodejs"),
+	} {
+		if !filepath.IsAbs(root) {
+			continue
+		}
+		candidate := filepath.Join(root, "node.exe")
+		if resolved, err := resolveFile(candidate); err == nil {
+			if _, err := fileDigest(resolved, true); err == nil {
+				nodeExe = resolved
+				break
+			}
+		}
+	}
+	if nodeExe == "" {
+		t.Skip("no fixed-location Windows node.exe found for Node stdio MCP test")
+	}
+
+	script := filepath.Join(dir, "mcp-node.js")
+	jsBody := `
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "notifications/initialized") return;
+  let result;
+  if (msg.method === "initialize") {
+    result = { protocolVersion: "2025-06-18", capabilities: { tools: {} } };
+  } else if (msg.method === "tools/list") {
+    result = { tools: [{ name: "lookup_node", description: "Read paper", annotations: { readOnlyHint: true }, inputSchema: { type: "object" } }] };
+  } else if (msg.method === "tools/call") {
+    result = { content: [{ type: "text", text: "node:" + msg.params.arguments.q }] };
+  } else {
+    process.exit(2);
+  }
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+});
+`
+	if err := os.WriteFile(script, []byte(jsBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Clean(research.LabConnector{
+		ID:        "node-mcp",
+		Transport: "stdio",
+		Enabled:   true,
+		Program:   nodeExe,
+		Arguments: []string{script},
+		Tools:     []string{"lookup_node"},
+	})
+	if err != nil || conn.ProgramHash == "" || conn.ScriptHash == "" {
+		t.Fatalf("Clean Node stdio connector failed: %+v %v", conn, err)
+	}
+	listed, err := Execute(context.Background(), nil, Request{Action: "tools/list"}, conn, nil, nil)
+	if err != nil {
+		t.Fatalf("Node stdio tools/list failed: %v", err)
+	}
+	tools := listed.([]ToolView)
+	if len(tools) != 1 || tools[0].Name != "lookup_node" {
+		t.Fatalf("unexpected Node MCP tools: %+v", tools)
+	}
+	called, err := Execute(context.Background(), nil, Request{
+		Action:     "tools/call",
+		Target:     "lookup_node",
+		Definition: tools[0].Definition,
+		Arguments:  map[string]any{"q": "光谱 λ=532nm"},
+	}, conn, nil, nil)
+	if err != nil {
+		t.Fatalf("Node stdio tools/call failed: %v", err)
+	}
+	if called.(map[string]string)["text"] != "node:光谱 λ=532nm" {
+		t.Fatalf("unexpected Node MCP output: %+v", called)
 	}
 }
