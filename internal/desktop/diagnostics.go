@@ -57,7 +57,11 @@ type diagnosticResult struct {
 }
 
 func diagnosticConfigKey(name string, p preferences, bridgePort int) string {
-	values := []any{p.CLIPaths[name], p.Models[name]}
+	cliPath := p.CLIPaths[name]
+	if cliPath != "" {
+		cliPath = filepath.Clean(cliPath)
+	}
+	values := []any{cliPath, p.Models[name]}
 	if name == "magpie" {
 		values = []any{bridgePort, p.Models["codex"]}
 	}
@@ -183,13 +187,11 @@ func (a *apiServer) diagnostics(w http.ResponseWriter, r *http.Request) {
 		if path == "" {
 			continue
 		}
-		base := filepath.Base(path)
-		if len(path) > 4096 || !filepath.IsAbs(path) ||
-			(seat == "codex" && base != "codex") ||
-			(seat == "cursor" && base != "agent" && base != "cursor-agent") {
+		if !validateOfficialCLIPath(seat, path) {
 			reject(w, 400, "检测 CLI 路径须为官方程序名的绝对路径")
 			return
 		}
+		p.CLIPaths[seat] = filepath.Clean(path)
 	}
 	a.diag.mu.Lock()
 	if a.diag.busy {

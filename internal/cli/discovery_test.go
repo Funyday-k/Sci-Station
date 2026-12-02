@@ -99,6 +99,16 @@ func TestWindowsDiscoverCodexDesktopAndNpmCmd(t *testing.T) {
 	if info := Discover("codex", ""); !info.Available || info.Path != npmCmd {
 		t.Fatalf("expected APPDATA npm shim %q, got %#v", npmCmd, info)
 	}
+
+	// Forward-slash Windows overrides must resolve directly rather than falling back to PATH.
+	forward := filepath.ToSlash(npmCmd)
+	if info := Discover("codex", forward); !info.Available || info.Path != npmCmd {
+		t.Fatalf("expected forward-slash override %q to resolve to %q, got %#v", forward, npmCmd, info)
+	}
+	missingForward := filepath.ToSlash(filepath.Join(home, "missing", "codex.cmd"))
+	if info := Discover("codex", missingForward); info.Available {
+		t.Fatalf("missing forward-slash override fell back to PATH: %#v", info)
+	}
 }
 
 func TestProgramNamesStayBareOnUnix(t *testing.T) {
