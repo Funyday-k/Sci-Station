@@ -35,14 +35,14 @@
     $("prompt-remove").disabled = !saved;
   }
 
-  function render(selection) {
+  function render(selection, keepDraft = false) {
     const choices = library.templates.filter(item => item.surface === $("prompt-surface").value);
     $("prompt-template").replaceChildren(new Option(text("新建模板", "New template"), ""),
       ...choices.map(item => new Option(item.title + (item.active ? text(" · 正在使用", " · Active") : ""), item.id)));
     const preferred = selection ?? choices.find(item => item.active)?.id ?? choices[0]?.id ?? "";
     $("prompt-template").value = choices.some(item => item.id === preferred) ? preferred : "";
     $("prompt-restore").disabled = !choices.some(item => item.active);
-    loadDraft();
+    if (!keepDraft) loadDraft();
   }
 
   async function load() {
@@ -133,8 +133,11 @@
     }
   }
 
+  window.addEventListener("sci:language", () => {
+    if (library) render($("prompt-template").value, true);
+  });
   window.addEventListener("roundtable:settings-page", event => {
-    if (event.detail === "prompts" && !library) void load();
+    if (event.detail === "ai" && !library) void load();
   });
   $("prompt-surface").addEventListener("change", () => render());
   $("prompt-template").addEventListener("change", loadDraft);

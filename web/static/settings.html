@@ -1,6 +1,5 @@
 {{define "head"}}
 <link rel="stylesheet" href="/static/settings.css" />
-<link rel="stylesheet" href="/static/color-themes.css" />
 <link rel="stylesheet" href="/static/reading-type.css" />
 <link rel="stylesheet" href="/static/research-modules.css" />
 <link rel="stylesheet" href="/static/plugin-market.css" />
@@ -13,15 +12,24 @@
 {{end}}
 {{define "settingsSidebar"}}
 <nav class="settings-nav" aria-label="设置分类" data-en-aria-label="Settings categories" role="tablist" aria-orientation="vertical">
-  <button id="settings-tab-storage" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-storage" data-settings-page="storage" data-l10n-text="settingsStorage" tabindex="-1">数据位置</button>
-  <button id="settings-tab-modules" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-modules" data-settings-page="modules" data-l10n-text="settingsWorkspaceModules" tabindex="-1">工作区模块</button>
-  <button id="settings-tab-models" class="settings-nav-item" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-models" data-settings-page="models" data-en="Model sources">模型来源</button>
-  <button id="settings-tab-tools" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-tools" data-settings-page="tools" data-en="Local tools" tabindex="-1">本机工具</button>
-  <button id="settings-tab-collaboration" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-collaboration" data-settings-page="collaboration" data-en="Collaboration" tabindex="-1">协作权限</button>
-  <button id="settings-tab-prompts" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-prompts" data-settings-page="prompts" data-en="Workspace prompts" tabindex="-1">工作区提示词</button>
-  <button id="settings-tab-appearance" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-appearance" data-settings-page="appearance" data-en="Appearance" tabindex="-1">外观</button>
-  <button id="settings-tab-calendar" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-calendar" data-settings-page="calendar" data-en="Calendar and reminders" tabindex="-1">日历与提醒</button>
-  <button id="settings-tab-plugins" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-plugins" data-settings-page="plugins" data-en="Plugin marketplace" tabindex="-1">插件市场</button>
+  <button id="settings-tab-general" class="settings-nav-item" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-page="general" tabindex="0">
+    <svg class="ui-icon" data-ui-icon="sliders" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryGeneral">通用与外观</span>
+  </button>
+  <button id="settings-tab-models" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-models" data-settings-page="models" tabindex="-1">
+    <svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryModels">模型与服务商</span>
+  </button>
+  <button id="settings-tab-ai" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ai" data-settings-page="ai" tabindex="-1">
+    <svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAi">AI、CLI 与提示词</span>
+  </button>
+  <button id="settings-tab-storage" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-storage" data-settings-page="storage" tabindex="-1">
+    <svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryStorage">工作区与存储</span>
+  </button>
+  <button id="settings-tab-extensions" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-extensions" data-settings-page="extensions" tabindex="-1">
+    <svg class="ui-icon" data-ui-icon="plugins" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryExtensions">扩展</span>
+  </button>
+  <button id="settings-tab-about" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-about" data-settings-page="about" tabindex="-1">
+    <svg class="ui-icon" data-ui-icon="info" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAbout">关于</span>
+  </button>
 </nav>
 {{end}}
 {{define "breadcrumb"}}<span data-workspace-location data-l10n-text="routeSettings">设置</span>{{end}}
@@ -32,103 +40,167 @@
 <main id="settings-view" class="workspace-page settings-page">
   <div id="error-banner" class="error-banner" role="alert" hidden>
     <span id="error-text"></span>
-    <button id="dismiss-error" type="button" class="text-button" data-en="Dismiss">关闭</button>
+    <button id="dismiss-error" type="button" class="action-link" data-en="Dismiss">关闭</button>
   </div>
   <div class="settings-shell">
     <div class="settings-content">
-      <form id="settings-form" class="settings-form" novalidate>
-        <section id="settings-panel-models" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-models">
-          <header class="settings-panel-header">
-            <h1 class="settings-panel-title" data-en="Model sources">模型来源</h1>
-            <p class="settings-panel-description" data-en="Connect local gateway models through Magpie or configure direct OpenAI-compatible provider profiles stored in the system credential store.">通过本机 Magpie 网关管理可用模型，或配置直连的 OpenAI 兼容模型（密钥保存在系统凭据库）。</p>
-          </header>
-          <section class="settings-section" aria-labelledby="model-source-heading">
-            <h2 id="model-source-heading" data-en="Local gateway">本机网关</h2>
-            <div class="settings-card">
-              <div class="model-source-row">
-                <span class="client-logo" aria-hidden="true">
-                  <img src="/static/magpie-avatar.svg" alt="" width="24" height="24" />
-                </span>
-                <div class="model-source-name">
-                  <strong>Magpie</strong>
-                  <span id="magpie-connection" class="settings-status" role="status">正在连接…</span>
-                </div>
-                <button id="open-magpie" type="button" class="button secondary small" disabled data-en="Open Magpie">打开 Magpie</button>
+      <section id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general">
+        <header class="settings-panel-header">
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryGeneral">通用与外观</h1>
+        </header>
+        <section id="settings-section-appearance" class="settings-section" tabindex="-1" aria-labelledby="appearance-heading">
+          <h2 id="appearance-heading" data-en="Interface">界面</h2>
+          <div class="settings-card">
+            <div class="setting-row">
+              <label for="interface-language" data-l10n-text="settingsInterfaceLanguage">界面语言</label>
+              <select id="interface-language" disabled>
+                <option value="system" data-en="Follow system">跟随系统</option>
+                <option value="zh-Hans">简体中文</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <p id="interface-language-status" class="settings-note" role="status"></p>
+            <fieldset id="appearance-preferences" aria-labelledby="appearance-heading" disabled>
+              <div class="setting-row">
+                <label for="setting-appearance" data-en="Theme">主题</label>
+                <select id="setting-appearance" name="appearance">
+                  <option value="system" data-en="Follow system">跟随系统</option>
+                  <option value="light" data-en="Light">浅色</option>
+                  <option value="dark" data-en="Dark">深色</option>
+                </select>
               </div>
-              <p id="magpie-connection-detail" class="settings-note" hidden></p>
-              <details id="magpie-models" class="magpie-models" hidden>
-                <summary>模型目录 <span id="magpie-model-count"></span></summary>
-                <ul id="magpie-model-list"></ul>
+              <div class="setting-row">
+                <label for="setting-color-theme" data-en="Accent color">强调色</label>
+                <select id="setting-color-theme" name="color_theme">
+                  <option value="iris" data-en="Iris">鸢尾紫</option>
+                  <option value="teal" data-en="Teal">松石青</option>
+                  <option value="amber" data-en="Amber">暖琥珀</option>
+                  <option value="blue" data-en="Blue">海蓝</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <label for="setting-text-size" data-en="Reading text size">阅读字号</label>
+                  <p class="reading-preview" id="text-size-preview" data-en="Preview body and conversation text">正文与对话预览</p>
+                </div>
+                <select id="setting-text-size" name="text_size" aria-describedby="text-size-preview">
+                  <option value="standard" data-en="Standard">标准</option>
+                  <option value="large" data-en="Large">大</option>
+                  <option value="extra-large" data-en="Extra large">特大</option>
+                </select>
+              </div>
+            </fieldset>
+            <p id="appearance-status" class="settings-note" role="status"></p>
+          </div>
+        </section>
+      </section>
+
+      <section id="settings-panel-models" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-models" hidden>
+        <header class="settings-panel-header">
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryModels">模型与服务商</h1>
+        </header>
+        <section class="settings-section" id="provider-profiles" tabindex="-1" aria-labelledby="provider-heading">
+          <h2 id="provider-heading" data-en="Direct providers">直连服务商</h2>
+          <div id="provider-desktop-required" class="card card--compact">
+            <p class="quiet" data-en="Open the Sci-Station desktop app to manage direct providers and their API keys.">请在 Sci-Station 桌面应用中管理直连服务商和 API 密钥。</p>
+          </div>
+          <div id="provider-controls" hidden>
+            <ul id="provider-list" class="settings-card clients-list" aria-labelledby="provider-heading" hidden></ul>
+            <div id="provider-empty" class="empty-row" hidden>
+              <span class="empty-row__title" data-en="No direct providers yet">尚未添加直连服务商</span>
+            </div>
+            <div class="settings-footer">
+              <button id="provider-retry" class="button secondary small" type="button" data-en="Reload providers" hidden>重新读取服务商</button>
+              <button id="provider-new" class="button secondary small" type="button" data-en="Add provider" disabled>添加服务商</button>
+            </div>
+            <details id="provider-editor" class="disclosure settings-advanced" hidden>
+              <summary data-en="Edit connection">编辑连接</summary>
+              <label class="setting-row" for="provider-name"><span data-en="Name">名称</span><input id="provider-name" maxlength="80"></label>
+              <label class="setting-row" for="provider-url"><span data-en="OpenAI-compatible API base URL">OpenAI 兼容 API 地址</span><input id="provider-url" type="url" maxlength="2048" placeholder="https://provider.example/v1" spellcheck="false"></label>
+              <label class="setting-row" for="provider-model"><span data-en="Server model ID">服务端模型 ID</span><input id="provider-model" maxlength="512" spellcheck="false"></label>
+              <label class="setting-row" for="provider-key"><span data-en="API key">API 密钥</span><input id="provider-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="provider-key-status"></label>
+              <p id="provider-key-status" class="settings-note"></p>
+              <details id="provider-advanced" class="disclosure">
+                <summary data-en="Advanced connection options">高级连接选项</summary>
+                <label class="setting-row" for="provider-temperature"><span data-en="Temperature">温度</span><input id="provider-temperature" type="number" min="0" max="2" step="any" value="0.2"></label>
+                <label class="setting-row" for="provider-max-tokens"><span data-en="Maximum output tokens">最大输出 Token</span><input id="provider-max-tokens" type="number" min="0" max="10000000" step="1"></label>
+                <label class="setting-row" for="provider-vision"><span data-en="Supports image inputs">支持图像输入</span><input id="provider-vision" type="checkbox" role="switch"></label>
+                <div class="settings-footer">
+                  <button id="provider-preset" class="button secondary small" type="button" data-en="Use DeepSeek preset">填入 DeepSeek 配置</button>
+                  <button id="provider-clear-key" class="button secondary small" type="button" data-en="Clear API key" hidden>清除 API 密钥</button>
+                  <button id="provider-remove" class="button secondary small" type="button" data-en="Remove provider" hidden>移除服务商</button>
+                </div>
               </details>
-              <div class="model-agent-row">
-                <div class="model-source-name">
-                  <strong>圆桌 Agent</strong>
-                  <span id="magpie-agent-status" class="settings-status" role="status">正在读取…</span>
-                </div>
-                <button id="register-magpie-agent" type="button" class="button secondary small" hidden data-en="Register">注册</button>
-              </div>
-              <p id="magpie-agent-detail" class="settings-note" hidden></p>
-              <p class="settings-note" data-en="Choose a Sci-Station model in Magpie’s Agents page. The local gateway identifies requests by application.">在 Magpie 的 Agents 页面为 Sci-Station 选择模型。本机网关按应用标识记录请求，无需填写 API 密钥。</p>
-            </div>
-          </section>
-          <section class="settings-section" id="provider-profiles" aria-labelledby="provider-heading" hidden>
-            <h2 id="provider-heading" data-en="Direct models">直接模型</h2>
-            <div class="settings-card settings-options">
-              <label class="setting-row" for="provider-choice"><span>OpenAI-compatible 配置</span><select id="provider-choice"></select></label>
-              <label class="setting-row" for="provider-name"><span>名称</span><input id="provider-name" maxlength="80" placeholder="用于模型列表"></label>
-              <label class="setting-row" for="provider-url"><span>API Base URL</span><input id="provider-url" type="url" maxlength="2048" placeholder="https://provider.example/v1" spellcheck="false"></label>
-              <label class="setting-row" for="provider-model"><span>服务端模型 ID</span><input id="provider-model" maxlength="512" spellcheck="false"></label>
-              <label class="setting-row" for="provider-temperature"><span>温度</span><input id="provider-temperature" type="number" min="0" max="2" step="any" value="0.2"></label>
-              <label class="setting-row" for="provider-max-tokens"><span>最大输出 Token</span><input id="provider-max-tokens" type="number" min="1" max="10000000" placeholder="服务默认值"></label>
-              <label class="setting-row" for="provider-vision"><span>此模型支持图像输入</span><input id="provider-vision" type="checkbox"></label>
               <div class="settings-footer">
-                <button id="provider-preset" class="button secondary small" type="button">填入 DeepSeek 配置</button>
-                <button id="provider-remove" class="button secondary small" type="button">移除配置</button>
-                <button id="provider-save" class="button primary" type="button">保存配置</button>
+                <button id="provider-test" class="button secondary" type="button" data-en="Test connection">测试连接</button>
+                <button id="provider-save" class="button primary" type="button" data-en="Save connection">保存连接</button>
               </div>
-              <label class="setting-row" for="provider-key"><span>API Key</span><input id="provider-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="留空保留已保存的 Key"></label>
-              <p id="provider-key-status" class="settings-note" role="status"></p>
-              <div class="settings-footer">
-                <button id="provider-clear-key" class="button secondary small" type="button">清除已保存的 Key</button>
-                <button id="provider-save-key" class="button secondary small" type="button">保存 Key 到系统凭据库</button>
-                <button id="provider-test" class="button secondary small" type="button">测试连接</button>
+            </details>
+            <p id="provider-status" class="settings-note" role="status" hidden></p>
+            <dialog id="provider-confirm" aria-labelledby="provider-confirm-title" aria-describedby="provider-confirm-message">
+              <div class="settings-card-padded">
+                <h3 id="provider-confirm-title" data-en="Confirm provider change">确认服务商变更</h3>
+                <p id="provider-confirm-message"></p>
+                <footer class="dialog-footer">
+                  <button id="provider-cancel" class="button secondary" type="button" data-en="Cancel" autofocus>取消</button>
+                  <button id="provider-confirm-action" class="button primary" type="button" data-en="Confirm">确认</button>
+                </footer>
               </div>
-              <p id="provider-status" class="settings-note" role="status"></p>
-            </div>
-          </section>
+            </dialog>
+          </div>
         </section>
-
-        <section id="settings-panel-tools" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-tools" hidden>
-          <header class="settings-panel-header">
-            <h1 class="settings-panel-title" data-en="Local tools">本机工具</h1>
-            <p class="settings-panel-description" data-en="Inspect detected local CLI tools available for reviewed project edits and manage document conversion credentials.">查看本机已检测到的 CLI 工具状态，以及论文 PDF 转换服务凭据入口。</p>
-          </header>
-          <section class="settings-section" aria-labelledby="clients-heading">
-            <h2 id="clients-heading" data-en="Installed CLIs">已安装的 CLI</h2>
-            <div class="settings-card">
-              <p id="clients-state" class="settings-note" role="status">正在检查…</p>
-              <ul id="clients-list" class="clients-list"></ul>
+        <section class="settings-section" aria-labelledby="model-source-heading">
+          <h2 id="model-source-heading" data-en="Local gateway">本机网关</h2>
+          <div class="settings-card">
+            <div class="model-source-row">
+              <span class="client-logo" aria-hidden="true">
+                <img src="/static/magpie-avatar.svg" alt="" width="24" height="24" />
+              </span>
+              <div class="model-source-name">
+                <strong>Magpie</strong>
+                <span id="magpie-connection" class="settings-status" role="status"><span data-en="Connecting…">正在连接…</span></span>
+              </div>
+              <button id="open-magpie" type="button" class="button secondary small" disabled data-en="Open Magpie">打开 Magpie</button>
             </div>
-            <div class="settings-card settings-card-action">
-              <a class="action-link" href="/tools?tab=convert" data-en="Manage MinerU Token">管理 MinerU Token</a>
+            <p id="magpie-connection-detail" class="settings-note" hidden></p>
+            <details id="magpie-models" class="disclosure magpie-models" hidden>
+              <summary><span data-en="Model catalog">模型目录</span> <span id="magpie-model-count"></span></summary>
+              <ul id="magpie-model-list"></ul>
+            </details>
+            <div class="model-agent-row">
+              <div class="model-source-name">
+                <strong data-en="Roundtable Agent">圆桌 Agent</strong>
+                <span id="magpie-agent-status" class="settings-status" role="status"><span data-en="Loading…">正在读取…</span></span>
+              </div>
+              <button id="register-magpie-agent" type="button" class="button secondary small" hidden data-en="Register">注册</button>
             </div>
-          </section>
+            <p id="magpie-agent-detail" class="settings-note" hidden></p>
+            <p class="settings-note" data-en="Choose a Sci-Station model in Magpie’s Agents page. The local gateway identifies requests by application.">在 Magpie 的 Agents 页面为 Sci-Station 选择模型。本机网关按应用标识记录请求，无需填写 API 密钥。</p>
+          </div>
         </section>
+      </section>
 
-        <section id="settings-panel-collaboration" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-collaboration" hidden>
-          <header class="settings-panel-header">
-            <h1 class="settings-panel-title" data-en="Collaboration">协作权限</h1>
-            <p class="settings-panel-description" data-en="Configure turn limits, model timeouts, tool read budgets, and approval rules applied to new AI Lab and Roundtable turns.">设置 AI 实验室与圆桌新轮次的步骤上限、调用超时、读取预算和审批规则。</p>
-          </header>
-          <section class="settings-section" aria-labelledby="collaboration-heading">
-            <h2 id="collaboration-heading" data-en="Execution limits and read approval">执行上限与读取审批</h2>
+      <section id="settings-panel-ai" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-ai" hidden>
+        <header class="settings-panel-header">
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryAi">AI、CLI 与提示词</h1>
+        </header>
+        <section class="settings-section" id="settings-section-tools" tabindex="-1" aria-labelledby="tools-heading">
+          <h2 id="tools-heading" data-en="Detected CLIs">已检测的 CLI</h2>
+          <div class="settings-card">
+            <p id="clients-state" class="settings-note" role="status"><span data-en="Checking…">正在检查…</span></p>
+            <ul id="clients-list" class="clients-list"></ul>
+          </div>
+        </section>
+        <section class="settings-section" id="settings-section-collaboration" tabindex="-1" aria-labelledby="collaboration-heading">
+          <h2 id="collaboration-heading" data-en="Execution limits and read approval">执行上限与读取审批</h2>
+          <form id="settings-form" class="settings-form" novalidate>
             <div class="settings-card settings-options">
               <div class="setting-row">
                 <div>
                   <label for="setting-auto-read" data-en="Automatically allow discussion reads">自动批准讨论中的读取</label>
                   <p id="setting-auto-read-help" class="setting-help" data-en="When off, approve each requested file or statement read in the conversation.">关闭后，在对话中逐项允许或拒绝申请读取的文件或发言。</p>
                 </div>
-                <input id="setting-auto-read" type="checkbox" aria-describedby="setting-auto-read-help">
+                <input id="setting-auto-read" type="checkbox" role="switch" aria-describedby="setting-auto-read-help">
               </div>
               <div class="setting-row">
                 <div>
@@ -190,206 +262,128 @@
               </div>
             </details>
             <p id="collaboration-error" class="settings-error" role="alert" aria-live="polite" hidden></p>
-          </section>
-          <div class="settings-rules">
-            <button id="open-rules-file" type="button" class="button secondary" data-en="Discussion rules file">讨论规则文件</button>
-          </div>
-          <div class="settings-footer">
-            <span class="settings-save-state quiet" role="status" aria-live="polite"></span>
-            <button id="save-settings" type="submit" class="button primary" disabled data-en="Save settings">保存设置</button>
-          </div>
-        </section>
 
-        <section id="settings-panel-prompts" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-prompts" hidden>
-          <header class="settings-panel-header">
-            <h1 class="settings-panel-title" id="prompt-settings-title" data-en="Workspace prompts">工作区提示词</h1>
-            <p class="settings-panel-description" data-en="These instructions are added to the built-in rules for new runs in this workspace. Review diffs before applying changes.">新发起的工作会在内置规则后附加当前工作区的指引。应用修改前将先预览差异。</p>
-          </header>
-          <section class="settings-section" aria-labelledby="prompt-settings-title">
-            <fieldset class="settings-card settings-options" id="prompt-editor" disabled>
-              <label class="setting-row" for="prompt-surface"><span data-en="Used for">用途</span><select id="prompt-surface">
-                <option value="planner" data-en="Agenda planning">议程规划</option>
-                <option value="tool_loop" data-en="Discussion and follow-ups">讨论与追问</option>
-                <option value="paper_summary" data-en="Single-seat paper reading">单席论文精读</option>
-              </select></label>
-              <label class="setting-row" for="prompt-template"><span data-en="Template">模板</span><select id="prompt-template"></select></label>
-              <label class="setting-row" for="prompt-title"><span data-en="Template name">模板名称</span><input id="prompt-title" maxlength="80"></label>
-              <label class="setting-row" for="prompt-description"><span data-en="Description">说明</span><input id="prompt-description" maxlength="1000"></label>
-              <div class="settings-field-stack">
-                <label for="prompt-system"><span data-en="Additional system guidance">附加角色指引</span><textarea id="prompt-system" rows="2" maxlength="4000"></textarea></label>
-                <label for="prompt-body"><span data-en="Instructions">正文</span><textarea id="prompt-body" rows="7" maxlength="6500"></textarea></label>
-              </div>
-              <label class="setting-row" for="prompt-enabled"><span data-en="Enabled">启用</span><input type="checkbox" id="prompt-enabled" checked></label>
-              <label class="setting-row" for="prompt-active"><span data-en="Use for new runs">用于新发起的工作</span><input type="checkbox" id="prompt-active"></label>
-              <div class="settings-footer prompt-actions">
-                <button id="prompt-preview" type="button" class="button primary" data-en="Review changes">预览修改</button>
-                <button id="prompt-suggest" type="button" class="button secondary" data-en="Suggest evidence guidance">建议证据指引</button>
+            <div class="settings-rules">
+              <button id="open-rules-file" type="button" class="button secondary" data-en="Discussion rules file">讨论规则文件</button>
+            </div>
+            <div class="settings-footer">
+              <span class="settings-save-state quiet" role="status" aria-live="polite"></span>
+              <button id="save-settings" type="submit" class="button secondary" disabled data-en="Save limits and approval">保存上限与审批设置</button>
+            </div>
+          </form>
+        </section>
+        <section class="settings-section" id="settings-section-prompts" tabindex="-1" aria-labelledby="prompts-heading">
+          <h2 id="prompts-heading" data-en="Workspace prompts">工作区提示词</h2>
+          <fieldset class="settings-card settings-options" id="prompt-editor" disabled>
+            <label class="setting-row" for="prompt-surface"><span data-en="Used for">用途</span><select id="prompt-surface">
+              <option value="planner" data-en="Agenda planning">议程规划</option>
+              <option value="tool_loop" data-en="Discussion and follow-ups">讨论与追问</option>
+              <option value="paper_summary" data-en="Single-seat paper reading">单席论文精读</option>
+            </select></label>
+            <label class="setting-row" for="prompt-template"><span data-en="Template">模板</span><select id="prompt-template"></select></label>
+            <label class="setting-row" for="prompt-title"><span data-en="Template name">模板名称</span><input id="prompt-title" maxlength="80"></label>
+            <label class="setting-row" for="prompt-description"><span data-en="Description">说明</span><input id="prompt-description" maxlength="1000"></label>
+            <div class="settings-field-stack">
+              <label for="prompt-system"><span data-en="Additional system guidance">附加角色指引</span><textarea id="prompt-system" rows="2" maxlength="4000"></textarea></label>
+              <label for="prompt-body"><span data-en="Instructions">正文</span><textarea id="prompt-body" rows="7" maxlength="6500"></textarea></label>
+            </div>
+            <label class="setting-row" for="prompt-enabled"><span data-en="Enabled">启用</span><input type="checkbox" role="switch" id="prompt-enabled" checked></label>
+            <label class="setting-row" for="prompt-active"><span data-en="Use for new runs">用于新发起的工作</span><input type="checkbox" role="switch" id="prompt-active"></label>
+            <div class="settings-footer prompt-actions">
+              <button id="prompt-preview" type="button" class="button secondary" data-en="Review changes">预览修改</button>
+              <button id="prompt-suggest" type="button" class="button secondary" data-en="Suggest evidence guidance">建议证据指引</button>
+              <details class="disclosure">
+                <summary data-en="More actions">更多操作</summary>
                 <button id="prompt-restore" type="button" class="button secondary" data-en="Restore built-in prompt">恢复内置提示词</button>
                 <button id="prompt-remove" type="button" class="button secondary" data-en="Remove template">移除模板</button>
-              </div>
-            </fieldset>
-            <p class="settings-note" id="prompt-status" role="status"></p>
-          </section>
-        </section>
-
-        <section id="settings-panel-appearance" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
-          <header class="settings-panel-header">
-            <h1 class="settings-panel-title" data-en="Appearance">外观与语言</h1>
-            <p class="settings-panel-description" data-en="Choose interface language, light or dark mode, reading text size, and color theme across all workbench surfaces.">配置所有工作区界面的显示语言、明暗模式、阅读字号与配色主题。</p>
-          </header>
-          <section class="settings-section" aria-labelledby="interface-language-heading">
-            <h2 id="interface-language-heading" data-l10n-text="settingsInterfaceLanguage">界面语言</h2>
-            <div class="settings-card settings-card-padded">
-              <label class="sr-only" for="interface-language" data-l10n-text="settingsInterfaceLanguage">界面语言</label>
-              <select id="interface-language" disabled aria-describedby="interface-language-help">
-                <option value="system" data-en="Follow system">跟随系统</option>
-                <option value="zh-Hans">简体中文</option>
-                <option value="en">English</option>
-              </select>
-              <p id="interface-language-help" class="quiet" data-l10n-text="settingsLanguageHelp">语言设置会用于已经统一的新界面文案。</p>
-              <p id="interface-language-status" class="quiet" role="status"></p>
+              </details>
             </div>
-          </section>
-          <section class="settings-section" aria-labelledby="appearance-heading">
-            <h2 id="appearance-heading" data-en="Theme and reading scale">主题与字号</h2>
-            <div class="settings-card settings-options">
-              <div class="setting-row">
-                <label for="setting-appearance" data-en="Light and dark mode">明暗模式</label>
-                <select id="setting-appearance">
-                  <option value="system" data-en="Follow system">随系统</option>
-                  <option value="light" data-en="Light">浅色</option>
-                  <option value="dark" data-en="Dark">深色</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div>
-                  <label for="setting-text-size" data-en="Text size">字号</label>
-                  <p class="reading-preview" id="text-size-preview" data-en="Preview body and conversation text">正文与对话预览</p>
-                </div>
-                <select id="setting-text-size" aria-describedby="text-size-preview">
-                  <option value="standard" data-en="Standard">标准</option>
-                  <option value="large" data-en="Large">大</option>
-                  <option value="extra-large" data-en="Extra large">特大</option>
-                </select>
-              </div>
-              <div class="theme-settings">
-                <fieldset>
-                  <legend data-en="Color theme">配色主题</legend>
-                  <div class="theme-choices">
-                    <label class="theme-choice">
-                      <input class="sr-only" type="radio" name="color_theme" value="iris" checked />
-                      <span class="theme-choice-content">
-                        <span class="theme-swatch" data-color-theme="iris" aria-hidden="true"></span>
-                        <span data-en="Iris">鸢尾紫</span>
-                      </span>
-                    </label>
-                    <label class="theme-choice">
-                      <input class="sr-only" type="radio" name="color_theme" value="teal" />
-                      <span class="theme-choice-content">
-                        <span class="theme-swatch" data-color-theme="teal" aria-hidden="true"></span>
-                        <span data-en="Teal">松石青</span>
-                      </span>
-                    </label>
-                    <label class="theme-choice">
-                      <input class="sr-only" type="radio" name="color_theme" value="amber" />
-                      <span class="theme-choice-content">
-                        <span class="theme-swatch" data-color-theme="amber" aria-hidden="true"></span>
-                        <span data-en="Amber">暖琥珀</span>
-                      </span>
-                    </label>
-                    <label class="theme-choice">
-                      <input class="sr-only" type="radio" name="color_theme" value="blue" />
-                      <span class="theme-choice-content">
-                        <span class="theme-swatch" data-color-theme="blue" aria-hidden="true"></span>
-                        <span data-en="Blue">海蓝</span>
-                      </span>
-                    </label>
-                  </div>
-                </fieldset>
-              </div>
-            </div>
-          </section>
-          <div class="settings-footer">
-            <span class="settings-save-state quiet" role="status"></span>
-            <button id="save-settings-appearance" type="submit" class="button primary" disabled data-en="Save settings">保存设置</button>
-          </div>
+          </fieldset>
+          <p class="settings-note" id="prompt-status" role="status"></p>
         </section>
-      </form>
+      </section>
 
       <section id="settings-panel-storage" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-storage" hidden>
         <header class="settings-panel-header">
-          <h1 class="settings-panel-title" data-l10n-text="settingsStorage">数据位置</h1>
-          <p class="settings-panel-description" data-en="Inspect where Sci-Station stores projects, shared papers, and sessions, or switch to another local data folder.">查看项目、共享论文库与会话记录的本机存储路径，或在桌面端切换数据目录。</p>
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryStorage">工作区与存储</h1>
         </header>
-        <div class="settings-card storage-settings">
-          <dl class="storage-locations">
-            <div><dt data-l10n-text="storageDataFolder">公共数据文件夹</dt><dd id="storage-data-path">{{.Storage.Data}}</dd></div>
-            <div><dt data-l10n-text="storageLibraryFolder">公共论文库</dt><dd id="storage-library-path">{{.Storage.Library}}</dd></div>
-            <div><dt data-l10n-text="storageDefaultFolder">默认位置</dt><dd id="storage-default-path">{{.Storage.Default}}</dd></div>
-          </dl>
-          {{if .Desktop}}
-          <p class="quiet" data-l10n-text="storageSwitchHint">切换后会打开所选文件夹中的项目和论文。当前文件保留在原位。</p>
-          <div class="storage-actions">
-            <button id="storage-choose" type="button" class="button secondary" data-root-action="choose-storage" data-l10n-text="storageChoose">选择数据文件夹…</button>
-            <button id="storage-use-default" type="button" class="button secondary" data-root-action="default-storage" data-l10n-text="storageUseDefault" {{if .Storage.AtDefault}}disabled{{end}}>使用默认位置</button>
-            <button id="storage-reveal" type="button" class="button secondary" data-root-action="reveal" data-l10n-text="storageReveal">在 Finder 中显示</button>
-          </div>
-          {{end}}
-          <p id="storage-status" class="quiet" role="status"></p>
-        </div>
-      </section>
-
-      <section id="settings-panel-calendar" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-calendar" hidden>
-        <header class="settings-panel-header">
-          <h1 class="settings-panel-title" data-en="Calendar and reminders">日历与提醒</h1>
-          <p class="settings-panel-description" data-en="Control automatic synchronization of new research tasks to Apple Reminders and jump to system calendar settings.">配置新建科研任务自动同步到 Apple 提醒事项，或前往系统日历管理连接状态。</p>
-        </header>
-        <div class="settings-card settings-card-padded">
-          <label class="settings-check-row"><input type="checkbox" id="sync-new-apple-reminders" disabled> <span data-en="Sync new tasks to Apple Reminders">将新任务自动同步到 Apple 提醒事项</span></label>
-          <p class="quiet" data-en="Automatic sync requires existing macOS permission. Apple Calendar and Reminders are unavailable on Windows; research tasks stay on this computer and are not uploaded.">自动同步使用已有的 macOS 授权。Windows 上不能连接 Apple 日历与提醒事项，科研任务只保存在本机，不会上传。</p>
-          <p id="calendar-preference-status" class="quiet" role="status"></p>
-          <a class="button secondary" href="/tools?tab=calendar" data-en="Open system calendar">打开系统日历</a>
-        </div>
-      </section>
-
-      <section id="settings-panel-modules" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-modules" hidden>
-        <header class="settings-panel-header">
-          <h1 class="settings-panel-title" data-l10n-text="settingsWorkspaceModules">工作区模块</h1>
-          <p class="settings-panel-description" data-en="Enable or hide optional research modules for the entire workspace or override them per project.">按工作区默认或单个项目启用、隐藏科研模块，变更即时生效。</p>
-        </header>
-        <div class="module-settings-scope">
-          <label for="module-settings-project" data-en="Scope">范围</label>
-          <select id="module-settings-project" disabled><option data-en="Workspace defaults" value="">工作区默认</option></select>
-          <button id="module-settings-reset" class="button secondary small" type="button" data-en="Reset workspace defaults" disabled>恢复工作区默认</button>
-          <button id="module-settings-reload" class="button secondary small" type="button" data-en="Reload">重新读取</button>
-        </div>
-        <p id="module-settings-status" class="quiet" role="status"></p>
-        <div id="module-settings-list" class="settings-card"></div>
-        <dialog id="module-settings-confirm" aria-labelledby="module-settings-confirm-message">
-          <form method="dialog">
-            <p id="module-settings-confirm-message"></p>
-            <div class="module-settings-confirm-actions">
-              <button class="button secondary" value="cancel" data-en="Cancel" autofocus>取消</button>
-              <button class="button primary" value="confirm" data-en="Confirm">确认</button>
+        <section class="settings-section" id="settings-section-storage" tabindex="-1" aria-labelledby="storage-heading">
+          <h2 id="storage-heading" data-l10n-text="settingsStorage">数据位置</h2>
+          <div class="settings-card storage-settings">
+            <dl class="storage-locations">
+              <div><dt data-l10n-text="storageDataFolder">公共数据文件夹</dt><dd id="storage-data-path">{{.Storage.Data}}</dd></div>
+              <div><dt data-l10n-text="storageLibraryFolder">公共论文库</dt><dd id="storage-library-path">{{.Storage.Library}}</dd></div>
+              <div><dt data-l10n-text="storageDefaultFolder">默认位置</dt><dd id="storage-default-path">{{.Storage.Default}}</dd></div>
+            </dl>
+            {{if .Desktop}}
+            <p class="quiet" data-l10n-text="storageSwitchHint">切换后会打开所选文件夹中的项目和论文。当前文件保留在原位。</p>
+            <div class="storage-actions">
+              <button id="storage-choose" type="button" class="button secondary" data-root-action="choose-storage" data-l10n-text="storageChoose">选择数据文件夹…</button>
+              <button id="storage-use-default" type="button" class="button secondary" data-root-action="default-storage" data-l10n-text="storageUseDefault" {{if .Storage.AtDefault}}disabled{{end}}>使用默认位置</button>
+              <button id="storage-reveal" type="button" class="button secondary" data-root-action="reveal" data-en="Show in file manager">在文件管理器中显示</button>
             </div>
-          </form>
-        </dialog>
+            {{end}}
+            <p id="storage-status" class="quiet" role="status"></p>
+          </div>
+        </section>
+        <details id="settings-section-modules" class="disclosure settings-section" tabindex="-1">
+          <summary data-l10n-text="settingsWorkspaceModules">工作区模块</summary>
+          <div class="module-settings-scope">
+            <label for="module-settings-project" data-en="Scope">范围</label>
+            <select id="module-settings-project" disabled><option data-en="Workspace defaults" value="">工作区默认</option></select>
+            <button id="module-settings-reset" class="button secondary small" type="button" data-en="Reset workspace defaults" disabled>恢复工作区默认</button>
+            <button id="module-settings-reload" class="button secondary small" type="button" data-en="Reload">重新读取</button>
+          </div>
+          <p id="module-settings-status" class="quiet" role="status"></p>
+          <div id="module-settings-list" class="settings-card"></div>
+          <dialog id="module-settings-confirm" aria-labelledby="module-settings-confirm-message">
+            <form method="dialog">
+              <p id="module-settings-confirm-message"></p>
+              <footer class="dialog-footer module-settings-confirm-actions">
+                <button class="button secondary" value="cancel" data-en="Cancel" autofocus>取消</button>
+                <button class="button primary" value="confirm" data-en="Confirm">确认</button>
+              </footer>
+            </form>
+          </dialog>
+        </details>
+        <section class="settings-section" aria-labelledby="integrations-heading">
+          <h2 id="integrations-heading" data-en="Integrations">集成</h2>
+          <div class="settings-card">
+            <div class="setting-row"><strong>MinerU</strong><a class="action-link" href="/tools?tab=convert" data-en="Manage conversion token">管理转换令牌</a></div>
+            <div id="settings-section-calendar" tabindex="-1" class="setting-row">
+              <strong data-en="Calendar &amp; Reminders">日历与提醒</strong>
+              {{if .About.AppleIntegrations}}
+              <a class="action-link" href="/tools?tab=calendar" data-en="Manage permissions">管理权限</a>
+              {{else}}
+              <span class="status-badge" data-en="Unavailable">不支持</span>
+              {{end}}
+            </div>
+            {{if .About.AppleIntegrations}}
+            <label class="setting-row" for="sync-new-apple-reminders">
+              <span data-en="Sync new tasks to Apple Reminders">将新任务自动同步到 Apple 提醒事项</span>
+              <input type="checkbox" role="switch" id="sync-new-apple-reminders" disabled>
+            </label>
+            <p id="calendar-preference-status" class="settings-note" role="status"></p>
+            {{else}}
+            <p class="settings-note" data-en="Calendar and Reminders integration requires the macOS desktop app.">连接日历与提醒事项需要 macOS 桌面应用。</p>
+            {{end}}
+          </div>
+        </section>
       </section>
 
-      <section id="settings-panel-plugins" class="settings-panel settings-panel--wide" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden>
+      <section id="settings-panel-extensions" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden>
         <header class="settings-panel-header">
-          <h1 class="settings-panel-title" data-en="Plugin marketplace">插件市场</h1>
-          <p class="settings-panel-description" data-en="Enabled plugin guidance applies to upcoming rounds and new reports in all projects. Run plugin tools manually from a meeting.">启用的插件指引用于所有项目接下来的讨论轮次和新报告。插件工具须在会议中手动运行。</p>
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryExtensions">扩展</h1>
         </header>
         <div class="plugin-market">
-          <div class="plugin-market-main">
-            <div class="plugin-market-tabs" role="group" aria-label="插件列表">
+          <div id="settings-section-plugins" class="plugin-market-main" tabindex="-1">
+            <div class="plugin-market-tabs" role="group" aria-label="插件列表" data-en-aria-label="Plugin lists">
               <button id="plugin-tab-discover" class="button secondary" type="button" aria-pressed="true" data-en="Discover plugins">发现插件</button>
               <button id="plugin-tab-installed" class="button secondary" type="button" aria-pressed="false" data-en="Installed">已安装</button>
             </div>
             <div class="plugin-market-filters">
               <label class="sr-only" for="plugin-search" data-en="Search plugins">搜索插件</label>
-              <input id="plugin-search" type="search" placeholder="搜索插件、作者或用途" autocomplete="off" />
+              <input id="plugin-search" type="search" placeholder="搜索插件、作者或用途" data-l10n-placeholder="settingsSearchPlugins" autocomplete="off" />
               <label class="sr-only" for="plugin-source-filter" data-en="Filter by catalog">筛选插件目录</label>
               <select id="plugin-source-filter"><option value="" data-en="All catalogs">所有目录</option></select>
             </div>
@@ -399,8 +393,8 @@
             </div>
             <div id="plugin-market-results"></div>
           </div>
-          <section class="plugin-source-panel" aria-labelledby="plugin-source-title">
-            <h2 id="plugin-source-title" data-en="Plugin catalogs">插件目录</h2>
+          <details class="disclosure plugin-source-panel">
+            <summary data-en="Manage catalog sources">管理目录来源</summary>
             <form id="plugin-source-form">
               <label for="plugin-source-url" data-en="Catalog URL">订阅目录地址</label>
               <input id="plugin-source-url" type="url" placeholder="https://example.com/catalog.json" required autocomplete="off" spellcheck="false" />
@@ -408,8 +402,30 @@
             </form>
             <p id="plugin-source-status" class="plugin-source-status" role="status"></p>
             <ul id="plugin-source-list" class="plugin-source-list"></ul>
-          </section>
+          </details>
         </div>
+      </section>
+
+      <section id="settings-panel-about" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-about" hidden>
+        <header class="settings-panel-header">
+          <h1 class="settings-panel-title" data-l10n-text="settingsCategoryAbout">关于</h1>
+        </header>
+        <dl class="settings-card settings-facts">
+          <div class="setting-row"><dt data-en="Version">版本</dt><dd id="about-version">{{.About.Version}}</dd></div>
+          <div class="setting-row"><dt data-en="Build">构建号</dt><dd id="about-build">{{.About.Build}}</dd></div>
+          <div class="setting-row"><dt data-en="Runtime">运行环境</dt><dd id="about-runtime">{{.About.Platform}}</dd></div>
+          <div class="setting-row"><dt data-en="Workspace health">工作区健康状态</dt><dd>
+            {{if .About.Healthy}}<span id="about-health" class="status-badge status-badge--success" data-en="Ready">正常</span>
+            {{else}}<span id="about-health" class="status-badge status-badge--warning" data-en="Unavailable">不可用</span>{{end}}
+          </dd></div>
+        </dl>
+        <details class="disclosure settings-advanced">
+          <summary data-en="Notices, diagnostics and feedback">开源声明、诊断与反馈</summary>
+          <p data-en="Sci-Station is distributed under the MIT License.">Sci-Station 按 MIT 许可证分发。</p>
+          <p><a class="action-link" href="https://github.com/Funyday-k/Sci-Station/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-en="License">许可证</a> · <a class="action-link" href="https://github.com/Funyday-k/Sci-Station/tree/main/web/static/research-vendor" target="_blank" rel="noopener noreferrer" data-en="Third-party notices">第三方开源声明</a></p>
+          <p data-en="For connection diagnostics, check the gateway under Models &amp; Providers and detected tools under AI, CLI &amp; Prompts. Include the app version, build and runtime when reporting an issue.">连接诊断可查看“模型与服务商”中的网关状态，以及“AI、CLI 与提示词”中检测到的工具。反馈问题时请注明版本、构建号及运行环境。</p>
+          <a class="action-link" href="https://github.com/Funyday-k/Sci-Station/issues" target="_blank" rel="noopener noreferrer" data-en="Report an issue">反馈问题</a>
+        </details>
       </section>
     </div>
   </div>
@@ -440,8 +456,8 @@
       <div id="plugin-confirm-permissions"></div>
       <p id="plugin-confirm-error" class="plugin-error" role="alert" hidden></p>
     </div>
-    <footer class="plugin-dialog-footer">
-      <button id="plugin-confirm-cancel" class="button secondary" type="button">取消</button>
+    <footer class="dialog-footer plugin-dialog-footer">
+      <button id="plugin-confirm-cancel" class="button secondary" type="button" data-en="Cancel">取消</button>
       <button id="plugin-confirm-submit" class="button primary" type="submit"></button>
     </footer>
   </form>

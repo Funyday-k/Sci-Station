@@ -47,8 +47,9 @@ async function main() {
     async function settings(driver, data) {
       assert.equal(await driver.native({windowTitle: true}), data === defaultDir ? "Sci-Station" : "Sci-Station · " + path.basename(data));
       const url = await driver.ui.evaluate(() => location.origin);
-      await driver.ui.navigate(url + "/studio?view=settings");
-      await driver.ui.click("#settings-tab-storage");
+      await driver.ui.navigate(url + "/studio?view=settings&section=storage");
+      await driver.ui.visible('#settings-tab-storage[aria-selected="true"]');
+      await driver.ui.visible("#settings-section-storage");
       assert.deepEqual(await driver.ui.evaluate(() => ({
         data: document.querySelector("#storage-data-path").textContent,
         library: document.querySelector("#storage-library-path").textContent,

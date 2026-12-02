@@ -8,23 +8,75 @@ const path = require("node:path");
 const {chromium, expect} = require("playwright/test");
 const {listen, closeServer, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
 
+async function checkSettingsAliases(page, origin) {
+  await page.goto(origin + "/studio?view=plugins&section=calendar");
+  await expect(page.locator("#settings-tab-storage")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#settings-section-calendar")).toBeInViewport();
+  await expect(page.locator("#back-to-table")).toBeHidden();
+
+  await page.goto(origin + "/studio?view=plugins");
+  await expect(page.locator("#settings-tab-extensions")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#settings-section-plugins")).toBeInViewport();
+}
+
+async function changeLanguage(page, origin) {
+  await page.goto(origin + "/settings");
+  const general = page.locator("#settings-tab-general");
+  const language = page.locator("#interface-language");
+  const status = page.locator("#interface-language-status");
+  await expect(general).toHaveAttribute("aria-selected", "true");
+  await expect(language).toBeEnabled();
+  await language.selectOption("en");
+  await expect(status).toHaveText("Saved");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(general).toHaveText("General & Appearance");
+  await page.reload();
+  await expect(language).toHaveValue("en");
+  await expect(general).toHaveText("General & Appearance");
+  await language.selectOption("system");
+  await expect(status).toHaveText("已保存");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+}
+
 async function saveAppearance(page, origin, {mode, size, system}) {
   await page.emulateMedia({colorScheme: system});
-  const loaded = page.waitForResponse(response => response.url().endsWith("/api/studio/settings") &&
-    response.request().method() === "GET" && response.ok());
-  await page.goto(origin + "/studio?view=settings");
-  await loaded;
-  await page.locator("#settings-tab-appearance").click();
-  await page.locator("#setting-appearance").selectOption(mode);
-  await page.locator("#setting-text-size").selectOption(size);
-  await page.locator('label.theme-choice:has([value="blue"])').click();
-  const saved = page.waitForResponse(response => response.url().endsWith("/api/studio/settings") &&
-    response.request().method() === "POST");
-  await page.locator("#save-settings-appearance").click();
-  const response = await saved;
-  assert.ok(response.ok(), await response.text());
+  await page.goto(origin + "/studio?view=settings&section=appearance");
+  const general = page.locator("#settings-tab-general");
+  const theme = page.locator("#setting-appearance");
+  const readingSize = page.locator("#setting-text-size");
+  const accent = page.locator("#setting-color-theme");
+  await expect(general).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#settings-section-appearance")).toBeVisible();
+  await expect(theme).toBeEnabled();
+  await theme.selectOption(mode);
+  await readingSize.selectOption(size);
+  await accent.selectOption("blue");
+  await expect(page.locator("#appearance-status")).toHaveText("已保存");
   await page.waitForFunction(({mode, size}) => localStorage.getItem("studio.appearance") === mode &&
     localStorage.getItem("studio.text-size") === size && localStorage.getItem("studio.color-theme") === "blue", {mode, size});
+  await page.reload();
+  await expect(theme).toBeEnabled();
+  await expect(theme).toHaveValue(mode);
+  await expect(readingSize).toHaveValue(size);
+  await expect(accent).toHaveValue("blue");
+}
+
+async function rollbackAppearance(page, mode) {
+  const endpoint = "**/api/studio/settings";
+  const rejectSave = route => route.request().method() === "POST"
+    ? route.fulfill({status: 503, json: {error: "Appearance save fixture failed"}})
+    : route.fallback();
+  await page.route(endpoint, rejectSave);
+  try {
+    const theme = page.locator("#setting-appearance");
+    await theme.selectOption(mode === "light" ? "dark" : "light");
+    await expect(page.locator("#appearance-status")).toContainText("Appearance save fixture failed");
+    await expect(theme).toHaveValue(mode);
+    await expect(page.locator("html")).toHaveCSS("color-scheme", mode);
+    assert.equal(await page.evaluate(() => localStorage.getItem("studio.appearance")), mode);
+  } finally {
+    await page.unroute(endpoint, rejectSave);
+  }
 }
 
 async function contrast(locator) {
@@ -94,6 +146,8 @@ async function smoke(binary) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
+    await checkSettingsAliases(page, origin);
+    await changeLanguage(page, origin);
     for (const theme of [
       {mode: "dark", size: "extra-large", system: "light", text: "18px", small: "17px",
         paper: "rgb(27, 29, 33)", surface: "rgb(32, 35, 40)", inset: "rgb(40, 44, 50)", accent: "rgb(146, 197, 246)"},
@@ -101,6 +155,7 @@ async function smoke(binary) {
         paper: "rgb(247, 247, 248)", surface: "rgb(255, 255, 255)", inset: "rgb(241, 242, 244)", accent: "rgb(34, 95, 152)"}
     ]) {
       await saveAppearance(page, origin, theme);
+      if (theme.mode === "dark") await rollbackAppearance(page, theme.mode);
       await page.goto(origin + "/research?view=tasks");
       await expect(page.locator("html")).toHaveCSS("color-scheme", theme.mode);
       await expect(page.locator("body")).toHaveCSS("background-color", theme.paper);

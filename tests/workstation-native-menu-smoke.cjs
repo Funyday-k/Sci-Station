@@ -53,26 +53,33 @@ async function main() {
     assert.deepEqual(await proofs(), {cli: false, credential: false});
     console.log("PASS native Command-1 reached Research. Both capabilities were present in Studio and absent on Home.");
 
-    await ui.navigate(app.origin + "/settings");
+    await ui.navigate(app.origin + "/settings?section=models");
+    await ui.visible('#settings-tab-models[aria-selected="true"]');
     await ui.visible("#provider-profiles");
-    await eventually(() => ui.evaluate(() => document.querySelector("#provider-choice").options.length > 0), "native provider list");
+    await ui.visible("#provider-new:enabled");
     assert.deepEqual(await proofs(), {cli: false, credential: true});
     assert.equal(await ui.evaluate(() => typeof window.sciStationConnectorReview === "undefined" &&
       typeof window.sciStationConnectorSession === "undefined"), true);
+    assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
+    await ui.click("#provider-new");
     await ui.set("#provider-name", "Menu smoke provider");
     await ui.set("#provider-url", `http://127.0.0.1:${gateway.port}/v1`);
     await ui.set("#provider-model", "fixture-model");
+    await ui.click("#provider-advanced > summary");
     await ui.set("#provider-max-tokens", "1024");
     await ui.click("#provider-save");
-    await eventually(() => ui.evaluate(() => Boolean(document.querySelector("#provider-choice").value) &&
-      !document.querySelector("#provider-save-key").disabled), "saved provider and enabled Keychain control");
+    await ui.visible("#provider-list button[data-provider-edit]");
 
-    await ui.navigate(app.origin + "/studio?view=settings");
+    await ui.navigate(app.origin + "/studio?view=settings&section=models");
     await eventually(() => ui.evaluate(() => location.pathname === "/studio" &&
       new URLSearchParams(location.search).get("view") === "settings"), "legacy Settings navigation");
+    await ui.visible('#settings-tab-models[aria-selected="true"]');
     await ui.visible("#provider-profiles");
-    await eventually(() => ui.evaluate(() => document.querySelector("#provider-name").value === "Menu smoke provider" &&
-      !document.querySelector("#provider-save-key").disabled), "saved provider in legacy Settings");
+    assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
+    await ui.click("#provider-list button[data-provider-edit]");
+    await ui.visible("#provider-key:enabled");
+    assert.equal((await ui.visible("#provider-name")).value, "Menu smoke provider");
+    assert.equal((await ui.visible("#provider-model")).value, "fixture-model");
     console.log("PASS canonical Settings saved a direct provider and legacy Settings loaded it with API key controls enabled.");
 
     assert.ok(await browser.native({openSecondRoot: true}));

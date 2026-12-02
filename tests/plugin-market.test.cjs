@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "..", "web", "static", "plug
 const plain = value => JSON.parse(JSON.stringify(value));
 const event = { preventDefault() {} };
 
-function setup(api) {
+function setup(api, { language = "zh-Hans", market = true } = {}) {
   class Element {
     constructor(tag) {
       this.tag = tag;
@@ -33,13 +33,20 @@ function setup(api) {
     close() { this.open = false; }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.text = ""; this.children = nodes; }
-    querySelectorAll(tag) {
-      return this.children.flatMap(child => [...(child.tag === tag ? [child] : []), ...child.querySelectorAll(tag)]);
+    matches(selector) {
+      if (selector.startsWith("[")) return Object.hasOwn(this.attributes, selector.slice(1, -1));
+      return this.tag === selector;
+    }
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [
+        ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector),
+      ]);
     }
     addEventListener(type, listener) { this.listeners[type] = listener; }
   }
   const elements = new Map();
   const $ = id => {
+    if (!market && !id.startsWith("plugin-tools-")) return null;
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
@@ -52,11 +59,24 @@ function setup(api) {
     },
     revokeObjectURL(href) { downloads.delete(href); },
   };
-  const window = {};
-  vm.runInNewContext(source, {
-    window, Blob, URL, document: { getElementById: $, createElement: tag => new Element(tag) },
-  });
-  return { $, downloads, ui: window.RoundtablePlugins.mount({ api }) };
+  const document = {
+    getElementById: $,
+    createElement: tag => new Element(tag),
+    querySelectorAll: selector => [...elements.values()].flatMap(node => [
+      ...(node.matches(selector) ? [node] : []), ...node.querySelectorAll(selector),
+    ]),
+  };
+  const listeners = {};
+  const window = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    SciStationI18n: { text: (zh, en) => language === "en" ? en : zh },
+  };
+  const setLanguage = next => {
+    language = next;
+    listeners["sci:language"]?.();
+  };
+  vm.runInNewContext(source, { window, Blob, URL, document });
+  return { $, downloads, setLanguage, ui: window.RoundtablePlugins.mount({ api }) };
 }
 
 const plugin = {
@@ -155,6 +175,65 @@ test("market retains cached sources after an offline refresh", async () => {
   assert.match($("plugin-market-results").textContent, /复核工具/);
 });
 
+test("market translates catalog controls and confirmation without resetting review state", async () => {
+  const catalog = {
+    id: "external",
+    name: "实验目录",
+    url: "https://example.com/catalog.json",
+    last_refreshed: "2026-12-01T09:30:00Z",
+  };
+  const candidate = { ...plugin, source_id: catalog.id, capabilities: ["round.guidance", "review.custom"] };
+  const view = { sources: [catalog], available: [candidate], installed: [] };
+  const calls = [];
+  const { $, setLanguage, ui } = setup(async (_, body) => {
+    if (body) calls.push(plain(body));
+    if (body?.action === "refresh") throw new Error("连接超时");
+    return view;
+  }, { language: "en" });
+  await ui.openMarket();
+  const results = $("plugin-market-results");
+  const sources = $("plugin-source-list");
+  const install = byButton(results, "Install");
+  assert.equal(install.attributes["aria-label"], "Install 复核工具");
+  assert.match(results.textContent, /研究用途.*View capabilities.*Unknown capability \(review.custom\)/);
+  assert.match(sources.textContent, /实验目录https:\/\/example.com\/catalog.jsonLast refreshed/);
+  assert.equal($("plugin-source-filter").textContent, "All catalogs实验目录");
+
+  byButton(sources, "Refresh").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match($("plugin-source-status").textContent, /The cached catalog was kept\. 连接超时/);
+  assert.match(sources.textContent, /Showing cached catalog/);
+
+  byButton(results, "Install").listeners.click();
+  assert.equal($("plugin-confirm-title").textContent, "Install 复核工具");
+  assert.match($("plugin-confirm-description").textContent, /Author · 圆桌\nSource · 实验目录/);
+  const permissions = $("plugin-confirm-permissions");
+  const [first, second] = permissions.querySelectorAll("input");
+  first.checked = true;
+  first.listeners.change();
+  setLanguage("zh-Hans");
+  assert.equal($("plugin-confirm-title").textContent, "安装 复核工具");
+  assert.match(permissions.textContent, /未识别的能力（review.custom）/);
+  assert.match($("plugin-source-status").textContent, /已保留本地缓存/);
+  assert.equal(permissions.querySelectorAll("input")[0], first);
+  assert.equal(first.checked, true);
+  assert.equal($("plugin-confirm-submit").disabled, true);
+  second.checked = true;
+  second.listeners.change();
+  await $("plugin-confirm-form").listeners.submit(event);
+  assert.deepEqual(calls.at(-1), {
+    action: "install", source_id: catalog.id, id: plugin.id, sha256: plugin.sha256, grants: candidate.capabilities,
+  });
+  setLanguage("en");
+  assert.equal($("plugin-market-status").textContent, "Plugin installed and enabled.");
+
+  byButton(sources, "Remove").listeners.click();
+  assert.equal($("plugin-confirm-title").textContent, "Remove 实验目录");
+  await $("plugin-confirm-form").listeners.submit(event);
+  assert.deepEqual(calls.at(-1), { action: "unsubscribe", source_id: catalog.id });
+  assert.equal($("plugin-source-status").textContent, "Catalog removed.");
+});
+
 const toolPlugin = {
   ...plugin, enabled: true,
   actions: [
@@ -176,7 +255,7 @@ test("tools gate report actions on readiness, pass selected public rounds, and d
       text: raw,
       filename: body.action_id === "report" ? "复核.md" : "发言.txt",
     };
-  });
+  }, { market: false });
   ui.updateSession(reportWorking);
   await $("plugin-tools-open").listeners.click();
   assert.equal($("plugin-tools-action").querySelectorAll("option").length, 2);

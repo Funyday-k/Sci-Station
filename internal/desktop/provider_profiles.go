@@ -18,6 +18,7 @@ import (
 const providerProfileVersion = 1
 
 var errProviderProfileMissing = errors.New("找不到所选直接模型配置")
+var errProviderEndpointChanged = errors.New("服务地址已更改，请重新读取配置")
 var errProviderKeychain = errors.New("无法访问直接模型的系统凭据库")
 var errProviderWrite = errors.New("无法保存直接模型配置，请检查应用数据目录")
 
@@ -157,7 +158,7 @@ func (s *providerProfileStore) remove(id string) error {
 	return s.write(slices.Delete(slices.Clone(s.records), index, index+1))
 }
 
-func (s *providerProfileStore) updateKey(id, key string) error {
+func (s *providerProfileStore) updateKey(id, key string, expectedBaseURL *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index := profileIndex(s.records, id)
@@ -165,6 +166,9 @@ func (s *providerProfileStore) updateKey(id, key string) error {
 		return errProviderProfileMissing
 	}
 	p := s.records[index].profile
+	if expectedBaseURL != nil && p.BaseURL != *expectedBaseURL {
+		return errProviderEndpointChanged
+	}
 	store := s.key(p.ID, p.BaseURL)
 	var err error
 	if key == "" {

@@ -2,12 +2,65 @@
 (() => {
   const $ = id => document.getElementById("provider-" + id);
   if (!$("profiles")) return;
+
+  const copy = {
+    loading: ["正在读取直连服务商…", "Loading direct providers…"],
+    loadFailed: ["无法读取直连服务商。请重试。", "Could not load direct providers. Try again."],
+    edit: ["编辑", "Edit"],
+    configured: ["密钥已保存", "API key saved"],
+    unconfigured: ["无已保存密钥", "No saved API key"],
+    unavailable: ["凭据库不可用", "Credential store unavailable"],
+    keySavedHint: ["留空将保留系统凭据库中的密钥。更改服务地址或移除配置前，请先在高级选项中清除密钥。", "Leave blank to keep the key in the system credential store. Clear the key in Advanced before changing the endpoint or removing the provider."],
+    newKeyHint: ["远程服务需要 API 密钥。使用本机 HTTP 服务时可留空。", "Remote providers require an API key. For a local HTTP service, leave it blank."],
+    invalidNumbers: ["温度须在 0–2 之间，最大输出 Token 可留空或填写 1–10,000,000。", "Enter a temperature from 0 to 2. Leave maximum output tokens blank or enter an integer from 1 to 10,000,000."],
+    saveFailed: ["无法保存连接。请检查设置后重试。", "Could not save the connection. Check the settings and try again."],
+    saveUncertain: ["无法确认新连接是否已保存。请重新读取服务商列表，确认后再编辑或添加。", "Could not confirm whether the new connection was saved. Reload the provider list and check it before editing or adding a provider."],
+    saved: ["已保存连接。", "Connection saved."],
+    savedWithKey: ["已保存连接及 API 密钥。", "Connection and API key saved."],
+    keyFailed: ["连接已保存，但无法保存 API 密钥。请检查密钥和系统凭据库后重试保存。", "The connection was saved, but the API key could not be saved. Check the key and system credential store, then try saving again."],
+    endpointChanged: ["服务地址已在其他位置更改。请重新读取并确认当前连接，再修改 API 密钥。", "The endpoint changed elsewhere. Reload the provider list to review the current connection before editing its API key."],
+    clearQuestion: ["清除此服务商已保存的 API 密钥？", "Clear the saved API key for this provider?"],
+    clearFailed: ["无法清除 API 密钥。请检查系统凭据库。", "Could not clear the API key. Check the system credential store."],
+    cleared: ["已清除 API 密钥。", "Saved API key cleared."],
+    removeQuestion: ["移除此服务商？使用此模型的历史会话仍可阅读。", "Remove this provider? Past conversations that used its model will remain readable."],
+    removeFailed: ["无法移除服务商。请检查系统凭据库和已保存的密钥。", "Could not remove the provider. Check the system credential store and any saved API key."],
+    removed: ["已移除服务商。", "Provider removed."],
+    testing: ["正在测试连接…", "Testing connection…"],
+    testFailed: ["连接失败。请检查服务地址、模型 ID 和 API 密钥。", "Could not connect. Check the endpoint, model ID and API key."],
+    connected: ["连接成功。", "Connection successful."]
+  };
+  const validationMessages = new Map([
+    ["请输入不超过 80 字的配置名称", ["请输入不超过 80 字的配置名称。", "Enter a provider name of up to 80 characters."]],
+    ["请输入有效的服务端模型 ID", ["请输入有效的服务端模型 ID。", "Enter a valid server model ID."]],
+    ["温度应在 0–2 之间，输出限制可留空或填写 1–10000000", copy.invalidNumbers],
+    ["请输入有效的 API Base URL", ["请输入有效的 API 服务地址。", "Enter a valid API base URL."]],
+    ["API Base URL 的端口无效", ["API 服务地址的端口无效。", "The API base URL uses an invalid port."]],
+    ["API Base URL 需要 HTTPS。本机回环地址支持 HTTP", ["请使用 HTTPS 服务地址。本机回环服务可使用 HTTP。", "Use an HTTPS endpoint. Local loopback services can use HTTP."]],
+    ["最多可保存 64 个直接模型配置", ["最多可保存 64 个直连服务商。", "You can save up to 64 direct providers."]],
+    ["请先清除此配置的 API Key，再更改服务地址或移除配置", ["请先在高级选项中清除已保存的 API 密钥。", "Clear the saved API key in Advanced first."]]
+  ]);
+  class ProviderError extends Error {
+    constructor(message) {
+      super(message[1]);
+      this.translations = message;
+    }
+  }
+
+  const fields = ["name", "url", "model", "temperature", "max-tokens", "vision", "key"];
   let profiles = [];
+  let selectedId = "";
   let proof = "";
   let busy = false;
-  const fields = ["choice", "name", "url", "model", "temperature", "max-tokens", "vision", "key"];
+  let loaded = false;
+  let reviewRequired = false;
+  let currentStatus;
+  let confirmation;
 
-  async function request(input) {
+  const text = translations => translations[document.documentElement.lang === "en" ? 1 : 0];
+  const selected = () => profiles.find(profile => profile.id === selectedId);
+  const changed = () => window.dispatchEvent(new Event("roundtable:models-changed"));
+
+  async function request(input, failure = copy.loadFailed) {
     const headers = {"X-Sci-Station-Credential-Session": proof};
     const options = {headers};
     if (input) {
@@ -16,55 +69,122 @@
       options.method = "POST";
       options.body = JSON.stringify(input);
     }
-    const response = await fetch("/api/studio/provider-profiles", options);
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || "直接模型设置请求失败");
-    return data;
+    // Use local copy for errors. Provider or transport errors must never echo a key.
+    const response = await fetch("/api/studio/provider-profiles", options).catch(() => null);
+    const data = await response?.json().catch(() => null);
+    if (response?.ok && data && (input?.action !== "save" || data.id)) return data;
+    if (response?.status === 409 && (input?.action === "set_key" || input?.action === "clear_key")) {
+      throw new ProviderError(copy.endpointChanged);
+    }
+    if (input?.action === "save" && !input.profile.id && (!response || response.ok)) {
+      throw new ProviderError(copy.saveUncertain);
+    }
+    const validationError = input?.action === "save" && validationMessages.get(data?.error);
+    throw new ProviderError(validationError || failure);
   }
 
-  function selected() {
-    return profiles.find(profile => profile.id === $("choice").value);
+  function tell(message) {
+    currentStatus = message;
+    $("status").textContent = message ? text(message) : "";
+    $("status").hidden = !message;
+  }
+
+  function keyState(profile) {
+    if (profile?.key_unavailable) return copy.unavailable;
+    if (profile?.configured) return copy.configured;
+    return copy.unconfigured;
+  }
+
+  function renderList() {
+    $("empty").hidden = !loaded || profiles.length !== 0;
+    $("list").hidden = profiles.length === 0;
+    $("list").replaceChildren(...profiles.map(profile => {
+      const row = document.createElement("li");
+      row.className = "client-row";
+      const identity = document.createElement("div");
+      identity.className = "client-identity";
+      const name = document.createElement("strong");
+      name.textContent = profile.name;
+      const model = document.createElement("small");
+      model.textContent = profile.model;
+      identity.append(name, model);
+      const key = document.createElement("span");
+      key.className = "settings-status";
+      key.textContent = text(keyState(profile));
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "button secondary small";
+      edit.dataset.providerEdit = profile.id;
+      edit.textContent = text(copy.edit);
+      edit.setAttribute("aria-label", text(copy.edit) + " " + profile.name);
+      edit.disabled = busy || reviewRequired;
+      edit.onclick = () => openEditor(profile.id);
+      row.append(identity, key, edit);
+      return row;
+    }));
+  }
+
+  function renderKeyHint() {
+    const profile = selected();
+    $("key-status").textContent = text(profile?.configured ? copy.keySavedHint :
+      profile?.key_unavailable ? copy.unavailable : copy.newKeyHint);
   }
 
   function controlState() {
     const profile = selected();
-    for (const id of [...fields, "save", "preset", "test"]) $(id).disabled = busy;
-    $("save-key").disabled = busy || !profile;
-    $("clear-key").disabled = busy || !(profile?.configured || profile?.key_unavailable);
-    $("remove").disabled = busy || !profile || profile.configured || profile.key_unavailable;
+    const disabled = busy || reviewRequired;
+    const hasKey = profile?.configured || profile?.key_unavailable;
+    for (const id of [...fields, "save", "test", "preset"]) $(id).disabled = disabled;
+    $("retry").disabled = busy;
+    $("new").disabled = disabled || !loaded;
+    $("clear-key").hidden = !hasKey;
+    $("clear-key").disabled = disabled;
+    $("remove").hidden = !profile;
+    $("remove").disabled = disabled || hasKey === true;
+    for (const edit of $("list").querySelectorAll("[data-provider-edit]")) edit.disabled = disabled;
   }
 
-  function showProfile(typedKey = "", input = selected()) {
-    const profile = selected();
-    $("name").value = input?.name || "";
-    $("url").value = input?.base_url || "";
-    $("model").value = input?.model || "";
-    $("temperature").value = input?.temperature ?? 0.2;
-    $("max-tokens").value = input?.max_tokens || "";
-    $("vision").checked = Boolean(input?.vision);
-    $("key").value = typedKey;
-    $("key-status").textContent = profile?.key_unavailable ? "暂时无法访问系统凭据库。" :
-      profile?.configured ? "API Key 已保存在系统凭据库中。更改地址前请清除 Key。" :
-      "配置保存后可将 Key 存入系统凭据库。本机 HTTP 服务可以留空。";
-    controlState();
+  function showProfile(profile) {
+    $("name").value = profile?.name || "";
+    $("url").value = profile?.base_url || "";
+    $("model").value = profile?.model || "";
+    $("temperature").value = profile?.temperature ?? 0.2;
+    $("max-tokens").value = profile?.max_tokens || "";
+    $("vision").checked = Boolean(profile?.vision);
+    $("key").value = "";
   }
 
-  async function reload(id, typedKey = "", input) {
-    profiles = await request();
-    $("choice").replaceChildren(new Option("新配置", ""), ...profiles.map(profile => new Option(profile.name, profile.id)));
-    $("choice").value = id === undefined ? profiles[0]?.id || "" : profiles.some(profile => profile.id === id) ? id : "";
-    showProfile(typedKey, input);
+  function openEditor(id) {
+    if (busy || reviewRequired) return;
+    if ($("editor").hidden || id !== selectedId) {
+      selectedId = id;
+      const profile = selected();
+      showProfile(profile);
+      $("advanced").open = false;
+      renderKeyHint();
+      tell();
+      controlState();
+    }
+    $("editor").hidden = false;
+    $("editor").open = true;
+    $("editor").querySelector("summary").focus();
   }
 
-  async function run(action) {
+  async function run(action, fallback) {
     if (busy) return;
     busy = true;
     controlState();
-    $("status").textContent = "";
+    tell();
     try {
-      await action();
+      return await action();
     } catch (error) {
-      $("status").textContent = error.message;
+      const message = error instanceof ProviderError ? error.translations : fallback;
+      if (message === copy.invalidNumbers) $("advanced").open = true;
+      if (message === copy.saveUncertain || message === copy.endpointChanged) {
+        reviewRequired = true;
+        $("retry").hidden = false;
+      }
+      tell(message);
     } finally {
       busy = false;
       controlState();
@@ -72,20 +192,60 @@
   }
 
   function draft() {
+    const temperature = Number($("temperature").value);
+    const maxTokens = Number($("max-tokens").value);
+    if ($("temperature").validity.badInput || $("max-tokens").validity.badInput ||
+        !Number.isFinite(temperature) || temperature < 0 || temperature > 2 ||
+        !Number.isInteger(maxTokens) || maxTokens < 0 || maxTokens > 10000000) throw new ProviderError(copy.invalidNumbers);
     return {
-      id: $("choice").value, name: $("name").value, base_url: $("url").value, model: $("model").value,
-      temperature: Number($("temperature").value), max_tokens: Number($("max-tokens").value), vision: $("vision").checked
+      id: selectedId, name: $("name").value, base_url: $("url").value, model: $("model").value,
+      temperature, max_tokens: maxTokens, vision: $("vision").checked
     };
+  }
+
+  function remember(profile) {
+    profiles = selected() ? profiles.map(previous => previous.id === selectedId ? profile : previous) : [...profiles, profile];
+    selectedId = profile.id;
+    renderList();
+    renderKeyHint();
+  }
+
+  function closeEditor() {
+    selectedId = "";
+    showProfile();
+    $("editor").open = false;
+    $("editor").hidden = true;
+  }
+
+  function load() {
+    return run(async () => {
+      tell(copy.loading);
+      profiles = await request();
+      if (reviewRequired) closeEditor();
+      loaded = true;
+      reviewRequired = false;
+      renderList();
+      tell();
+    }, copy.loadFailed).finally(() => { $("retry").hidden = loaded && !reviewRequired; });
   }
 
   function enable() {
     if (proof || typeof window.sciStationCredentialSession !== "string" || !window.sciStationCredentialSession) return;
     proof = window.sciStationCredentialSession;
-    $("profiles").hidden = false;
-    run(() => reload());
+    $("desktop-required").hidden = true;
+    $("controls").hidden = false;
+    return load();
   }
 
-  $("choice").onchange = () => showProfile();
+  function confirmChange(message, action) {
+    confirmation = {message, action};
+    $("confirm-message").textContent = text(message);
+    $("confirm").returnValue = "";
+    $("confirm").showModal();
+  }
+
+  $("new").onclick = () => openEditor("");
+  $("retry").onclick = load;
   $("profiles").addEventListener("keydown", event => {
     if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault();
   });
@@ -98,47 +258,66 @@
     $("vision").checked = false;
   };
   $("save").onclick = () => run(async () => {
-    const key = $("key").value;
-    const profile = await request({action: "save", profile: draft()});
-    await reload(profile.id, key);
-    $("status").textContent = "已保存模型配置。";
-    window.dispatchEvent(new Event("roundtable:models-changed"));
-  });
-  $("save-key").onclick = () => run(async () => {
-    const profile = selected();
-    if (!profile || profile.base_url !== $("url").value.trim().replace(/\/+$/, "")) {
-      throw Error("请先保存当前服务地址，再保存 API Key。");
-    }
+    const key = $("key").value.trim();
     const input = draft();
-    await request({action: "set_key", id: profile.id, key: $("key").value});
-    $("key").value = "";
-    await reload(profile.id, "", input);
-    $("status").textContent = "已保存 API Key。";
+    const previous = selected();
+    if (!previous || Object.entries(input).some(([field, value]) => previous[field] !== value)) {
+      const saved = await request({action: "save", profile: input}, copy.saveFailed);
+      remember({
+        ...saved,
+        configured: previous?.configured === true,
+        key_unavailable: previous?.key_unavailable === true
+      });
+      showProfile(saved);
+      $("key").value = key;
+      changed();
+    }
+    if (key) {
+      const connected = selected();
+      await request({action: "set_key", id: connected.id, key, expected_base_url: connected.base_url}, copy.keyFailed);
+      $("key").value = "";
+      remember({...connected, configured: true, key_unavailable: false});
+    } else {
+      $("key").value = "";
+    }
+    tell(key ? copy.savedWithKey : copy.saved);
+  }, copy.saveFailed);
+  $("cancel").onclick = () => $("confirm").close("cancel");
+  $("confirm-action").onclick = () => $("confirm").close("confirm");
+  $("confirm").addEventListener("close", () => {
+    const pending = confirmation;
+    confirmation = undefined;
+    if ($("confirm").returnValue === "confirm") return pending?.action();
   });
-  $("clear-key").onclick = () => {
-    const id = $("choice").value;
-    if (!confirm("清除此配置的 API Key？")) return;
-    return run(async () => {
-      const input = draft();
-      await request({action: "clear_key", id});
-      await reload(id, $("key").value, input);
-      $("status").textContent = "已清除 API Key。";
-    });
-  };
-  $("remove").onclick = () => {
-    const id = $("choice").value;
-    if (!confirm("移除此配置？使用此模型的历史会议仍可阅读。")) return;
-    return run(async () => {
-      await request({action: "remove", id});
-      await reload("");
-      $("status").textContent = "已移除模型配置。";
-      window.dispatchEvent(new Event("roundtable:models-changed"));
-    });
-  };
+  $("clear-key").onclick = () => confirmChange(copy.clearQuestion, () => run(async () => {
+    const profile = selected();
+    await request({action: "clear_key", id: profile.id, expected_base_url: profile.base_url}, copy.clearFailed);
+    remember({...profile, configured: false, key_unavailable: false});
+    tell(copy.cleared);
+  }, copy.clearFailed));
+  $("remove").onclick = () => confirmChange(copy.removeQuestion, async () => {
+    const removed = await run(async () => {
+      await request({action: "remove", id: selectedId}, copy.removeFailed);
+      profiles = profiles.filter(profile => profile.id !== selectedId);
+      closeEditor();
+      renderList();
+      tell(copy.removed);
+      changed();
+      return true;
+    }, copy.removeFailed);
+    if (removed) $("new").focus();
+  });
   $("test").onclick = () => run(async () => {
-    $("status").textContent = "正在测试连接…";
-    await request({action: "test", profile: draft(), key: $("key").value});
-    $("status").textContent = "连接成功。";
+    tell(copy.testing);
+    await request({action: "test", profile: draft(), key: $("key").value.trim()}, copy.testFailed);
+    tell(copy.connected);
+  }, copy.testFailed);
+
+  window.addEventListener("sci:language", () => {
+    renderList();
+    renderKeyHint();
+    tell(currentStatus);
+    if (confirmation) $("confirm-message").textContent = text(confirmation.message);
   });
   window.addEventListener("scistation:credential-session", enable);
   enable();

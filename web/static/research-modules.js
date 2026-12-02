@@ -31,7 +31,7 @@
   if (typeof window === "undefined") return;
   window.SciStationModules = api;
 
-  const panel = document.querySelector("#settings-panel-modules");
+  const panel = document.querySelector("#settings-section-modules");
   if (!panel) return;
   const project = panel.querySelector("#module-settings-project");
   const reset = panel.querySelector("#module-settings-reset");
@@ -112,6 +112,7 @@
       } else {
         const toggle = element("input", "");
         toggle.type = "checkbox";
+        toggle.setAttribute("role", "switch");
         toggle.checked = enabled;
         toggle.disabled = loading;
         toggle.dataset.moduleControl = `${id}:toggle`;
@@ -239,12 +240,11 @@
     if (dialog.returnValue === "confirm" && patch) persist(patch);
     dialog.returnValue = "";
   });
-  window.addEventListener("roundtable:settings-page", event => {
-    if (event.detail === "modules") refresh({projects: true});
+  panel.addEventListener("toggle", () => {
+    if (panel.open) refresh({projects: true});
   });
   window.addEventListener("sci:language", () => {
     if (projectOptionsLoaded) project.options[0].textContent = text("工作区默认", "Workspace defaults");
     render();
   });
-  if (!panel.hidden) refresh({projects: true});
 })();

@@ -63,10 +63,11 @@ func (a *apiServer) manageProviderProfiles(w http.ResponseWriter, r *http.Reques
 
 func (a *apiServer) applyProviderAction(store *providerProfileStore, w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Action  string                     `json:"action"`
-		ID      string                     `json:"id"`
-		Profile *gateway.CompatibleProfile `json:"profile"`
-		Key     string                     `json:"key"`
+		Action          string                     `json:"action"`
+		ID              string                     `json:"id"`
+		Profile         *gateway.CompatibleProfile `json:"profile"`
+		Key             string                     `json:"key"`
+		ExpectedBaseURL *string                    `json:"expected_base_url"`
 	}
 	if !jsonBody(w, r, &input) {
 		return
@@ -74,7 +75,7 @@ func (a *apiServer) applyProviderAction(store *providerProfileStore, w http.Resp
 	var err error
 	key := strings.TrimSpace(input.Key)
 	switch {
-	case input.Action == "save" && input.Profile != nil && key == "" && input.ID == "":
+	case input.Action == "save" && input.Profile != nil && key == "" && input.ID == "" && input.ExpectedBaseURL == nil:
 		var profile gateway.CompatibleProfile
 		profile, err = store.upsert(*input.Profile)
 		if err == nil {
@@ -82,12 +83,12 @@ func (a *apiServer) applyProviderAction(store *providerProfileStore, w http.Resp
 			return
 		}
 	case input.Action == "set_key" && input.Profile == nil && validProviderID(input.ID) && validStoredToken(key):
-		err = store.updateKey(input.ID, key)
+		err = store.updateKey(input.ID, key, input.ExpectedBaseURL)
 	case input.Action == "clear_key" && input.Profile == nil && validProviderID(input.ID) && key == "":
-		err = store.updateKey(input.ID, "")
-	case input.Action == "remove" && input.Profile == nil && validProviderID(input.ID) && key == "":
+		err = store.updateKey(input.ID, "", input.ExpectedBaseURL)
+	case input.Action == "remove" && input.Profile == nil && validProviderID(input.ID) && key == "" && input.ExpectedBaseURL == nil:
 		err = store.remove(input.ID)
-	case input.Action == "test" && input.Profile != nil && input.ID == "" && (key == "" || validStoredToken(key)):
+	case input.Action == "test" && input.Profile != nil && input.ID == "" && input.ExpectedBaseURL == nil && (key == "" || validStoredToken(key)):
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		if err := studioGateway(a.prefs).TestCompatible(ctx, *input.Profile, key); err != nil {
@@ -103,6 +104,8 @@ func (a *apiServer) applyProviderAction(store *providerProfileStore, w http.Resp
 		switch {
 		case errors.Is(err, errProviderProfileMissing):
 			status = http.StatusNotFound
+		case errors.Is(err, errProviderEndpointChanged):
+			status = http.StatusConflict
 		case errors.Is(err, errProviderKeychain):
 			status = http.StatusServiceUnavailable
 		case errors.Is(err, errProviderWrite):

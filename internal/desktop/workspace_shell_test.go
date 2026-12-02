@@ -84,8 +84,19 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			if sessions >= 0 {
 				t.Errorf("%s: unexpected conversation sidebar", route)
 			}
-			if !strings.Contains(page, `id="settings-tab-models"`) || !strings.Contains(page, `id="workspace-settings-back"`) {
-				t.Error("settings surface missing settings sidebar navigation")
+			if !strings.Contains(page, `id="workspace-settings-back"`) {
+				t.Error("settings sidebar missing its return link")
+			}
+			lastTab := -1
+			for _, section := range []string{"general", "models", "ai", "storage", "extensions", "about"} {
+				tab := strings.Index(page, `id="settings-tab-`+section+`"`)
+				if tab <= lastTab || strings.Count(page, `id="settings-panel-`+section+`"`) != 1 {
+					t.Errorf("settings section %q is missing, duplicated or out of order", section)
+				}
+				lastTab = tab
+			}
+			if strings.Count(page, `id="settings-tab-`) != 6 {
+				t.Error("settings sidebar must have six tabs")
 			}
 			if strings.Contains(page, "settings-mode") {
 				t.Error("settings surface must not use legacy settings-mode body class")

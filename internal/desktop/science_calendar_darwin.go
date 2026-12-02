@@ -21,6 +21,8 @@ import (
 	"unsafe"
 )
 
+const appleIntegrationsSupported = true
+
 var desktopCalendarActive atomic.Bool
 
 func systemCalendarEvents() ([]calendarItem, error) {

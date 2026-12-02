@@ -343,11 +343,13 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
   }
 
   async function checkSettings() {
-    const from = await ui.evaluate(() => location.pathname + location.search);
+    const from = await ui.evaluate(() => location.href);
     await navigate("settings");
     await ui.visible("#workspace-settings-nav .settings-nav");
+    await ui.visible('#settings-tab-general[aria-selected="true"]');
+    await ui.visible("#settings-panel-general");
     await ui.click("#settings-tab-storage");
-    await ui.visible("#settings-panel-storage");
+    await ui.visible("#settings-section-storage");
     await ui.visible("#storage-data-path", dataDir);
     const settings = await ui.evaluate(() => {
       const drawn = selector => Boolean(document.querySelector(selector)?.getClientRects().length);
@@ -359,13 +361,15 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
         categories:Array.from(document.querySelectorAll("#workspace-settings-nav [data-settings-page]"), item => item.dataset.settingsPage),
         footer:drawn("[data-workspace-settings] [data-section='settings']"), back:drawn("#workspace-settings-back")};
     });
-    check("Settings sidebar contains only settings categories and a return action", !settings.global && !settings.projects && !settings.history &&
-      !settings.footer && settings.back && settings.categories.includes("appearance") && settings.categories.includes("storage"),settings);
+    const categories = ["general", "models", "ai", "storage", "extensions", "about"];
+    check("Settings sidebar contains the six categories and a return action", !settings.global && !settings.projects && !settings.history &&
+      !settings.footer && settings.back && settings.categories.join(",") === categories.join(","), settings);
     check("Data Location reports the isolated data and library paths and offers directory choices", settings.folder === dataDir &&
       settings.library === path.join(dataDir,"research","library") && settings.defaultPath === defaultDir &&
       settings.useDefault && await reachable("#storage-choose") && await reachable("#storage-use-default"),settings);
     await snapshot("10j-settings-storage-wide");
-    await ui.click("#settings-tab-prompts");
+    await ui.click("#settings-tab-ai");
+    await ui.visible("#settings-section-prompts");
     await ui.visible("#prompt-body");
     const promptFields = await ui.evaluate(() => ["prompt-system", "prompt-body"].map(id => {
       const field = document.getElementById(id);
@@ -378,7 +382,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
     check("Workspace prompt fields retain their text inset, leading and usable width", promptFields.every(field =>
       field.padding === "9px 11px" && Math.abs(field.leading - 1.75) < 0.01 && field.fits), promptFields);
     await ui.click("#workspace-settings-back");
-    await wait(() => ui.evaluate(path => location.pathname + location.search === path,from),"Settings returns to its originating screen");
+    await wait(() => ui.evaluate(href => location.href === href, from), "Settings returns to its originating screen");
     await ui.visible("#question");
     check("Settings returns to the originating project and chat", true, {from});
   }
@@ -676,22 +680,16 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
 
     async function appearance(mode, size, color) {
       await navigate("settings");
-      await ui.click("#settings-tab-appearance");
-      await wait(() => ui.evaluate(() => Boolean(document.getElementById("setting-max-children").value)), "settings loaded");
-      await ui.evaluate(([mode, size]) => {
-        for (const [id, value] of [["setting-appearance", mode], ["setting-text-size", size]]) {
-          const control = document.getElementById(id);
-          control.value = value;
-          control.dispatchEvent(new Event("input", {bubbles:true}));
-          control.dispatchEvent(new Event("change", {bubbles:true}));
-        }
-      }, [mode, size]);
-      await ui.click(`label.theme-choice:has(input[value="${color}"])`);
-      await ui.click("#save-settings-appearance");
+      await ui.visible("#settings-panel-general");
+      await ui.visible("#setting-appearance:enabled");
+      await ui.set("#setting-appearance", mode);
+      await ui.set("#setting-text-size", size);
+      await ui.set("#setting-color-theme", color);
       await wait(async () => {
         const stored = await app.request("/api/studio/settings");
-        return stored.appearance === mode && stored.text_size === size && stored.color_theme === color;
-      }, "appearance stored");
+        return stored.appearance === mode && stored.text_size === size && stored.color_theme === color &&
+          await ui.evaluate(() => /^(Saved|已保存)$/.test(document.getElementById("appearance-status").textContent.trim()));
+      }, "appearance stored and confirmed");
       if (baseline) await navigate("lab");
       else await ui.click("#workspace-settings-back");
       await ui.visible("#question");

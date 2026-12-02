@@ -5,7 +5,12 @@
   if (!form) return;
 
   const appearance = window.RoundtableAppearance;
-  const colorThemeControl = form.elements.namedItem("color_theme");
+  const preferences = $("appearance-preferences");
+  const displayFields = {
+    appearance: {control: $("setting-appearance"), apply: appearance?.setMode, fallback: "system"},
+    color_theme: {control: $("setting-color-theme"), apply: appearance?.setColorTheme, fallback: "iris"},
+    text_size: {control: $("setting-text-size"), apply: appearance?.setTextSize, fallback: "standard"},
+  };
   const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
 
   const clientLogos = {
@@ -22,8 +27,7 @@
     settings: null,
     dirty: false,
     writing: false,
-    activeSection: "models",
-    restoringRoute: false,
+    activeSection: "general",
   };
 
   const overview = {
@@ -97,9 +101,6 @@
 
   function settingsPatch() {
     return {
-      appearance: $("setting-appearance").value,
-      color_theme: colorThemeControl.value,
-      text_size: $("setting-text-size").value,
       max_children: Number($("setting-max-children").value),
       max_steps: Number($("setting-max-steps").value),
       timeout: Number($("setting-timeout").value),
@@ -120,40 +121,14 @@
   function changedSettings() {
     if (!state.settings) return false;
     const patch = settingsPatch();
-    const baseline = {
-      ...state.settings,
-      appearance: state.settings.appearance || "system",
-      color_theme: state.settings.color_theme || "iris",
-      text_size: state.settings.text_size || "standard",
-    };
     return Object.entries(patch).some(([key, value]) =>
-      key === "tool_budget" ? changedToolBudget(patch) : value !== baseline[key],
+      key === "tool_budget" ? changedToolBudget(patch) : value !== state.settings[key],
     );
   }
 
   function updateSaveButtons() {
-    for (const button of document.querySelectorAll("#save-settings, #save-settings-appearance")) {
-      button.disabled = state.writing || !state.dirty;
-    }
-  }
-
-  function updateSettingsNavigation() {
-    if (!state.settings) return;
-    const patch = settingsPatch();
-    const collaborationChanged =
-      ["max_children", "max_steps", "timeout"].some((key) => patch[key] !== state.settings[key]) ||
-      changedToolBudget(patch);
-    const appearanceChanged =
-      patch.appearance !== (state.settings.appearance || "system") ||
-      patch.color_theme !== (state.settings.color_theme || "iris") ||
-      patch.text_size !== (state.settings.text_size || "standard");
-    for (const tab of document.querySelectorAll(".settings-nav-item")) {
-      const key = tab.dataset.settingsPage;
-      tab.dataset.unsaved = String(
-        (key === "collaboration" && collaborationChanged) ||
-          (key === "appearance" && appearanceChanged),
-      );
-    }
+    $("save-settings").disabled = state.writing || !state.dirty;
+    $("settings-tab-ai").dataset.unsaved = String(state.dirty);
   }
 
   function setSaveState(message) {
@@ -166,12 +141,6 @@
     const settings = state.settings;
     if (!settings) return;
     state.dirty = false;
-    $("setting-appearance").value = settings.appearance || "system";
-    colorThemeControl.value = settings.color_theme || "iris";
-    $("setting-text-size").value = settings.text_size || "standard";
-    appearance?.setMode($("setting-appearance").value, true);
-    appearance?.setColorTheme(colorThemeControl.value, true);
-    appearance?.setTextSize($("setting-text-size").value, true);
     for (const [id, key] of [
       ["setting-max-children", "max_children"],
       ["setting-max-steps", "max_steps"],
@@ -188,7 +157,6 @@
         Object.keys(toolBudgetControls).some((key) => Number(budget[key]) !== toolBudgetDefaults[key]);
       advanced.open = hasNonDefaultBudget;
     }
-    updateSettingsNavigation();
     updateSaveButtons();
   }
 
@@ -380,7 +348,7 @@
   }
 
   async function refreshOverview() {
-    if (document.hidden || overview.loading || Date.now() - overview.checkedAt < 30000) return;
+    if (!["models", "ai"].includes(state.activeSection) || document.hidden || overview.loading || Date.now() - overview.checkedAt < 30000) return;
     overview.loading = true;
     try {
       await Promise.allSettled([loadSettingsModels(), loadMagpieAgent(), loadClients()]);
@@ -396,7 +364,7 @@
     const back = $("back-to-table");
     if (!back) return;
     const project = new URL(location.href).searchParams.get("project");
-    back.hidden = section !== "plugins" || !window.SciStationNav?.aiAvailable(project);
+    back.hidden = section !== "extensions" || !window.SciStationNav?.aiAvailable(project);
   }
 
   $("back-to-table")?.addEventListener("click", () => {
@@ -430,15 +398,57 @@
   form.addEventListener("input", () => {
     state.dirty = changedSettings();
     setSaveState(state.dirty ? text("未保存", "Unsaved changes") : "");
-    updateSettingsNavigation();
     updateSaveButtons();
   });
 
-  $("settings-panel-appearance")?.addEventListener("change", (event) => {
-    const control = event.target;
-    if (control.id === "setting-appearance") appearance?.setMode(control.value);
-    if (control.name === "color_theme") appearance?.setColorTheme(control.value);
-    if (control.id === "setting-text-size") appearance?.setTextSize(control.value);
+  // The API returns a full settings snapshot for a sparse write. Only acknowledge
+  // its field, and keep any newer selection visible while writes settle in order.
+  let displayWrites = Promise.resolve();
+  let revision = 0;
+  const pending = new Map();
+  const failures = new Map();
+
+  function displayStatus() {
+    const status = $("appearance-status");
+    if (failures.size) {
+      status.textContent = text("未能保存，已恢复原值。", "Could not save. Restored the saved value. ") +
+        [...failures.values()].join(" ");
+    } else if (revision) {
+      status.textContent = pending.size ? text("正在保存…", "Saving…") : text("已保存", "Saved");
+    }
+  }
+
+  preferences.addEventListener("change", event => {
+    const {name, value} = event.target;
+    const field = displayFields[name];
+    if (!field || !state.settings) return;
+    const current = ++revision;
+    pending.set(name, current);
+    failures.delete(name);
+    field.apply?.(value);
+    displayStatus();
+    displayWrites = displayWrites.then(async () => {
+      if (pending.get(name) !== current) return;
+      try {
+        const saved = await api("/settings", {[name]: value});
+        state.settings[name] = saved[name];
+      } catch (error) {
+        if (pending.get(name) === current) failures.set(name, error.message);
+      }
+      if (pending.get(name) === current) {
+        const saved = state.settings[name] || field.fallback;
+        field.control.value = saved;
+        field.apply?.(saved, true);
+        pending.delete(name);
+        displayStatus();
+      }
+    });
+  });
+  window.addEventListener("sci:language", () => {
+    displayStatus();
+    // Gateway and CLI statuses are generated in the active locale.
+    overview.checkedAt = 0;
+    void refreshOverview();
   });
 
   form.addEventListener("submit", async (event) => {
@@ -451,12 +461,9 @@
     if (state.writing || !changedSettings()) return;
     const invalid = [...form.elements].find((control) => control.willValidate && !control.checkValidity());
     if (invalid) {
-      const panel = invalid.closest(".settings-panel");
-      const tab = panel && document.getElementById(panel.getAttribute("aria-labelledby"));
-      if (tab) window.RoundtableSettingsNav?.select(tab.dataset.settingsPage);
       const disclosure = invalid.closest("details");
       if (disclosure) disclosure.open = true;
-      if (collabError && panel?.id === "settings-panel-collaboration") {
+      if (collabError) {
         collabError.textContent = invalid.validationMessage || text("请核对输入范围。", "Please check the entered value.");
         collabError.hidden = false;
       }
@@ -468,9 +475,10 @@
     updateSaveButtons();
     setSaveState(text("正在保存…", "Saving…"));
     try {
-      state.settings = await api("/settings", patch);
-      settingsToForm();
-      setSaveState(text("已保存", "Saved"));
+      const saved = await api("/settings", patch);
+      for (const key of Object.keys(patch)) state.settings[key] = saved[key];
+      state.dirty = changedSettings();
+      setSaveState(state.dirty ? text("未保存", "Unsaved changes") : text("已保存", "Saved"));
       clearError();
     } catch (error) {
       showError(error);
@@ -484,69 +492,34 @@
   window.addEventListener("focus", refreshOverview);
   document.addEventListener("visibilitychange", refreshOverview);
   window.addEventListener("beforeunload", (event) => {
-    if (state.dirty) {
+    if (state.dirty || pending.size) {
       event.preventDefault();
       event.returnValue = "";
     }
   });
 
   window.addEventListener("roundtable:settings-page", (event) => {
-    const section = event.detail || "models";
+    const section = event.detail;
     state.activeSection = section;
     updateBackToTable(section);
-    if (section === "plugins") pluginsUI?.openMarket();
-    else if (section === "models" || section === "tools") refreshOverview();
-    if (!state.restoringRoute && window.SciStationNav) {
-      const url = new URL(location.href);
-      if (url.pathname === "/settings") {
-        if (section === "models") url.searchParams.delete("section");
-        else url.searchParams.set("section", section);
-        url.searchParams.delete("view");
-        if (url.href !== location.href) window.SciStationNav.commitURL(url, "replace");
-      } else if (url.pathname === "/studio") {
-        const nextView = section === "plugins" ? "plugins" : "settings";
-        if (url.searchParams.get("view") !== nextView) {
-          url.searchParams.set("view", nextView);
-          window.SciStationNav.commitURL(url, "push");
-        }
-      }
-    }
-  });
-
-  function sectionFromURL(url) {
-    const section = url.searchParams.get("section");
-    if (section && $("settings-tab-" + section)?.dataset.settingsPage === section) return section;
-    if (url.searchParams.get("view") === "plugins") return "plugins";
-    return "models";
-  }
-
-  window.addEventListener("popstate", () => {
-    const next = sectionFromURL(new URL(location.href));
-    if (next === state.activeSection) return;
-    state.restoringRoute = true;
-    try {
-      window.RoundtableSettingsNav?.select(next);
-    } finally {
-      state.restoringRoute = false;
-    }
+    if (section === "extensions") pluginsUI?.openMarket();
+    if (section === "models" || section === "ai") void refreshOverview();
   });
 
   async function boot() {
     clearError();
-    const initialSection = sectionFromURL(new URL(location.href));
-    state.restoringRoute = true;
-    try {
-      window.RoundtableSettingsNav?.select(initialSection);
-    } finally {
-      state.restoringRoute = false;
-    }
+    window.RoundtableSettingsNav?.restore();
     try {
       state.settings = await api("/settings");
       settingsToForm();
+      for (const [key, field] of Object.entries(displayFields)) {
+        field.control.value = state.settings[key] || field.fallback;
+        field.apply?.(field.control.value, true);
+      }
+      preferences.disabled = false;
     } catch (error) {
       showError(error);
     }
-    await refreshOverview();
   }
 
   void boot();
