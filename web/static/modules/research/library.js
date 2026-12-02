@@ -1,3 +1,4 @@
+import {SciStationCitations} from "../shared/citation-panel.js";
 const organizationPath = "papers/organization";
 const bibtexPath = "papers/bibtex";
 const lines = text => String(text || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -555,7 +556,7 @@ export function mountLibrary(E) {
     }
     if (action === "library-preferences") return libraryPreferencesForm();
     if (action === "library-columns") return libraryPreferencesForm({columnsOnly: true});
-    if (action === "show-citation") return window.SciStationCitations?.open(id);
+    if (action === "show-citation") return SciStationCitations.open(id);
     if (action === "sort-library-column") {
       const library = libraryPreferences();
       await saveLibraryPreferences({

@@ -1,5 +1,7 @@
 // Shared state, storage, notice, API client, and utility helpers for Roundtable studio (#79).
 
+import { SciStationI18n } from "../shared/interface-language.js";
+
 /** @typedef {import('../shared/types.js').StudioState} StudioState */
 
 export const detailText = (value) => (
@@ -115,8 +117,8 @@ export function createNoticeController({ $, getRetryFallback }) {
   function showError(error, retry = null) {
     retryNotice = retry;
     $("retry-connect").textContent = retry
-      ? (window.SciStationI18n?.text("重试", "Retry") ?? "重试")
-      : (window.SciStationI18n?.text("重新连接", "Reconnect") ?? "重新连接");
+      ? SciStationI18n.text("重试", "Retry")
+      : SciStationI18n.text("重新连接", "Reconnect");
     $("notice-text").textContent = error.message || String(error);
     $("notice").hidden = false;
   }

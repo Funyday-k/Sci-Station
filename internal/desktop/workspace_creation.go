@@ -202,16 +202,35 @@ func startWorkspaceWelcome(roots desktopRoots, language, message string) (*works
 	}
 	api := &apiServer{desktop: true}
 	port := listener.Addr().(*net.TCPAddr).Port
-	base := api.serve(port)
-	page, err := template.ParseFS(web.Assets, "static/workspace-welcome.html")
+	handler, err := api.workspaceWelcomeHandler(port, language, message)
 	if err != nil {
 		listener.Close()
 		return nil, err
 	}
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, Handler: handler}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	stop := sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if server.Shutdown(ctx) != nil {
+			_ = server.Close()
+		}
+	})
+	return &workspaceInstance{address: fmt.Sprintf("http://127.0.0.1:%d", port), api: api, done: done, close: stop}, nil
+}
+
+func (a *apiServer) workspaceWelcomeHandler(port int, language, message string) (http.Handler, error) {
+	page, err := template.ParseFS(web.Assets, "static/workspace-welcome.html")
+	if err != nil {
+		return nil, err
+	}
+	base := a.serve(port)
+	host := fmt.Sprintf("127.0.0.1:%d", port)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/welcome":
-			if r.Host != listener.Addr().String() {
+			if r.Host != host {
 				http.NotFound(w, r)
 				return
 			}
@@ -224,20 +243,13 @@ func startWorkspaceWelcome(roots desktopRoots, language, message string) (*works
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_ = page.Execute(w, struct{ Language, Message string }{language, message})
-		case "/static/workspace-welcome.js", "/static/workspace-welcome.css", "/static/roundtable-mark.png", "/api/workspace", "/api/workspace/templates", "/api/workspace/open", "/api/workspace/setup", "/api/workspace/forget", "/api/workspace/default-storage", "/api/workspace/choose-storage":
+		case "/static/modules/welcome/entry.js", "/static/modules/shared/appearance.js", "/static/modules/shell/workspace-setup.js",
+			"/static/workspace-welcome.css", "/static/roundtable-mark.png",
+			"/api/workspace", "/api/workspace/templates", "/api/workspace/open", "/api/workspace/setup", "/api/workspace/forget",
+			"/api/workspace/default-storage", "/api/workspace/choose-storage":
 			base.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
-	})}
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
-	stop := sync.OnceFunc(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if server.Shutdown(ctx) != nil {
-			_ = server.Close()
-		}
-	})
-	return &workspaceInstance{address: fmt.Sprintf("http://127.0.0.1:%d", port), api: api, done: done, close: stop}, nil
+	}), nil
 }

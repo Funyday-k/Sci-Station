@@ -1,8 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {readFileSync} = require("node:fs");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 test("reasoning slider maps indexes to advertised model values when models change", () => {
   const events = {}, window = {addEventListener() {}};
@@ -12,9 +11,9 @@ test("reasoning slider maps indexes to advertised model values when models chang
     setAttribute(key, value) { this[key] = value; }
   };
   const output = {setAttribute(key, value) { this[key] = value; }};
-  vm.runInNewContext(readFileSync(require.resolve("../web/static/model-effort.js"), "utf8"), {window});
+  const {SciModelEffort} = loadESMInContext("modules/shared/model-effort.js", {window});
   const changes = [];
-  const control = window.SciModelEffort.bind(input, output, value => changes.push(value));
+  const control = SciModelEffort.bind(input, output, value => changes.push(value));
   assert.equal(control.value, "");
   assert.equal(input.disabled, true);
   assert.equal(output.for, "effort");

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -36,29 +37,48 @@ func rootFixtureRequest(t *testing.T, api *apiServer, method, path string, input
 
 func TestWorkspaceWelcomeServesSharedAppearanceAndSetupAssets(t *testing.T) {
 	api := &apiServer{desktop: true}
-	for _, asset := range []struct {
-		url, mime, theme, setup string
-	}{
-		{"/static/workspace-welcome.css", "text/css", "static/tokens.css", "static/workspace-setup.css"},
-		{"/static/workspace-welcome.js", "text/javascript", "static/appearance.js", "static/workspace-setup.js"},
-	} {
-		t.Run(asset.url, func(t *testing.T) {
-			response := navigationRequest(t, api, "GET", asset.url, "", 200)
-			if !strings.HasPrefix(response.Header().Get("Content-Type"), asset.mime) {
-				t.Fatalf("unexpected content type %q", response.Header().Get("Content-Type"))
-			}
-			var parts [][]byte
-			for _, name := range []string{asset.theme, asset.setup} {
-				part, err := web.Assets.ReadFile(name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				parts = append(parts, part)
-			}
-			if !bytes.Equal(response.Body.Bytes(), bytes.Join(parts, []byte("\n"))) {
-				t.Fatal("standalone chooser must serve the current shared theme before the chooser styles or script")
-			}
-		})
+	handler, err := api.workspaceWelcomeHandler(8765, "en", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path, mime string, wantStatus int) []byte {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765"+path, nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if kind := response.Header().Get("Content-Type"); response.Code != wantStatus || !strings.HasPrefix(kind, mime) {
+			t.Fatalf("%s: unexpected status %d or content type %q", path, response.Code, kind)
+		}
+		return response.Body.Bytes()
+	}
+	const entry = "/static/modules/welcome/entry.js"
+	page := get("/welcome", "text/html", http.StatusOK)
+	if !bytes.Contains(page, []byte(`<script type="module" src="`+entry+`"></script>`)) {
+		t.Fatal("welcome HTML does not load its native ES module entry")
+	}
+	for _, path := range []string{entry, "/static/modules/shared/appearance.js", "/static/modules/shell/workspace-setup.js"} {
+		embedded, err := web.Assets.ReadFile(strings.TrimPrefix(path, "/"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if served := get(path, "text/javascript", http.StatusOK); !bytes.Equal(served, embedded) {
+			t.Fatalf("%s: response differs from the embedded module", path)
+		}
+	}
+	var styles [][]byte
+	for _, name := range []string{"static/tokens.css", "static/workspace-setup.css"} {
+		part, err := web.Assets.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		styles = append(styles, part)
+	}
+	css := get("/static/workspace-welcome.css", "text/css", http.StatusOK)
+	if !bytes.Equal(css, bytes.Join(styles, []byte("\n"))) {
+		t.Fatal("standalone chooser must serve the current shared theme before the chooser styles")
+	}
+	for _, path := range []string{"/static/workspace-welcome.js", "/static/modules/shell/entry.js", "/api/research/projects"} {
+		get(path, "text/plain", http.StatusNotFound)
 	}
 }
 

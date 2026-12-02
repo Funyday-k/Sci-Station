@@ -1,6 +1,8 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {createDraft, createSingle, draftURL, matchingThreads, threadTitle, messageText} = require("../web/static/lab-run.js");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
+const {createDraft, createSingle, draftURL, matchingThreads, threadTitle, messageText} =
+  loadESMInContext("modules/lab/lab-run.js", {URLSearchParams, setTimeout, clearTimeout});
 
 test("saved template threads show the research question and keep multi-paragraph messages", () => {
   const question = "How stable is the calibration?\n\nCheck both regimes.";
@@ -126,7 +128,7 @@ test("rebinding stops scheduled old chat writes and opens a new draft and chat i
   nextField.value="New folder question";
   nextField.dispatchEvent(new Event("input"));
   await nextDraft.save();
-  assert.deepEqual(requests.at(-1),{url:currentDraft,method:"PUT",body:{text:"New folder question",revision:0}});
+  assert.deepEqual(structuredClone(requests.at(-1)),{url:currentDraft,method:"PUT",body:{text:"New folder question",revision:0}});
   await createSingle(req,rebound,nextField.value,{model:"fixture/first",effort:"auto"},"review",[]);
   assert.equal(requests.at(-1).body.conversationGeneration,1);
   assert.equal(requests.at(-1).body.conversation_mode,"single");

@@ -647,12 +647,12 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.visible("#meeting-actions-toggle");
       await ui.visible("#room-chat-toggle");
       await checkAIShell("roundtable", false, "#studio-session-sidebar");
-      await checkStudioResources("Direct meeting", ["modules/studio/entry.js", "modules/studio/composer.js", "meeting-room.css", "meeting-board.js"],
-        ["studio-setup.css", "seating-plan.js", "studio-diff.css", "plugin-market.js"]);
+      await checkStudioResources("Direct meeting", ["modules/studio/entry.js", "modules/studio/composer.js", "studio-room.css", "modules/studio/meeting-board.js"],
+        ["studio-setup.css", "modules/studio/seating-plan.js", "studio-diff.css", "modules/shared/plugin-market.js"]);
       await ui.click("#meeting-actions-toggle");
       await ui.click("#plugin-tools-open");
       await ui.visible("#plugin-tools-dialog[open]");
-      await checkStudioResources("Meeting tools", ["plugin-market.js", "plugin-market.css"], ["studio-diff.css"]);
+      await checkStudioResources("Meeting tools", ["modules/shared/plugin-market.js", "plugin-market.css"], ["studio-diff.css"]);
       await ui.click("#plugin-tools-close");
       await snapshot("10e-roundtable-two-nav-wide");
       if (!await visible("#room-tab-chat")) await ui.click("#room-chat-toggle");
@@ -700,8 +700,8 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
         await reachable("#create-commands"), roundtable);
       await snapshot("10f-roundtable-new-wide");
       await checkStudioResources("New meeting",
-        ["modules/studio/entry.js", "modules/studio/composer.js", "studio-setup.css", "studio-setup.js", "seating-plan.js"],
-        ["studio-diff.css", "meeting-room.css", "meeting-board.js", "plugin-market.js", "cli-edit-review.js"]);
+        ["modules/studio/entry.js", "modules/studio/composer.js", "studio-setup.css", "modules/studio/studio-setup.js", "modules/studio/seating-plan.js"],
+        ["studio-diff.css", "studio-room.css", "modules/studio/meeting-board.js", "modules/shared/plugin-market.js", "modules/studio/cli-edit-review.js"]);
       await ui.set("#new-topic", "Synthetic Studio resource transition");
       await ui.click("#member-picker");
       await ui.click("#member-options .model-option input:not(:checked)");
@@ -711,8 +711,8 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.click("#create-submit");
       await ui.visible("#chat-header");
       assert.equal(await ui.evaluate(() => performance.timeOrigin), timeOrigin, "creating a meeting keeps the live document");
-      await checkStudioResources("Created meeting", ["meeting-room.css", "meeting-board.js", "cli-edit-review.js"],
-        ["studio-diff.css", "plugin-market.js"]);
+      await checkStudioResources("Created meeting", ["studio-room.css", "modules/studio/meeting-board.js", "modules/studio/cli-edit-review.js"],
+        ["studio-diff.css", "modules/shared/plugin-market.js"]);
       await open(chat);
       await ui.visible("#question");
       await checkAIShell("single", false, "#lab-history");

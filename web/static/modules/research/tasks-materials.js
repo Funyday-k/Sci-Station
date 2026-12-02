@@ -1,3 +1,5 @@
+import {SciEvidence} from "../shared/research-evidence.js";
+import {SciContextRail} from "../shell/context-rail.js";
 import {renderTaskTagChip} from "./dom.js";
 import {renderFilePreview, renderProjectFilesList} from "./files.js";
 
@@ -8,8 +10,8 @@ export function createTaskMaterialForms(E, H) {
   function reviewedEvidence(entries, owner) {
     if (!entries?.length) return "";
     return el("section", {class: "task-evidence"}, el("h3", {}, "原文证据"), entries.map(e => {
-      const href = window.SciEvidence.href(owner, e);
-      const citation = href ? link(window.SciEvidence.label(e), href, "bare") : "";
+      const href = SciEvidence.href(owner, e);
+      const citation = href ? link(SciEvidence.label(e), href, "bare") : "";
       const meeting = e.meetingId ? link("来源会议", "/studio?project=" + enc(e.source?.projectId ?? owner) +
         "&session=" + enc(e.meetingId), "bare") : "";
       return fragment(el("blockquote", {}, e.quote), el("div", {class: "actions"}, citation, meeting));
@@ -17,7 +19,7 @@ export function createTaskMaterialForms(E, H) {
   }
 
   function projectSourceExcerpt(owner, kind, id, locator) {
-    return request(projectPath("source-excerpts/" + kind + "/" + enc(id), owner) + "?" + window.SciEvidence.query(locator));
+    return request(projectPath("source-excerpts/" + kind + "/" + enc(id), owner) + "?" + SciEvidence.query(locator));
   }
 
   function sourceExcerptView(excerpt) {
@@ -37,7 +39,7 @@ export function createTaskMaterialForms(E, H) {
       if (state.project !== project || state.view !== view) return;
       state.taskCatalog = catalog;
     }
-    if (task) window.SciContextRail?.selectObject("task", task.id);
+    if (task) SciContextRail?.selectObject("task", task.id);
     taskForm(task);
   }
 

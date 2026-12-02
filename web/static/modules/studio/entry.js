@@ -1,5 +1,10 @@
 // Native ES module composition root for Roundtable studio (#45, #79).
 
+import { RoundtableAppearance as appearance } from "../shared/appearance.js";
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
+import { registerMeetingContext } from "../shell/context-rail.js";
 import { lastSession, rememberSession } from "../ai-session.js";
 import { mountComposerCommands } from "./composer.js";
 import { bindComposerEnterSubmit } from "./composer-input.js";
@@ -7,7 +12,7 @@ import { mountContinuous } from "./continuous.js";
 import { setIcon } from "./dom.js";
 import { createFilesReviewController } from "./files-review.js";
 import { createHistoryController, scopedRoundtables } from "./history.js";
-import { createIdentityService, installGlobalIdentity } from "./identity.js";
+import { createIdentityService } from "./identity.js";
 import { paintInputLimit } from "./input-limit.js";
 import { createIntegrationsController } from "./integrations.js";
 import { mountMaterials } from "./materials.js";
@@ -27,11 +32,10 @@ import {
 } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
-const { sourceMark: assetFor } = window.RoundtableIcons;
+const { sourceMark: assetFor } = RoundtableIcons;
 const state = createStudioState();
 const api = createStudioApi();
 const sessionPath = (suffix) => `/sessions/${encodeURIComponent(state.selected)}${suffix || ""}`;
-const appearance = window.RoundtableAppearance;
 
 setIcon($("dismiss-notice"), "close");
 bindComposerEnterSubmit();
@@ -39,7 +43,6 @@ bindComposerEnterSubmit();
 const recovery = createRecovery();
 const scienceMeeting = createScienceMeeting();
 const identity = createIdentityService({ state, assetFor });
-installGlobalIdentity(identity);
 
 let bootFn = () => {};
 const { showError, clearError, retryError } = createNoticeController({
@@ -71,9 +74,7 @@ layout = createRoomLayoutController({
   identity,
   getProjects: () => projects,
   getSetup: () => integrations.getSetup(),
-  getBoard: () => integrations.getBoard(),
-  getBoardPresence: () => integrations.getBoardPresence(),
-  getMeetingActions: () => integrations.getMeetingActions(),
+  getRoom: () => integrations.getRoom(),
   getRunCommands: () => runCommands,
   getSeatMention: () => seatMention,
   getRunMaterials: () => runMaterials,
@@ -85,7 +86,7 @@ layout = createRoomLayoutController({
   syncBoardPresence: () => integrations.syncBoardPresence(),
   schedulePoll: () => flow.schedulePoll(),
 });
-layout.installGlobals();
+registerMeetingContext(layout.meetingContext);
 
 rounds = createRoundsController({
   $,
@@ -94,8 +95,7 @@ rounds = createRoundsController({
   identity,
   paintTextLimit: paintInputLimit,
   getSetup: () => integrations.getSetup(),
-  getReportUI: () => integrations.getReportUI(),
-  getSeatEditor: () => integrations.getSeatEditor(),
+  getRoom: () => integrations.getRoom(),
   getContinuousUI: () => continuousUI,
   getRunMaterials: () => runMaterials,
   getCreateCommands: () => createCommands,
@@ -132,7 +132,7 @@ history = createHistoryController({
   identity,
   recovery,
   getProjects: () => projects,
-  getReportUI: () => integrations.getReportUI(),
+  getRoom: () => integrations.getRoom(),
   getPluginsUI: () => integrations.getPluginsUI(),
   openSession: (id, opts) => flow.openSession(id, opts),
   renderHeading: () => layout.renderHeading(),
@@ -191,8 +191,7 @@ flow = createSessionFlowController({
   scrollToMessage,
   getProjects: () => projects,
   getSetup: () => integrations.getSetup(),
-  getReportUI: () => integrations.getReportUI(),
-  getBoard: () => integrations.getBoard(),
+  getRoom: () => integrations.getRoom(),
   getPluginsUI: () => integrations.getPluginsUI(),
   getTopicMention: () => topicMention,
   getSeatMention: () => seatMention,
@@ -248,6 +247,8 @@ runMaterials = mountMaterials({
   onError: (message) => showError(new Error(message)),
 });
 continuousUI = mountContinuous("run", {
+  seatName: identity.seatName,
+  jump: (...args) => integrations.getRoom()?.reportUI.jump(...args),
   onToggle() {
     rounds.updateControls();
     seatMention.updateStatus();
@@ -273,10 +274,10 @@ createCommands = mountStudioCommands(
   topicMention,
   () => integrations.getSetup().mentionMembers().length,
   () => [{
-    label: window.SciStationI18n?.text("插件", "Plugins") ?? "插件",
-    group: window.SciStationI18n?.text("扩展", "Tools") ?? "扩展",
+    label: SciStationI18n.text("插件", "Plugins"),
+    group: SciStationI18n.text("扩展", "Tools"),
     icon: "plugins",
-    run: () => window.SciStationNav.command("plugins"),
+    run: () => SciStationNav.command("plugins"),
   }],
 );
 runCommands = mountStudioCommands(
@@ -388,7 +389,7 @@ async function restoreEntry() {
       );
       const url = new URL(location.href);
       url.searchParams.delete("fromReader");
-      window.SciStationNav.commitURL(url, "replace");
+      SciStationNav.commitURL(url, "replace");
     } catch (error) {
       showError(error);
     }

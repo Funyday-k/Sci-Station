@@ -1,3 +1,4 @@
+import {SciStationModules} from "../shared/research-modules.js";
 import {apiRoot, by, errorText, fetchJSON, message, projectID, state, text} from "./state.js";
 
 export function updateMeetings() {
@@ -26,8 +27,8 @@ export async function openHandoff(a) {
   }
   const allowed = await Promise.all(state.projects.map(async project => {
     try {
-      const modules = await window.SciStationModules.load(project.id);
-      return window.SciStationModules.isEnabled(modules, "ai-lab");
+      const modules = await SciStationModules.load(project.id);
+      return SciStationModules.isEnabled(modules, "ai-lab");
     } catch { return false; }
   }));
   state.projects = state.projects.filter((_, index) => allowed[index]);

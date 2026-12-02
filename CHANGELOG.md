@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Consolidate workstation styles by surface and load the shell, tools and settings through native ES modules. Roundtable continues to load its meeting and document review tools on demand.
+
 - Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
 
 - AI Lab and Roundtable now save per-attempt token usage and reported or offline-estimated costs. The desktop API returns session, round, seat and workspace totals with measurement and pricing coverage. Continuous Progress accepts a soft token budget and pauses for host confirmation when a settled round reaches it or lacks the counts needed to evaluate it.

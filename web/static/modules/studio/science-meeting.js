@@ -2,6 +2,8 @@
 // Scholarly references are immutable copies of the selected text. The original
 // paper stays in the research library. Only the selected excerpt goes to a seat.
 
+import { SciEvidence } from "../shared/research-evidence.js";
+
 const marker = "Sci-Station · 论文原文摘录 v1\n";
 const taskTarget = "@task";
 const transferKey = "sci-station.paper-handoff";
@@ -465,7 +467,7 @@ export function createScienceMeeting() {
   }
   const reviewURL = (draft) => "/api/studio/sessions/" + enc(draft.sessionId) + "/research-reviews";
   function evidenceLink(review, e) {
-    return window.SciEvidence.href(review.projectId, e);
+    return SciEvidence.href(review.projectId, e);
   }
   function renderReviews(draft, rows) {
     if (currentDraft !== draft) return;
@@ -490,7 +492,7 @@ export function createScienceMeeting() {
       original.append(elem("summary", "会议原文 · " + row.turnId), elem("pre", row.sourceText));
       item.append(original);
       for (const e of row.evidence || []) {
-        const citation = elem("a", window.SciEvidence.label(e) + " ↗");
+        const citation = elem("a", SciEvidence.label(e) + " ↗");
         citation.href = evidenceLink(row, e);
         item.append(elem("blockquote", e.quote), citation, elem("code", e.sourceHash));
       }

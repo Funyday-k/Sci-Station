@@ -4,10 +4,19 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
-const navigation = require("../web/static/workspace-nav.js");
+const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
+
+const navModule = "modules/shell/workspace-nav.js";
+const {SciStationNav: navigation} = loadESMInContext(navModule, {URLSearchParams});
 const read = name => readFileSync(path.join(__dirname, "../web/static", name), "utf8");
 const origin = "http://127.0.0.1:18765";
+
+function mountNavigation(sandbox, {mocks, layout} = {}) {
+  const {initializeWorkspaceNav, SciStationNav} = loadESMInContext(navModule, sandbox, {mocks});
+  initializeWorkspaceNav({layout});
+  return SciStationNav;
+}
 
 test("every desktop surface mounts the same workspace navigation", () => {
   const shell = read("workspace-shell.html");
@@ -25,7 +34,7 @@ test("every desktop surface mounts the same workspace navigation", () => {
   assert.match(shell, /id="rail-close"/);
   assert.doesNotMatch(shell, /id="shell-inspect"/);
   assert.doesNotMatch(read("research.html"), /id="nav-toggle"/);
-  assert.match(shell,/src="\/static\/workspace-nav.js"/);
+  assert.match(shell, /type="module" src="\/static\/modules\/shell\/entry.js"/);
   assert.match(shell,/{{template "content" ./);
   for (const page of ["research", "reader", "studio", "settings", "lab", "science-tools", "api"]) {
     const markup = read(page + ".html");
@@ -33,7 +42,7 @@ test("every desktop surface mounts the same workspace navigation", () => {
     assert.doesNotMatch(markup,/<nav data-workspace-nav |<body|<iframe/i,page);
   }
   const links = navigation.destinations(new URL("/reader?paper=astro&project=project-B", origin));
-  assert.deepEqual(links.map(l => l.key), ["home","library","calendar","lab","settings"]);
+  assert.deepEqual(Array.from(links, link => link.key), ["home","library","calendar","lab","settings"]);
   assert.equal(links.some(link => link.active), false);
   assert.equal(links.find(l => l.key === "settings").href, "/settings?project=project-B");
   for (const link of links) {
@@ -83,11 +92,11 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
   const visited = [];
   location.assign = value => visited.push(value);
   const history = {state: null, replaceState(s) { this.state = s; }};
-  vm.runInNewContext(read("workspace-nav.js"), {
+  const nav = mountNavigation({
     window, document, history, location, sessionStorage, URL, URLSearchParams, CustomEvent, Event, performance,
     fetch: async () => ({ok: true}),
   });
-  const shortcut = window.SciStationNav.keyCommand({metaKey: true, key: ","});
+  const shortcut = nav.keyCommand({metaKey: true, key: ","});
   assert.equal(shortcut, "settings");
   assert.equal(window.SciStationNav.command(shortcut), true);
   assert.deepEqual(visited, ["/settings?project=P"]);
@@ -99,7 +108,7 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
   const settingsWindow = new EventTarget();
   const settingsLocation = new URL(entry.to);
   const settingsHistory = {state: null, replaceState(s) { this.state = s; }};
-  vm.runInNewContext(read("workspace-nav.js"), {
+  mountNavigation({
     window: settingsWindow, document, history: settingsHistory, location: settingsLocation, sessionStorage,
     URL, URLSearchParams, CustomEvent, Event, performance, fetch: async () => ({ok: true}),
   });
@@ -120,8 +129,9 @@ test("Settings restores all deep links and keyboard navigation across the six ca
   const nav = new EventTarget();
   const elements = new Map();
   const document = {
-    querySelector: () => nav,
+    querySelector: selector => selector === ".settings-nav" ? nav : null,
     getElementById: id => elements.get(id),
+    addEventListener() {},
   };
   for (const [, tag, id] of markup.matchAll(/<(\w+)[^>]*?\bid="([^"]+)"/g)) {
     elements.set(id, {id, tagName: tag.toUpperCase(), dataset: {},
@@ -137,11 +147,24 @@ test("Settings restores all deep links and keyboard navigation across the six ca
   nav.querySelectorAll = () => tabs;
   const location = new URL("/settings", origin);
   const commits = [];
-  window.SciStationNav = {commitURL(url, mode) {
-    commits.push(mode);
-    location.href = url.href;
-  }};
-  vm.runInNewContext(read("settings-nav.js"), {window, document, location, URL, CustomEvent});
+  const history = {
+    state: null,
+    replaceState(state, _, url) {
+      this.state = state;
+      if (url) {
+        commits.push("replace");
+        location.href = url.href;
+      }
+    },
+  };
+  location.assign = () => assert.fail("Selecting Extensions must keep the current Settings document");
+  const sandbox = {
+    window, document, location, history, URL, CustomEvent, Event,
+    fetch: async () => Response.json({modules: []}),
+  };
+  mountNavigation(sandbox);
+  const {initializeSettingsNav} = loadESMInContext("modules/settings/settings-nav.js", sandbox);
+  const restore = initializeSettingsNav();
   const check = category => {
     for (const tab of tabs) {
       const selected = tab.dataset.settingsPage === category;
@@ -173,7 +196,7 @@ test("Settings restores all deep links and keyboard navigation across the six ca
   assert.deepEqual(commits, []);
 
   location.href = origin + "/settings?section=models&project=P#source";
-  window.RoundtableSettingsNav.restore();
+  restore();
   tabs[1].focus();
   for (const [key, expected] of [
     ["ArrowUp", "general"], ["ArrowLeft", "about"], ["ArrowRight", "general"], ["ArrowDown", "models"],
@@ -189,7 +212,7 @@ test("Settings restores all deep links and keyboard navigation across the six ca
     assert.equal(location.searchParams.get("section"), expected === "general" ? null : expected);
   }
   assert.ok(commits.every(mode => mode === "replace"));
-  window.RoundtableSettingsNav.select("plugins");
+  assert.equal(window.SciStationNav.command("plugins"), true);
   assert.equal(commits.at(-1), "replace");
   assert.equal(location.searchParams.get("section"), "plugins");
   check("extensions");
@@ -198,7 +221,7 @@ test("Settings restores all deep links and keyboard navigation across the six ca
 test("AI commands stay unavailable until the active workspace confirms its module", async () => {
   let complete;
   const config = new Promise(resolve => { complete = resolve; });
-  const window = Object.assign(new EventTarget(), {SciStationModules:{load: () => config}});
+  const window = new EventTarget();
   const links = {dataset:{},replaceChildren(...items){this.items = items;}};
   const projects = {setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }};
   const document = {
@@ -210,8 +233,11 @@ test("AI commands stay unavailable until the active workspace confirms its modul
   const destinations = [];
   location.assign = value => destinations.push(value);
   const history = {state:null,replaceState(state){this.state=state;}};
-  vm.runInNewContext(read("workspace-nav.js"),{window,document,history,location,URL,URLSearchParams,CustomEvent,Event,performance,fetch:async()=>({ok:true})});
-  const nav = window.SciStationNav;
+  const nav = mountNavigation({
+    window, document, history, location, URL, URLSearchParams, CustomEvent, Event, performance, fetch: async () => ({ok: true}),
+  }, {
+    mocks: {"modules/shared/research-modules.js": {SciStationModules: {load: () => config}}},
+  });
   const visible = () => links.items.some(link=>link.dataset.section === "lab");
   assert.equal(visible(),false);
   nav.command("lab");
@@ -240,10 +266,7 @@ test("native AI mode switches keep the project and wait for a pending conversati
   let finishWrite;
   let pendingWrite;
   const config = {modules:[{id:"ai-lab", effective:true}]};
-  const window = Object.assign(new EventTarget(), {
-    SciStationModules:{load: async () => config},
-    SciShellLayout:{top: items => items, updateNavigation(){}, decorateTop(){}, flushSessionSidebar: () => pendingWrite}
-  });
+  const window = new EventTarget();
   const navElement = {dataset:{},replaceChildren(){}};
   const document = {
     getElementById:()=>null,
@@ -254,7 +277,12 @@ test("native AI mode switches keep the project and wait for a pending conversati
   const visited = [];
   location.assign = value => visited.push(value);
   const history = {state:null,replaceState(state){this.state=state;}};
-  vm.runInNewContext(read("workspace-nav.js"), {window,document,history,location,URL,URLSearchParams,CustomEvent,Event,performance,fetch:async()=>({ok:true})});
+  mountNavigation({
+    window, document, history, location, URL, URLSearchParams, CustomEvent, Event, performance, fetch: async () => ({ok: true}),
+  }, {
+    mocks: {"modules/shared/research-modules.js": {SciStationModules: {load: async () => config}}},
+    layout: {top: items => items, updateNavigation() {}, decorateTop() {}, flushSessionSidebar: () => pendingWrite},
+  });
   await new Promise(resolve => setImmediate(resolve));
 
   let block = true;
@@ -310,7 +338,6 @@ function mountResearch(start, sessions=[], intercept) {
     }
   }
   const calls = [], listeners = {}, elements = {};
-  const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
   const document = createTestDocument();
   for (const match of read("research.html").matchAll(/\bid="([^"]+)"/g)) {
     elements[match[1]] = document.createElement("div");
@@ -322,10 +349,7 @@ function mountResearch(start, sessions=[], intercept) {
     addEventListener: (event, cb) => { listeners[event] = cb; }
   });
   const location = {href:new URL(start, origin).href,origin};
-  const window = Object.assign(new EventTarget(), {RoundtableIcons:{iconNode:()=>null}});
-  window.SciStationModules = {
-    load: async () => ({modules:Object.values(navigation.viewModules).map(id=>({id,effective:true}))})
-  };
+  const window = new EventTarget();
   const entries = [{state:null,href:location.href}];
   let index = 0;
   const history = {
@@ -355,14 +379,26 @@ function mountResearch(start, sessions=[], intercept) {
     assert.ok(responses.has(url),url);
     return Response.json(responses.get(url));
   };
-  const context={window,document,location,history,fetch,URL,URLSearchParams,FormData,Event,
-    localStorage:{getItem:()=>"B"},setTimeout,clearTimeout};
-  const sandbox = vm.createContext(context);
-  const { runStaticScriptInContext } = require("./lib/esm-vm-loader.cjs");
-  for (const script of ["workspace-nav.js", "research.js", "modules/research/entry.js"]) {
-    runStaticScriptInContext(script, sandbox);
-  }
-  return {ui:window.SciResearch,elements,calls,listeners,window,history,location};
+  const sandbox = {
+    window, document, location, history, fetch, URL, URLSearchParams, FormData, Event,
+    localStorage: {getItem: () => "B"}, setTimeout, clearTimeout,
+  };
+  const nav = mountNavigation(sandbox, {
+    mocks: {
+      "modules/shared/research-modules.js": {
+        SciStationModules: {load: async () => ({modules: Object.values(navigation.viewModules).map(id => ({id, effective: true}))})},
+      },
+      "modules/shared/assets.js": {
+        ...loadESMInContext("modules/shared/assets.js", {}),
+        loadAsset: async () => {},
+      },
+      "modules/shared/citation-panel.js": {SciStationCitations: undefined, initializeCitations() {}},
+      "modules/shared/ui-icons.js": {RoundtableIcons: {iconNode: () => null}},
+    },
+  });
+  loadESMInContext("modules/research/entry.js", sandbox);
+  const {SciResearch: ui} = loadESMInContext("modules/research/workspace.js", sandbox);
+  return {ui, nav, elements, calls, listeners, window, history, location};
 }
 
 test("Research dialogs, Wiki results and action IDs preserve literal workspace text", async () => {
@@ -534,14 +570,18 @@ test("declining to leave a draft leaves the active root and history entry intact
     querySelector(selector){if(selector==="[data-workspace-nav]")return links;return {addEventListener(){},replaceChildren(){},append(){},setAttribute(){}};},
     addEventListener(){}
   };
-  vm.runInNewContext(read("workspace-nav.js"),{
+  const nav = mountNavigation({
     document,window,history,location,URL,URLSearchParams,CustomEvent,Event,
     performance,fetch:async(path,init)=>{sent.push({path,init});return new Response(null,{status:204});}
+  }, {
+    mocks: {"modules/shared/research-modules.js": {
+      SciStationModules: {load: async () => ({modules: [{id: "ai-lab", effective: true}]})},
+    }},
   });
   window.SciStationNav.command("openWorkspace");
   assert.equal(sent.some(item=>item.path==="/api/workspace/open"),false);
   assert.equal(location.search,"?project=active");
-  window.SciStationNav.commitURL("/lab?project=other","push");
+  nav.commitURL("/lab?project=other","push");
   const savedCount=sent.length;
   let stopped=0;
   callbacks.popstate({state:{workspacePosition:0},stopImmediatePropagation(){stopped++;}});
@@ -566,11 +606,11 @@ test("an earlier modal close event preserves newly opened Wiki page content", as
 });
 
 test("Research confirms a dirty history traversal once and preserves Back and Forward", async () => {
-  const {ui, elements, window, history, location} = mountResearch("/research?project=A&view=notes");
+  const {ui, nav, elements, window, history, location} = mountResearch("/research?project=A&view=notes");
   const settled = () => new Promise(resolve => setImmediate(resolve));
   await settled();
-  window.SciStationNav.commitURL("/research?project=A&view=papers", "push");
-  window.SciStationNav.commitURL("/research?project=B&view=notes", "push");
+  nav.commitURL("/research?project=A&view=papers", "push");
+  nav.commitURL("/research?project=B&view=notes", "push");
   history.go(-1);
   await settled();
   assert.equal(ui.state.view, "papers");
@@ -610,7 +650,7 @@ test("Research confirms a dirty history traversal once and preserves Back and Fo
 });
 
 test("project sidebar expands only the active project by default while honoring explicit overrides", () => {
-  const {isProjectCollapsed} = require("../web/static/project-sidebar.js");
+  const {isProjectCollapsed} = loadESMInContext("modules/shell/project-sidebar.js", {});
   // New user (no explicit overrides): active project expanded, others collapsed.
   const fresh = {collapsedProjects: [], expandedProjects: []};
   assert.equal(isProjectCollapsed("active", "active", fresh), false);

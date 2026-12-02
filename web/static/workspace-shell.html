@@ -6,23 +6,12 @@
   <meta name="color-scheme" content="light dark">
   <title>{{.Title}} · Sci-Station</title>
   <link rel="icon" href="/static/roundtable-mark.png">
-  <script src="/static/appearance.js"></script>
+  <script src="/static/theme-bootstrap.js"></script>
   <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/components.css">
-  <script defer src="/static/interface-language.js"></script>
-  <script defer src="/static/research-modules.js"></script>
-  <script defer src="/static/workspace-setup.js"></script>
-  <script defer src="/static/ui-icons.js"></script>
-  <script defer src="/static/workspace-nav.js"></script>
-  <script defer src="/static/research-evidence.js"></script>
-  <script defer src="/static/shell-navigation.js"></script>
-  <script defer src="/static/project-sidebar.js"></script>
-  <script defer src="/static/project-editor.js"></script>
-  {{if not .Archive}}<script defer src="/static/context-rail.js"></script>{{end}}
+  <script type="module" src="/static/modules/shell/entry.js"></script>
   {{template "head" .}}
   <link rel="stylesheet" href="/static/workspace-nav.css">
-  <link rel="stylesheet" href="/static/context-rail.css">
-  <link rel="stylesheet" href="/static/project-sidebar.css">
 </head>
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
   <button id="workspace-nav-scrim" class="button" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>

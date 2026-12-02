@@ -4,7 +4,6 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const staticDir = path.join(__dirname, "../web/static");
@@ -210,10 +209,19 @@ test("collaboration settings use the fresh workspace seat limit when opening Adv
       return controls.get(id);
     };
     const settings = {max_children:maxChildren, max_steps:10, timeout:180};
-    vm.runInNewContext(read("settings.js"), {
+    loadESMInContext("modules/settings/entry.js", {
       window:{addEventListener() {}}, document:{getElementById:get, querySelectorAll:()=>[], querySelector:()=>null, addEventListener(){}},
       URL, location:new URL("http://localhost/settings?section=collaboration"),
       fetch:async url => ({ok:true, json:async () => url.endsWith("/settings") ? settings : {models:[]}})
+    }, {
+      mocks: {
+        "modules/shared/appearance.js": {RoundtableAppearance: {}},
+        "modules/shared/plugin-market.js": {RoundtablePlugins: {mount() {}}},
+        "modules/shared/research-modules.js": {SciStationModules: {}, initializeResearchModules() {}},
+        "modules/settings/calendar-preferences.js": {initializeCalendarPreferences() {}},
+        "modules/settings/prompt-settings.js": {initializePromptSettings() {}},
+        "modules/settings/provider-profiles.js": {initializeProviderProfiles() {}},
+      },
     });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(get("setting-max-children").value, maxChildren);
@@ -240,16 +248,15 @@ test("Discovery Advanced disclosure stays closed for defaults and opens automati
   }
   for (const m of read("science-tools.html").matchAll(/id="([^"]+)"/g)) controls[m[1]] = new Control();
   const told = [];
-  const ctx = vm.createContext({
+  const {SciStationDiscovery} = loadESMInContext("modules/shared/discovery-view.js", {
     URLSearchParams,
     window: {addEventListener() {}},
     document: {getElementById: id => controls[id], createElement: () => new Control()},
     confirm: () => true,
   });
-  vm.runInContext(read("discovery-view.js"), ctx);
 
   let mode = "default", rejectSubmission;
-  const disc = ctx.SciStationDiscovery.create({
+  const disc = SciStationDiscovery.create({
     $: id => controls[id],
     req: async (route, body) => {
       if (body) return new Promise((_, reject) => { rejectSubmission = () => reject(Object.assign(Error("Invalid category"), {status:400})); });

@@ -2,11 +2,19 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const base = path.join(__dirname, "../web/static");
-const script = fs.readFileSync(path.join(base, "science-tools.js"), "utf8");
 const html = fs.readFileSync(path.join(base, "science-tools.html"), "utf8");
-const previewScript = fs.readFileSync(path.join(base, "paper-body-preview.js"), "utf8");
+function loadScienceTools(sandbox) {
+  const mocks = {
+    "modules/shared/scientific-markdown.js": {SciMarkdown: {}, async loadMarkdown() {}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {
+      update() {},
+      commitURL(url) { sandbox.location = url; },
+    }},
+  };
+  return loadESMInContext("modules/science-tools/entry.js", sandbox, {mocks});
+}
 
 test("system calendar reads only on explicit actions, filters sources and synchronizes the current project", async () => {
   class Control {
@@ -32,14 +40,16 @@ test("system calendar reads only on explicit actions, filters sources and synchr
       {kind: "reminder", title: "Submit results", start: "2026-11-25T14:00:00+08:00", hasTime: true, calendar: "Tasks", calendarId: "tasks"}
     ]});
   };
-  vm.runInNewContext(script, {
+  loadScienceTools({
     document: {getElementById: id => controls[id], querySelectorAll: () => [], createElement: () => new Control()},
     window: {addEventListener() {}},
+    navigator: {userAgent: "Macintosh"},
     Option: class { constructor(text, value, _, selected) { Object.assign(this, {text, value, selected}); } },
     location: {search: "?tab=calendar&project=fixture&date=2026-11-25"}, URLSearchParams, fetch
   });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nativeCalls.length, 0);
+  assert.equal(typeof controls["calendar-connect"].onclick, "function", controls.status.textContent);
   await controls["calendar-connect"].onclick();
   assert.deepEqual(nativeCalls[0].body, {reference: "2026-11-25", prompt: true});
   assert.equal(controls.status.textContent, "Calendar denied");
@@ -90,15 +100,13 @@ test("switching papers discards stale conversion; a reviewed edit updates the or
     }
     throw Error("Unexpected route "+route);
   }
-  const ctx = vm.createContext({
+  loadScienceTools({
     document:{getElementById:id=>controls[id],querySelectorAll:()=>[],createElement:()=>new Control()},
     window:{addEventListener(){}},
     Option:class{constructor(text,value){this.value=value;}},
     location:{search:"?tab=convert&project=project"},URLSearchParams,
     fetch,crypto:{randomUUID:()=>"conversion-test"},confirm:()=>true
   });
-  vm.runInContext(previewScript, ctx);
-  vm.runInContext(script, ctx);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(controls.paper.value, "A");
   const failed = controls.checkBatch.onclick();
@@ -174,7 +182,7 @@ test("conversion uses an offline credential status, clears saved input, and send
     if (body?.action === "clear") configured = false;
     return Response.json({configured});
   };
-  vm.runInNewContext(script, {
+  loadScienceTools({
     document:{getElementById:id=>controls[id],querySelectorAll:()=>[]},
     window:nativeWindow, Option:class{constructor(text,value){this.value=value;}},
     location:{search:"?tab=convert"}, URLSearchParams, fetch,
@@ -216,8 +224,6 @@ test("conversion uses an offline credential status, clears saved input, and send
   assert.equal(controls.minerClear.disabled, true);
   assert.deepEqual(changes.at(-1), {route:"tools/mineru/credential", body:{action:"clear"}});
 });
-
-const discoveryScript = fs.readFileSync(path.join(base, "discovery-view.js"), "utf8");
 
 test("a reopened discovery run restores its filters and can retry a partially completed reading task", async () => {
   const controls = {};
@@ -264,15 +270,13 @@ test("a reopened discovery run restores its filters and can retry a partially co
     }
     throw Error("Unexpected route " + route);
   };
-  const context = vm.createContext({
+  loadScienceTools({
     document: {getElementById: id => controls[id], querySelectorAll: () => [], createElement: () => new Control()},
     Option: class {constructor(text, value) {this.value = value;}},
     location: new URL("http://localhost/tools?tab=discover&project=project"), URL, URLSearchParams, fetch,
     history: {replaceState() {}},
-    window: {addEventListener() {}, SciStationNav: {commitURL(url) { context.location = url; }}}
+    window: {addEventListener() {}}
   });
-  vm.runInContext(discoveryScript, context);
-  vm.runInContext(script, context);
   await new Promise(resolve => setImmediate(resolve));
   controls.history.value = "old";
   await controls.history.onchange();

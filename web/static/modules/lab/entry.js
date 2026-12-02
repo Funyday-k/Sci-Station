@@ -1,3 +1,9 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {ScienceLabHandoff as handoff} from "../shared/lab-handoff.js";
+import {loadMarkdown} from "../shared/scientific-markdown.js";
+import {SciShellLayout} from "../shell/shell-navigation.js";
+import {SciStationNav} from "../shell/workspace-nav.js";
+import {messageText} from "./lab-run.js";
 import {mount as mountTools} from "./tools.js";
 import {mount as mountContext} from "./context.js";
 import {mount as mountConnectors} from "./connectors.js";
@@ -6,9 +12,8 @@ import {createTemplateController} from "./templates.js";
 import {createGraphController} from "./graph.js";
 
 const $ = id => document.getElementById(id);
-const handoff = window.ScienceLabHandoff;
 const api = "/api/research/lab/";
-const text = (zh, en) => window.SciStationI18n?.text(zh, en) || zh;
+const {text} = SciStationI18n;
 
 let projects = [], sessions = [], preview = null, source = null;
 let draftWorkspace = "", workspaceLookup = null;
@@ -132,7 +137,7 @@ function projectSelection({commit = false, restoreRemembered = true} = {}) {
   if (p) url.searchParams.set("project", id); else url.searchParams.delete("project");
   if (id === "@global") url.searchParams.set("scope", "global"); else url.searchParams.delete("scope");
   const available = scopeAvailable();
-  if (commit && available) window.SciStationNav.commitURL(url, "push");
+  if (commit && available) SciStationNav.commitURL(url, "push");
   connections.select(available ? id : "", p?.name || "");
   projectContext.select(available ? id : "", p?.name || "").catch(e => tell(e.message));
   runs.selectProject(id === "@global" ? {id: "", global: true} : p, sessions, {restoreRemembered}).catch(e => tell(e.message));
@@ -245,11 +250,7 @@ async function openDiscoveryTool() {
     const from = new URL(location.href);
     from.searchParams.set("tools", "discovery");
     handingOff = true;
-    if (window.SciShellLayout?.navigate) window.SciShellLayout.navigate(destination, {from});
-    else {
-      window.SciStationNav.commitURL(from, "replace");
-      location.assign(destination);
-    }
+    SciShellLayout.navigate(destination, {from});
   } catch (error) { if (onCatalog()) tell(error.message); }
   finally { leavingForDiscovery = false; }
 }
@@ -257,7 +258,7 @@ function restoreDiscoveryPanel() {
   const from = new URL(location.href);
   if (from.searchParams.get("tools") !== "discovery") return;
   from.searchParams.delete("tools");
-  window.SciStationNav.commitURL(from, "replace");
+  SciStationNav.commitURL(from, "replace");
   toolPanel.open("discovery");
 }
 window.addEventListener("popstate", restoreDiscoveryPanel);
@@ -301,7 +302,7 @@ function showTransfer(direction, input, limit = "", retainedMaterials) {
 }
 function finishPendingTransfer() {
   handoff.clearModeTransfer("single"); pendingTransfer = null; $("lab-transfer-notice").hidden = true;
-  const url = new URL(location.href); url.searchParams.delete("fromRoundtable"); window.SciStationNav.commitURL(url, "replace");
+  const url = new URL(location.href); url.searchParams.delete("fromRoundtable"); SciStationNav.commitURL(url, "replace");
 }
 function reviewIsCurrent(review) {
   return transferReview === review && $("lab-transfer-dialog").open && review.epoch === transferSequence &&
@@ -363,7 +364,7 @@ action("lab-transfer-out", async () => {
     if (!current() || room?.id !== runs.activeRoom()?.id) return;
     const materials = [...new Map([...pending, ...(room?.materials || [])].map(item => [item.id, item])).values()];
     const parts = [];
-    if (room?.topic) parts.push(window.SciLabRun.messageText(room.topic, true));
+    if (room?.topic) parts.push(messageText(room.topic, true));
     const done = room?.rounds?.flatMap(round => round.turns || []).filter(turn => turn.status === "done" && turn.text).at(-1);
     if (done) parts.push(text("最近的回答", "Latest answer") + "\n" + done.text);
     if (draft) parts.push(room ? text("当前草稿", "Current draft") + "\n" + draft : draft);
@@ -400,7 +401,7 @@ window.addEventListener("sci:change-ai-mode", event => {
     try {
       await runs.saveDraft();
       if (!current()) return;
-      await window.SciShellLayout?.flushSessionSidebar?.();
+      await SciShellLayout.flushSessionSidebar();
       if (current()) location.assign(event.detail.href);
     } catch (error) {
       if (current()) tell(error.message);
@@ -462,7 +463,13 @@ $("endpoint").oninput = projectContext.clearResource;
 $("resources").onchange = resetResource;
 
 const initialScope = (async () => {
-  const [list, rooms] = await Promise.all([req("/api/research/projects"), req("/api/studio/sessions"), templates.refresh(), workspaceForDraft().catch(() => {})]);
+  const [list, rooms] = await Promise.all([
+    req("/api/research/projects"),
+    req("/api/studio/sessions"),
+    templates.refresh(),
+    workspaceForDraft().catch(() => {}),
+    loadMarkdown().catch(() => {}),
+  ]);
   projects = list; sessions = Array.isArray(rooms) ? rooms : rooms.sessions || [];
   scopeOptions(new URLSearchParams(location.search).get("project") || "@global");
   projectSelection();

@@ -104,7 +104,7 @@ async function main(binary) {
     await page.goto(baseURL+"/research?view=papers&"+projectQuery);
     const query = page.locator("#paper-query");
     await query.fill("Study");
-    await page.waitForFunction(() => window.SciResearch.library.visiblePaperIds().length === 3);
+    await page.waitForFunction(() => document.querySelectorAll("[data-library-selection]").length === 3);
     await page.locator("#shell-assist").click();
     await page.waitForFunction(() => document.querySelector("#rail-model").value);
     await page.locator("#rail-prompt").fill(selection);

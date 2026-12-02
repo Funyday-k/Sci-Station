@@ -101,8 +101,9 @@ async function main() {
     assert.equal(await ui.evaluate(() => document.getElementById("workspace-session-sidebar").hidden), true);
 
     const {workspace} = await app.request("/api/health");
-    await ui.evaluate(({workspace, projectId, materials}) => {
-      window.ScienceLabHandoff.writeModeTransfer("roundtable", {workspace, projectId,
+    await ui.evaluate(async ({workspace, projectId, materials}) => {
+      const {ScienceLabHandoff} = await import("/static/modules/shared/lab-handoff.js");
+      ScienceLabHandoff.writeModeTransfer("roundtable", {workspace, projectId,
         sourceSessionId:"", context:"A project-only handoff.", materials});
     }, {workspace, projectId:a.id, materials:attachments});
     await ui.navigate(aRoute + "&fromLab=1");

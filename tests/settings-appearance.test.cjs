@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
 
 const read = name => fs.readFileSync(require.resolve("../web/static/" + name), "utf8");
@@ -36,15 +36,16 @@ function fixture() {
   get("setting-text-size").name = "text_size";
   const saveStatus = document.createElement("span");
   document.getElementById = get;
+  document.querySelector = () => null;
   document.querySelectorAll = selector => selector === ".settings-save-state" ? [saveStatus] : [];
   document.documentElement = {dataset: {}, style: {}};
 
-  const window = Object.assign(new EventTarget(), {SciStationI18n: {text: (_, en) => en}});
+  const window = new EventTarget();
   const writes = [];
   const localStorage = new Map();
   const reply = (data, ok = true) => ({ok, status: ok ? 200 : 503, json: async () => structuredClone(data)});
-  const context = vm.createContext({
-    document, window, Event,
+  const sandbox = {
+    document, window, Event, URL, location: new URL("http://localhost/settings"),
     matchMedia: () => ({matches: false, addEventListener() {}}),
     localStorage: {getItem: key => localStorage.get(key), setItem: (key, value) => localStorage.set(key, value)},
     fetch(url, options) {
@@ -59,9 +60,19 @@ function fixture() {
         });
       });
     },
+  };
+  const {initializeAppearance} = loadESMInContext("modules/shared/appearance.js", sandbox);
+  initializeAppearance();
+  loadESMInContext("modules/settings/entry.js", sandbox, {
+    mocks: {
+      "modules/shared/interface-language.js": {SciStationI18n: {text: (_, en) => en}},
+      "modules/shared/plugin-market.js": {RoundtablePlugins: {mount() {}}},
+      "modules/shared/research-modules.js": {SciStationModules: {}, initializeResearchModules() {}},
+      "modules/settings/calendar-preferences.js": {initializeCalendarPreferences() {}},
+      "modules/settings/prompt-settings.js": {initializePromptSettings() {}},
+      "modules/settings/provider-profiles.js": {initializeProviderProfiles() {}},
+    },
   });
-  vm.runInContext(read("appearance.js"), context);
-  vm.runInContext(read("settings.js"), context);
 
   return {
     get, group, color, form, saveStatus, writes, localStorage, display: document.documentElement.dataset,

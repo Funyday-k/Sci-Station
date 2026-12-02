@@ -1,5 +1,8 @@
 // Seats, rounds transcript, file-change catalog, and discussion controls for Roundtable studio (#79).
 
+import { SciMarkdown } from "../shared/scientific-markdown.js";
+import { SciModelEffort } from "../shared/model-effort.js";
+import { SciStationI18n } from "../shared/interface-language.js";
 import {
   buildHostMessageArticle,
   buildTurnMessageArticle,
@@ -122,18 +125,19 @@ export function createRoundsController(deps) {
   }
 
   function paintSeatAvailability() {
-    const enabled = !state.writing && window.RoundtableMemberEditor.canEdit(state.session);
+    const room = deps.getRoom();
+    const enabled = !state.writing && room.canEditSeats(state.session);
     for (const button of $("member-seats").querySelectorAll(".seat-edit")) {
       button.disabled = !enabled;
       button.title = enabled ? button.getAttribute("aria-label") : "会议空闲时可更改席位";
     }
-    deps.getSeatEditor().update(state.session, state.writing);
+    room.seatEditor.update(state.session, state.writing);
   }
 
   function openChildren({ seat = "", round = null, opener = document.activeElement } = {}) {
-    if (!state.session || !window.RoundtableChildren) return;
+    if (!state.session || !deps.getRoom()) return;
     deps.closeChanges(false);
-    window.RoundtableChildren.open({ session: state.session, seat, round, opener });
+    deps.getRoom().children.open({ session: state.session, seat, round, opener });
   }
 
   function renderSeats() {
@@ -141,7 +145,7 @@ export function createRoundsController(deps) {
     const session = state.session;
     $("chat-header").hidden = !session;
     if (!session) {
-      deps.getSeatEditor()?.update(null, state.writing);
+      deps.getRoom()?.seatEditor.update(null, state.writing);
       return;
     }
     const orbit = $("member-orbit");
@@ -194,7 +198,7 @@ export function createRoundsController(deps) {
         model.className = "seat-model";
         model.textContent = [
           member.model && member.model !== member.label ? member.model : "",
-          member.effort ? window.SciModelEffort.label(member.effort) : "",
+          member.effort ? SciModelEffort.label(member.effort) : "",
         ].filter(Boolean).join(" · ");
         model.title = model.textContent;
         copy.append(primary, model);
@@ -219,7 +223,7 @@ export function createRoundsController(deps) {
         edit.append("模型", editDetail);
         edit.setAttribute("aria-label", `编辑 ${label} 的模型与思考程度`);
         edit.setAttribute("aria-haspopup", "dialog");
-        edit.addEventListener("click", () => deps.getSeatEditor().open(state.session, id, edit));
+        edit.addEventListener("click", () => deps.getRoom()?.seatEditor.open(state.session, id, edit));
         const children = document.createElement("button");
         children.type = "button";
         children.className = "button secondary small child-entry";
@@ -268,7 +272,7 @@ export function createRoundsController(deps) {
       const tasks = (session.rounds || []).flatMap((item) => (
         (item.turns || []).filter((t) => t.seat === id).flatMap((t) => t.children || [])
       ));
-      const summary = window.RoundtableChildren?.summary?.(tasks);
+      const summary = deps.getRoom()?.children.summary(tasks);
       const key = JSON.stringify([tasks.length, summary]);
       if (state.seatKeys[id] !== key) {
         state.seatKeys[id] = key;
@@ -290,8 +294,8 @@ export function createRoundsController(deps) {
   }
 
   function renderMessageBody(article, source, cache) {
-    window.SciMarkdown.render(article.querySelector(".message-body"), source, { headingShift: 3, cache });
-    article.querySelector(".message-header").append(window.SciMarkdown.copyButton(source));
+    SciMarkdown.render(article.querySelector(".message-body"), source, { headingShift: 3, cache });
+    article.querySelector(".message-header").append(SciMarkdown.copyButton(source));
   }
 
   function hostMessage(text, at, target = "", round = 0, automatic = false) {
@@ -308,7 +312,7 @@ export function createRoundsController(deps) {
       cite.className = "ai-source";
       const link = document.createElement("a");
       link.href = paperHref(source);
-      const page = window.SciStationI18n?.text(`第 ${source.page} 页`, `p. ${source.page}`) ?? `第 ${source.page} 页`;
+      const page = SciStationI18n.text(`第 ${source.page} 页`, `p. ${source.page}`);
       link.textContent = [source.title, page].filter(Boolean).join(" · ");
       cite.append(link);
       article.querySelector(".message-content").append(cite);
@@ -322,11 +326,11 @@ export function createRoundsController(deps) {
     $("no-rounds").hidden = rounds.length > 0 || session?.agenda_draft_status === "drafting";
     const singleSeatSubagent = !session?.lab_thread && (state.settings?.max_children ?? 1) >= 1 && identity.sessionMembers(session).length === 1;
     $("no-rounds").textContent = singleSeatSubagent
-      ? (window.SciStationI18n?.text(
+      ? SciStationI18n.text(
         "点击“开始”启动圆桌；仅 1 位成员时将要求其调用至少 1 个子代理参与讨论。",
         "Click Start to begin; a single-model roundtable requires calling at least one sub-agent.",
-      ) ?? "点击“开始”启动圆桌；仅 1 位成员时将要求其调用至少 1 个子代理参与讨论。")
-      : (window.SciStationI18n?.text("点击“开始”，让参与者回应。", "Click Start to invite participants to respond.") ?? "点击“开始”，让参与者回应。");
+      )
+      : SciStationI18n.text("点击“开始”，让参与者回应。", "Click Start to invite participants to respond.");
     const key = JSON.stringify([
       session?.topic, session?.members, session?.materials, rounds, session?.events, session?.status === "running",
     ]);
@@ -354,7 +358,7 @@ export function createRoundsController(deps) {
       section.id = `round-${round.number}`;
       const title = document.createElement("h2");
       title.className = "sr-only";
-      title.textContent = window.SciStationI18n?.text(`第 ${round.number} 轮`, `Round ${round.number}`) ?? `第 ${round.number} 轮`;
+      title.textContent = SciStationI18n.text(`第 ${round.number} 轮`, `Round ${round.number}`);
       section.append(title);
       const actual = roundDiscussion(round);
       const context = document.createElement("details");
@@ -441,7 +445,7 @@ export function createRoundsController(deps) {
           button.className = "button secondary small child-entry";
           setTurnChildrenButtonContent(button, children.length);
           button.id = `children-open-${turn.seat}-${round.number}`;
-          const childSummary = window.RoundtableChildren?.summary(children);
+          const childSummary = deps.getRoom()?.children.summary(children);
           button.setAttribute("aria-controls", "children-panel");
           button.setAttribute("aria-haspopup", "dialog");
           button.setAttribute("aria-expanded", "false");
@@ -531,7 +535,7 @@ export function createRoundsController(deps) {
             source.className = "continuous-source";
             source.textContent = `第 ${item.round} 轮 · ${identity.sourceIdentity(item.seat, session, item.round, item).label}`;
             source.addEventListener("click", () => {
-              const navigated = window.RoundtableReferences?.jump?.(Number(item.round), item.seat, item.model);
+              const navigated = deps.getRoom()?.reportUI.jump(Number(item.round), item.seat, item.model);
               if (!navigated) {
                 const target = document.getElementById(`round-${item.round}-${item.seat}`);
                 target?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -547,7 +551,7 @@ export function createRoundsController(deps) {
       }
       $("rounds").append(section);
     }
-    deps.getReportUI().linkStatements($("rounds"), session);
+    deps.getRoom()?.reportUI.linkStatements($("rounds"), session);
     if (state.anchor) {
       state.anchor = "";
       requestAnimationFrame(deps.scrollAnchor);
@@ -638,7 +642,7 @@ export function createRoundsController(deps) {
       $("run-phase").dataset.phaseKey = phaseKey;
     }
     const chief = identity.sessionMembers()[0];
-    const t = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+    const t = SciStationI18n.text;
     $("run-note").placeholder = phase === "synthesis" && chief
       ? t(`默认由首席 ${identity.seatName(chief.id)} 汇总，输入 @ 可点名其他席位…`, `Chair ${identity.seatName(chief.id)} will summarize. Type @ to choose a different seat…`)
       : t("发送消息，输入 @ 点名席位…", "Write a message. Type @ to mention a seat…");
@@ -660,7 +664,7 @@ export function createRoundsController(deps) {
   function updateControls() {
     deps.getSetup()?.setBusy(state.writing);
     if (state.writing) deps.getCreateCommands().close();
-    const reportUI = deps.getReportUI();
+    const reportUI = deps.getRoom()?.reportUI;
     if (!reportUI) return;
     const running = sessionWorking(state.session);
     const continuousUI = deps.getContinuousUI();
@@ -692,7 +696,7 @@ export function createRoundsController(deps) {
     progressButton.hidden = !progressNames[continuousStatus];
     progressButton.textContent = state.session?.continuous?.manual ? "推进记录" : progressNames[continuousStatus] || "推进记录";
     if (progressButton.hidden && !$("progress-drawer").hidden) deps.showRoomDrawer();
-    const t = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+    const t = SciStationI18n.text;
     const label = state.writing ? t("正在发送…", "Sending…") : continuousRequest
       ? continuousStatus === "completed" ? t("再次发起持续推进", "Restart continuous rounds")
         : continuousStatus === "paused" ? t("继续推进", "Resume continuous rounds") : t("开始持续推进", "Start continuous rounds")

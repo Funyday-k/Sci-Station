@@ -1,10 +1,6 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
-
-const source = fs.readFileSync(path.join(__dirname, "..", "web", "static", "plugin-market.js"), "utf8");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const plain = value => JSON.parse(JSON.stringify(value));
 const event = { preventDefault() {} };
 
@@ -69,14 +65,15 @@ function setup(api, { language = "zh-Hans", market = true } = {}) {
   const listeners = {};
   const window = {
     addEventListener: (type, listener) => { listeners[type] = listener; },
-    SciStationI18n: { text: (zh, en) => language === "en" ? en : zh },
   };
   const setLanguage = next => {
     language = next;
     listeners["sci:language"]?.();
   };
-  vm.runInNewContext(source, { window, Blob, URL, document });
-  return { $, downloads, setLanguage, ui: window.RoundtablePlugins.mount({ api }) };
+  const {RoundtablePlugins} = loadESMInContext("modules/shared/plugin-market.js", {window, Blob, URL, document}, {
+    mocks: {"modules/shared/interface-language.js": {SciStationI18n: {text: (zh, en) => language === "en" ? en : zh}}},
+  });
+  return { $, downloads, setLanguage, ui: RoundtablePlugins.mount({ api }) };
 }
 
 const plugin = {

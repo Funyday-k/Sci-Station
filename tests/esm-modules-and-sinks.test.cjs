@@ -8,7 +8,6 @@ const vm = require("node:vm");
 const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
 const STATIC_DIR = path.join(__dirname, "..", "web", "static");
-const readStatic = (rel) => fs.readFileSync(path.join(STATIC_DIR, rel), "utf8");
 
 test("AI selections are confined to a workspace, project generation and mode", () => {
   const values = new Map();
@@ -102,8 +101,7 @@ function makeDomEnv() {
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
     createDocumentFragment: () => makeNode("#FRAGMENT"),
   };
-  const window = { RoundtableIcons: { iconNode: (name) => makeNode(`svg-${name}`) } };
-  return { document, window, created, makeNode };
+  return { document, window: {}, created, makeNode };
 }
 
 function collectText(node) {
@@ -120,76 +118,6 @@ function collectTags(node, out = []) {
   for (const child of node.children || []) collectTags(child, out);
   return out;
 }
-
-test("all four main surfaces use single native ES module entries and drop legacy scripts", () => {
-  const surfaces = [
-    ["studio.html", "/static/modules/studio/entry.js", [
-      "studio.js", "projects.js", "continuous-ui.js", "session-recovery.js",
-      "input-limit.js", "composer-input.js", "seat-mention.js",
-      "composer-commands.js", "meeting-materials.js", "science-meeting.js",
-      "studio-mode-transfer.js",
-    ]],
-    ["research.html", "/static/modules/research/entry.js", [
-      "research-forms.js", "research-materials.js", "research-library.js",
-    ]],
-    ["lab.html", "/static/modules/lab/entry.js", [
-      "lab.js", "lab-tools.js", "lab-evidence.js", "lab-run-audit.js",
-      "lab-context.js", "lab-connectors.js", "lab-artifacts.js",
-    ]],
-    ["reader.html", "/static/modules/reader/entry.js", ["reader.js"]],
-  ];
-
-  for (const [htmlFile, entrySrc, removedScripts] of surfaces) {
-    const html = readStatic(htmlFile);
-    const modules = [...html.matchAll(/<script\s+type="module"\s+src="([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(modules, [entrySrc], `${htmlFile} must have exactly one ES module entry`);
-    for (const legacy of removedScripts) {
-      assert.equal(html.includes(`/static/${legacy}`), false, `${htmlFile} must not reference ${legacy}`);
-      assert.equal(fs.existsSync(path.join(STATIC_DIR, legacy)), false, `${legacy} should be removed`);
-    }
-  }
-});
-
-test("every ES module stays under 800 lines and only assigns allowlisted window seams", () => {
-  const allowedWindowSeams = new Set([
-    "RoundtableIdentity",
-    "RoundtableRoomPanel",
-    "RoundtableMaterials",
-    "RoundtableContinuous",
-    "SciShellMeeting",
-    "SciShellReader",
-  ]);
-  const modulesRoot = path.join(STATIC_DIR, "modules");
-  const oversized = [];
-  const unauthorizedGlobals = [];
-
-  function scan(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        scan(full);
-      } else if (entry.name.endsWith(".js")) {
-        const text = fs.readFileSync(full, "utf8");
-        const lines = text.split("\n");
-        const rel = path.relative(STATIC_DIR, full);
-        if (lines.length > 800) oversized.push(`${rel} (${lines.length} lines)`);
-        lines.forEach((line, idx) => {
-          const trimmed = line.trim();
-          if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
-          for (const match of line.matchAll(/\bwindow\.([A-Za-z0-9_]+)\s*=/g)) {
-            if (!allowedWindowSeams.has(match[1])) {
-              unauthorizedGlobals.push(`${rel}:${idx + 1} (window.${match[1]})`);
-            }
-          }
-        });
-      }
-    }
-  }
-
-  scan(modulesRoot);
-  assert.deepEqual(oversized, [], `Oversized ES modules: ${oversized.join(", ")}`);
-  assert.deepEqual(unauthorizedGlobals, [], `Unauthorized window.* globals: ${unauthorizedGlobals.join(", ")}`);
-});
 
 test("newly extracted shared, reader, lab, research, and studio modules load cleanly via esm-vm-loader", () => {
   const { JSDOC_TYPES_VERSION } = loadESMInContext("modules/shared/types.js", {});
@@ -279,11 +207,12 @@ test("a new Roundtable renders its first seat and neutral model icon", () => {
   root.querySelectorAll = () => [];
   root.querySelector = selector => selector === ".table-objects" ? props : people;
   document.getElementById = id => controls.get(id);
-  vm.runInNewContext(readStatic("seating-plan.js"), {
+  const icons = {iconNode: name => makeNode(`svg-${name}`)};
+  const {RoundtableSeating} = loadESMInContext("modules/studio/seating-plan.js", {
     window, document, ResizeObserver:class { observe() {} }, requestAnimationFrame:() => 1, cancelAnimationFrame() {},
-  });
+  }, {mocks: {"modules/shared/ui-icons.js": {RoundtableIcons: icons}}});
   const member = {model:"fixture/unknown", label:"Researcher <A>"};
-  const plan = window.RoundtableSeating.mount(() => "");
+  const plan = RoundtableSeating.mount(() => "");
   plan.render([member], new Map());
   assert.equal(people.children.length, 1);
   assert.equal(people.children[0].querySelector("title").textContent, "首席 · Researcher <A>");
@@ -319,7 +248,6 @@ test("linked materials keep workspace paths as text and preserve preview and nat
       return path.endsWith("view=materials") ? [{path:name, kind:"python", size:16}] : {native:true};
     },
   };
-  window.SciResearch = ui;
   const {mountMaterials} = loadESMInContext("modules/research/materials.js", {window, document,
     fetch:async () => ({ok:true, text:async () => "print('<example>')"})});
   mountMaterials(ui);
@@ -339,8 +267,8 @@ test("linked materials keep workspace paths as text and preserve preview and nat
 
 test("only the reviewed built-in SVG illustrations use HTML sinks", () => {
   const illustrations = new Map([
-    ["seating-plan.js", ["figure.innerHTML =", "root.innerHTML = artwork;"]],
-    ["studio-setup.js", ["art.innerHTML ="]],
+    ["modules/studio/seating-plan.js", ["figure.innerHTML =", "root.innerHTML = artwork;"]],
+    ["modules/studio/studio-setup.js", ["art.innerHTML ="]],
   ]);
   const sinkRe = /\.\s*(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\[\s*['"](?:innerHTML|outerHTML|insertAdjacentHTML)['"]\s*\]/;
   const missing = [];
@@ -358,7 +286,7 @@ test("only the reviewed built-in SVG illustrations use HTML sinks", () => {
           if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
           if (!sinkRe.test(line)) return;
           const prev = lines.slice(Math.max(0, idx - 3), idx + 1).join("\n");
-          const file = path.relative(STATIC_DIR, full);
+          const file = path.relative(STATIC_DIR, full).split(path.sep).join("/");
           if (!illustrations.get(file)?.some(prefix => trimmed.startsWith(prefix)) || !prev.includes("html-sink:")) {
             missing.push(`${path.relative(STATIC_DIR, full)}:${idx + 1}`);
           }

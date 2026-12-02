@@ -132,14 +132,3 @@ export function createIdentityService({ state, assetFor }) {
     currentSummary,
   };
 }
-
-export function installGlobalIdentity(identity) {
-  if (typeof window === "undefined") return;
-  window.RoundtableIdentity = Object.freeze({
-    seatName: identity.seatName,
-    memberAsset: identity.memberAsset,
-    turnIdentity: identity.turnIdentity,
-    sourceIdentity: identity.sourceIdentity,
-    modelByline: identity.modelByline,
-  });
-}

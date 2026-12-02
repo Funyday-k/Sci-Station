@@ -1,3 +1,5 @@
+import {SciEvidence} from "../shared/research-evidence.js";
+
 const sourceStatus = {
   located: "原文与位置已核对", unavailable: "当前无法读取来源", shortened: "运行输入中的摘录已缩短",
   invalid_locator: "原文定位无效", stale: "原文版本或选段已改变", invalid_quote: "原文与记录选段不符"
@@ -75,7 +77,7 @@ export function render({project, prefix}, result) {
     section.append(element("h5", ref.id + " · " + (ref.title || "来源")), element("p", sourceStatus[ref.status] || ref.status));
     if (e) {
       section.append(element("blockquote", e.quote), element("p", sourceLocation(e)), element("code", e.sourceHash));
-      const href = ref.status === "located" ? window.SciEvidence?.href(project, e) : "";
+      const href = ref.status === "located" ? SciEvidence.href(project, e) : "";
       if (href) {
         const link = element("a", "打开原文位置");
         link.href = href;

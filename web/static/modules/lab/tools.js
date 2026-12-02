@@ -1,3 +1,5 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+
 export function mount({dialog, trigger, onNavigate}) {
   const directory = "directory";
   const heading = dialog.querySelector("#lab-tools-title");
@@ -10,7 +12,7 @@ export function mount({dialog, trigger, onNavigate}) {
 
   function updateHeading() {
     const {zhTitle, enTitle} = pages.get(active).dataset;
-    heading.textContent = (typeof window !== "undefined" && window.SciStationI18n?.text(zhTitle, enTitle)) || zhTitle;
+    heading.textContent = SciStationI18n.text(zhTitle, enTitle);
   }
 
   function show(page, focus = heading) {

@@ -1,10 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
+const {loadESMInContext} = require('./lib/esm-vm-loader.cjs');
 const catalog = require('../web/static/interface-catalog.json');
-const {translate} = require('../web/static/interface-language.js');
-const script = fs.readFileSync(require.resolve('../web/static/interface-language.js'), 'utf8');
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const reply = (data, ok = true) => ({ok, json: async () => data});
@@ -39,14 +36,15 @@ function fixture(preference, interfaceRequest = () => reply({language: preferenc
     })[selector] || [],
   };
   const fetch = async (url, init) => url === '/api/research/interface' ? interfaceRequest(init) : reply(catalog);
-  const runtime = vm.createContext({document, window, navigator, fetch, Event});
-  vm.runInContext(script, runtime);
-  return {window, root, navigator, button, paperTitle, readerSearch, picker, status};
+  const sandbox = {document, window, navigator, fetch, Event, URLSearchParams};
+  const {initializeLanguage, SciStationI18n, translate} = loadESMInContext('modules/shared/interface-language.js', sandbox);
+  const ready = initializeLanguage();
+  return {sandbox, ready, SciStationI18n, translate, window, root, navigator, button, paperTitle, readerSearch, picker, status};
 }
 
 test('switches authored button and accessible reader copy without reading paper titles', async () => {
   const app = fixture('system');
-  await app.window.SciStationI18n.ready;
+  await app.ready;
   assert.equal(app.root.lang, 'zh-Hans');
   assert.equal(app.button.textContent, '查找');
   assert.equal(app.readerSearch.getAttribute('aria-label'), '查找全文');
@@ -61,26 +59,24 @@ test('switches authored button and accessible reader copy without reading paper 
 
 test('the selected workspace preference wins over system changes and formats reader values', async () => {
   const app = fixture('en');
-  await app.window.SciStationI18n.ready;
+  await app.ready;
   assert.equal(app.root.lang, 'en');
   app.window.dispatchEvent(new Event('languagechange'));
   assert.equal(app.root.lang, 'en');
-  assert.equal(app.window.SciStationI18n.message('readerPageFormat', 3), 'Page 3');
-  assert.equal(translate(catalog, 'zh-Hans', 'readerPageFormat', [3]), '第 3 页');
+  assert.equal(app.SciStationI18n.message('readerPageFormat', 3), 'Page 3');
+  assert.equal(app.translate(catalog, 'zh-Hans', 'readerPageFormat', [3]), '第 3 页');
 });
 
-test('dynamic workspace destinations use the active locale', async t => {
+test('dynamic workspace destinations use the active locale', async () => {
   const app = fixture('system');
-  await app.window.SciStationI18n.ready;
-  globalThis.SciStationI18n = app.window.SciStationI18n;
-  t.after(() => { delete globalThis.SciStationI18n; });
-  const {destinations} = require('../web/static/workspace-nav.js');
+  await app.ready;
+  const {SciStationNav} = loadESMInContext('modules/shell/workspace-nav.js', app.sandbox);
   const url = new URL('http://127.0.0.1/research?view=papers');
-  assert.equal(destinations(url).find(item => item.active).name, '文献库');
+  assert.equal(SciStationNav.destinations(url).find(item => item.active).name, '文献库');
   app.navigator.languages = ['en-GB'];
   app.window.dispatchEvent(new Event('languagechange'));
-  assert.equal(destinations(url).find(item => item.active).name, 'Library');
-  assert.equal(destinations(url).find(item => item.key === 'settings').name, 'Settings');
+  assert.equal(SciStationNav.destinations(url).find(item => item.active).name, 'Library');
+  assert.equal(SciStationNav.destinations(url).find(item => item.key === 'settings').name, 'Settings');
 });
 
 test('a stale language refresh cannot overwrite a saved selection, and failed saves restore it', async () => {
@@ -92,7 +88,7 @@ test('a stale language refresh cannot overwrite a saved selection, and failed sa
   const initial = requests.shift();
   assert.equal(initial.init, undefined);
   initial.resolve(reply({language: 'zh-Hans'}));
-  await app.window.SciStationI18n.ready;
+  await app.ready;
   assert.equal(app.picker.disabled, false);
   assert.equal(app.picker.value, 'zh-Hans');
 

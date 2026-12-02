@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const STATIC_DIR = path.join(__dirname, "..", "web", "static");
 const readStatic = (rel) => fs.readFileSync(path.join(STATIC_DIR, rel), "utf8");
@@ -15,8 +15,7 @@ test("ui-kit.html renders every canonical primitive without contract violations"
     "/static/tokens.css",
     "/static/components.css",
     "/static/ui-kit.css",
-    "/static/ui-icons.js",
-    "/static/ui-kit.js",
+    'type="module" src="/static/modules/ui-kit/entry.js"',
     'class="button primary"',
     'class="button secondary"',
     'class="button ghost"',
@@ -50,7 +49,7 @@ test("ui-kit.html renders every canonical primitive without contract violations"
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i);
 });
 
-test("ui-kit.js switches theme, accent, text size, locale, menus, and dialogs without fetch or globals", () => {
+test("the UI Kit entry switches theme, accent, text size, locale, menus, and dialogs without fetch or globals", () => {
   const doc = {
     lang: "zh-CN",
     activeElement: null,
@@ -158,16 +157,14 @@ test("ui-kit.js switches theme, accent, text size, locale, menus, and dialogs wi
 
   let fetchCalled = false;
   const win = {};
-  const context = vm.createContext({
+  loadESMInContext("modules/ui-kit/entry.js", {
     document: doc,
     window: win,
     fetch: () => {
       fetchCalled = true;
-      throw new Error("fetch must not be called by ui-kit.js");
+      throw new Error("fetch must not be called by the UI Kit entry");
     },
   });
-
-  vm.runInContext(readStatic("ui-kit.js"), context);
 
   assert.equal(fetchCalled, false);
   assert.deepEqual(Object.keys(win), []);

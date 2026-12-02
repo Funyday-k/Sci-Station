@@ -43,11 +43,31 @@ func navigationRequest(t *testing.T, api *apiServer, method, path, body string, 
 	return result
 }
 
+func assertWorkspaceScriptOrder(t *testing.T, route, page, surface string) {
+	t.Helper()
+	tags := []string{`<script src="/static/theme-bootstrap.js"></script>`, `<script type="module" src="/static/modules/shell/entry.js"></script>`}
+	if surface != "api" && surface != "session-transcript" {
+		tags = append(tags, `<script type="module" src="/static/modules/`+surface+`/entry.js"></script>`)
+	}
+	if count := strings.Count(page, "<script"); count != len(tags) {
+		t.Errorf("%s: got %d scripts, want %d", route, count, len(tags))
+	}
+	previous := -1
+	for _, tag := range tags {
+		current := strings.Index(page, tag)
+		if current <= previous {
+			t.Errorf("%s: missing or out of order %s", route, tag)
+		}
+		previous = current
+	}
+}
+
 func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	for route, surface := range workspaceSurfaces {
 		page := navigationRequest(t, api, "GET", route, "", 200).Body.String()
-		for _, component := range []string{"<!doctype html>", `class="workspace-bar"`, `id="workspace-sidebar"`, `id="workspace-nav-toggle"`, `id="workspace-context"`, "<nav data-workspace-nav ", "<nav data-workspace-settings ", `id="rail-close"`, `data-workspace-surface="` + surface.name + `"`, `src="/static/workspace-nav.js"`} {
+		assertWorkspaceScriptOrder(t, route, page, surface.name)
+		for _, component := range []string{"<!doctype html>", `class="workspace-bar"`, `id="workspace-sidebar"`, `id="workspace-nav-toggle"`, `id="workspace-context"`, "<nav data-workspace-nav ", "<nav data-workspace-settings ", `id="rail-close"`, `data-workspace-surface="` + surface.name + `"`} {
 			if strings.Count(page, component) != 1 {
 				t.Errorf("%s: missing or duplicate %s", route, component)
 			}
@@ -106,12 +126,10 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			if strings.Contains(page, "settings-mode") {
 				t.Error("settings surface must not use legacy settings-mode body class")
 			}
-			for _, forbidden := range []string{`src="/static/studio.js"`, `src="/static/modules/studio/entry.js"`, `src="/static/meeting-board.js"`, `src="/static/seat-mention.js"`, `href="/static/studio.css"`} {
-				if strings.Contains(page, forbidden) {
-					t.Errorf("settings surface must not load studio asset %s", forbidden)
-				}
+			if strings.Contains(page, `href="/static/studio.css"`) {
+				t.Error("settings surface must not load the studio stylesheet")
 			}
-			for _, required := range []string{`src="/static/settings.js"`, `href="/static/settings.css"`, `data-workspace-layout="document"`} {
+			for _, required := range []string{`href="/static/settings.css"`, `data-workspace-layout="document"`} {
 				if !strings.Contains(page, required) {
 					t.Errorf("settings surface missing %s", required)
 				}
@@ -372,13 +390,14 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	api := instance.api
 	link := "/studio?session=" + id
 	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	assertWorkspaceScriptOrder(t, link, page, "session-transcript")
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",
 		`id="round-1-member-1"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("transcript is missing %q", want)
 		}
 	}
-	for _, forbidden := range []string{`src="/static/studio.js"`, `src="/static/modules/studio/entry.js"`, `id="shell-assist"`, `id="run-form"`, dir} {
+	for _, forbidden := range []string{`id="shell-assist"`, `id="run-form"`, dir} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("unexpected transcript content %q", forbidden)
 		}

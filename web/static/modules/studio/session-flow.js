@@ -1,5 +1,8 @@
 // Session lifecycle, polling, draft setup, round execution, and route sync (#79).
 
+import { SciShellLayout } from "../shell/shell-navigation.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
 import { renderActivityBar } from "./dom.js";
 import { resolveSelection, sessionProjectKey } from "./projects.js";
 import { syncAppearanceFromSettings as applyAppearanceSettings } from "./settings-bridge.js";
@@ -145,7 +148,7 @@ export function createSessionFlowController(deps) {
     if (!preserveHash) url.hash = "";
     if (!restoringRoute) {
       url.searchParams.delete("view");
-      window.SciStationNav.commitURL(url, "replace");
+      SciStationNav.commitURL(url, "replace");
     }
   }
 
@@ -167,7 +170,7 @@ export function createSessionFlowController(deps) {
     if (!state.selected || !state.session || document.hidden) return;
     const working = sessionWorking(state.session) ||
       state.session.agenda_draft_status === "drafting" ||
-      window.RoundtableReport.isWorking(state.session.report);
+      deps.getRoom().reportIsWorking(state.session.report);
     if (!working && (state.session.status === "closed" || state.view !== "table")) return;
     const id = state.selected;
     if (pollState.id !== id) pollState = { id, etag: "", delay: 700 };
@@ -185,7 +188,7 @@ export function createSessionFlowController(deps) {
           request.etag = poll.etag;
           request.delay = session ? 700 : Math.min(2100, request.delay + 350);
           if (session) updateSession(session);
-          else window.SciStationReadReview?.update($("studio-read-review"), previous);
+          else deps.getRoom()?.readReview.update($("studio-read-review"), previous);
         }
       } catch (error) {
         if (state.selected === id) showError(error);
@@ -195,14 +198,15 @@ export function createSessionFlowController(deps) {
   }
 
   function updateSession(session, { animateInitial = false } = {}) {
+    const room = deps.getRoom();
     const current = state.session;
-    if (current?.id === session.id && window.RoundtableBoardEdit.snapshotIsOlder(current, session)) return;
+    if (current?.id === session.id && room.snapshotIsOlder(current, session)) return;
     if (state.session?.id !== session.id) {
       deps.layout.resetRoomDisclosures();
       deps.layout.setRoomTab("chat");
     }
     state.session = session;
-    window.SciStationReadReview?.update($("studio-read-review"), session);
+    room.readReview.update($("studio-read-review"), session);
     state.selected = session.id;
     state.draftOpen = false;
     $("setup-view").hidden = true;
@@ -246,8 +250,8 @@ export function createSessionFlowController(deps) {
     deps.rounds.renderSeats();
     deps.rounds.renderRounds();
     deps.rounds.updateControls();
-    window.RoundtableChildren?.update(session);
-    window.MeetingAgenda.render(session);
+    room.children.update(session);
+    room.agenda.render(session);
     const agenda = session.agenda || [];
     const agendaState = session.agenda_draft_status;
     $("agenda-summary").textContent = agendaState === "drafting"
@@ -260,13 +264,13 @@ export function createSessionFlowController(deps) {
             ? `${agenda.filter((item) => item.status === "done").length}/${agenda.length}`
             : "0";
     $("agenda-toggle").title = deps.activeItem(session)?.title || "展开会议议程";
-    deps.getReportUI().update(session);
+    room.reportUI.update(session);
     deps.scienceMeeting.update(session);
-    window.SciCLIEdit?.setSession(
+    room.cliEdit.setSession(
       session,
       deps.getProjects().available().find((item) => item.id === session.project_id)?.name || "",
     );
-    deps.getBoard().render(session, { animateInitial });
+    room.board.render(session, { animateInitial });
     deps.syncBoardPresence();
     deps.getPluginsUI()?.updateSession(session);
     deps.files.fileControls();
@@ -288,28 +292,29 @@ export function createSessionFlowController(deps) {
     if (!restoringRoute) {
       if (!deps.retainDraft()) return;
       const project = state.sessions.find((item) => item.id === id)?.project_id;
-      window.SciShellLayout?.dismissSessionNav(false, true);
-      await window.SciShellLayout?.flushSessionSidebar?.();
-      location.assign(window.SciStationNav.route("/studio", { session: id, project }));
+      SciShellLayout.dismissSessionNav(false, true);
+      await SciShellLayout.flushSessionSidebar();
+      location.assign(SciStationNav.route("/studio", { session: id, project }));
       return;
     }
     state.loadingSession = true;
-    if (!deps.getBoard()) {
+    if (!deps.getRoom()) {
       try { await deps.prepareRoom(); } catch (error) {
         state.loadingSession = false;
         showError(error);
         return;
       }
     }
+    const room = deps.getRoom();
     stopPoll();
     deps.files.closeChanges(false);
-    window.RoundtableChildren?.close({ restoreFocus: false });
+    room.children.close({ restoreFocus: false });
     deps.getCreateCommands().close();
     deps.getSetup()?.suspend();
-    window.MeetingAgenda?.clear();
-    deps.getReportUI()?.update(null);
+    room.agenda.clear();
+    room.reportUI.update(null);
     deps.scienceMeeting.update(null);
-    window.SciCLIEdit?.setSession(null);
+    room.cliEdit.setSession(null);
     deps.getPluginsUI()?.updateSession(null);
     $("create-form").hidden = true;
     $("draft-project-required").hidden = true;
@@ -323,7 +328,7 @@ export function createSessionFlowController(deps) {
     deps.getRunMaterials().reset();
     state.selected = id;
     state.session = null;
-    window.SciStationReadReview?.update($("studio-read-review"), null);
+    room.readReview.update($("studio-read-review"), null);
     state.draftOpen = false;
     deps.layout.clearBoard();
     deps.getContinuousUI().update(null);
@@ -377,7 +382,7 @@ export function createSessionFlowController(deps) {
     $("draft-project-required").hidden = !!project;
     deps.getCreateCommands().close();
     if (project) {
-      const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+      const text = SciStationI18n.text;
       const chooser = $("create-project");
       chooser.replaceChildren(
         new Option(text("不关联项目", "No project"), "@global"),
@@ -393,7 +398,7 @@ export function createSessionFlowController(deps) {
       deps.getSetup()?.suspend();
       $("draft-clear-project").hidden = !state.workspace;
       $("draft-project-message").textContent = !state.workspace
-        ? (window.SciStationI18n?.text("无法确认当前工作区", "Could not identify the current workspace") ?? "无法确认当前工作区")
+        ? SciStationI18n.text("无法确认当前工作区", "Could not identify the current workspace")
         : state.projectListStatus === "loading"
         ? "正在读取项目…"
         : state.projectListStatus === "failed"
@@ -411,29 +416,30 @@ export function createSessionFlowController(deps) {
         if (state.draftOpen) $("create-project").value = state.activeProject;
         return;
       }
-      window.SciShellLayout?.dismissSessionNav(false, true);
-      await window.SciShellLayout?.flushSessionSidebar?.();
-      location.assign(window.SciStationNav.route("/studio", { project: project === "@global" ? undefined : project, new: "1" }));
+      SciShellLayout.dismissSessionNav(false, true);
+      await SciShellLayout.flushSessionSidebar();
+      location.assign(SciStationNav.route("/studio", { project: project === "@global" ? undefined : project, new: "1" }));
       return;
     }
     if (!deps.getSetup()) {
       await deps.prepareSetup();
     }
+    const room = deps.getRoom();
     stopPoll();
     deps.files.closeChanges(false);
-    window.RoundtableChildren?.close({ restoreFocus: false });
+    room?.children.close({ restoreFocus: false });
     setActiveProject(project);
     state.selected = null;
     state.session = null;
-    window.SciStationReadReview?.update($("studio-read-review"), null);
+    room?.readReview.update($("studio-read-review"), null);
     deps.getContinuousUI().update(null);
     state.draftOpen = true;
     deps.rememberSelection("");
     deps.layout.clearBoard();
-    window.MeetingAgenda?.clear();
-    deps.getReportUI()?.update(null);
+    room?.agenda.clear();
+    room?.reportUI.update(null);
     deps.scienceMeeting.update(null);
-    window.SciCLIEdit?.setSession(null);
+    room?.cliEdit.setSession(null);
     deps.getPluginsUI()?.updateSession(null);
     state.file = null;
     state.filesSession = null;
@@ -494,7 +500,7 @@ export function createSessionFlowController(deps) {
       paintTextLimit,
       discussionChoice: deps.rounds.discussionChoice,
       latestRound: deps.rounds.latestRound,
-      board: deps.getBoard(),
+      board: deps.getRoom()?.board,
       sessionPath,
       api,
       stopPoll,
@@ -576,7 +582,7 @@ export function createSessionFlowController(deps) {
     $("new-session").addEventListener("click", () => {
       const project = state.activeProject?.startsWith("legacy:") ? "@global" : state.activeProject;
       if (state.draftOpen && !state.writing) {
-        window.SciShellLayout?.dismissSessionNav(false, true);
+        SciShellLayout.dismissSessionNav(false, true);
         ($("create-form").hidden ? $("draft-project-message") : $("new-topic")).focus({ preventScroll: true });
         return;
       }
@@ -596,7 +602,7 @@ export function createSessionFlowController(deps) {
       const session = url.searchParams.get("session") || null;
       const requestedView = url.searchParams.get("view") === "files" ? "files" : "table";
       const draftProject = state.activeProject === "@global" ? "" : state.activeProject;
-      if (requestedView === "table" && (!window.SciStationNav.aiAvailable(url.searchParams.get("project")) || (!state.selected && !state.draftOpen))) {
+      if (requestedView === "table" && (!SciStationNav.aiAvailable(url.searchParams.get("project")) || (!state.selected && !state.draftOpen))) {
         location.reload();
       } else if (session !== state.selected || (!session && (url.searchParams.get("project") || "") !== draftProject)) {
         location.reload();

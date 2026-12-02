@@ -1,3 +1,4 @@
+import {SciContextRail} from "../shell/context-rail.js";
 import {by, local, message, pageLabel, state, text} from "./state.js";
 
 export function resetSelection() {
@@ -7,7 +8,7 @@ export function resetSelection() {
   by('handoff').disabled = true;
   by('addHighlight').disabled = true;
   by('comment').value = '';
-  window.SciContextRail?.update();
+  SciContextRail?.update();
 }
 
 export function hasAnnotationDraft() {
@@ -36,7 +37,7 @@ export function activateSelected(value, editing = false, revision = 0) {
   by('comment').value = value.note || '';
   by('kind').value = value.kind || 'highlight';
   updateSelectionLabels();
-  window.SciContextRail?.update();
+  SciContextRail?.update();
   return true;
 }
 

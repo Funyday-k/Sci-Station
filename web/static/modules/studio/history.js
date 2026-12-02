@@ -1,5 +1,7 @@
 // Session history list, title generation, context menu, and project path dialog (#79).
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
 import { sessionProjectKey } from "./projects.js";
 import { setIcon } from "./dom.js";
 import { cleanTitle, historyId } from "./state.js";
@@ -153,7 +155,7 @@ export function createHistoryController(deps) {
       const title = document.createElement("span");
       title.className = "history-topic";
       title.textContent = identity.sessionTitle(session);
-      const icon = window.RoundtableIcons?.iconNode?.("roundtable");
+      const icon = RoundtableIcons.iconNode("roundtable");
       if (icon) button.append(icon);
       button.append(title);
       button.addEventListener("click", () => deps.openSession(session.id));
@@ -161,7 +163,7 @@ export function createHistoryController(deps) {
       more.className = "history-more icon-button";
       more.type = "button";
       more.id = historyId("more", session.id);
-      more.setAttribute("aria-label", (window.SciStationI18n?.text("更多操作", "More actions") ?? "更多操作") + " · " + title.textContent);
+      more.setAttribute("aria-label", SciStationI18n.text("更多操作", "More actions") + " · " + title.textContent);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(state.menuSession === session.id));
       more.title = more.getAttribute("aria-label");
@@ -193,7 +195,7 @@ export function createHistoryController(deps) {
     if (!rows.length) {
       const empty = document.createElement("p");
       empty.className = "empty-row";
-      empty.textContent = window.SciStationI18n?.text("暂无圆桌会话", "No roundtables yet") ?? "暂无圆桌会话";
+      empty.textContent = SciStationI18n.text("暂无圆桌会话", "No roundtables yet");
       rows.push(empty);
     }
     $("history").replaceChildren(...rows);
@@ -293,7 +295,7 @@ export function createHistoryController(deps) {
     window.addEventListener("blur", () => closeHistoryMenu(false));
     document.addEventListener("keydown", (event) => {
       if (event.defaultPrevented) return;
-      if (deps.getReportUI()?.isOpen() || deps.getPluginsUI()?.isOpen()) return;
+      if (deps.getRoom()?.reportUI.isOpen() || deps.getPluginsUI()?.isOpen()) return;
       if ($("project-dialog").open) return;
       if (!$("history-menu").hidden) {
         const items = menuItems();

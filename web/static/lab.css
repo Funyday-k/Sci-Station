@@ -180,3 +180,37 @@ body[data-workspace-surface="lab"] .member-editor button.primary { color:var(--a
 #lab-audit-content ul { padding-inline-start: 22px; }
 #lab-audit-content li + li { margin-top: 6px; }
 #lab-audit-content code { display: block; }
+
+/* Tool directory and provider status. */
+.lab-tools-heading {display:flex; align-items:center; gap:8px; min-width:0;}
+#lab-tools-title:focus {outline:none;}
+#lab-tools-directory {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;}
+#lab-tools-directory > button {
+  display:grid; grid-template-columns:30px minmax(0,1fr); gap:10px;
+  align-content:start; text-align:start; min-width:0; padding:12px;
+}
+#lab-tools-directory > button[data-lab-tool-route] {
+  grid-template-columns:30px minmax(0,1fr) 16px;
+}
+#lab-tools-directory > button > .ui-icon:first-child {
+  width:30px; height:30px; padding:6px; border-radius: var(--radius-sm);
+  color:var(--accent); background:var(--bg-subtle);
+}
+#lab-tools-directory > button > .lab-tool-nav-arrow {
+  width:16px; height:16px; align-self:start; margin-block-start:2px;
+  color:var(--ink-muted);
+}
+#lab-tools-directory > button[data-lab-tool-route]:is(:hover, :focus-visible) > .lab-tool-nav-arrow {
+  color:var(--accent);
+}
+#lab-tools-directory strong, #lab-tools-directory small {display:block; overflow-wrap:anywhere;}
+#lab-tools-directory small {margin-block-start:3px; color:var(--ink-muted); font-size: var(--text-sm);}
+#lab-tools-dialog [data-lab-tool-page] > :first-child {margin-block-start:0;}
+.lab-tool-open {display:inline-flex; align-items:center; gap:6px; padding-block:5px;}
+#lab-tools-dialog .lab-tool-templates {display:grid; gap:8px; margin:0 0 12px; padding:0; list-style:none;}
+.lab-tool-templates > li {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; border:1px solid var(--line); border-radius: var(--radius-sm);}
+#lab-tools-dialog #presets .lab-template-choice {border-color:transparent; background:transparent; text-align:start;}
+#lab-tools-dialog #presets .lab-template-choice.active {color:var(--accent); border-color:var(--accent);}
+#lab-tools-dialog :is(#lab-skills,#mcp) {border:0; margin:0; padding:0;}
+#lab-tool-page-graph #graph-controls {margin-top:12px;}
+@container (max-width: 470px) {#lab-tools-directory {grid-template-columns:1fr;}}
