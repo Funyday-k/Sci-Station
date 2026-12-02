@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { loadESMInContext } = require('./lib/esm-vm-loader.cjs');
+const plain = v => JSON.parse(JSON.stringify(v));
 
 class FakeElement {
   constructor(tag = 'div') { this.tagName = tag; this.attrs = {}; this.listeners = {}; this.children = []; this.hidden = false; this.value = ''; this.selectionStart = 0; this.selectionEnd = 0; this.classList = {add() {}}; }
@@ -15,11 +17,13 @@ class FakeElement {
   focus() { this.focused = true; }
   preventDefault() { this.defaultPrevented = true; }
 }
-global.window = {};
-global.document = { createElement: tag => new FakeElement(tag) };
-global.Event = class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
-require('../web/static/seat-mention.js');
-const resolve = window.RoundtableMention.resolve;
+const mentionCtx = {
+  window: {},
+  document: { createElement: tag => new FakeElement(tag) },
+  Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+};
+const { resolveMention, mountMention } = loadESMInContext('modules/studio/seat-mention.js', mentionCtx);
+const resolve = (...args) => plain(resolveMention(...args));
 const members = [
   { id: 'seat-a', label: '分析员 · 席位 1' },
   { id: 'seat-b', label: '分析员 · 席位 2' },
@@ -41,7 +45,7 @@ test('preserves ordinary prose and email addresses, blocks unknown, ambiguous, m
 
 function fixture() {
   const textarea = new FakeElement('textarea'), list = new FakeElement(), status = new FakeElement();
-  const api = window.RoundtableMention.mount({textarea, members, status, list});
+  const api = mountMention({textarea, members, status, list});
   const key = value => { const event = {key:value, preventDefault() { this.defaultPrevented = true; }}; textarea.dispatchEvent(Object.assign(event, {type:'keydown'})); return event; };
   const type = value => { textarea.value = value; textarea.selectionStart = textarea.selectionEnd = value.length; textarea.dispatchEvent({type:'input'}); };
   return {textarea, list, status, api, key, type};
@@ -61,7 +65,7 @@ test('menu uses accessible listbox state, supports arrows and selection, then st
   assert.match(f.status.textContent, /仅 分析员 · 席位 2 回应/);
   f.textarea.dispatchEvent({type:'keyup'});
   assert.equal(f.list.hidden, true);
-  assert.deepEqual(f.api.resolve(), {target:'seat-b'});
+  assert.deepEqual(plain(f.api.resolve()), {target:'seat-b'});
 });
 
 test('Escape dismisses until the next edit, IME composition does not intercept keys, and open inserts @', () => {
@@ -79,7 +83,7 @@ test('click selection inserts a usable mention and blur closes the list', async 
   const f = fixture(); f.type('@Reviewer');
   f.list.children[0].dispatchEvent({type:'click'});
   assert.equal(f.textarea.value, '@Reviewer ');
-  assert.deepEqual(f.api.resolve(), {target:'seat-c'});
+  assert.deepEqual(plain(f.api.resolve()), {target:'seat-c'});
   f.type('@'); f.textarea.dispatchEvent({type:'blur'});
   await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(f.list.hidden, true);

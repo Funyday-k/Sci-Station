@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,5 +105,35 @@ func TestWindowsAtomicWritePreservesProtectedDACL(t *testing.T) {
 	}
 	if got := readDACL(); got != before {
 		t.Fatalf("DACL changed: %+v -> %+v", before, got)
+	}
+}
+
+func TestWindowsManagedAtomicWriteReplacesReadOnlyFileWithOpenReader(t *testing.T) {
+	dir := projectDir(t)
+	target := filepath.Join(dir, "settings.json")
+	if err := ManagedAtomicWrite(target, []byte("first\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(target, 0600) })
+
+	reader, err := ManagedOpenFile(target, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	if err := ManagedAtomicWrite(target, []byte("second\n")); err != nil {
+		t.Fatalf("ManagedAtomicWrite failed against read-only open file: %v", err)
+	}
+	got, err := ManagedReadFile(target)
+	if err != nil || string(got) != "second\n" {
+		t.Fatalf("updated contents = %q, %v", got, err)
+	}
+	old, err := io.ReadAll(reader)
+	if err != nil || string(old) != "first\n" {
+		t.Fatalf("open reader contents = %q, %v", old, err)
 	}
 }

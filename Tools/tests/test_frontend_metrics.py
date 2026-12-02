@@ -342,10 +342,107 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
             [("web/static/modules/studio/dom.js", 1)],
         )
 
+    def test_html_component_contracts_scan_partials_and_report_failures(self) -> None:
+        self.write(
+            "web/static/index.html",
+            """\
+<!doctype html>
+<button id="ok-btn" type="button" class="button primary">OK</button>
+<button id="bare-btn" type="button">Bare</button>
+<button id="missing-base" type="button" class="secondary">Missing base</button>
+<button id="unrecognized" type="button" class="misc">Not a component</button>
+<button role="tab" aria-selected="false">A tab</button>
+<input id="pref-switch" type="checkbox" role="switch">
+<input id="batch-select" type="checkbox" data-checkbox-role="selection">
+<input id="raw-pref" type="checkbox">
+<dialog id="good-dialog">
+  <p>Body</p>
+  <footer class="dialog-footer"><button type="button" class="button secondary">Close</button></footer>
+</dialog>
+<dialog id="bad-dialog">
+  <footer><button type="button" class="button secondary">Close</button></footer>
+</dialog>
+""",
+        )
+        self.write(
+            "web/static/partials/frag.html",
+            """\
+<button type="button">Partial bare</button>
+<button type="button" class="danger">Partial variant</button>
+<input type="checkbox">
+<dialog id="partial-bad-dialog"><p>No footer</p></dialog>
+<dialog id="two-primary-dialog">
+  <footer class="dialog-footer">
+    <button class="button primary">First</button>
+    <button class="button primary">Second</button>
+  </footer>
+</dialog>
+""",
+        )
+        self.write("web/static/research-vendor/ignored.html", "<button>Ignored</button>\n")
+
+        report = metrics.collect_metrics(self.root, ["tokens.css"], ["components.css"])
+        counts = report.scalar_counts()
+        self.assertEqual(list(report.html_entry_points), ["index.html"])
+        self.assertEqual(counts["unclassed_buttons"], 2)
+        self.assertEqual(counts["buttons_without_component"], 1)
+        self.assertEqual(counts["button_variants_without_base"], 2)
+        self.assertEqual(counts["nonstandard_dialog_footers"], 2)
+        self.assertEqual(counts["dialogs_with_multiple_primary_buttons"], 1)
+        self.assertEqual(counts["raw_preference_checkboxes"], 2)
+
+        self.write_baseline(
+            metric_limits={
+                "unclassed_buttons": 0,
+                "button_variants_without_base": 0,
+                "nonstandard_dialog_footers": 0,
+                "raw_preference_checkboxes": 0,
+            },
+            html_entries={"index.html": {"stylesheets": 0, "scripts": 0}},
+        )
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = metrics.main(["--root", str(self.root)])
+        self.assertEqual(code, 1)
+        err = stderr.getvalue()
+        self.assertIn("FAIL unclassed_buttons: 2 exceeds baseline 0", err)
+        self.assertIn("web/static/partials/frag.html:1:", err)
+        self.assertIn("FAIL button_variants_without_base: 2 exceeds baseline 0", err)
+        self.assertIn("FAIL nonstandard_dialog_footers: 2 exceeds baseline 0", err)
+        self.assertIn("FAIL raw_preference_checkboxes: 2 exceeds baseline 0", err)
+        self.assertIn("FAIL buttons_without_component: 1 exceeds baseline 0", err)
+        self.assertIn("FAIL dialogs_with_multiple_primary_buttons: 1 exceeds baseline 0", err)
+
+    def test_html_component_metrics_cannot_be_omitted_from_baseline(self) -> None:
+        baseline = self.write_baseline()
+        payload = json.loads(baseline.read_text(encoding="utf-8"))
+        for key in (
+            "unclassed_buttons",
+            "buttons_without_component",
+            "button_variants_without_base",
+            "nonstandard_dialog_footers",
+            "dialogs_with_multiple_primary_buttons",
+            "raw_preference_checkboxes",
+        ):
+            with self.subTest(key=key):
+                without_key = {name: limit for name, limit in payload["metrics"].items() if name != key}
+                baseline.write_text(json.dumps({**payload, "metrics": without_key}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, key):
+                    metrics.load_baseline(baseline)
+
     def test_repository_baseline_and_ci_wiring_are_intact(self) -> None:
         report, failures, _improvements, _allowlist = metrics.check_metrics(ROOT)
         self.assertEqual(failures, [], metrics.format_failures(failures))
         self.assertIn("studio.html", report.html_entry_points)
+        self.assertIn("ui-kit.html", report.html_entry_points)
+        baseline = metrics.load_baseline(ROOT / "Tools/frontend-metrics.json")
+        for key in (
+            "unclassed_buttons",
+            "button_variants_without_base",
+            "nonstandard_dialog_footers",
+            "raw_preference_checkboxes",
+        ):
+            self.assertIn(key, baseline["metrics"])
 
         workflow = (ROOT / ".github/workflows/macos-ci.yml").read_text(encoding="utf-8")
         hygiene_job = workflow.split("  repository-hygiene:", 1)[1].split("  traceability:", 1)[0]

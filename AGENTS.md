@@ -11,6 +11,7 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 | Architecture, code map, build and test commands | [docs/DEVELOPER.md](docs/DEVELOPER.md) |
 | Version sources and compatibility contracts | [docs/VERSIONING.md](docs/VERSIONING.md) |
 | Planned work | GitHub Issues and [docs/BACKLOG.md](docs/BACKLOG.md) |
+| UI design system & design-first workflow | [docs/UI-DESIGN-SYSTEM.md](docs/UI-DESIGN-SYSTEM.md) |
 | Design proposals and decisions | [RFCs](docs/rfcs/README.md) and [ADRs](docs/architecture/README.md) |
 | Vulnerability reporting | [SECURITY.md](SECURITY.md) |
 
@@ -21,6 +22,7 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 1. Work from a GitHub Issue or an anchored item in [docs/BACKLOG.md](docs/BACKLOG.md) with acceptance criteria. Ask the maintainer or draft an Issue for review when there is no requirement. Follow [SECURITY.md](SECURITY.md) for privately reported vulnerabilities.
 2. Before introducing a new domain, persisted format, permission boundary or runtime, obtain acceptance for the RFC and record an ADR.
 3. Read the owning implementation and its tests. Extend the existing Go service and the shared desktop shell.
+4. For any UI change, follow the mandatory 4-step Design-First UI Workflow in [docs/UI-DESIGN-SYSTEM.md](docs/UI-DESIGN-SYSTEM.md): complete a cross-surface systemic pattern audit and obtain maintainer sign-off on an interactive visual mockup before editing production templates, styles, or scripts, assemble only from Living UI Kit primitives, and pass the HTML/CSS/DOM metrics ratchet and native visual checks.
 
 ## Branches, commits and pull requests
 

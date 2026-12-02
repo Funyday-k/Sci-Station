@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -129,41 +128,6 @@ func stageMaterialCommand(m materialLaunch) (string, error) {
 	if err != nil || closeErr != nil {
 		_ = os.Remove(name)
 		return "", errors.Join(err, closeErr)
-	}
-	return name, nil
-}
-
-func stageMaterialVSCodeWorkspace(m materialLaunch) (string, error) {
-	// Store the task in an app-generated workspace file so a project that
-	// already has .vscode/tasks.json keeps all of its existing task definitions.
-	workspace := map[string]any{
-		"folders": []map[string]string{{"path": m.project}},
-		"tasks": map[string]any{
-			"version": "2.0.0",
-			"tasks": []map[string]any{{
-				"label":          "Sci-Station: Run Python Material",
-				"type":           "process",
-				"command":        m.interpreter,
-				"args":           []string{m.file},
-				"options":        map[string]string{"cwd": m.project},
-				"group":          map[string]any{"kind": "build", "isDefault": true},
-				"presentation":   map[string]any{"reveal": "always", "panel": "dedicated", "clear": true},
-				"problemMatcher": []string{},
-			}},
-		},
-	}
-	data, err := json.MarshalIndent(workspace, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp("", "scistation-vscode-")
-	if err != nil {
-		return "", err
-	}
-	name := filepath.Join(dir, "Sci-Station Python.code-workspace")
-	if err := os.WriteFile(name, data, 0600); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", err
 	}
 	return name, nil
 }

@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -68,7 +70,7 @@ func (a *apiServer) serveProjectMaterial(w http.ResponseWriter, r *http.Request)
 		project := r.URL.Query().Get("project")
 		caps := projectMaterialCapabilities{Native: native}
 		err := lab.WithProjectDirectory(project, func(dir *os.Root) error {
-			_, err := environmentPython(dir, ".venv/bin")
+			_, err := environmentPython(dir, venvBinSubdir(".venv"))
 			caps.LocalEnv = err == nil
 			if native {
 				caps.Chosen = actions.chosenPython(project) != ""
@@ -193,7 +195,7 @@ func (a *projectMaterialActions) selectVenv(ctx context.Context, lab *research.S
 		if err != nil {
 			return err
 		}
-		if _, err := environmentPython(env, "bin"); err != nil {
+		if _, err := environmentPython(env, venvBinSubdir("")); err != nil {
 			return err
 		}
 		a.envs.Store(project, materialEnvironment{directory: chosen, grant: grant})
@@ -217,7 +219,7 @@ func (a *projectMaterialActions) chosenPython(project string) string {
 	if err != nil || grant != env.grant {
 		return ""
 	}
-	python, _ := environmentPython(root, "bin")
+	python, _ := environmentPython(root, venvBinSubdir(""))
 	return python
 }
 
@@ -251,16 +253,22 @@ func (a *projectMaterialActions) resolve(root *os.Root, input projectMaterialInp
 		if !errors.Is(err, os.ErrNotExist) {
 			return target, errors.New("项目中已有 .venv 路径")
 		}
-		target.interpreter = "/usr/bin/python3"
+		target.interpreter, err = defaultSystemPython()
+		if err != nil {
+			return target, err
+		}
 	case "run-terminal", "run-editor":
 		if target.material.Kind != "python" {
 			return target, errors.New("请选择一个项目 Python 文件")
 		}
 		switch input.Runtime {
 		case "system":
-			target.interpreter = "/usr/bin/python3"
+			target.interpreter, err = defaultSystemPython()
+			if err != nil {
+				return target, err
+			}
 		case "local":
-			python, err := environmentPython(root, ".venv/bin")
+			python, err := environmentPython(root, venvBinSubdir(".venv"))
 			if err != nil {
 				return target, err
 			}
@@ -286,17 +294,45 @@ func (a *projectMaterialActions) resolve(root *os.Root, input projectMaterialInp
 	return target, nil
 }
 
+func venvBinSubdir(prefix string) string {
+	dir := "bin"
+	if runtime.GOOS == "windows" {
+		dir = "Scripts"
+	}
+	if prefix == "" {
+		return dir
+	}
+	return prefix + "/" + dir
+}
+
+func venvPythonFilename() string {
+	if runtime.GOOS == "windows" {
+		return "python.exe"
+	}
+	return "python"
+}
+
 func environmentPython(root *os.Root, binPath string) (string, error) {
 	invalid := errors.New("所选环境目录需要包含可执行的 bin/python")
+	if runtime.GOOS == "windows" {
+		invalid = errors.New(`所选环境目录需要包含可执行的 Scripts\python.exe`)
+	}
 	bin, err := platformfs.OpenDirectoryAt(root, binPath)
 	if err != nil {
 		return "", invalid
 	}
 	defer bin.Close()
 	// A standard venv's bin/python is often a symlink to the base interpreter.
-	exe := filepath.Join(bin.Name(), "python")
+	exe := filepath.Join(bin.Name(), venvPythonFilename())
 	info, err := os.Stat(exe)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+	if err != nil || !info.Mode().IsRegular() {
+		return "", invalid
+	}
+	if runtime.GOOS == "windows" {
+		if info.Size() == 0 {
+			return "", invalid
+		}
+	} else if info.Mode().Perm()&0111 == 0 {
 		return "", invalid
 	}
 	opened, err := bin.Stat(".")
@@ -307,6 +343,41 @@ func environmentPython(root *os.Root, binPath string) (string, error) {
 	return exe, nil
 }
 
+func stageMaterialVSCodeWorkspace(m materialLaunch) (string, error) {
+	// Store the task in an app-generated workspace file so a project that
+	// already has .vscode/tasks.json keeps all of its existing task definitions.
+	workspace := map[string]any{
+		"folders": []map[string]string{{"path": m.project}},
+		"tasks": map[string]any{
+			"version": "2.0.0",
+			"tasks": []map[string]any{{
+				"label":          "Sci-Station: Run Python Material",
+				"type":           "process",
+				"command":        m.interpreter,
+				"args":           []string{m.file},
+				"options":        map[string]string{"cwd": m.project},
+				"group":          map[string]any{"kind": "build", "isDefault": true},
+				"presentation":   map[string]any{"reveal": "always", "panel": "dedicated", "clear": true},
+				"problemMatcher": []string{},
+			}},
+		},
+	}
+	data, err := json.MarshalIndent(workspace, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "scistation-vscode-")
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(dir, "Sci-Station Python.code-workspace")
+	if err := os.WriteFile(name, data, 0600); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	return name, nil
+}
+
 func (m materialLaunch) confirmation() (string, string) {
 	target := m.file
 	if target == "" {
@@ -314,6 +385,9 @@ func (m materialLaunch) confirmation() (string, string) {
 	}
 	switch m.action {
 	case "reveal":
+		if runtime.GOOS == "windows" {
+			return "在文件资源管理器中打开", target
+		}
 		return "在 Finder 中打开", target
 	case "editor":
 		return "在 VS Code 中打开", target

@@ -6,6 +6,19 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Documented the mandatory 4-step Design-First UI Workflow and canonical desktop IA/control rules in `docs/UI-DESIGN-SYSTEM.md`, added the dev/test-only Living UI Kit gallery (`/dev/ui-kit` via `SCI_STATION_DEV_UI_KIT=1`), and extended `Tools/scripts/check-frontend-metrics.py` with HTML component contract ratchets (`unclassed_buttons`, `button_variants_without_base`, `nonstandard_dialog_footers`, `raw_preference_checkboxes`).
+
+### Fixed
+
+- Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.
+- Replace `explorer.exe /select,` shelling with Win32 `SHOpenFolderAndSelectItems` so revealing files and workspaces on Windows supports paths containing commas, avoids false exit-code-1 errors, and shares consistent path validation.
+- Align Windows CLI discovery, installed-client inventory, health checks, and `cliedit` supervision across strictly verified trusted-root `.cmd` npm shims, versioned Codex Desktop binaries, a shared constrained Node.js runtime path resolver (`platformproc.ToolPathFor`), and filesystem-identity-backed path authorization (including case-sensitive NTFS directories and approval-time re-verification).
+- Use `platformfs.Rename` in `ManagedAtomicWrite` so atomic saves on Windows succeed over read-only targets with open delete-sharing readers.
+- Parse RFC 8089 Windows `file:///C:/...` workspace URIs in Cursor project discovery and avoid false symlink errors on Windows case/short-path variants when opening library PDFs while still rejecting symlinks and NTFS directory junctions.
+- Eliminate `unsafe.Pointer` conversion warnings in Windows Credential Manager (`internal/credentials/credential_windows.go`), prevent Windows confirmation dialogs from deadlocking if dismissed without matching a button callback (`internal/desktop/desktop_windows.go`), and close resumed thread handles immediately per helper call in Windows process supervision (`internal/platformproc/supervise_windows.go`).
+- Enable native Project Material actions on Windows (File Explorer reveal, default app open, VS Code workspace/task launch, PowerShell terminal execution with literal path arguments including Unicode names, and `.venv\Scripts\python.exe` virtual environment detection).
+- Use an inert Windows system command path in Codex MCP isolation overrides, harden Windows local stdio MCP servers against UNC/reserved paths and LOLBins while enforcing UTF-8 Python stdio and `platformproc.ToolPath()`, and extend Windows CI / Python governance test portability (`go vet ./...`, Project Materials, and Git Bash resolution).
+
 ## [0.1.0-beta] - 2026-11-30
 
 This beta targets Apple Silicon Macs running macOS 15 or later and Windows 11 x64. The Windows Beta focuses on workspaces, projects, the paper library, opening original PDFs, single-seat chat, and multi-seat Roundtable. PDFKit passage selection, page annotations, OCR, local PDF conversion, and integration with Apple Calendar and Reminders belong to the macOS app. Roundtable setup includes a wooden seating plan, a searchable model picker grouped by provider, and private checks for single-seat discussions when the budget allows.

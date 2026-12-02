@@ -79,9 +79,13 @@ func inventoryDirectories(home, inherited string, getenv func(string) string) []
 			return
 		}
 		path = filepath.Clean(path)
-		if !seen[path] {
+		key := path
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if !seen[key] {
 			out = append(out, path)
-			seen[path] = true
+			seen[key] = true
 		}
 	}
 	for _, p := range filepath.SplitList(inherited) {
@@ -89,13 +93,47 @@ func inventoryDirectories(home, inherited string, getenv func(string) string) []
 	}
 	if runtime.GOOS == "windows" {
 		if home != "" {
-			add(filepath.Join(home, ".local", "bin"))
-			add(filepath.Join(home, ".cargo", "bin"))
+			for _, p := range []string{".local/bin", ".cargo/bin", ".bun/bin", ".volta/bin", "scoop/shims", ".opencode/bin", ".amp/bin", ".factory/bin", ".kimi/bin"} {
+				add(filepath.Join(home, filepath.FromSlash(p)))
+			}
+		}
+		if appData := getenv("APPDATA"); filepath.IsAbs(appData) {
+			add(filepath.Join(appData, "npm"))
+			paths, _ := filepath.Glob(filepath.Join(appData, "Python", "Python*", "Scripts"))
+			if len(paths) > 32 {
+				paths = paths[:32]
+			}
+			for _, p := range paths {
+				add(p)
+			}
 		}
 		if local := getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
 			add(filepath.Join(local, "Microsoft", "WinGet", "Links"))
+			add(filepath.Join(local, "pnpm"))
+			codexBins, _ := filepath.Glob(filepath.Join(local, "OpenAI", "Codex", "bin", "*"))
+			if len(codexBins) > 64 {
+				codexBins = codexBins[len(codexBins)-64:]
+			}
+			for i := len(codexBins) - 1; i >= 0; i-- {
+				add(codexBins[i])
+			}
+			add(filepath.Join(local, "OpenAI", "Codex"))
+			paths, _ := filepath.Glob(filepath.Join(local, "Programs", "Python", "Python*", "Scripts"))
+			if len(paths) > 32 {
+				paths = paths[:32]
+			}
+			for _, p := range paths {
+				add(p)
+			}
 		}
-		add(getenv("PNPM_HOME"))
+		for _, key := range []string{"PNPM_HOME", "NVM_SYMLINK", "NPM_CONFIG_PREFIX", "npm_config_prefix"} {
+			add(getenv(key))
+		}
+		for _, key := range []string{"VOLTA_HOME", "BUN_INSTALL"} {
+			if p := getenv(key); filepath.IsAbs(p) {
+				add(filepath.Join(p, "bin"))
+			}
+		}
 		return out
 	}
 	for _, p := range []string{".local/bin", ".npm-global/bin", ".npm/bin", ".yarn/bin", ".volta/bin", ".bun/bin", ".cargo/bin", ".local/share/pnpm", ".opencode/bin", ".amp/bin", ".factory/bin", ".kimi/bin", ".local/share/mise/shims"} {
@@ -161,7 +199,11 @@ func detectClientsBy(home string, dirs []string, overrides map[string]string, di
 			for _, dir := range dirs {
 				for _, command := range def.commands {
 					if runtime.GOOS == "windows" {
-						command += ".exe"
+						candidates = append(candidates,
+							filepath.Join(dir, command+".exe"),
+							filepath.Join(dir, command+".cmd"),
+						)
+						continue
 					}
 					candidates = append(candidates, filepath.Join(dir, command))
 				}
@@ -169,10 +211,14 @@ func detectClientsBy(home string, dirs []string, overrides map[string]string, di
 		}
 		seen := map[string]bool{}
 		for _, candidate := range candidates {
-			if !filepath.IsAbs(candidate) || seen[candidate] || !inventoryExecutable(candidate) {
+			key := candidate
+			if runtime.GOOS == "windows" {
+				key = strings.ToLower(key)
+			}
+			if !filepath.IsAbs(candidate) || seen[key] || !inventoryExecutable(candidate) {
 				continue
 			}
-			seen[candidate] = true
+			seen[key] = true
 			resolved, err := filepath.EvalSymlinks(candidate)
 			if err != nil {
 				continue
@@ -209,7 +255,12 @@ func isExecutableFile(path string, info os.FileInfo) bool {
 		return false
 	}
 	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Ext(path), ".exe")
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".exe", ".cmd", ".bat", ".com":
+			return true
+		default:
+			return false
+		}
 	}
 	return info.Mode().Perm()&0111 != 0
 }
@@ -218,10 +269,7 @@ func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 	if canonicalHome, err := filepath.EvalSymlinks(home); err == nil {
 		home = canonicalHome
 	}
-	base := filepath.Base(path)
-	if runtime.GOOS == "windows" {
-		base = strings.TrimSuffix(strings.ToLower(base), ".exe")
-	}
+	base := commandBase(path)
 	// agent, pi and amp are shared by unrelated software. A name alone is not
 	// enough; use installation layout or nearby *package* metadata, never auth.
 	strict := def.id == "pi" || def.id == "amp" || (def.id == "cursor" && base == "agent")
@@ -231,13 +279,31 @@ func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 	if inventoryPackageMatches(resolved, def.packages) {
 		return true
 	}
+	if runtime.GOOS == "windows" {
+		if _, ok := verifiedWindowsNPMEntrypoint(resolved, base, def.packages); ok {
+			return true
+		}
+	}
 	clean := filepath.ToSlash(resolved)
 	if def.id == "cursor" {
 		if home != "" {
 			for _, location := range []string{".local/share/cursor-agent", ".cursor-agent"} {
-				prefix := filepath.ToSlash(filepath.Join(home, location)) + "/"
-				if strings.HasPrefix(clean, prefix) {
+				prefix := filepath.ToSlash(filepath.Join(home, filepath.FromSlash(location))) + "/"
+				if hasCLIPathPrefix(clean, prefix) {
 					return true
+				}
+			}
+		}
+		if runtime.GOOS == "windows" {
+			if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+				if canonicalLocal, err := filepath.EvalSymlinks(local); err == nil {
+					local = canonicalLocal
+				}
+				for _, location := range []string{"cursor-agent", "Programs/cursor/resources/app/bin"} {
+					prefix := filepath.ToSlash(filepath.Join(local, filepath.FromSlash(location))) + "/"
+					if hasCLIPathPrefix(clean, prefix) {
+						return true
+					}
 				}
 			}
 		}
@@ -247,9 +313,20 @@ func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 	}
 	if home != "" && def.id == "amp" {
 		canonical := filepath.Join(home, ".amp", "bin", "amp")
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(filepath.Clean(resolved), canonical+".exe") ||
+				strings.EqualFold(filepath.Clean(resolved), canonical+".cmd")
+		}
 		return filepath.Clean(resolved) == canonical
 	}
 	return false
+}
+
+func hasCLIPathPrefix(path, prefix string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(strings.ToLower(path), strings.ToLower(prefix))
+	}
+	return strings.HasPrefix(path, prefix)
 }
 
 func inventoryPackageMatches(executable string, names []string) bool {

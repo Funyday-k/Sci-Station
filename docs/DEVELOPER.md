@@ -48,7 +48,7 @@ The sidebar and native Workspace menu open one AI destination. The shared switch
 
 ## Workbench layout rules
 
-UI changes and reviews apply these layout and interaction rules across all desktop surfaces:
+UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and visual grammar ("Quiet Chrome, Rich Content") defined in the [UI Design System](UI-DESIGN-SYSTEM.md), alongside these layout and interaction rules across all desktop surfaces:
 
 - **Three AI concepts, one entry point each:**
   - *Ask* — quick assistance scoped to the current object (paper, note, task or meeting), opened in the context rail;
@@ -68,7 +68,7 @@ UI changes and reviews apply these layout and interaction rules across all deskt
 
 ## Shared UI components
 
-`web/static/components.css` owns base element styles (`button`, `input`, `select`, `textarea`, `dialog`) and shared workbench primitives using semantic tokens from `web/static/tokens.css`. Page stylesheets must not declare bare base-element rules for these controls; `Tools/scripts/check-frontend-metrics.py` enforces this through `base_control_allowlist`. All interactive controls share one focus ring (`2px solid var(--focus-ring)` with `2px` offset), one disabled state (`opacity: 0.48; cursor: not-allowed`), one radius per size (`--radius-sm` controls, `--radius-md` cards/menus, `--radius-lg` dialogs), and honor `prefers-reduced-motion: reduce`.
+`web/static/components.css` owns base element styles (`button`, `input`, `select`, `textarea`, `dialog`) and shared workbench primitives using semantic tokens from `web/static/tokens.css`. Page stylesheets must not declare bare base-element rules for these controls; `Tools/scripts/check-frontend-metrics.py` enforces this through `base_control_allowlist` and tracks HTML component contracts (`unclassed_buttons`, `button_variants_without_base`, `nonstandard_dialog_footers`, `raw_preference_checkboxes`) against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json). All interactive controls share one focus ring (`2px solid var(--focus-ring)` with `2px` offset), one disabled state (`opacity: 0.48; cursor: not-allowed`), one radius per size (`--radius-sm` controls, `--radius-md` cards/menus, `--radius-lg` dialogs), and honor `prefers-reduced-motion: reduce`. See [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md) for the full design system and how to preview all canonical primitives on the dev-only Living UI Kit route (`/dev/ui-kit` when `SCI_STATION_DEV_UI_KIT=1`).
 
 | Component | Markup contract | Localization attributes | Keyboard behaviour |
 | --- | --- | --- | --- |
@@ -100,12 +100,15 @@ Page and component layouts respond to their owning container's inline size (`@co
 
 ### Native ES modules and test seams
 
-Roundtable (`studio.html`) and Research (`research.html`) load feature-split native ES modules via a single `<script type="module">` entry per page without adding a frontend build step:
+Roundtable (`studio.html`), Research (`research.html`), AI Lab (`lab.html`), and Reader (`reader.html`) load feature-split native ES modules via a single `<script type="module">` entry per page without adding a frontend build step (ADR-0006):
 
-- `web/static/modules/studio/entry.js` imports `./dom.js`, `./diff.js`, `./settings-bridge.js`, `./setup.js`, `./room.js`, and `./composer.js`.
-- `web/static/modules/research/entry.js` imports `./dom.js`, `./wiki.js`, and `./files.js`.
+- `web/static/modules/studio/entry.js` composes focused Studio modules (`state.js`, `identity.js`, `room-layout.js`, `rounds.js`, `files-review.js`, `history.js`, `session-flow.js`, `mode-transfer.js`, `integrations.js`, `composer.js`, `composer-input.js`, `continuous.js`, `input-limit.js`, `materials.js`, `projects.js`, `recovery.js`, `science-meeting.js`, `seat-mention.js`, `dom.js`, `diff.js`, `room.js`, `setup.js`, `settings-bridge.js`) while keeping `<template data-view-assets="...">` scripts lazy.
+- `web/static/modules/research/entry.js` composes `dom.js`, `wiki.js`, `files.js`, `form-helpers.js`, `papers.js`, `wiki-forms.js`, `tasks-materials.js`, `removals.js`, `materials.js`, and `library.js`.
+- `web/static/modules/lab/entry.js` composes `tools.js`, `evidence.js`, `run-audit.js`, `context.js`, `connectors.js`, `artifacts.js`, `run-sources.js`, `run-controller.js`, `templates.js`, and `graph.js`.
+- `web/static/modules/reader/entry.js` composes `state.js`, `selection.js`, `viewport.js`, `handoff.js`, `inspector.js`, and `search.js`.
+- `web/static/modules/shared/types.js` and `jsconfig.json` provide opt-in JSDoc type contracts with zero build-step or runtime overhead. Run `npx --yes -p typescript tsc --project jsconfig.json --noEmit` locally when checking JSDoc contracts.
 - All untrusted workspace data (paper titles, snippets, AI turn text, diffs, file paths, breadcrumbs, and search hits) is rendered via pure DOM APIs (`document.createElement`, `document.createElementNS`, `textContent`, `replaceChildren`). Markdown is sanitized with DOMPurify and inserted as a document fragment. Only the built-in seating and preset SVG illustrations use HTML sinks. Each carries an adjacent `/* html-sink: … */` justification comment enforced by `tests/esm-modules-and-sinks.test.cjs` and tracked by `Tools/scripts/check-frontend-metrics.py`.
-- CommonJS `node --test` suites execute native ES modules inside isolated `vm` contexts through `tests/lib/esm-vm-loader.cjs`. Do not introduce new `window.*` globals; the existing browser-shell and test seams are `window.RoundtableIdentity`, `window.RoundtableRoomPanel`, `window.SciShellMeeting`, `window.SciResearch`, `window.SciStationNav`, and `window.RoundtableIcons`.
+- CommonJS `node --test` suites execute native ES modules inside isolated `vm` contexts through `tests/lib/esm-vm-loader.cjs`. Do not introduce new `window.*` globals; the existing browser-shell and cross-script seams are `window.RoundtableIdentity`, `window.RoundtableRoomPanel`, `window.RoundtableMaterials`, `window.RoundtableContinuous`, `window.SciShellMeeting`, `window.SciShellReader`, `window.SciResearch`, `window.SciLabRun`, `window.SciStationNav`, and `window.RoundtableIcons`.
 
 ## Work within the domain boundaries
 

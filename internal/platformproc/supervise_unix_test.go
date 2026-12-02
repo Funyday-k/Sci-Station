@@ -99,6 +99,35 @@ func TestToolPathMatchesDarwinCLI(t *testing.T) {
 	if ToolPath() != "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin" {
 		t.Fatal(ToolPath())
 	}
+	if ToolPathFor("/usr/bin/true") != ToolPath() {
+		t.Fatal(ToolPathFor("/usr/bin/true"))
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	nvmBin := filepath.Join(home, ".nvm", "versions", "node", "v22.0.0", "bin")
+	nvmScript := filepath.Join(home, ".nvm", "versions", "node", "v22.0.0", "lib", "node_modules", "@openai", "codex", "bin", "codex.js")
+	if err := os.MkdirAll(filepath.Dir(nvmScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nvmScript, []byte("#!/usr/bin/env node\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nvmBin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	nvmLink := filepath.Join(nvmBin, "codex")
+	if err := os.Symlink(nvmScript, nvmLink); err != nil {
+		t.Fatal(err)
+	}
+	if got := ToolPathFor(nvmScript); got != nvmBin+":"+ToolPath() {
+		t.Fatalf("ToolPathFor(nvm) = %q, want prefix %q", got, nvmBin)
+	}
+	if got := ToolPathFor(nvmLink); got != nvmBin+":"+ToolPath() {
+		t.Fatalf("ToolPathFor(nvm symlink) = %q, want prefix %q", got, nvmBin)
+	}
 }
 
 func TestWaitFinishesAStoppingGroup(t *testing.T) {

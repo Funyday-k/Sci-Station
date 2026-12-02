@@ -62,7 +62,8 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 	materialTestWrite(t, alpha.Path, "code/analysis.py", "print('alpha')\n", 0600)
 	materialTestWrite(t, beta.Path, "code/analysis.py", "print('beta')\n", 0600)
 	materialTestWrite(t, alpha.Path, ".venv/pyvenv.cfg", "home = /usr/bin", 0600)
-	materialTestWrite(t, alpha.Path, ".venv/bin/python", "#!/bin/sh\n", 0700)
+	localPyRel := filepath.Join(filepath.FromSlash(venvBinSubdir(".venv")), venvPythonFilename())
+	materialTestWrite(t, alpha.Path, localPyRel, "#!/bin/sh\n", 0700)
 
 	base := "/api/research/projects/" + alpha.ID + "/files"
 	preview := materialTestRequest(t, handler, "GET", base+"?view=preview&path=code/analysis.py", "", false, 200)
@@ -83,7 +84,7 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 	var launched []materialLaunch
 	actions.confirm = func(_ context.Context, _, text string) bool {
 		if !strings.Contains(text, filepath.Join(alpha.Path, "code", "analysis.py")) ||
-			!strings.Contains(text, filepath.Join(alpha.Path, ".venv", "bin", "python")) {
+			!strings.Contains(text, filepath.Join(alpha.Path, localPyRel)) {
 			t.Fatalf("confirmation did not include the actual file and interpreter: %s", text)
 		}
 		return confirmed
@@ -99,7 +100,7 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 	confirmed = true
 	materialTestRequest(t, handler, "POST", projectMaterialActionPath, input, true, 200)
 	if len(launched) != 1 || launched[0].file != filepath.Join(alpha.Path, "code", "analysis.py") ||
-		launched[0].interpreter != filepath.Join(alpha.Path, ".venv", "bin", "python") {
+		launched[0].interpreter != filepath.Join(alpha.Path, localPyRel) {
 		t.Fatalf("launch resolved a different project or environment: %+v", launched)
 	}
 	actions.confirm = func(_ context.Context, _, _ string) bool {
@@ -126,17 +127,18 @@ func TestSelectedPythonEnvironmentIsProjectSpecific(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	materialTestWrite(t, env, "bin/python", "#!/bin/sh\n", 0700)
+	envPyRel := filepath.Join(filepath.FromSlash(venvBinSubdir("")), venvPythonFilename())
+	materialTestWrite(t, env, envPyRel, "#!/bin/sh\n", 0700)
 	a.materialActions = &projectMaterialActions{pick: func() (string, error) { return env, nil }}
 	input := `{"project":"` + alpha.ID + `","action":"select-venv"}`
 	materialTestRequest(t, handler, "POST", projectMaterialActionPath, input, true, 200)
-	if got := a.materialActions.chosenPython(alpha.ID); got != filepath.Join(env, "bin", "python") {
+	if got := a.materialActions.chosenPython(alpha.ID); got != filepath.Join(env, envPyRel) {
 		t.Fatalf("wrong selected Python: %s", got)
 	}
 	if got := a.materialActions.chosenPython(beta.ID); got != "" {
 		t.Fatalf("environment leaked to another project: %s", got)
 	}
-	if err := os.Remove(filepath.Join(env, "bin", "python")); err != nil {
+	if err := os.Remove(filepath.Join(env, envPyRel)); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.materialActions.chosenPython(alpha.ID); got != "" {
