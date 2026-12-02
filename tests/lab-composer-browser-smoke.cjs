@@ -83,7 +83,7 @@ async function main(binary) {
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
     assert.equal(await $("lab-effort-value").innerText(),"高");
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/automatic");
+    await $("lab-model").selectOption("external-magpie/fixture/automatic");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.ok(await slider.isDisabled());
     assert.equal(await $("lab-effort-value").innerText(),"自动");
