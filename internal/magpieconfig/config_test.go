@@ -12,6 +12,7 @@ func TestLocalModelSelection(t *testing.T) {
 	home := t.TempDir()
 	config := filepath.Join(home, ".config")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", config)
 	write := func(path string, value any) {
 		t.Helper()
@@ -30,18 +31,19 @@ func TestLocalModelSelection(t *testing.T) {
 	write(spec, "test adapter")
 	write(filepath.Join(config, "magpie", "plugins.json"), map[string][]Entry{"plugins": {{Spec: spec}}})
 	for _, test := range []struct {
-		name, address, legacyIdentity string
-		want                          error
+		name, address, extra string
+		want                 error
 	}{
 		{"model and address", "http://127.0.0.1:4242/v1", "", nil},
-		{"original public identity", "http://localhost:4242/v1", "magpie-sci-station", nil},
-		{"other identity", "http://localhost:4242/v1", "private-test-value", ErrCustomKey},
+		{"localhost alias", "http://localhost:4242/v1", "", nil},
+		{"old public identity field", "http://localhost:4242/v1", LoopbackIdentity, ErrConfig},
+		{"old custom identity field", "http://localhost:4242/v1", "private-test-value", ErrConfig},
 		{"external address", "https://example.invalid/v1", "", ErrConfig},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fields := map[string]string{"baseURL": test.address, "model": "fixture/model"}
-			if test.legacyIdentity != "" {
-				fields["gatewayKey"] = test.legacyIdentity
+			if test.extra != "" {
+				fields["gatewayKey"] = test.extra
 			}
 			write(filepath.Join(config, AgentID, "connection.json"), fields)
 			got, err := Load(3425)
@@ -52,5 +54,38 @@ func TestLocalModelSelection(t *testing.T) {
 				t.Fatalf("unexpected connection: %+v", got)
 			}
 		})
+	}
+}
+
+func TestConnectionFileDoesNotReplaceUnsupportedConfiguration(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if cfg, err := Load(3425); err != nil || cfg.Port != 3425 || cfg.Connected {
+		t.Fatal(cfg, err)
+	}
+	if err := EnsureConnectionFile(); err != nil || !ConnectionFileExists() {
+		t.Fatalf("create discoverable connection: %v", err)
+	}
+	if _, err := Load(3425); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("empty connection: %v", err)
+	}
+	path, err := connectionPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const saved = `{"baseURL":"http://localhost:4242/v1","model":"fixture/model","policy":"restricted"}`
+	if err := os.WriteFile(path, []byte(saved), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureConnectionFile(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Load(3425); !errors.Is(err, ErrConfig) || cfg.Connected {
+		t.Fatal(cfg, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != saved {
+		t.Fatalf("unsupported connection was changed: %v", err)
 	}
 }

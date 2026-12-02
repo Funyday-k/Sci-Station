@@ -16,14 +16,15 @@ import (
 func TestPluginActionProjectsOnlyGrantedContent(t *testing.T) {
 	n := 2
 	s := &meeting.Session{Topic: "Reading circle", Project: "/private/project", Status: "running",
-		Members: []meeting.Member{{ID: "s1", Label: "评审席"}, {ID: "s2", Label: "评审席"}},
+		Seats:   []string{"s1", "s2"},
+		Members: []meeting.Member{{ID: "s1", Model: "review/model", Label: "评审席"}, {ID: "s2", Model: "review/model", Label: "评审席"}},
 		Report:  &meeting.MeetingReport{Status: "drafting", Markdown: "private draft", ReviewNotes: "private review"},
 		Rounds: []meeting.Round{
 			{Number: 1, Note: "host note", Turns: []meeting.Turn{
-				{Seat: "s1", Model: "model", Text: "published one", Status: "done", Children: []meeting.Child{{Text: "private child"}}},
+				{Seat: "s1", Model: "review/model", ModelLabel: "评审席", Text: "published one", Status: "done", Children: []meeting.Child{{Text: "private child"}}},
 				{Text: "incomplete speech", Status: "error"},
 			}},
-			{Number: 2, Turns: []meeting.Turn{{Seat: "s2", Text: "published two", Status: "done"}}},
+			{Number: 2, Turns: []meeting.Turn{{Seat: "s2", Model: "review/model", ModelLabel: "评审席", Text: "published two", Status: "done"}}},
 			{Number: 3, Turns: []meeting.Turn{{Seat: "s1", Text: "not yet published", Status: "done"}, {Seat: "s2", Status: "running"}}},
 		},
 	}

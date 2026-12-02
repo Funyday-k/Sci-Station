@@ -73,7 +73,7 @@ func TestDefaultsOptionsAndArxivQueryValidation(t *testing.T) {
 	}
 }
 
-func TestLoadSaveLegacyUnknownFieldsAndFeedbackArchive(t *testing.T) {
+func TestLoadSaveUnknownFieldsAndFeedbackArchive(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "discovery.json")
 
@@ -82,13 +82,13 @@ func TestLoadSaveLegacyUnknownFieldsAndFeedbackArchive(t *testing.T) {
 		t.Fatalf("missing file Load: %+v, err=%v", state, err)
 	}
 
-	legacy := `{"query":"legacy","updated":"2026-01-01T00:00:00Z","items":[{"arxiv":"2404.00001v1","title":"Paper"}],"feedback":{"2404.00001v1":"liked"},"extra":{"v":9}}`
-	if err := os.WriteFile(file, []byte(legacy), 0600); err != nil {
+	fixture := `{"schema_version":1,"runs":[{"id":"original","query":"fixture","updated":"2026-01-01T00:00:00Z","items":[{"arxiv":"2404.00001v1","title":"Paper"}]}],"feedback":{"2404.00001":"liked"},"extra":{"v":9}}`
+	if err := os.WriteFile(file, []byte(fixture), 0600); err != nil {
 		t.Fatal(err)
 	}
 	state, err = Load(file)
-	if err != nil || len(state.Runs) != 1 || state.Runs[0].ID != "legacy" {
-		t.Fatalf("legacy upgrade failed: %+v, err=%v", state, err)
+	if err != nil || len(state.Runs) != 1 || state.Runs[0].ID != "original" {
+		t.Fatalf("canonical state failed to load: %+v, err=%v", state, err)
 	}
 	if err := state.Save(file); err != nil {
 		t.Fatal(err)

@@ -65,7 +65,6 @@ export function createStudioState() {
     roundsKey: "",
     historyKey: "",
     seatKeys: {},
-    legacyRosters: new Map(),
     expandedSeats: new Set(),
     files: [],
     file: null,

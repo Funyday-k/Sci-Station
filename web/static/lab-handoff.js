@@ -1,8 +1,7 @@
 (() => {
   "use strict";
-  const key = "sci-station.lab-handoff";
   const transferKeys={single:"sci-station.roundtable-to-lab.v1",roundtable:"sci-station.lab-to-roundtable.v1"};
-  const modeContextLimit=2400, roundtablePresetContextLimit=7000;
+  const modeContextLimit=2400;
   const recordID = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
   const count = text => Array.from(text).length;
   const validID = value => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
@@ -72,12 +71,10 @@
     return copy;
   }
 
-  function modeTransferPayload(data,target) {
-    const preset=data?.roundtablePreset;
-    const limit=preset ? roundtablePresetContextLimit : modeContextLimit;
+  function modeTransferPayload(data) {
     if (!data || typeof data.workspace!=="string" || !data.workspace || data.workspace.length>128 ||
         (data.projectId!=="" && !validID(data.projectId)) || (data.sourceSessionId!=="" && !recordID(data.sourceSessionId)) ||
-        typeof data.context!=="string" || !data.context.trim() || count(data.context)>limit ||
+        typeof data.context!=="string" || !data.context.trim() || count(data.context)>modeContextLimit ||
         !Array.isArray(data.materials) || data.materials.length>12 ||
         data.materials.some(m=>!recordID(m?.id) || typeof m?.name!=="string" || count(m.name)>240)) throw Error("Invalid AI mode transfer");
     const materials=[...new Map(data.materials.map(({id,name})=>[id,{id,name}])).values()];
@@ -86,21 +83,16 @@
       if(!Number.isSafeInteger(data.projectGeneration) || data.projectGeneration<0 || (!data.projectId && data.projectGeneration)) throw Error("Invalid project conversation generation");
       if(data.projectGeneration) transfer.projectGeneration=data.projectGeneration;
     }
-    if(preset!==undefined) {
-      if(target!=="roundtable" || data.sourceSessionId || materials.length || !["review","forum","prioritize"].includes(preset?.mode) ||
-          !Number.isInteger(preset.seats) || preset.seats<2 || preset.seats>4) throw Error("Invalid Roundtable template transfer");
-      transfer.roundtablePreset={mode:preset.mode,seats:preset.seats};
-    }
     return transfer;
   }
   function writeModeTransfer(target,data) {
     if (!Object.hasOwn(transferKeys,target)) throw Error("Unknown AI mode");
-    sessionStorage.setItem(transferKeys[target],JSON.stringify(modeTransferPayload(data,target)));
+    sessionStorage.setItem(transferKeys[target],JSON.stringify(modeTransferPayload(data)));
   }
   function readModeTransfer(target,{workspace,projectId,projectGeneration=0}) {
     if (!Object.hasOwn(transferKeys,target)) return null;
     try {
-      const data=modeTransferPayload(JSON.parse(sessionStorage.getItem(transferKeys[target])),target);
+      const data=modeTransferPayload(JSON.parse(sessionStorage.getItem(transferKeys[target])));
       return data.workspace===workspace && data.projectId===projectId && (data.projectGeneration || 0)===projectGeneration ? data : null;
     } catch { return null; }
   }
@@ -110,33 +102,8 @@
   function scopeOwnsModeSource(room,projectId) {
     return Boolean(room && (projectId ? room.project_id===projectId : !room.project_id && !room.project));
   }
-  async function receive(project,linked,session,box,configure,materials) {
-    let data;
-    try { data=JSON.parse(sessionStorage.getItem(key)||"null"); } catch { return; }
-    if (!data || !project || data.projectId!==project.id || (data.projectGeneration || 0)!==(project.conversationGeneration || 0) || (data.sessionId||"")!==(linked||"")) return;
-    if (linked && (!session || session.id!==linked || session.project_id!==project.id || session.status==="closed")) throw Error("目标会议已结束或不属于此项目。");
-    const text=compose(data);
-    const prior=box.value.trim();
-    const next=prior.endsWith(text)?prior:[prior,text].filter(Boolean).join("\n\n");
-    if (count(next)>12000) throw Error("合并后会超过会议草稿长度上限。请先整理当前草稿，再重试。");
-    if (configure && !linked) await configure(data.mode,data.seats);
-    if (data.materials?.length) {
-      if (!materials || materials.busy() || materials.failed()) throw Error("会议附件正在处理，请稍后重试。");
-      const rows = materials.ready().slice();
-      for (const item of data.materials) {
-        if (!validID(item.id)) throw Error("工作流原文附件无效。");
-        if (!rows.some(row => row.id === item.id)) rows.push(item);
-      }
-      if (rows.length > 12) throw Error("会议附件已满，请先整理附件。");
-      materials.set(rows);
-    }
-    box.value=next;
-    box.dispatchEvent(new Event("input",{bubbles:true}));
-    sessionStorage.removeItem(key);
-    box.focus();
-  }
-  const exposed={key,compose,composeFollowup,retainExcerpt,receive,writeModeTransfer,readModeTransfer,clearModeTransfer,scopeOwnsModeSource,
-    modeContextLimit,roundtablePresetContextLimit};
+  const exposed={compose,composeFollowup,retainExcerpt,writeModeTransfer,readModeTransfer,clearModeTransfer,scopeOwnsModeSource,
+    modeContextLimit};
   if(typeof module==="object" && module.exports){module.exports=exposed;return;}
   window.ScienceLabHandoff=exposed;
 })();

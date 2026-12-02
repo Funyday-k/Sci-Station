@@ -72,7 +72,7 @@ func TestCLIEditReviewBrowser(t *testing.T) {
 				t.Fatal(err)
 			}
 			projectID = project.ID
-			session, err := engine.CreateScopedWithMaterials("CLI file review fixture", meeting.ProjectScope{ID: projectID, Directory: dir}, []string{"codex"}, nil)
+			session, err := engine.CreateScopedConfiguredWithMaterials("CLI file review fixture", meeting.ProjectScope{ID: projectID, Directory: dir}, []meeting.Member{{Model: studioFixtureModel}}, "work", nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

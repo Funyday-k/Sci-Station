@@ -60,7 +60,7 @@ func TestPromptSettingsReviewRestoreAndRuntime(t *testing.T) {
 	agenda := promptTemplate{PromptOverride: meeting.PromptOverride{Surface: meeting.PromptPlanner, Body: "Planner fixture instruction."},
 		Title: "Agenda workspace", Enabled: true, Active: true}
 	base := library()
-	if base.Revision != 0 || len(base.Templates) != 0 || prefs.get().AllowEdits || !prefs.get().ToolBudget.AutoRead {
+	if base.Revision != 0 || len(base.Templates) != 0 || !prefs.get().ToolBudget.AutoRead {
 		t.Fatal(base)
 	}
 	first := preview(base.Revision, "suggest", agenda, 200)
@@ -93,7 +93,7 @@ func TestPromptSettingsReviewRestoreAndRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.get().Appearance != "dark" || saved.get().Timeout != 90 || saved.get().AllowEdits {
+	if saved.get().Appearance != "dark" || saved.get().Timeout != 90 {
 		t.Fatal("prompt confirmation changed unrelated preferences")
 	}
 	called := make(chan string, 6)
@@ -206,7 +206,7 @@ func TestModelReadReviewAndBudgetThroughStudio(t *testing.T) {
 	settingsRequest(t, h, "POST", "settings", map[string]any{"tool_budget": meeting.ToolBudget{
 		MaxCalls: 2, ContextChars: 80000, PerResult: 1000, TotalResults: 5000, AutoRead: false,
 	}}, 200)
-	room, err := engine.Create("Temporarily inspect a research file", project, []string{"codex"})
+	room, err := engine.CreateConfigured("Temporarily inspect a research file", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestModelReadReviewAndBudgetThroughStudio(t *testing.T) {
 		for time.Now().Before(deadline) {
 			body := settingsRequest(t, h, "GET", base+"read-review", nil, 200)
 			if review := scienceWorkflowDecode[*meeting.ReadReview](t, body); review != nil {
-				if review.Target != expected || review.Seat != "codex" {
+				if review.Target != expected || review.Seat != "member-1" {
 					t.Fatal("review target mismatch", review)
 				}
 				return *review
@@ -265,7 +265,7 @@ func TestModelReadReviewAndBudgetThroughStudio(t *testing.T) {
 	settingsRequest(t, h, "POST", "settings", map[string]any{"tool_budget": meeting.ToolBudget{
 		MaxCalls: 2, ContextChars: 1000, PerResult: 1000, TotalResults: 1000, AutoRead: true,
 	}}, 200)
-	different, err := engine.Create("Context limit fixture", project, []string{"codex"})
+	different, err := engine.CreateConfigured("Context limit fixture", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}

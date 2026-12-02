@@ -22,7 +22,7 @@ func TestModelHandoffRetainsPublicRecordAcrossReturnAndIsolatesPrivateMemory(t *
 		Seats:   []string{seat},
 		Rounds: []Round{
 			{Number: 1, Preset: "work", Phase: "work", Settings: Settings{Models: map[string]string{seat: "vendor/a"}}, Turns: []Turn{{
-				Seat: seat, Status: "done", Text: "FIRST_PUBLIC", Points: []DiscussionPoint{{ID: "r1-s1-p1", Text: "FIRST_PUBLIC"}},
+				Seat: seat, Model: "vendor/a", Status: "done", Text: "FIRST_PUBLIC", Points: []DiscussionPoint{{ID: "r1-s1-p1", Text: "FIRST_PUBLIC"}},
 				Children: []Child{{Status: "done", Text: "FIRST_PRIVATE"}}, Changes: []workspace.Change{{Path: "previously-saved.txt"}},
 			}}},
 			{Number: 2, Preset: "work", Phase: "work", Turns: []Turn{{
@@ -75,7 +75,7 @@ func TestModelSwitchPreservesHistoricalCitationReportAndTranscript(t *testing.T)
 			Positions: []Position{{PointID: "r1-s1-p1", Stance: "support", Reason: "The initial model supports the proposal."}},
 		}}},
 		{Number: 2, Preset: "work", Phase: "work", Settings: Settings{Models: map[string]string{seat: "vendor/b"}}, Turns: []Turn{{
-			Seat: seat, Status: "done", Text: "The replacement model has reservations.",
+			Seat: seat, Model: "vendor/b", ModelLabel: "Second version", Status: "done", Text: "The replacement model has reservations.",
 			Positions: []Position{{PointID: "r1-s1-p1", Stance: "qualified", Reason: "The replacement model has reservations."}},
 		}}},
 	}
@@ -128,20 +128,20 @@ func TestModelSwitchPreservesHistoricalCitationReportAndTranscript(t *testing.T)
 	}
 }
 
-func TestLegacyEffortChangePreservesSameModelMemory(t *testing.T) {
+func TestEffortChangePreservesSameModelMemory(t *testing.T) {
 	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) {
 		t.Fatal("building a prompt must not call the gateway")
 		return "", nil
 	})
 	s := &Session{
-		Project:       project,
-		Seats:         []string{"codex"},
-		SeatOverrides: map[string]Member{"codex": {ID: "codex", Model: "codex/main", Effort: "high", Version: 1}},
+		Project: project,
+		Seats:   []string{"member-1"},
+		Members: []Member{{ID: "member-1", Model: "codex/main", Effort: "high", Version: 1}},
 		Rounds: []Round{
-			{Number: 1, Preset: "work", Phase: "work", Settings: Settings{Models: map[string]string{"codex": "main"}}, Turns: []Turn{{
-				Seat: "codex", Status: "done", Text: "Same model in an older archive.", Children: []Child{{Status: "done", Text: "SAME_PROVIDER_HISTORY"}},
+			{Number: 1, Preset: "work", Phase: "work", Turns: []Turn{{
+				Seat: "member-1", Model: "codex/main", Status: "done", Text: "Earlier turn from the same model.", Children: []Child{{Status: "done", Text: "SAME_PROVIDER_HISTORY"}},
 			}}},
-			{Number: 2, Preset: "work", Phase: "work", Settings: Settings{CatalogModelIDs: map[string]bool{"codex": true}}, Turns: []Turn{{Seat: "codex", Model: "codex/main", Status: "running"}}},
+			{Number: 2, Preset: "work", Phase: "work", Turns: []Turn{{Seat: "member-1", Model: "codex/main", Status: "running"}}},
 		},
 	}
 	data, err := e.context(s, 0, "")
@@ -149,15 +149,15 @@ func TestLegacyEffortChangePreservesSameModelMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if data["model_handoff"] != nil || !strings.Contains(marshal(data["own_private_child_memory"]), "SAME_PROVIDER_HISTORY") {
-		t.Fatal("changing effort treated the legacy spelling of the same model as a replacement")
+		t.Fatal("changing effort invalidated same-model private memory")
 	}
 	members := data["members"].([]Member)
 	if len(members) != 1 || members[0].Model != "codex/main" || members[0].Effort != "high" {
-		t.Fatalf("override not represented in the current roster: %+v", members)
+		t.Fatalf("effort change missing from the current roster: %+v", members)
 	}
 }
 
-func TestLegacySeatOverrideAuthorsReportWithoutReassigningOldEvidence(t *testing.T) {
+func TestReplacementModelAuthorsReportWithoutReassigningOldEvidence(t *testing.T) {
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, _ string) (string, error) {
 		var input struct {
 			Stage   string
@@ -166,7 +166,7 @@ func TestLegacySeatOverrideAuthorsReportWithoutReassigningOldEvidence(t *testing
 		if err := json.Unmarshal([]byte(prompt), &input); err != nil {
 			return "", err
 		}
-		if seat != "codex" || model != "vendor/replacement" || len(input.Meeting.Sources) != 1 || input.Meeting.Sources[0].Model != "codex/original" {
+		if seat != "member-1" || model != "vendor/replacement" || len(input.Meeting.Sources) != 1 || input.Meeting.Sources[0].Model != "codex/original" {
 			return "", fmt.Errorf("report changed author or historical evidence: seat=%q, model=%q, sources=%+v", seat, model, input.Meeting.Sources)
 		}
 		switch input.Stage {
@@ -179,13 +179,16 @@ func TestLegacySeatOverrideAuthorsReportWithoutReassigningOldEvidence(t *testing
 		}
 		return "", fmt.Errorf("unexpected report stage %q", input.Stage)
 	})
-	s, err := e.Create("Consider the pilot", project, []string{"codex"})
+	s, err := createTestMeeting(e, "Consider the pilot", project, "codex/original")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.SeatOverrides = map[string]Member{"codex": {ID: "codex", Model: "vendor/replacement", Label: "Replacement", Effort: "auto", ModelEpoch: 1, SwitchedAfterRound: 1}}
-	s.Rounds = []Round{{Number: 1, Turns: []Turn{{Seat: "codex", Status: "done", Model: "codex/original", Text: "I propose a limited pilot."}}}}
+	s.Rounds = []Round{{Number: 1, Turns: []Turn{{Seat: "member-1", Status: "done", Model: "codex/original", Text: "I propose a limited pilot."}}}}
 	if err = e.save(s); err != nil {
+		t.Fatal(err)
+	}
+	s, err = changeSeatForTest(e, s.ID, "member-1", "vendor/replacement", "auto", 0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = e.ChangeReport(s.ID, reportAction(s, "finish")); err != nil {
@@ -193,6 +196,88 @@ func TestLegacySeatOverrideAuthorsReportWithoutReassigningOldEvidence(t *testing
 	}
 	s = reportSettled(t, e, s.ID)
 	if s.Report.Status != "ready" || s.Report.AuthorModel != "vendor/replacement" || !strings.Contains(s.Report.Markdown, "codex/original") {
-		t.Fatalf("legacy override or historical provenance lost: %+v", s.Report)
+		t.Fatalf("replacement author or historical provenance lost: %+v", s.Report)
+	}
+}
+
+func TestReportAgendaPreservesRecordedAuthorsAfterSeatChanges(t *testing.T) {
+	reviseID := ""
+	e, project := engine(t, func(_ context.Context, _, _, prompt, _ string) (string, error) {
+		if strings.HasPrefix(prompt, "AGENDA DRAFT REQUEST") {
+			return `{"agenda":[{"title":"Original chair topic","kind":"discussion"},{"title":"Chair topic for host edit","kind":"discussion"},{"title":"Chair topic for model edit","kind":"discussion"}]}`, nil
+		}
+		return fmt.Sprintf(`{"action":"say","text":"The public evidence narrows the scope.","agenda_updates":[{"op":"revise","item_id":%q,"title":"Revised from public evidence","reason":"The public evidence narrows the scope."},{"op":"add","title":"New discussion topic","reason":"The remaining evidence needs a separate check."}]}`, reviseID), nil
+	})
+	s, err := e.CreateConfigured("Assess evidence", project, []Member{{Model: "chair/original", Label: "Original Chair"}}, "review", AgendaInput{Title: "Host topic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.StartAgendaDraft(s.ID, &s.AgendaVersion); err != nil {
+		t.Fatal(err)
+	}
+	s = waitForAgenda(t, e, s.ID)
+	if len(s.Agenda) != 4 || len(s.Rounds) != 0 {
+		t.Fatalf("expected three chair topics before any public turns: %+v", s.Agenda)
+	}
+	seat := s.Seats[0]
+	reviseID = s.Agenda[3].ID
+	s, err = changeSeatForTest(e, s.ID, seat, "chair/revising", "auto", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err = hostEdit(t, e, s.ID, fmt.Sprintf(`{"op":"edit_agenda","item_id":%q,"title":"Renamed by host","expected_version":0}`, s.Agenda[2].ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.Start(s.ID, "", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	s = settled(t, e, s.ID)
+	s, err = changeSeatForTest(e, s.ID, seat, "chair/current", "auto", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	projection, err := reportMaterials(s).forReportPrompt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]reportSource{}
+	for _, source := range projection.Sources {
+		if source.Kind == "agenda" {
+			got[source.Text] = source
+		}
+	}
+	for _, want := range []struct {
+		title, seat, label, model string
+		round                     int
+	}{
+		{"Host topic", "user", "主持人", "", 0},
+		{"Original chair topic", seat, "Original Chair · 席位 1", "chair/original", 0},
+		{"Renamed by host", "user", "主持人", "", 0},
+		{"Revised from public evidence", seat, "Name chair/revising · 席位 1", "chair/revising", 1},
+		{"New discussion topic", seat, "Name chair/revising · 席位 1", "chair/revising", 1},
+	} {
+		source := got[want.title]
+		if source.SeatID != want.seat || source.Seat != want.label || source.Model != want.model || source.Round != want.round {
+			t.Errorf("report attribution for %q: %+v", want.title, source)
+		}
+	}
+	body := reportBody{Outcome: []reportParagraph{{
+		Text: "The first chair proposed a topic, and the host revised another.",
+		Evidence: []reportEvidence{
+			{ID: got["Original chair topic"].ID, Quote: "Original chair topic"},
+			{ID: got["Renamed by host"].ID, Quote: "Renamed by host"},
+			{ID: "R1-T1", Quote: "The public evidence narrows the scope."},
+		},
+	}}}
+	markdown, err := body.render(projection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"议程 · Original Chair · 席位 1（chair/original） · Original chair topic", "议程 · 主持人 · Renamed by host"} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("report citation omitted %q: %s", want, markdown)
+		}
 	}
 }

@@ -34,7 +34,7 @@
           </tbody>
         </table>
       </div>
-      <p>项目资源路径使用 <code>{project}</code>；共享文献筛选、模块范围和部分只读接口使用查询参数 <code>project</code>。需要单个项目 ID 的新科研 JSON 请求采用 <code>projectId</code>。圆桌创建接受 <code>projectId</code> 和旧字段 <code>project_id</code>；同时提交不同值时返回 400。圆桌响应和原有读取审批仍使用 <code>project_id</code>。共享文献元数据中的 <code>project_ids</code>、<code>core_project_ids</code> 和 <code>project_links</code> 沿用既有契约；删除预览用 <code>projectIds</code> 和 <code>coreProjectIds</code> 返回影响范围。</p>
+      <p>项目资源路径使用 <code>{project}</code>；共享文献筛选、模块范围和部分只读接口使用查询参数 <code>project</code>。需要单个项目 ID 的新科研 JSON 请求采用 <code>projectId</code>。圆桌创建也使用 <code>projectId</code>。圆桌响应和原有读取审批仍使用 <code>project_id</code>。共享文献元数据中的 <code>project_ids</code>、<code>core_project_ids</code> 和 <code>project_links</code> 沿用既有契约；删除预览用 <code>projectIds</code> 和 <code>coreProjectIds</code> 返回影响范围。</p>
       <p>替换已关联的外部目录时，从 <code>POST /api/research/projects/{project}/directory</code> 收到 <code>409 confirmation_required</code> 后先征得用户确认，再提交 <code>resetConversations: true</code>。项目保留原 ID，旧单席会话、圆桌历史、草稿、会话审核记录和原目录的圆桌规则快照将被清理。已采纳的 Wiki、任务、共享文献和目录文件均保留。若收到 <code>503 reset_pending</code>，可重新打开工作区，或读取项目状态后重试同一已确认的目标目录。</p>
       <p>创建项目会话及读写项目草稿前，从当前项目读取 <code>conversationGeneration</code>。创建请求写入 JSON，草稿 GET／PUT 使用同名查询参数。省略时使用 0。收到 409 后重新读取项目，等清理完成后再打开新草稿或新会话。要恢复已清理的会话，请在单独的数据目录打开目录变更前的完整工作区备份。</p>
       <details>
@@ -51,8 +51,8 @@
     <section aria-labelledby="workflow">
       <h2 id="workflow">创建项目圆桌并运行议程</h2>
       <ol class="steps">
-        <li><strong>选择项目和成员。</strong>向 <code>POST /api/studio/sessions</code> 传议题、项目绝对路径与 <code>members</code>。成员须来自 <code>GET /api/studio/models</code>，按顺序分配 <code>member-1</code> 等席位 ID，第一位为首席。应用读取模型目录校验并保存会话。使用成员模式时，会话保存后异步请求首席拟议程，标题命名单独请求。</li>
-        <li><strong>设置讨论方式。</strong>传可选的 <code>preset</code>。四种现有预设都可附 <code>continuous</code> 配置，不会新增一种预设。成员模式创建时可先保存配置，但不会自动运行首轮。已有调用方可用 <code>agenda</code> 提交既定事项，可用标题字符串或带 <code>title</code>、<code>kind</code> 的对象，最多 24 项。桌面新建时由首席按议题拟议程。</li>
+        <li><strong>选择项目和成员。</strong>向 <code>POST /api/studio/sessions</code> 传议题、当前科研项目的 <code>projectId</code> 与至少一位 <code>members</code> 成员。成员须来自 <code>GET /api/studio/models</code>，按顺序分配 <code>member-1</code> 等席位 ID，第一位为首席。应用读取模型目录校验并保存会话。会话保存后默认异步请求首席拟议程，可传 <code>start_agenda_draft:false</code> 跳过。标题命名单独请求。</li>
+        <li><strong>设置讨论方式。</strong>传可选的 <code>preset</code>。四种现有预设都可附 <code>continuous</code> 配置，不会新增一种预设。创建时可保存配置，首轮另行启动。可用 <code>agenda</code> 提交既定事项，可用标题字符串或带 <code>title</code>、<code>kind</code> 的对象，最多 24 项。桌面新建时由首席按议题拟议程。</li>
         <li><strong>启动讨论。</strong>向 <code>…/{id}/run</code> 传当前 <code>rounds.length</code> 为 <code>expected_round</code>。可附 <code>agenda_version</code>、<code>note</code>、<code>target</code>、<code>preset</code>、<code>phase</code>。传 <code>continuous</code> 对象明确启动一批持续推进；省略或传 <code>null</code> 始终只运行手动单轮。轮询 <code>GET …/{id}</code> 观察进度，202 表示已接受。</li>
       </ol>
       <pre><code>POST /api/studio/sessions
@@ -61,7 +61,7 @@ X-Roundtable: 1
 
 {
   "topic": "审阅当前实现，说明依据并讨论必要修改",
-  "project": "/absolute/path/to/project",
+  "projectId": "1a2b3c4d5e6f708192a3b4c5d6e7f809",
   "members": [{"model": "provider/model", "effort": "auto"}],
   "preset": "review",
   "continuous": {
@@ -71,7 +71,7 @@ X-Roundtable: 1
     "summary_every": 4
   }
 }</code></pre>
-      <p class="caption">项目须为明确的真实目录；不能选根目录、整个用户目录或其祖先，路径各级不可是符号链接。示例路径需替换成自己的项目。</p>
+      <p class="caption">将示例 <code>projectId</code> 替换为当前科研项目的 ID。也可用 <code>project</code> 提交已登记且当前获授权的绝对目录。两者同时提供时须对应同一项目。</p>
       <div class="table-wrap">
         <table>
           <caption>项目与执行接口</caption>
@@ -84,7 +84,7 @@ X-Roundtable: 1
             <tr><td><span class="method">GET / POST</span> <code>/api/studio/diagnostics</code></td><td>读取缓存／主动检查本机连接、版本与登录</td><td>200 · 诊断快照</td></tr>
             <tr><td><span class="method">GET / POST</span> <code>/api/studio/plugins</code></td><td>查看来源、可用插件、已安装插件；订阅、刷新、安装、启停或卸载</td><td>200 · 插件 View</td></tr>
             <tr><td><span class="method">POST</span> <code>/api/studio/pick-project</code></td><td>在已连接原生选择器的 Mac App 打开选目录窗口；选择器不可用时返回 409</td><td>200 · <code>{"path":"…"}</code></td></tr>
-            <tr><td><span class="method">GET / POST</span> <code>/api/studio/sessions</code></td><td>会话摘要列表／创建项目会话</td><td>200 · 列表 / 201 · 会话</td></tr>
+            <tr><td><span class="method">GET / POST</span> <code>/api/studio/sessions</code></td><td>会话摘要列表／创建项目或全局会话</td><td>200 · 列表 / 201 · 会话</td></tr>
             <tr><td><span class="method">GET</span> <code>/api/studio/sessions/{id}</code></td><td>完整会话、轮次、事件、子代理与写入记录</td><td>200 · 会话</td></tr>
             <tr><td><span class="method">GET / POST</span> <code>…/{id}/members</code></td><td>查看现有席位，或为一个席位保存模型与思考强度</td><td>200 · 成员列表／完整会话</td></tr>
             <tr><td><span class="method">POST</span> <code>…/{id}/title</code></td><td>必须提交 <code>{}</code>；复用已有标题，或使用首席模型命名并保存</td><td>200 · <code>{"title":"短标题"}</code></td></tr>
@@ -108,7 +108,7 @@ X-Roundtable: 1
 
     <section aria-labelledby="members">
       <h2 id="members">查看和更换席位模型</h2>
-      <p><code>GET /api/studio/sessions/{id}/members</code> 按原顺序返回 <code>{"members":[…]}</code>。每项包含席位 <code>id</code>、模型 <code>model</code>、名称 <code>label</code>、来源 <code>source</code> 和思考强度 <code>effort</code>。<code>version</code> 省略时按 0。旧式固定席位会话也可通过此接口读取实际配置，单席覆盖保存在完整会话的 <code>seat_overrides</code>。读取不启动模型调用。</p>
+      <p><code>GET /api/studio/sessions/{id}/members</code> 按原顺序返回 <code>{"members":[…]}</code>。每项包含席位 <code>id</code>、模型 <code>model</code>、名称 <code>label</code>、来源 <code>source</code> 和思考强度 <code>effort</code>。<code>version</code> 省略时按 0。没有保存成员配置的历史会话返回 <code>{"members":null}</code>。读取不启动模型调用。</p>
       <pre><code>POST /api/studio/sessions/{id}/members
 Content-Type: application/json
 X-Roundtable: 1
@@ -123,16 +123,15 @@ X-Roundtable: 1
     <section aria-labelledby="projects">
       <h2 id="projects">本机项目与规则导入</h2>
       <p><code>GET /api/studio/projects</code> 返回当前科研工作区的活动项目，每项包含 <code>id</code>、<code>path</code>、<code>name</code> 和 <code>rule_count</code>。向同一接口 POST <code>{"path":"/absolute/project"}</code> 可登记选定目录，成功时返回活动项目列表。</p>
-      <p><code>GET /api/studio/projects/import</code> 返回可选目录及其来源 <code>candidates</code>，以及旧版路径登记的只读摘要 <code>legacy</code>。历史摘要含 <code>path</code>、<code>name</code> 和 <code>rule_count</code>。</p>
+      <p><code>GET /api/studio/projects/import</code> 通过 <code>candidates</code> 返回从 Codex、Claude Code、Cursor CLI 与 Cursor 桌面工作区发现的目录及其来源。</p>
       <p>向 <code>POST /api/studio/projects/import</code> 提交 <code>{"action":"preview","paths":["/absolute/project"]}</code>。预览返回 <code>projects</code>，每项含 <code>path</code>、<code>name</code>、<code>rules</code> 和因限额省略的规则数量 <code>omitted</code>；已有项目还返回 <code>id</code>。提交 <code>action:"apply"</code> 及 <code>selections</code>，每项用 <code>path</code> 指定目录、用 <code>rules</code> 提交选中规则的相对 <code>path</code> 和 <code>digest</code>。已有项目可同时带入预览中的 <code>id</code>。文件变化时返回 409，重新预览后再提交。</p>
-      <p><code>GET /api/studio/projects/rules?id=…</code> 读取保存的规则副本。<code>POST /api/studio/projects/rules</code> 提交 <code>{"id":"…","rule":{"path":"AGENTS.md","digest":"…"}}</code> 可停用指定版本。重复停用幂等，规则已有新版本时返回 409。兼容请求可以使用绝对项目 <code>path</code>，此时路径须唯一匹配当前已授权的活动项目；若同时提交 <code>id</code>，两者须对应同一项目。单次最多预览或导入 12 个项目，每个项目可保存至多 24 条规则和 64 KiB 规则上下文。</p>
-      <p>使用 <code>GET /api/studio/projects/rules?legacy=1&amp;path=…</code> 按历史摘要的原始绝对路径只读查看旧规则。此请求只使用路径，适用于旧记录查阅和恢复。</p>
+      <p><code>GET /api/studio/projects/rules?id=…</code> 读取保存的规则副本。<code>POST /api/studio/projects/rules</code> 提交 <code>{"id":"…","rule":{"path":"AGENTS.md","digest":"…"}}</code> 可停用指定版本。重复停用幂等，规则已有新版本时返回 409。读取与停用均须提供项目 <code>id</code>。可提供绝对目录 <code>path</code> 核对该项目当前已授权的目录。单次最多预览或导入 12 个项目，每个项目可保存至多 24 条规则和 64 KiB 规则上下文。</p>
       <p><code>POST /api/studio/open-rules</code> 接受 <code>{}</code>，生成只读的 <code>discussion-rules.md</code>，并用桌面默认文本编辑器打开。成功返回 <code>{"path":"…"}</code>；打开失败时响应可同时含 <code>path</code> 和 <code>error</code>。</p>
     </section>
 
     <section aria-labelledby="discussion">
       <h2 id="discussion">讨论方式与阶段</h2>
-      <p>创建时提交 <code>project_id</code>，取自当前科研项目；全局圆桌提交 <code>scope:"global"</code> 并省略项目字段。全局圆桌没有项目文件权限。已保存的项目标识用于后续打开会话和接收论文摘录。项目目录授权失效后，仍可读取已保存的会议记录。</p>
+      <p>项目圆桌使用当前项目的 <code>conversationGeneration</code>，省略按 0 处理。代次不符或项目仍在清理时返回 409。全局圆桌提交 <code>scope:"global"</code> 并省略项目字段。全局圆桌没有项目文件权限。已保存的项目标识用于后续打开会话和接收论文摘录。项目目录授权失效后，仍可读取已保存的会议记录。</p>
       <p>当前四个预设 <code>work</code>、<code>review</code>、<code>prioritize</code>、<code>forum</code> 都能使用同一持续推进配置；持续推进不是第五种预设。每轮按所选预设继续其阶段和读写约束。</p>
       <p><code>GET /api/studio/discussion-presets</code> 返回 <code>{"presets":[{"id":"…","label":"…","phases":[{"id":"…","label":"…","instructions":"…"}]}]}</code>。<code>instructions</code> 是实际使用的共享规则、场景与阶段指令，来自项目的 <code>internal/deliberation/policy.go</code>；读取不启动模型、不保存设置。</p>
       <div class="table-wrap">
@@ -155,7 +154,7 @@ X-Roundtable: 1
       <p>指定 <code>target</code> 时可传本场席位 ID、唯一对应的模型 ID 或显示名称；在持续推进批次中，该席位固定执行自动轮。省略 <code>target</code> 时由预设确定参与席位（例如 synthesis 仅运行首席）。停止用现有 <code>POST …/{id}/cancel</code>；它会暂停批次并保留检查点。之后必须再次显式提交 <code>continuous</code> 对象启动新一批，不能只靠轮询或恢复接口自动续跑。</p>
       <p><code>continuous</code> 可包含 <code>goal</code>、<code>criteria</code>、<code>max_rounds</code>、<code>summary_every</code>。goal 省略或为空时使用原议题；两个文本各限 12,000 个 Unicode codepoints。轮数默认 12，范围 1–60；摘要间隔默认 4，范围 2–12。每轮全部席位完成后进行证据复核；有席位失败时先暂停，不作完成判定。达到摘要间隔时生成滚动检查点。摘要请求上限 64 KiB、输出上限 32 KiB，每份最多 24 项；每项正文最多 600 个码点、引文最多 240 个码点。达到 max_rounds、实际阻塞、席位失败、连续两轮无可核实进展或用户取消会暂停批次。<code>continuous.manual:true</code> 表示最近一次显式启动是手动单轮，此时原持续推进配置和检查点仍保留。</p>
       <p>每次自动复核最多纳入 12 条公开发言并使用有界文件与变更摘录；复核输入上限 36,000 个 Unicode codepoints，输出上限 16 KiB、最多 12 条原文依据。出处无法完整覆盖时会暂停持续推进而不凭不完整材料判定完成。重新提交相同 goal 与 criteria 会沿用上次检查点；更换目标或验收条件会建立新的检查点链。应用退出也会暂停当前批次，已保存工作不自动重放。</p>
-      <p>省略预设时按会话和当前议程确定：实施用 <code>work</code>，旧模板阶段用议程项的预设和阶段，其他讨论沿用会话预设，项目协作会话里的讨论事项默认用 <code>review</code>。没有预设或议程的旧记录按 <code>work/work</code>。所有讨论轮次仅读取项目文件。旧调用可以继续发送 <code>allow_edits</code>，新轮次的 <code>settings.allow_edits</code> 始终为 <code>false</code>。历史轮次保留原权限与变更记录。每轮快照还可含 <code>project_rules</code>（路径与摘要），标识启动时读取的规则版本；正文只作为本轮上下文。无效组合返回 400；轮号或议程版本过期返回 409。</p>
+      <p>省略预设时按会话和当前议程确定：实施用 <code>work</code>，旧模板阶段用议程项的预设和阶段，其他讨论沿用会话预设，项目协作会话里的讨论事项默认用 <code>review</code>。没有预设或议程的旧记录按 <code>work/work</code>。所有讨论轮次仅读取项目文件。每轮快照还可含 <code>project_rules</code>（路径与摘要），标识启动时读取的规则版本；正文只作为本轮上下文。无效组合返回 400；轮号或议程版本过期返回 409。</p>
       <p>持续推进状态可含 <code>checkpoint</code>，由 <code>through_round</code> 与有依据的 <code>items</code> 构成。每项保存简明内容、原轮次、席位和逐字引文；无法生成新摘要时保留上一份有效检查点。每个自动轮在 <code>rounds[]</code> 中标记 <code>auto:true</code>，到检查点后另存该轮 <code>checkpoint</code>，便于按历史轮次回看。自动轮由复核决定继续阶段和下一步，不重放用户指令；明确 target 时该席位在自动批次中保持固定，否则沿用预设的席位规则。</p>
       <p>议程从完整会话中读取。<code>agenda</code> 中的事项状态为 <code>pending</code> 或 <code>done</code>，类型为 <code>discussion</code> 或 <code>implementation</code>，来源为 <code>host</code>、<code>template</code>、<code>chair</code> 或 <code>discussion</code>。收束产生的待办记录为 <code>synthesis</code>。会话还可含 <code>active_agenda_id</code>，有效焦点保存为轮次的 <code>agenda_item_id</code>。</p>
       <p><code>POST …/{id}/agenda</code> 需提交 <code>expected_version</code>，取自会话的 <code>agenda_version</code>。操作 <code>add</code> 带 <code>title</code> 与可选 <code>kind</code>；<code>select</code>、<code>complete</code>、<code>reopen</code> 带 <code>item_id</code>。对议程项的 <code>candidates</code>，可用 <code>adopt_candidate</code> 或 <code>dismiss_candidate</code>，并同时传 <code>item_id</code> 与候选 <code>candidate_id</code>。采用会将候选标题和类型作为新修订，忽略只移除该候选；候选已变化或议程版本过期返回 409。<code>select</code> 可附 <code>kind</code>，将未完成事项改为讨论或实施。普通操作成功返回完整会话。首席草拟状态见 <code>agenda_draft_status</code>。失败时可提交 <code>action:"draft"</code> 重试。该操作返回 202 与会话快照，已经在草拟或完成时直接返回状态。普通更新遇到正在草拟、正在运行或版本不符时返回 409。</p>
@@ -204,8 +203,8 @@ X-Roundtable: 1
       <p><code>GET /api/studio/models</code> 从当前 Magpie 连接读取 <code>{"models":[{"id":"…","label":"…","source":"…","endpoints":[],"efforts":["auto"]}],"default_model":"…"}</code>。成功时目录可以为空。思考等级由 Magpie 公布；请求选择 <code>auto</code> 时省略推理控制字段。<code>default_model</code> 只有在当前目录里找到已连接模型时才含该模型 ID，否则为 <code>""</code>。连接或目录读取失败返回 502。</p>
       <p><code>GET /api/studio/magpie-agent</code> 返回 <code>id</code>、<code>installed</code>、<code>enabled</code>、<code>registered</code>、<code>connected</code>、<code>can_install</code>、<code>can_open</code>、<code>restart_required</code>、<code>detail</code> 和可选 <code>model</code>、<code>port</code>。<code>registered</code> 表示 Magpie 能加载 Agent，<code>connected</code> 表示已获得有效连接配置。它们均不执行推理验证。</p>
       <p>向同一路径 <code>POST</code> 发送 <code>{"action":"install"}</code> 或 <code>{}</code>，由 Magpie 登记签名应用内置的 Agent。<code>{"action":"open"}</code> 打开 Magpie 桌面应用。注册后在 Magpie 的 Agents 页面刷新、选模型并连接。返回 200 时仍应读取响应里的 <code>registered</code>、<code>connected</code> 与 <code>detail</code>。</p>
-      <p><code>POST /api/studio/settings</code> 部分更新设置。桌面协作表单保存 <code>timeout</code>（每次模型请求 10–1800 秒）、<code>max_steps</code>（每位代理 2–40 步）、<code>max_children</code>（每席每轮 0–5 个）。旧设置的 <code>allow_edits</code> 保留为兼容字段。外观 <code>appearance</code> 可为 <code>system</code>、<code>light</code> 或 <code>dark</code>。早期固定席位的型号和 CLI 字段保留给兼容记录与诊断。</p>
-      <p>模型内部动作仍为 <code>read / write / delegate / say</code>。新圆桌私有子代理继承本席型号和思考档位，只能使用 <code>read / say</code>。父代理最终 <code>say</code> 是公开发言，可附 <code>agenda_updates</code>，并兼容原有收束 <code>followups</code>。子代理结果先交本席主代理，也会随完整会话保存。内部动作由应用协调执行。</p>
+      <p><code>POST /api/studio/settings</code> 部分更新设置。桌面协作表单保存 <code>timeout</code>（每次模型请求 10–1800 秒）、<code>max_steps</code>（每位代理 2–40 步）、<code>max_children</code>（每席每轮 0–5 个）。外观 <code>appearance</code> 可为 <code>system</code>、<code>light</code> 或 <code>dark</code>。早期固定席位的型号和 CLI 字段保留给兼容记录与诊断。</p>
+      <p>圆桌父代理的内部动作为 <code>read</code>、<code>delegate</code> 和 <code>say</code>。新圆桌私有子代理继承本席型号和思考档位，只能使用 <code>read / say</code>。父代理最终 <code>say</code> 是公开发言，可附 <code>agenda_updates</code>，并兼容原有收束 <code>followups</code>。子代理结果先交本席主代理，也会随完整会话保存。内部动作由应用协调执行。</p>
     </section>
 
     <section aria-labelledby="plugins">

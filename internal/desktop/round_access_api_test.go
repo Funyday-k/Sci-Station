@@ -34,7 +34,7 @@ func TestStudioRoundAccessAndUnicodeInputLimits(t *testing.T) {
 		}
 	})
 	host := openNavigationFixture(t, t.TempDir())
-	host.meetings, host.prefs = engine, store
+	host.meetings, host.prefs = engine, installStudioFixtureCatalog(t, store, studioFixtureModel)
 	api := host.serve(8765)
 	post := func(path string, data map[string]any, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -54,7 +54,7 @@ func TestStudioRoundAccessAndUnicodeInputLimits(t *testing.T) {
 	}
 	limit := strings.Repeat("中😀", 6000)
 	testMeetingProject(t, host, project)
-	create := map[string]any{"topic": limit + "😀", "project": project, "seats": []string{"codex"}}
+	create := map[string]any{"topic": limit + "😀", "project": project, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false}
 	post("/sessions", create, http.StatusBadRequest)
 	create["topic"] = limit
 	var session meeting.Session
@@ -65,15 +65,16 @@ func TestStudioRoundAccessAndUnicodeInputLimits(t *testing.T) {
 		t.Fatal("created topic did not retain all code points")
 	}
 	path := "/sessions/" + session.ID + "/run"
-	run := map[string]any{"note": limit + "😀", "expected_round": 0, "allow_edits": false}
+	run := map[string]any{"note": limit + "😀", "expected_round": 0}
 	post(path, run, http.StatusBadRequest)
-	run["note"], run["allow_edits"] = limit, "false"
+	run["note"], run["allow_edits"] = limit, false
 	post(path, run, http.StatusBadRequest)
-	run["allow_edits"] = false
-	if err := json.Unmarshal(post(path, run, http.StatusAccepted).Body.Bytes(), &session); err != nil {
+	delete(run, "allow_edits")
+	accepted := post(path, run, http.StatusAccepted).Body.Bytes()
+	if err := json.Unmarshal(accepted, &session); err != nil {
 		t.Fatal(err)
 	}
-	if len(session.Rounds) != 1 || session.Rounds[0].Note != limit || session.Rounds[0].Settings.AllowEdits {
-		t.Fatal("accepted round did not preserve message and effective read-only snapshot")
+	if len(session.Rounds) != 1 || session.Rounds[0].Note != limit || strings.Contains(string(accepted), `"allow_edits"`) {
+		t.Fatal("accepted round did not preserve its message or included the retired setting")
 	}
 }

@@ -13,6 +13,12 @@ Release identifiers, workspace formats and extension contracts advance independe
 | Knowledge architecture | Existing notes and graph sources keep their formats. KnowledgeAtom is [proposed](rfcs/RFC-0001-knowledge-architecture.md). | A schema version requires the accepted decision and compatibility tests. |
 | Plugins, research skills and templates | Use each component's declared format. | Advance only the affected component and document supported versions. |
 
+## Pre-1.0 Clean-Slate Policy
+
+Before 1.0, Sci-Station may retire prototype and beta schemas, routes, request aliases and migration tools when a canonical contract replaces them. Each change identifies the supported inputs and user-visible effects in the relevant guide and changelog. A documented recovery path for a supported format remains part of its contract.
+
+These changes preserve credential isolation, workspace identity and project grants at the point of file access. Reviewed writes require the current revision and operation ID. CLI edit approvals apply only to the originating live request.
+
 ## AI Lab session metadata and unsent drafts
 
 A single-seat session may include optional `lab_thread` presentation metadata with a title, archive timestamp and compare-and-swap revision. Missing metadata means the conversation is active and uses its original display title. Renaming preserves its topic, session ID, turns and evidence. Archiving preserves the scheduler and report state. Restore an archived conversation before starting a new round.
@@ -25,9 +31,9 @@ Unsent input lives in version 1 files under the workspace meeting store's `lab-d
 
 The research root's `settings.json` may contain a version 1 `prompt_library` with its own revision and an optional `tool_budget`. Older settings open with an empty prompt library and the standard budget. Saving a reviewed proposal atomically updates the library. Each template keeps a stable ID and adds a revision and SHA-256 fingerprint for edited content. Each new discussion round stores the prompt selected for that round and its effective budget. The active agenda draft stores its selected prompt. A rejected preview is transient, and a read decision applies to one running session request. Committed discussion history records the decision without granting permission to read again.
 
-Restore the built-in prompt for a workflow from Settings. Existing round records retain the instructions and budgets used at the time. Keep `settings.json` and the meeting store together when making a workspace backup. A copy created before this update is the rollback source for older app versions. The Swift workspace profile is preserved separately under the workstation migration policy.
+Restore the built-in prompt for a workflow from Settings. Existing round records retain the instructions and budgets used at the time. Keep `settings.json` and the meeting store together when making a workspace backup. A copy created before this update is the rollback source for older app versions.
 
-See [workspaces and recovery](workspaces.md) for existing roots, the prototype backup manifest, collections, reading position, and direct-provider profiles.
+See [workspaces and recovery](workspaces.md) for folder selection, collections, reading position and direct-provider profiles.
 
 ## Paper sources and reviewed writes
 
@@ -57,7 +63,7 @@ Versions ending in `-beta` publish as GitHub prereleases. Describe breaking work
 
 ## Workstation discovery records
 
-The workstation stores search history and feedback in `discovery.json` (whole library) and `discovery.<project-id>.json` (one project) alongside settings in the active workspace. Schema 1 stores dated run snapshots, their original candidate metadata and ranking, and feedback keyed by bibliographic work. Archiving removes a run from the history view and preserves its snapshot on disk. The app loads the prototype's unversioned latest query and feedback in place on an explicitly opened workstation copy. It does not scan old Swift Research Roots or another workspace for discovery records.
+The workstation stores search history and feedback in `discovery.json` (whole library) and `discovery.<project-id>.json` (one project) alongside settings in the active workspace. Schema 1 stores dated run snapshots, their original candidate metadata and ranking, and feedback keyed by bibliographic work. Archiving removes a run from the history view and preserves its snapshot on disk. Feedback changes identify both the saved run and its candidate. Existing discovery files must declare schema version 1.
 
 A successful mutation atomically replaces the scoped file. Reads reject malformed JSON and unsupported schema versions and leave the file intact. Unrecognized top-level fields are preserved. For recovery, close the app and restore the affected file from the last verified copy of that workspace. Library and task records are stored separately. An interrupted candidate selection can be retried with its original scope, run ID and candidate key.
 

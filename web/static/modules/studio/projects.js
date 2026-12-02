@@ -28,17 +28,13 @@ const textButton = (label, kind = "secondary") => {
 const pathName = (path) => path.split("/").filter(Boolean).at(-1) || path;
 const unscopedProject = { id: "@global", global: true };
 
-export function projectKey(project) {
-  return project.id || project.path;
-}
-
 export function sessionProjectKey(session) {
   return session.project_id || (session.project ? "legacy:" + session.project : unscopedProject.id);
 }
 
 export function resolveSelection(projects, key) {
   if (!key || key === unscopedProject.id) return unscopedProject;
-  return projects.find((project) => projectKey(project) === key) || null;
+  return projects.find((project) => project.id === key) || null;
 }
 
 export function mountProjects({ api, history, loadResearch, rerender, newSession, projectsChanged }) {
@@ -146,12 +142,12 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
   }
   async function load() {
     const initialRevision = revision;
-    const [catalog, legacy] = await Promise.allSettled([loadResearch(), api("/projects")]);
+    const [catalog, roundtable] = await Promise.allSettled([loadResearch(), api("/projects")]);
     if (revision !== initialRevision) return;
     if (catalog.status === "fulfilled") research = catalog.value;
-    updateProjects(legacy.status === "fulfilled" ? legacy.value : { projects: registered });
+    updateProjects(roundtable.status === "fulfilled" ? roundtable.value : { projects: registered });
     if (catalog.status === "rejected") throw catalog.reason;
-    if (legacy.status === "rejected") throw legacy.reason;
+    if (roundtable.status === "rejected") throw roundtable.reason;
   }
 
   function openAdd(button = addButton) {
@@ -194,7 +190,6 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
     showDialog("导入项目配置", button, true);
     const selected = new Set();
     let candidates = [];
-    let legacy = [];
     let manualPath = "";
     let requestId = 0;
     const controller = {
@@ -210,15 +205,11 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
       if (!controller.active) return;
       body.replaceChildren();
       footer.replaceChildren();
-      const combined = new Map(candidates.map((candidate) => [candidate.path, candidate]));
-      for (const item of legacy) {
-        if (!combined.has(item.path)) combined.set(item.path, { ...item, sources: ["圆桌历史"] });
-      }
       const caption = element("p", "quiet", "选择项目后，可预览并勾选项目规则。");
       body.append(caption);
-      if (combined.size) {
+      if (candidates.length) {
         const list = element("div", "project-import-candidates");
-        for (const candidate of combined.values()) {
+        for (const candidate of candidates) {
           const row = element("label", "project-import-candidate");
           const check = element("input");
           check.type = "checkbox";
@@ -237,28 +228,6 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
           list.append(row);
         }
         body.append(list);
-      }
-      const saved = legacy.filter((item) => item.rule_count > 0);
-      if (saved.length) {
-        const archive = element("details", "project-import-rules");
-        archive.append(element("summary", "", "查看历史规则快照"));
-        for (const item of saved) {
-          const group = element("details", "project-rule-details");
-          group.append(element("summary", "", item.path));
-          group.addEventListener("toggle", async () => {
-            if (!group.open || group.querySelector("pre")) return;
-            try {
-              const result = await api("/projects/rules?legacy=1&path=" + encodeURIComponent(item.path));
-              if (group.isConnected && !group.querySelector("pre")) {
-                for (const rule of result.rules) group.append(element("strong", "", rule.path), element("pre", "", rule.text));
-              }
-            } catch (error) {
-              if (group.isConnected) status.textContent = error.message;
-            }
-          });
-          archive.append(group);
-        }
-        body.append(archive);
       }
       const manual = pathField("也可选择其他项目文件夹", manualPath);
       body.append(manual.container);
@@ -376,7 +345,6 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
       const result = await api("/projects/import");
       if (useResult(id)) {
         candidates = result.candidates || [];
-        legacy = result.legacy || [];
         const priorInput = body.querySelector("input[type=text]");
         const typing = document.activeElement === priorInput;
         const selection = typing ? [priorInput.selectionStart, priorInput.selectionEnd] : null;
@@ -474,7 +442,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
   }
 
   function render(sessions, rows, selected, activeProject) {
-    const groups = new Map(available().map((project) => [projectKey(project), { ...project, sessions: [], canCreate: true }]));
+    const groups = new Map(available().map((project) => [project.id, { ...project, sessions: [], canCreate: true }]));
     for (const session of sessions) {
       const key = sessionProjectKey(session);
       if (!groups.has(key)) {

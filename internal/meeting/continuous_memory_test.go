@@ -122,7 +122,7 @@ func TestContinuousCompactionRetainsMemoryAndOriginalStatements(t *testing.T) {
 					return "", fmt.Errorf("round after compaction did not receive the latest host board: %+v", board)
 				}
 				targets := marshal(data["board_annotation_targets"])
-				if !strings.Contains(targets, unresolvedQuote) || !strings.Contains(targets, `"seat":"codex"`) {
+				if !strings.Contains(targets, unresolvedQuote) || !strings.Contains(targets, `"seat":"member-1"`) {
 					return "", fmt.Errorf("annotated original point lost its source after compaction: %s", targets)
 				}
 				if _, key := ModelRequest(ctx); !strings.HasSuffix(key, "-continuous-1-3") {
@@ -152,7 +152,7 @@ func TestContinuousCompactionRetainsMemoryAndOriginalStatements(t *testing.T) {
 					quote, _ := item["quote"].(string)
 					round, _ := item["round"].(float64)
 					seat, _ := item["seat"].(string)
-					if strings.Contains(text, "未决") && int(round) > 0 && seat == "codex" && quote != "" {
+					if strings.Contains(text, "未决") && int(round) > 0 && seat == "member-1" && quote != "" {
 						retainedUnresolved = true
 					}
 				}
@@ -180,7 +180,7 @@ func TestContinuousCompactionRetainsMemoryAndOriginalStatements(t *testing.T) {
 				if !readRequested {
 					readRequested = true
 					mu.Unlock()
-					return `{"action":"read_statement","round":1,"seat":"codex"}`, nil
+					return `{"action":"read_statement","round":1,"seat":"member-1"}`, nil
 				}
 				mu.Unlock()
 				if !continuousMemoryHistoryHasStatement(prompt, longInitial) {
@@ -203,7 +203,7 @@ func TestContinuousCompactionRetainsMemoryAndOriginalStatements(t *testing.T) {
 	}
 
 	e, project := engine(t, call)
-	s, err := e.Create("continuous memory", project, []string{"codex"})
+	s, err := createTestMeeting(e, "continuous memory", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -117,7 +117,7 @@ func (e *Engine) summarizeContinuous(ctx context.Context, s *Session, through in
 				return nil, errors.New("归档含重复的轮次和席位，无法唯一定位原话")
 			}
 			originals[ref] = turn.Text
-			models[ref] = r.RecordedTurnModel(turn)
+			models[ref] = turn.Model
 			if r.Number <= from {
 				continue
 			}

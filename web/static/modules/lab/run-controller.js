@@ -15,7 +15,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   const recentRooms = new Map();
   let visibleRoom = null, renameTarget = null, painted = "", scrollOnOpen = false;
   let history = [], active = "", pollTimer = 0, models = [], modelFlight = null;
-  let restoringDraft = null, legacyMember = null, compositionReady = false, defaultModel = "", retired = false;
+  let restoringDraft = null, compositionReady = false, defaultModel = "", retired = false;
   const effortChoices = new Map();
   const reasoning = window.SciModelEffort.bind($("lab-effort"), $("lab-effort-value"), effort => {
     effortChoices.set($("lab-model").value, effort);
@@ -64,7 +64,6 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     if (changed) {
       rememberComposition();
       sources.stopFileUpload();
-      legacyMember = null;
       resetComposition();
       window.SciStationReadReview?.update($("lab-read-review"), null);
       visibleRoom = null;
@@ -199,7 +198,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const token = ++generation, requested = new URL(location.href).searchParams.get("run");
     sources.stopFileUpload();
     window.SciStationReadReview?.update($("lab-read-review"), null);
-    project = next; sources.setRecords([]); existingTasks = []; restoringDraft = null; legacyMember = null;
+    project = next; sources.setRecords([]); existingTasks = []; restoringDraft = null;
     clearTimeout(pollTimer); active = ""; visibleRoom = null; enabledModules = null;
     resetComposition();
     painted = ""; $("lab-thread-actions").open = false;
@@ -311,30 +310,16 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   function sessionURL(id) { return studio + "sessions/" + encodeURIComponent(id); }
   function effectiveMember(room) {
-    if (!room) return null;
-    return room.members?.[0] || room.seat_overrides?.[room.seats[0]] || (legacyMember?.id === room.id ? legacyMember.member : null);
+    return room?.members?.[0] || null;
   }
   function memberLock(room) {
     if (!room) return "";
     if (room.lab_thread?.archived_at) return text("恢复归档后可更改。", "Restore this chat to change its model.");
     if (room.status === "closed" || room.report) return text("对话已结束。", "This chat has ended.");
     if (room.status === "running" || room.agenda_draft_status === "drafting") return text("本轮结束后可更改。", "Change the model after this turn.");
-    if (!effectiveMember(room)) return legacyMember?.failed ? text("模型信息暂时不可用。", "Model details are unavailable.") : text("正在读取模型…", "Loading model…");
+    if (!effectiveMember(room)) return text("模型信息暂时不可用。", "Model details are unavailable.");
     return "";
   }
-  function loadLegacyMember(room) {
-    if (room.members?.length || room.seat_overrides?.[room.seats[0]]) return;
-    const key = JSON.stringify([room.id, room.status, room.rounds?.at(-1)?.number]);
-    if (legacyMember?.key === key) return;
-    const lookup = {id: room.id, key, member: null, failed: false}; legacyMember = lookup;
-    req(sessionURL(room.id) + "/members").then(result => {
-      lookup.member = result.members.find(member => member.id === room.seats[0]);
-      lookup.failed = !lookup.member;
-    }).catch(() => { lookup.failed = true; }).finally(() => {
-      if (legacyMember === lookup && active === room.id) updateComposer();
-    });
-  }
-
   async function start() {
     const data = form(), pid = project?.id, token = generation;
     const draft = questionDraft.capture(), expectedDraft = $("question").value;
@@ -408,7 +393,6 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     if (!ownsRun(room, project) || active !== room.id) return;
     if ((room.lab_thread?.revision || 0) < (visibleRoom?.lab_thread?.revision || 0)) return;
     visibleRoom = room;
-    loadLegacyMember(room);
     if (recentRooms.has(room.id)) recentRooms.set(room.id, room);
     const rounds = room.rounds || [];
     const archived = Boolean(room.lab_thread?.archived_at);

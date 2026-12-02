@@ -22,7 +22,7 @@ func TestSessionConditionalRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := engine.Create("check polling", project, []string{"codex"})
+	s, err := engine.CreateConfigured("check polling", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}

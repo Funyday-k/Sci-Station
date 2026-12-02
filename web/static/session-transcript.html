@@ -14,7 +14,7 @@
       {{if .Note}}<div class="transcript-turn"><h3 data-en="Host">主持人</h3><p class="transcript-message">{{.Note}}</p></div>{{end}}
       {{range .Turns}}{{if .Text}}
         <article class="transcript-turn" id="round-{{$round.Number}}-{{.Seat}}">
-          <h3>{{or .ModelLabel .Seat}}{{with $round.RecordedTurnModel .}} <small>{{.}}</small>{{end}}</h3>
+          <h3>{{or .ModelLabel .Seat}}{{with .Model}} <small>{{.}}</small>{{end}}</h3>
           <p class="transcript-message">{{.Text}}</p>
         </article>
       {{end}}{{end}}

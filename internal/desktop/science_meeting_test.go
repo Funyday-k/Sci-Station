@@ -37,6 +37,7 @@ func TestScientificMeetingEvidenceToReviewedNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installStudioFixtureCatalog(t, settings, studioFixtureModel)
 	api := (&apiServer{prefs: settings, meetings: meetings, research: lab}).serve(8765)
 	do := func(method, path, contentType string, data io.Reader, dest any) {
 		t.Helper()
@@ -99,7 +100,7 @@ func TestScientificMeetingEvidenceToReviewedNote(t *testing.T) {
 	var mat meeting.Material
 	upload("/api/studio/materials", "source.txt", frozen, nil, &mat)
 	var s meeting.Session
-	js("POST", "/api/studio/sessions", map[string]any{"project_id": project.ID, "topic": "Compare sources", "seats": []string{"codex"}, "material_ids": []string{mat.ID}}, &s)
+	js("POST", "/api/studio/sessions", map[string]any{"projectId": project.ID, "topic": "Compare sources", "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false, "material_ids": []string{mat.ID}}, &s)
 	if len(s.Materials) != 1 || s.Materials[0].Excerpt != frozen || s.Project != project.Path {
 		t.Fatalf("bad frozen evidence: %#v", s.Materials)
 	}

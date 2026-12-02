@@ -82,7 +82,7 @@ async function withWorkstation(binary, dataDir, env, exercise) {
 async function runSession(app, id, expected, gateway) {
   const route = sessions + "/" + id;
   const before = gateway.calls.length;
-  await app.json(route + "/run", "POST", {expected_round: 0, allow_edits: false}, 202);
+  await app.json(route + "/run", "POST", {expected_round: 0}, 202);
   const state = await eventually(async () => {
     const current = await app.json(route);
     return current.status !== "running" && current;
@@ -152,7 +152,7 @@ async function main() {
         "First question in an isolated chat", members[0], "work", []);
       const singleTurns = await runSession(app, single.id, [members[0].model], gateway);
       const room = await app.json(sessions, "POST", {
-        topic: "Roundtable in the same project", project_id: project.id,
+        topic: "Roundtable in the same project", projectId: project.id,
         members, preset: "work", start_agenda_draft: false
       }, 201);
       const file = await app.json(sessions + "/" + room.id + "/file?path=" + noteName);

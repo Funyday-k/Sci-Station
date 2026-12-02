@@ -318,7 +318,7 @@ async function seed(app) {
     beginWord, endWord, startOffset: start - page.words[beginWord].start, endOffset: end - page.words[endWord].start
   };
   const meeting = await app.request("/api/studio/sessions", "POST", {
-    topic, project_id: project.id, project: project.path,
+    topic, projectId: project.id,
     members: models.map(model => ({model, effort: "auto"})), preset: "work"
   }, 201);
   assert.equal(meeting.seats.length, 2);
@@ -557,11 +557,11 @@ async function reviewProjectSources(app, ui, fixture) {
   }
   const materials = await app.request(sourcePath + "prepare", "POST", {projectId:project.id, workflow:"gap-planning", citations});
   const room = await app.request("/api/studio/sessions", "POST", {topic:"Review Wiki and material originals",
-    project_id:project.id, project:project.path, members:[{model:models[0],effort:"auto"}], preset:"work",
+    projectId:project.id, members:[{model:models[0],effort:"auto"}], preset:"work",
     material_ids:materials.map(record => record.id)}, 201);
   const sessionPath = "/api/studio/sessions/" + room.id;
   await eventually(async () => (await app.request(sessionPath)).agenda_draft_status !== "drafting", "project evidence agenda");
-  await app.request(sessionPath + "/run", "POST", {expected_round:0,allow_edits:false}, 202);
+  await app.request(sessionPath + "/run", "POST", {expected_round:0}, 202);
   const done = await eventually(async () => {
     const current = await app.request(sessionPath);
     return current.status === "ready" && current.rounds[0]?.turns[0]?.text && current;

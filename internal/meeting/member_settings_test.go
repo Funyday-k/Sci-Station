@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,47 +96,6 @@ func TestSeatSettingsRoundNamespacesAndHistoricalAttribution(t *testing.T) {
 	}
 }
 
-func TestLegacySeatOverridePreservesOtherDefaultsAndExactCatalogAliases(t *testing.T) {
-	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) {
-		return "", errors.New("unexpected completion")
-	})
-	e.settings = func() Settings {
-		v := testSettings()
-		v.Models["codex"] = "main"
-		v.Efforts = map[string]string{"codex": "low", "cursor": "medium"}
-		return v
-	}
-	s, err := e.Create("Old archive", project, []string{"codex", "cursor"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	members, err := e.SessionMembers(s.ID)
-	if err != nil || len(members) != 2 || members[0].Model != "codex/main" || members[1].Effort != "medium" {
-		t.Fatal(members, err)
-	}
-	s, err = changeSeatForTest(e, s.ID, "codex", "catalog-alias", "high", 0)
-	if err != nil || len(s.Members) != 0 || len(s.SeatOverrides) != 1 || s.SeatOverrides["codex"].ModelEpoch != 1 || !slices.Equal(s.Seats, []string{"codex", "cursor"}) {
-		t.Fatal(s, err)
-	}
-	settings, err := e.snapshotSettings(s)
-	if err != nil || settings.Models["codex"] != "catalog-alias" || settings.ChildModels["codex"] != "catalog-alias" || settings.Efforts["codex"] != "high" || settings.Models["cursor"] != "cursor/main" || settings.ChildModels["cursor"] != "cursor/child" || settings.Efforts["cursor"] != "medium" {
-		t.Fatal(settings, err)
-	}
-	e.call = func(ctx context.Context, seat, model, prompt, exe string) (string, error) {
-		if (CatalogModelID(ctx, seat, "alias") == "alias") != (seat == "codex") {
-			return "", errors.New("catalog alias routing changed unrelated legacy seat")
-		}
-		return say("Done"), nil
-	}
-	if _, err := e.Start(s.ID, "test", "", 0); err != nil {
-		t.Fatal(err)
-	}
-	s = settled(t, e, s.ID)
-	if s.Status != "ready" || s.Rounds[0].Turns[0].Model != "catalog-alias" || s.Rounds[0].Turns[1].Model != "cursor/main" {
-		t.Fatal(s.Rounds)
-	}
-}
-
 func TestSeatChangeRechecksMeetingBoundaryAfterCatalogResponses(t *testing.T) {
 	callEntered, resume := make(chan struct{}), make(chan struct{})
 	e, project := engine(t, func(ctx context.Context, _, _, _, _ string) (string, error) {
@@ -205,25 +163,6 @@ func TestSeatChangeRechecksMeetingBoundaryAfterCatalogResponses(t *testing.T) {
 		if !errors.Is(err, ErrConflict) {
 			t.Fatal(state, err)
 		}
-	}
-}
-
-func TestArchivedLegacyRosterUsesActualRoundModels(t *testing.T) {
-	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) {
-		return "", errors.New("unexpected request")
-	})
-	s, err := e.Create("Read history", project, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Status = "closed"
-	s.Rounds = []Round{{Number: 1, Settings: Settings{Models: map[string]string{"codex": "archived"}, Efforts: map[string]string{"codex": "low"}}, Turns: []Turn{{Seat: "codex", Status: "done", Text: "Historical statement"}}}}
-	if err = e.locked(func() error { return e.save(s) }); err != nil {
-		t.Fatal(err)
-	}
-	roster, err := e.SessionMembers(s.ID)
-	if err != nil || len(roster) != 2 || roster[0].Model != "codex/archived" || roster[0].Effort != "low" || roster[1].Model != "" {
-		t.Fatal(roster, err)
 	}
 }
 

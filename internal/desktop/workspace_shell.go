@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -70,18 +69,6 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		}
 		return true
 	}
-	if strings.HasPrefix(path, "/static/") && strings.HasSuffix(path, ".html") {
-		for dest, surface := range workspaceSurfaces {
-			if path == "/static/"+surface.name+".html" {
-				link := *r.URL
-				link.Path = dest
-				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
-				return true
-			}
-		}
-		http.NotFound(w, r)
-		return true
-	}
 	surface, ok := workspaceSurfaces[path]
 	if !ok {
 		return false
@@ -96,9 +83,6 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	if resolved != link.RequestURI() {
 		http.Redirect(w, r, resolved, http.StatusTemporaryRedirect)
 		return true
-	}
-	if path == "/studio" && (r.URL.Query().Get("view") == "settings" || r.URL.Query().Get("view") == "plugins") {
-		surface = workspaceSurfaces["/settings"]
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method != http.MethodHead {
@@ -222,12 +206,7 @@ func routeModule(path, view, tab string) string {
 	switch path {
 	case "/reader":
 		return "pdf-reader"
-	case "/studio":
-		if view == "settings" || view == "plugins" {
-			return ""
-		}
-		return "ai-lab"
-	case "/lab":
+	case "/studio", "/lab":
 		return "ai-lab"
 	case "/tools":
 		if tab == "calendar" {

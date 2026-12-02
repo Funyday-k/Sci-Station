@@ -189,28 +189,6 @@ func terminal(r *Round) string {
 	return "ready"
 }
 
-func (e *Engine) Create(topic, project string, seats []string) (*Session, error) {
-	return e.CreateWithMaterials(topic, project, seats, nil)
-}
-
-func (e *Engine) CreateWithMaterials(topic, project string, seats []string, materialIDs []string) (*Session, error) {
-	return e.CreateScopedWithMaterials(topic, ProjectScope{Directory: project}, seats, materialIDs)
-}
-
-func (e *Engine) CreateScopedWithMaterials(topic string, scope ProjectScope, seats []string, materialIDs []string) (*Session, error) {
-	if len(seats) == 0 {
-		seats = []string{"codex", "cursor"}
-	}
-	seen := map[string]bool{}
-	for _, seat := range seats {
-		if (seat != "codex" && seat != "cursor") || seen[seat] {
-			return nil, errors.New("seats must be distinct codex/cursor entries")
-		}
-		seen[seat] = true
-	}
-	return e.create(topic, scope, seats, nil, "work", nil, nil, materialIDs)
-}
-
 // CreateConfigured gives every chair a stable identity, independently of its
 // provider or model. Private helpers inherit their parent's selected model.
 func (e *Engine) CreateConfigured(topic, project string, members []Member, preset string, agenda ...AgendaInput) (*Session, error) {
@@ -243,16 +221,13 @@ func (e *Engine) CreateScopedConfiguredWithMaterials(topic string, scope Project
 		}
 		seats[i] = m.ID
 	}
-	return e.create(topic, scope, seats, configured, preset, agenda, continuous, materialIDs)
-}
-func (e *Engine) create(topic string, scope ProjectScope, seats []string, members []Member, preset string, agenda []AgendaInput, continuous *ContinuousConfig, materialIDs []string) (*Session, error) {
 	if err := ValidateTopic(topic); err != nil {
 		return nil, err
 	}
 	if scope.Global && (scope.ID != "" || scope.Directory != "") {
 		return nil, errors.New("全局圆桌不能关联项目目录")
 	}
-	s := &Session{Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: members, Seats: append([]string{}, seats...), Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
+	s := &Session{Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: configured, Seats: seats, Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
 	if !scope.Global {
 		validated, err := workspace.Validate(scope.Directory)
 		if err != nil {
@@ -333,7 +308,7 @@ func (e *Engine) ListWithRecovery() ([]Summary, []sessionstore.Unreadable, error
 		researchCitations := slices.ContainsFunc(s.Materials, func(material Material) bool {
 			return strings.HasPrefix(material.Excerpt, PaperExcerptMarker) || strings.HasPrefix(material.Excerpt, ProjectExcerptMarker)
 		})
-		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, SeatOverrides: s.SeatOverrides, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations})
+		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations})
 	})
 	if err != nil {
 		return nil, nil, err
@@ -387,45 +362,20 @@ func (e *Engine) snapshotSettings(session *Session) (Settings, error) {
 	if err = json.Unmarshal(encoded, &s); err != nil {
 		return s, err
 	}
-	// Preserve the archive field without carrying legacy write permission
-	// into new meeting work or into a resumed continuous batch.
-	s.AllowEdits = false
 	s.PromptOverrides = configured.PromptOverrides
-	if len(session.Members) > 0 {
-		s.Models = map[string]string{}
-		s.ChildModels = map[string]string{}
-		s.Efforts = map[string]string{}
-		s.CLIPaths = nil
-		s.CodexTransport = "magpie"
-	}
-	s.ModelEpochs, s.CatalogModelIDs = nil, nil
-	for _, seat := range session.Seats {
-		m := session.memberForSeat(seat)
-		if m == nil {
-			continue
-		}
-		if s.Models == nil {
-			s.Models = map[string]string{}
-		}
-		if s.ChildModels == nil {
-			s.ChildModels = map[string]string{}
-		}
-		if s.Efforts == nil {
-			s.Efforts = map[string]string{}
-		}
-		s.Models[seat], s.ChildModels[seat], s.Efforts[seat] = m.Model, m.Model, m.Effort
-		// The gateway only needs the exact-ID marker on legacy seat names.
-		if seat == "codex" || seat == "cursor" {
-			if s.CatalogModelIDs == nil {
-				s.CatalogModelIDs = map[string]bool{}
-			}
-			s.CatalogModelIDs[seat] = true
-		}
+	s.Models = make(map[string]string, len(session.Members))
+	s.ChildModels = make(map[string]string, len(session.Members))
+	s.Efforts = make(map[string]string, len(session.Members))
+	s.CLIPaths = nil
+	s.CodexTransport = "magpie"
+	s.ModelEpochs = nil
+	for _, m := range session.Members {
+		s.Models[m.ID], s.ChildModels[m.ID], s.Efforts[m.ID] = m.Model, m.Model, m.Effort
 		if m.ModelEpoch > 0 {
 			if s.ModelEpochs == nil {
 				s.ModelEpochs = map[string]int{}
 			}
-			s.ModelEpochs[seat] = m.ModelEpoch
+			s.ModelEpochs[m.ID] = m.ModelEpoch
 		}
 	}
 	return s, nil
@@ -460,11 +410,7 @@ func (s *Session) resolveTarget(target string) (string, error) {
 		}
 	}
 	match := ""
-	for _, seat := range s.Seats {
-		m := s.memberForSeat(seat)
-		if m == nil {
-			continue
-		}
+	for _, m := range s.Members {
 		if strings.EqualFold(target, m.Label) || target == m.Model {
 			if match != "" {
 				return "", errors.New("该称呼对应多个席位，请选择具体席位")

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,13 +160,7 @@ func (index bindingIndex) forEntity(actual rootBinding) (rootBinding, bool) {
 	return rootBinding{}, false
 }
 
-// Path identities used by the previous workstation are retained once, when
-// the user first opens the corresponding existing directory after upgrading.
-func legacyReplacementID(path string, actual rootBinding) string {
-	return rootID(fmt.Sprintf("replacement:%s:%d:%d", path, actual.Device, actual.Directory))
-}
-
-func (r desktopRoots) authorize(path string, expected rootBinding, created bool) (rootBinding, error) {
+func (r desktopRoots) authorize(path string, expected rootBinding) (rootBinding, error) {
 	var bound rootBinding
 	err := r.withRecentLock(func() error {
 		index, err := r.bindingIndex()
@@ -195,29 +188,12 @@ func (r desktopRoots) authorize(path string, expected rootBinding, created bool)
 			return nil
 		}
 
-		candidate := rootID(path)
-		if created {
-			candidate = ""
-		} else if slices.ContainsFunc(index.records, func(record rootBinding) bool { return slices.Contains(record.Paths, path) }) {
-			legacy := legacyReplacementID(path, actual)
-			port, err := r.reservedPort(legacy)
-			if err != nil {
-				return err
-			}
-			candidate = ""
-			if expected.ID == legacy || port != 0 {
-				candidate = legacy
-			}
-		}
-		if candidate == "" || slices.ContainsFunc(index.records, func(record rootBinding) bool { return record.ID == candidate }) {
-			var id [32]byte
-			rand.Read(id[:])
-			candidate = hex.EncodeToString(id[:])
-		}
-		if expected.ID != "" && candidate != expected.ID {
+		if expected.ID != "" {
 			return errWorkspaceReplaced
 		}
-		actual.ID, actual.Paths = candidate, []string{path}
+		var id [32]byte
+		rand.Read(id[:])
+		actual.ID, actual.Paths = hex.EncodeToString(id[:]), []string{path}
 		if err := r.saveBinding(index, actual); err != nil {
 			return err
 		}
@@ -232,53 +208,24 @@ func (r desktopRoots) recordedRoot(recent recentWorkspace) (rootChoice, error) {
 	if err != nil {
 		return rootChoice{}, err
 	}
-	path := recent.Path
-	previousID := recent.Identity
-	if previousID == "" {
-		previousID = rootID(path)
-	}
 	var recorded rootBinding
 	for _, record := range index.records {
-		if record.ID == previousID {
+		if record.ID == recent.Identity {
 			recorded = record
 			break
 		}
 	}
+	if recorded.ID == "" {
+		return rootChoice{}, errWorkspaceReplaced
+	}
+	path := recent.Path
 	actual, err := folderIdentity(path)
 	switch {
 	case err == nil:
-		if actual.Marker == 0 {
+		if !recorded.matches(actual) {
 			return rootChoice{}, errWorkspaceReplaced
 		}
-		if recorded.ID != "" {
-			if !recorded.matches(actual) {
-				return rootChoice{}, errWorkspaceReplaced
-			}
-			return rootChoice{dir: path, expected: recorded}, nil
-		}
-		if recent.Bound {
-			return rootChoice{}, errWorkspaceReplaced
-		}
-		// Older recent records either held just a path or its legacy scope.
-		// A known former path cannot be re-authorized by such a record alone.
-		if record, exists := index.forEntity(actual); exists {
-			if previousID != record.ID {
-				return rootChoice{}, errWorkspaceReplaced
-			}
-			return rootChoice{dir: path, expected: record}, nil
-		}
-		legacy := rootID(path)
-		if slices.ContainsFunc(index.records, func(record rootBinding) bool { return slices.Contains(record.Paths, path) }) {
-			legacy = legacyReplacementID(path, actual)
-			if recent.Identity == "" {
-				return rootChoice{}, errWorkspaceReplaced
-			}
-		}
-		if recent.Identity != "" && recent.Identity != legacy {
-			return rootChoice{}, errWorkspaceReplaced
-		}
-		actual.ID = legacy
-		return rootChoice{dir: path, expected: actual}, nil
+		return rootChoice{dir: path, expected: recorded}, nil
 	case errors.Is(err, os.ErrNotExist):
 		for i := len(recorded.Paths) - 1; i >= 0; i-- {
 			p := recorded.Paths[i]
@@ -351,10 +298,7 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 	})
 }
 func (a *apiServer) rootIdentity() string {
-	if a.boundRootID != "" {
-		return a.boundRootID
-	}
-	return rootID(a.workspaceDir)
+	return a.boundRootID
 }
 
 func (a *apiServer) workspaceDisplay() string {

@@ -21,7 +21,7 @@ export async function submitCreateForm(deps) {
     return;
   }
   const payload = setup.payload(chief.target);
-  const scope = payload.scope === "global" ? "@global" : payload.project_id || payload.project;
+  const scope = payload.scope === "global" ? "@global" : payload.projectId;
   if (scope !== state.activeProject || !resolveSelection(projects.available(), scope)) return;
   state.writing = true;
   deps.updateControls();
@@ -96,10 +96,7 @@ export async function executeRoundRun(deps) {
       preset: choice.preset,
       phase: choice.preset === "work" ? "work" : choice.phases[choice.preset],
     };
-    const activeSeats = typeof deps.sessionMembers === "function"
-      ? deps.sessionMembers()
-      : (state.session.members || state.session.seats || []);
-    if (!state.session.lab_thread && (state.settings?.max_children ?? 1) >= 1 && activeSeats.length === 1) {
+    if (!state.session.lab_thread && (state.settings?.max_children ?? 1) >= 1 && state.session.members?.length === 1) {
       payload.require_subagent = true;
     }
     const materialIDs = runMaterials.ready().map((item) => item.id);
@@ -473,7 +470,6 @@ export function createSessionFlowController(deps) {
       board: deps.getBoard(),
       sessionPath,
       api,
-      sessionMembers: identity.sessionMembers,
       getMeetingActions: deps.getMeetingActions,
       stopPoll,
       updateControls: deps.rounds.updateControls,
@@ -557,14 +553,14 @@ export function createSessionFlowController(deps) {
     $("dismiss-notice").addEventListener("click", clearError);
     window.addEventListener("roundtable:navigate", (event) => {
       event.preventDefault();
-      deps.layout.switchView(["settings", "plugins"].includes(event.detail) ? event.detail : "table");
+      deps.layout.switchView("table");
     });
     // Re-enter through the same URL resolver as an externally opened session.
     // A fragment-only jump stays in the live meeting and retains its composer.
     window.addEventListener("popstate", () => {
       const url = new URL(location.href);
       const session = url.searchParams.get("session") || null;
-      const requestedView = url.searchParams.get("view") || "table";
+      const requestedView = url.searchParams.get("view") === "files" ? "files" : "table";
       const draftProject = state.activeProject === "@global" ? "" : state.activeProject;
       if (requestedView === "table" && (!window.SciStationNav.aiAvailable(url.searchParams.get("project")) || (!state.selected && !state.draftOpen))) {
         location.reload();

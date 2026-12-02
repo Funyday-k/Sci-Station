@@ -23,6 +23,7 @@ DRIVER = ROOT / "tests" / "macos-close-driver.m"
 # The service gets eight seconds to drain. Allow two more for AppKit and scheduling.
 EXIT_DEADLINE = 10
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+CLOSE_MODEL = "codex/close-fixture"
 
 
 def free_port():
@@ -127,8 +128,9 @@ class BlockedModel(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.send_response(200)
+        self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(b'{"data":[{"id":"codex/close-fixture"}]}')
+        self.wfile.write(json.dumps({"data": [{"id": CLOSE_MODEL, "kind": "chat"}]}).encode())
 
     def do_POST(self):
         if self.path != "/v1/chat/completions":
@@ -152,7 +154,7 @@ def process_gone(pid):
     return False
 
 
-def active_close(binary, directory, port, gesture, project, gateway, notes_url, note, pool):
+def active_close(binary, directory, port, gesture, project_id, gateway, notes_url, note, pool):
     # Exercise two independent cancellation paths: a real meeting with a blocked
     # loopback transport and a diagnostics request with a CLI and its child.
     cli = directory.parent / "codex"
@@ -164,10 +166,17 @@ def active_close(binary, directory, port, gesture, project, gateway, notes_url, 
     gateway.disconnected.clear()
     with launch(binary, directory, port, "app", gesture) as (proc, marker):
         assert_note(port, notes_url, note)
-        api(port, "/api/studio/settings", {"models": {"codex": "close-fixture"}, "magpie_port": gateway.server_port})
-        session = api(port, "/api/studio/sessions", {"topic": f"Test {gesture}", "project": project, "seats": ["codex"]})
+        api(port, "/api/studio/settings", {"magpie_port": gateway.server_port})
+        models = api(port, "/api/studio/models")["models"]
+        if CLOSE_MODEL not in {model["id"] for model in models}:
+            raise RuntimeError("The loopback gateway did not publish the close smoke model")
+        session = api(port, "/api/studio/sessions", {
+            "topic": f"Test {gesture}", "projectId": project_id,
+            "members": [{"model": CLOSE_MODEL, "effort": "auto"}],
+            "preset": "work", "start_agenda_draft": False,
+        })
         url = "/api/studio/sessions/" + session["id"]
-        api(port, url + "/run", {"target": "codex", "expected_round": 0, "allow_edits": False})
+        api(port, url + "/run", {"target": session["members"][0]["id"], "expected_round": 0})
         wait_for(proc, "model request did not start", gateway.started.is_set)
         request = pool.submit(api, port, "/api/studio/diagnostics",
                               {"target": "codex", "codex_transport": "direct", "cli_paths": {"codex": str(cli)}}, 15)
@@ -248,7 +257,7 @@ def main():
                 thread.start()
                 try:
                     for gesture in ("red", "cmd-w", "cmd-q"):
-                        active_close(test_binary, directory, port, gesture, project["path"], server, notes_url, note, pool)
+                        active_close(test_binary, directory, port, gesture, project["id"], server, notes_url, note, pool)
                 finally:
                     server.shutdown()
                     thread.join()

@@ -109,7 +109,7 @@ func agendaDraftPrompt(s *Session) string {
 		}
 		for _, t := range r.Turns {
 			if t.Status == "done" {
-				b.Public = append(b.Public, publicTurn{Seat: t.Seat, Model: r.RecordedTurnModel(t), Text: shorten(t.Text, 600)})
+				b.Public = append(b.Public, publicTurn{Seat: t.Seat, Model: t.Model, Text: shorten(t.Text, 600)})
 			}
 		}
 		recent = append(recent, b)

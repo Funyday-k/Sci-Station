@@ -128,7 +128,7 @@ func TestLabSourceReviewAndSingleSeatRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	runURL := "/api/studio/sessions/" + sess.ID
-	call("POST", runURL+"/run", map[string]any{"expected_round": 0, "allow_edits": false}, 202)
+	call("POST", runURL+"/run", map[string]any{"expected_round": 0}, 202)
 	select {
 	case prompt := <-delivered:
 		if !strings.Contains(prompt, quote) || !strings.Contains(prompt, source.Hash) {
@@ -144,10 +144,10 @@ func TestLabSourceReviewAndSingleSeatRun(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if len(sess.Rounds) != 1 || len(sess.Rounds[0].Turns) != 1 || sess.Rounds[0].Turns[0].Text != verdict || sess.Rounds[0].Settings.AllowEdits || sess.ProjectID != p.ID {
+	if len(sess.Rounds) != 1 || len(sess.Rounds[0].Turns) != 1 || sess.Rounds[0].Turns[0].Text != verdict || sess.ProjectID != p.ID {
 		t.Fatalf("bad run: %+v", sess.Rounds)
 	}
-	call("POST", runURL+"/run", map[string]any{"expected_round": 1, "allow_edits": false, "note": followup}, 202)
+	call("POST", runURL+"/run", map[string]any{"expected_round": 1, "note": followup}, 202)
 	select {
 	case prompt := <-delivered:
 		if !strings.Contains(prompt, followup) || !strings.Contains(prompt, verdict) {

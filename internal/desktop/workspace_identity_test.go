@@ -1,6 +1,9 @@
 package desktop
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -96,21 +99,22 @@ func TestRememberedWorkspaceMoveAndReplacement(t *testing.T) {
 	}
 }
 
-func TestLegacyRememberedWorkspaceRetainsCredentialAndOriginScope(t *testing.T) {
+func TestUnboundRecentWorkspaceRequiresRecovery(t *testing.T) {
 	for _, format := range []string{"path", "versioned"} {
 		t.Run(format, func(t *testing.T) {
 			roots, path := identityTestRoot(t)
 			if err := markNewRoot(path); err != nil {
 				t.Fatal(err)
 			}
-			id := rootID(path)
-			port, err := roots.reserve(rootBinding{ID: id}, 0)
+			oldDigest := sha256.Sum256([]byte(path))
+			oldID := hex.EncodeToString(oldDigest[:])
+			port, err := roots.reserve(rootBinding{ID: oldID}, 18801)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var legacy any = path
 			if format == "versioned" {
-				legacy = map[string]any{"path": path, "identity": id, "version": 1, "future": map[string]bool{"keep": true}}
+				legacy = recentWorkspace{Version: 1, Path: path, Identity: oldID}
 			}
 			body, err := json.Marshal(legacy)
 			if err != nil {
@@ -120,52 +124,76 @@ func TestLegacyRememberedWorkspaceRetainsCredentialAndOriginScope(t *testing.T) 
 			if err := atomicFile(file, body); err != nil {
 				t.Fatal(err)
 			}
-			choice, err := roots.initial("")
+			if choice, err := roots.desktopInitial(""); err == nil || choice.dir != "" {
+				t.Fatal("startup accepted an unbound recent workspace", choice, err)
+			}
+			if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, body) {
+				t.Fatal("recovery changed the unsupported record", string(data), err)
+			}
+			opened, err := roots.authorize(path, rootBinding{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			migrated, err := startRegisteredWorkspace(roots, choice, 0, false)
-			if err != nil {
+			if opened.ID == oldID {
+				t.Fatal("explicit selection adopted the old path-only credential scope", opened)
+			}
+			if _, err := roots.reserve(opened, port); err == nil {
+				t.Fatal("explicit selection reused the old path-only origin")
+			}
+			if err := roots.remember(path, opened); err == nil {
+				t.Fatal("overwrote an unsupported recent record")
+			}
+			if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, body) {
+				t.Fatal("remembering changed the unsupported record", string(data), err)
+			}
+			if err := roots.forget("", roots.recentStamp()); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(migrated.close)
-			if migrated.binding.ID != id || migrated.api.rootIdentity() != id {
-				t.Fatal("migration changed the identifier used for existing Keychain accounts", migrated.binding)
+			if err := roots.remember(path, opened); err != nil {
+				t.Fatal(err)
 			}
-			boundPort, err := roots.reserve(migrated.binding, 0)
-			if err != nil || boundPort != port {
-				t.Fatal("migration changed the port", boundPort, err)
-			}
-			recent, err := roots.readRecent()
-			if err != nil || !recent.Bound || recent.Identity != id {
+			if recent, err := roots.readRecent(); err != nil || !recent.Bound || recent.Identity != opened.ID {
 				t.Fatal(recent, err)
 			}
-			if format == "versioned" {
-				data, err := os.ReadFile(file)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var fields struct {
-					Future map[string]bool
-				}
-				if json.Unmarshal(data, &fields) != nil || !fields.Future["keep"] {
-					t.Fatal("migration dropped existing data", string(data))
-				}
-			}
-			migrated.close()
-			if err := os.Rename(path, path+" prior"); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(path, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := markNewRoot(path); err != nil {
-				t.Fatal(err)
-			}
-			choice, err = roots.initial("")
-			if !errors.Is(err, errWorkspaceReplaced) || choice.dir != "" {
-				t.Fatal("upgraded recent record selected the wrong folder", choice, err)
-			}
 		})
+	}
+}
+
+func TestRecentBindingRecoversRenameBeforeRecentPathIsUpdated(t *testing.T) {
+	roots, path := identityTestRoot(t)
+	if err := markNewRoot(path); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := roots.authorize(path, rootBinding{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := roots.remember(path, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, ".studio-process.lock"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(filepath.Dir(path), "Renamed")
+	if err := roots.moveRoot(path, next, binding); err != nil {
+		t.Fatal(err)
+	}
+	// Startup can be interrupted between moving the folder and updating the recent record.
+	choice, err := roots.initial("")
+	if err != nil || choice.dir != next || choice.expected.ID != binding.ID || choice.recent.Path != path {
+		t.Fatal(choice, err)
+	}
+	if err := roots.refreshRecent(choice, &workspaceInstance{dir: next, binding: choice.expected}); err != nil {
+		t.Fatal(err)
+	}
+	if recent, err := roots.readRecent(); err != nil || recent.Path != next || recent.Identity != binding.ID {
+		t.Fatal(recent, err)
+	}
+	// A remembered path alone cannot restore an identity after loss of the installation binding.
+	if err := os.Remove(filepath.Join(roots.dir, "renamed-workspaces.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roots.initial(""); !errors.Is(err, errWorkspaceReplaced) {
+		t.Fatalf("opened a workspace with a missing installation binding: %v", err)
 	}
 }

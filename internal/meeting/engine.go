@@ -51,7 +51,6 @@ type Settings struct {
 	PromptOverrides map[PromptSurface]*PromptOverride `json:"-"`
 	ToolBudget      *ToolBudget                       `json:"tool_budget,omitempty"`
 	ModelEpochs     map[string]int                    `json:"model_epochs,omitempty"`
-	CatalogModelIDs map[string]bool                   `json:"catalog_model_ids,omitempty"`
 	Efforts         map[string]string                 `json:"efforts,omitempty"`
 	Models          map[string]string                 `json:"models"`
 	ChildModels     map[string]string                 `json:"child_models"`
@@ -59,20 +58,8 @@ type Settings struct {
 	Timeout         int                               `json:"timeout"`
 	MaxChildren     int                               `json:"max_children"`
 	MaxSteps        int                               `json:"max_steps"`
-	AllowEdits      bool                              `json:"allow_edits"` // Historical round metadata; new rounds are read-only.
 	CodexTransport  string                            `json:"codex_transport,omitempty"`
 	MagpiePort      int                               `json:"magpie_port,omitempty"`
-}
-
-type exactCatalogKey struct{}
-
-// CatalogModelID resolves the exact model requested by this seat. Only older
-// CLI configurations use a provider-prefixed shorthand.
-func CatalogModelID(ctx context.Context, seat, model string) string {
-	if exact, _ := ctx.Value(exactCatalogKey{}).(bool); exact {
-		return model
-	}
-	return legacyCatalogID(seat, model)
 }
 
 type effortKey struct{}
@@ -199,51 +186,49 @@ type UserChange struct {
 }
 
 type Session struct {
-	AgendaPrompt      *PromptOverride   `json:"agenda_prompt_override,omitempty"`
-	LabThread         *LabThread        `json:"lab_thread,omitempty"`
-	SeatOverrides     map[string]Member `json:"seat_overrides,omitempty"`
-	Board             MeetingBoard      `json:"board"`
-	Materials         []Material        `json:"materials"`
-	Continuous        *ContinuousState  `json:"continuous,omitempty"`
-	Report            *MeetingReport    `json:"report,omitempty"`
-	AgendaDraftStatus string            `json:"agenda_draft_status,omitempty"`
-	AgendaDraftError  string            `json:"agenda_draft_error,omitempty"`
-	Agenda            []AgendaItem      `json:"agenda,omitempty"`
-	ActiveAgendaID    string            `json:"active_agenda_id,omitempty"`
-	AgendaVersion     int               `json:"agenda_version"`
-	Members           []Member          `json:"members,omitempty"`
-	Preset            string            `json:"preset"`
-	ID                string            `json:"id"`
-	Topic             string            `json:"topic"`
-	Title             string            `json:"title,omitempty"`
-	ProjectID         string            `json:"project_id,omitempty"`
-	Project           string            `json:"project"`
-	Seats             []string          `json:"seats"`
-	Status            string            `json:"status"`
-	CreatedAt         string            `json:"created_at"`
-	UpdatedAt         string            `json:"updated_at"`
-	Rounds            []Round           `json:"rounds"`
-	Events            []Event           `json:"events"`
-	CancelRequested   bool              `json:"cancel_requested"`
-	UserChanges       []UserChange      `json:"user_changes"`
-	Operations        []Operation       `json:"operations"`
+	AgendaPrompt      *PromptOverride  `json:"agenda_prompt_override,omitempty"`
+	LabThread         *LabThread       `json:"lab_thread,omitempty"`
+	Board             MeetingBoard     `json:"board"`
+	Materials         []Material       `json:"materials"`
+	Continuous        *ContinuousState `json:"continuous,omitempty"`
+	Report            *MeetingReport   `json:"report,omitempty"`
+	AgendaDraftStatus string           `json:"agenda_draft_status,omitempty"`
+	AgendaDraftError  string           `json:"agenda_draft_error,omitempty"`
+	Agenda            []AgendaItem     `json:"agenda,omitempty"`
+	ActiveAgendaID    string           `json:"active_agenda_id,omitempty"`
+	AgendaVersion     int              `json:"agenda_version"`
+	Members           []Member         `json:"members,omitempty"`
+	Preset            string           `json:"preset"`
+	ID                string           `json:"id"`
+	Topic             string           `json:"topic"`
+	Title             string           `json:"title,omitempty"`
+	ProjectID         string           `json:"project_id,omitempty"`
+	Project           string           `json:"project"`
+	Seats             []string         `json:"seats"`
+	Status            string           `json:"status"`
+	CreatedAt         string           `json:"created_at"`
+	UpdatedAt         string           `json:"updated_at"`
+	Rounds            []Round          `json:"rounds"`
+	Events            []Event          `json:"events"`
+	CancelRequested   bool             `json:"cancel_requested"`
+	UserChanges       []UserChange     `json:"user_changes"`
+	Operations        []Operation      `json:"operations"`
 }
 
 type Summary struct {
-	LabThread     *LabThread        `json:"lab_thread,omitempty"`
-	SeatOverrides map[string]Member `json:"seat_overrides,omitempty"`
-	Members       []Member          `json:"members,omitempty"`
-	Preset        string            `json:"preset"`
-	ID            string            `json:"id"`
-	Topic         string            `json:"topic"`
-	Title         string            `json:"title,omitempty"`
-	ProjectID     string            `json:"project_id,omitempty"`
-	Project       string            `json:"project"`
-	Seats         []string          `json:"seats"`
-	Status        string            `json:"status"`
-	CreatedAt     string            `json:"created_at"`
-	UpdatedAt     string            `json:"updated_at"`
-	RoundCount    int               `json:"round_count"`
+	LabThread  *LabThread `json:"lab_thread,omitempty"`
+	Members    []Member   `json:"members,omitempty"`
+	Preset     string     `json:"preset"`
+	ID         string     `json:"id"`
+	Topic      string     `json:"topic"`
+	Title      string     `json:"title,omitempty"`
+	ProjectID  string     `json:"project_id,omitempty"`
+	Project    string     `json:"project"`
+	Seats      []string   `json:"seats"`
+	Status     string     `json:"status"`
+	CreatedAt  string     `json:"created_at"`
+	UpdatedAt  string     `json:"updated_at"`
+	RoundCount int        `json:"round_count"`
 
 	HasResearchCitations bool `json:"-"`
 }

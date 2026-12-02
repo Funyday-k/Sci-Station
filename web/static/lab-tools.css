@@ -25,9 +25,6 @@
 .lab-tool-open {display:inline-flex; align-items:center; gap:6px; padding-block:5px;}
 #lab-tools-dialog .lab-tool-templates {display:grid; gap:8px; margin:0 0 12px; padding:0; list-style:none;}
 .lab-tool-templates > li {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; border:1px solid var(--line); border-radius: var(--radius-sm);}
-.lab-tool-templates .lab-template-description {min-width:0; overflow-wrap:anywhere;}
-.lab-template-description :is(h3,p) {margin:0;}
-.lab-template-description p {margin-top:2px;}
 #lab-tools-dialog #presets .lab-template-choice {border-color:transparent; background:transparent; text-align:start;}
 #lab-tools-dialog #presets .lab-template-choice.active {color:var(--accent); border-color:var(--accent);}
 #lab-tools-dialog :is(#lab-skills,#mcp) {border:0; margin:0; padding:0;}

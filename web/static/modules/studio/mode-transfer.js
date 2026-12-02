@@ -1,6 +1,5 @@
 // Studio <-> Lab mode-transfer payload helpers and import/export controller (#79).
 
-import { discussionPresets } from "./rounds.js";
 import { modeFollowupKey, modeMaterialIDs, modeMaterialStamp } from "./setup.js";
 
 const charLength = (value) => Array.from(value).length;
@@ -234,16 +233,6 @@ export function createModeTransferController(deps) {
       link.href = route;
       data.context += "\n\n" + modeText("原单人会话", "Original single chat") + " " + route;
     }
-    const preset = data.roundtablePreset;
-    const presetNote = $("studio-mode-preset");
-    presetNote.hidden = !preset;
-    if (preset) {
-      const labels = { review: "Proposal review", forum: "Multiple perspectives", prioritize: "Prioritization" };
-      presetNote.textContent = modeText(
-        `${discussionPresets[preset.mode].label} · ${preset.seats} 个席位`,
-        `${labels[preset.mode]} · ${preset.seats} seats`,
-      );
-    }
     $("studio-mode-context").textContent = data.context;
     $("studio-mode-attachments").replaceChildren(...data.materials.map((item) => {
       const li = document.createElement("li");
@@ -276,21 +265,7 @@ export function createModeTransferController(deps) {
         const box = $("new-topic");
         const topic = box.value;
         const materials = createMaterials.ready();
-        const materialStamp = modeMaterialStamp(materials);
         const draft = appendTransfer(topic, materials, data);
-        if (preset) {
-          const stillCurrent = () => current() && box.value === topic && !createMaterials.busy() &&
-            !createMaterials.failed() && modeMaterialStamp(createMaterials.ready()) === materialStamp;
-          if (!(await deps.getSetup().applyLabPreset(preset.mode, preset.seats, stillCurrent)) || !stillCurrent()) {
-            if (current()) {
-              throw Error(modeText(
-                "无法应用圆桌预设，请核对草稿和可用席位后重试。",
-                "Could not apply the Roundtable preset. Check the draft and available seats, then try again.",
-              ));
-            }
-            return;
-          }
-        }
         box.value = draft.topic;
         createMaterials.set(draft.materials);
         box.dispatchEvent(new Event("input", { bubbles: true }));

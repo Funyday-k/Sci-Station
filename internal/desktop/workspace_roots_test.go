@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,7 +43,7 @@ func TestRootSelectionRequiresExplicitCompatibleIndependentRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(real, "nested")); !os.IsNotExist(err) {
 		t.Fatal("created nested data")
 	}
-	binding, err := roots.authorize(real, rootBinding{}, false)
+	binding, err := roots.authorize(real, rootBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestRootSelectionRequiresExplicitCompatibleIndependentRoot(t *testing.T) {
 	if err := markNewRoot(two); err != nil {
 		t.Fatal(err)
 	}
-	otherBinding, err := roots.authorize(two, rootBinding{}, false)
+	otherBinding, err := roots.authorize(two, rootBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,15 +218,16 @@ func TestStudioRegistrationUsesActiveRootResearchIdentity(t *testing.T) {
 	if repeated, err := lab.RegisterDirectoryProject(ext, "", grant); err != nil || repeated.ID != id {
 		t.Fatal(repeated, err)
 	}
-	if _, err := os.Stat(api.projectsFile()); !errors.Is(err, os.ErrNotExist) {
+	archivePath := filepath.Join(root, "projects.json")
+	if _, err := os.Stat(archivePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("canonical registration wrote to old registry", err)
 	}
 	legacy := []byte(fmt.Sprintf(`{%q:{"path":%q,"rules":[],"directoryGrant":{"device":%d,"inode":%d,"future":"keep"},"unknown":true}}`, ext, ext, grant.Device, grant.Inode))
-	if err := os.WriteFile(api.projectsFile(), legacy, 0600); err != nil {
+	if err := os.WriteFile(archivePath, legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	projectTestRequest(t, api.serve(8765), "POST", "", map[string]string{"path": ext}, 200, &list)
-	if data, err := os.ReadFile(api.projectsFile()); err != nil || !bytes.Equal(data, legacy) {
+	if data, err := os.ReadFile(archivePath); err != nil || !bytes.Equal(data, legacy) {
 		t.Fatal("legacy metadata changed", err)
 	}
 
@@ -267,7 +269,14 @@ func TestWorkspaceAcceptsOnlyOwnedRecordDirectories(t *testing.T) {
 	if err := registry.remember(parent, rootBinding{}); err == nil {
 		t.Fatal("accepted a linked registry")
 	}
-	if _, err := registry.reserve(rootBinding{ID: rootID(parent)}, 18801); err == nil {
+	if _, err := registry.reserve(rootBinding{ID: rand.Text()}, 18801); err == nil {
 		t.Fatal("reserved a port through a linked registry")
 	}
+}
+
+// Unregistered workspaces are used only for isolated tests of the service.
+func startWorkspace(dir string, port int, desktop bool, create bool, setup ...rootSetup) (*workspaceInstance, error) {
+	return startBoundWorkspace(dir, desktop, create, rootBinding{}, func(string) (rootBinding, int, error) {
+		return rootBinding{ID: rand.Text()}, port, nil
+	}, setup...)
 }

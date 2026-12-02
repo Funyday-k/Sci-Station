@@ -46,12 +46,12 @@ func (a *apiServer) desktopCredentialSessionScript(address string) string {
 			window.sciStationConnectorReview = ` + string(reviewProof) + `;
 			window.dispatchEvent(new Event("scistation:connector-review"));
 		}
-		if (["/lab","/static/lab.html"].includes(location.pathname)) {
+		if (location.pathname === "/lab") {
 			window.sciStationConnectorSession = ` + string(labProof) + `;
 			window.dispatchEvent(new Event("scistation:connector-session"));
 			return;
 		}
-		if (!["/tools", "/static/science-tools.html", "/studio", "/static/studio.html", "/settings"].includes(location.pathname)) return;
+		if (!["/tools", "/studio", "/settings"].includes(location.pathname)) return;
 		window.sciStationCredentialSession = ` + string(proof) + `;
 		window.dispatchEvent(new Event("scistation:credential-session"));
 	})()`

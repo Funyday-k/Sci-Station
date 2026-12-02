@@ -47,7 +47,7 @@ async function main() {
     async function settings(driver, data) {
       assert.equal(await driver.native({windowTitle: true}), data === defaultDir ? "Sci-Station" : "Sci-Station · " + path.basename(data));
       const url = await driver.ui.evaluate(() => location.origin);
-      await driver.ui.navigate(url + "/studio?view=settings&section=storage");
+      await driver.ui.navigate(url + "/settings?section=storage");
       await driver.ui.visible('#settings-tab-storage[aria-selected="true"]');
       await driver.ui.visible("#settings-section-storage");
       assert.deepEqual(await driver.ui.evaluate(() => ({
@@ -115,26 +115,21 @@ async function main() {
     });
     console.log("PASS custom selection survived restart and Settings reopened the default data folder.");
 
-    // A historical string entry names a preexisting marked directory. It has
-    // never been opened in this installation and still uses its original ID.
-    const legacy = path.join(base, "previous-library");
-    await mkdir(legacy);
-    await writeFile(path.join(legacy, ".sci-station-desktop"), "sci-station desktop workspace v1\n");
-    await writeFile(recent, JSON.stringify(legacy));
-    await start("legacy", async driver => {
-      await homeRoute(driver);
-      await settings(driver, legacy);
-      assert.equal(JSON.parse(await readFile(recent)).path, legacy);
-    });
     const saved = await readFile(recent, "utf8");
-    await rename(legacy, legacy + "-offline");
+    const pathOnly = JSON.stringify(custom);
+    await writeFile(recent, pathOnly);
+    await start("unbound-recent", recovery);
+    assert.equal(await readFile(recent, "utf8"), pathOnly);
+
+    await writeFile(recent, saved);
+    await rename(defaultDir, defaultDir + "-offline");
     await start("missing", recovery);
     assert.equal(await readFile(recent, "utf8"), saved);
-    await assert.rejects(stat(legacy), {code: "ENOENT"});
+    await assert.rejects(stat(defaultDir), {code: "ENOENT"});
     await writeFile(recent, "damaged fixture");
     await start("damaged", recovery);
     assert.equal(await readFile(recent, "utf8"), "damaged fixture");
-    console.log("PASS legacy data reopened; missing data and a damaged recent record retained their recovery information.");
+    console.log("PASS path-only, missing, and damaged recent selections retained their recovery information.");
   } finally {
     await rm(base, {recursive: true, force: true});
   }

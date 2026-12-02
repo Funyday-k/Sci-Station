@@ -93,12 +93,7 @@ const connections = mountConnectors({
   showPreview(value) { preview = value; $("resource-text").value = value.text; $("preview-panel").hidden = false; }
 });
 const graph = createGraphController({$, req, tell, text, markSource, action});
-const templates = createTemplateController({
-  $, req, tell, text, toolPanel, projectId, scopeAvailable, scopeGeneration,
-  showTransfer: (...args) => showTransfer(...args),
-  isHandingOff: () => handingOff,
-  action
-});
+const templates = createTemplateController({$, req, tell, text, toolPanel, action});
 const runs = mountRunController({
   req, tell, scopeAvailable, rememberDraft, restoreModeDraft,
   restoreTemplate: templates.restoreTemplate,
@@ -289,7 +284,7 @@ function showTransfer(direction, input, limit = "", retainedMaterials) {
   $("lab-transfer-heading").textContent = incoming ? text("复核圆桌上下文", "Review Roundtable context") : text("转到圆桌", "Switch to Roundtable");
   $("lab-transfer-apply").textContent = incoming ? text("加入新对话草稿", "Add to new chat draft") : text("在圆桌中复核", "Review in Roundtable");
   const context = $("lab-transfer-context");
-  context.maxLength = input.roundtablePreset ? handoff.roundtablePresetContextLimit : handoff.modeContextLimit;
+  context.maxLength = handoff.modeContextLimit;
   context.value = input.context;
   const sourceLink = $("lab-transfer-source");
   sourceLink.hidden = !input.sourceSessionId;
@@ -326,7 +321,7 @@ action("lab-transfer-apply", async () => {
   const {direction, input, originThread, retainedMaterials} = review;
   const context = $("lab-transfer-context").value.trim();
   if (!context) throw Error(text("请填写要带入的内容。", "Enter the context to carry over."));
-  const materials = input.roundtablePreset ? await checkedMaterials(input) : await refreshReviewedMaterials(input);
+  const materials = await refreshReviewedMaterials(input);
   if (!reviewIsCurrent(review)) return;
   if (direction === "in") {
     const provenance = input.sourceSessionId ? "\n\nSource Roundtable: " + sourceUrl("/studio", "session", input.projectId, input.sourceSessionId) : "";

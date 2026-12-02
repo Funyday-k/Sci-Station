@@ -49,7 +49,7 @@
 
 无法解析的历史会话以不可读条目单独返回，并附路径和原因；同一列表的其他会话仍可用。直接读取损坏记录会报告不可读，不用空会话覆盖。Markdown 导出保留议程和人物／模型修订，并移除本机绝对路径；报告与导出记录分别访问。
 
-项目规则可以停用。每轮保存当时生效的项目规则版本快照，后续停用或修改不改写已完成轮次。保存的旧轮次保留 `settings.allow_edits` 和已发生的变更。恢复后，新轮次均以只读方式访问项目文件。议题和每轮补充说明各自最多 12,000 个 Unicode 码点。
+项目规则可以停用。每轮保存当时生效的项目规则版本快照，后续停用或修改不改写已完成轮次。讨论轮次以只读方式访问项目文件。议题和每轮补充说明各自最多 12,000 个 Unicode 码点。
 
 长会话读取支持 `If-None-Match` / `ETag`；会话未变化时返回 `304 Not Modified`，避免重复传输整份记录。模型上下文按预算带入轮次与结构化观点，需要核对时可读取具体公开发言；较大的文件和差异使用有限预览，需要时再明确读取原文件。
 
@@ -77,11 +77,11 @@
 {"expected_round":1,"agenda_version":2,"preset":"review","phase":"challenge"}
 ```
 
-省略预设时沿用会话和当前议程给出的默认值。实施事项默认用 `work`；旧模板事项使用所绑定的预设和阶段。其他讨论事项沿用会话预设，项目协作会话里的讨论事项默认用 `review`。既无会话预设也无当前议程的旧记录按 `work/work` 处理。显式传入预设与阶段时，应用校验组合。新轮次的 `settings.allow_edits` 均为 `false`。
+省略预设时沿用会话和当前议程给出的默认值。实施事项默认用 `work`；旧模板事项使用所绑定的预设和阶段。其他讨论事项沿用会话预设，项目协作会话里的讨论事项默认用 `review`。既无会话预设也无当前议程的旧记录按 `work/work` 处理。显式传入预设与阶段时，应用校验组合。
 
 配置成员的新会话创建后会异步请求首席拟议程。`GET /api/studio/sessions/{id}` 返回 `agenda_draft_status` 与已存的 `agenda`。草拟失败可向 `POST /api/studio/sessions/{id}/agenda` 提交 `action:"draft"` 重试。该接口也接受 `add`、`select`、`complete`、`reopen`。写请求须带 `expected_version`，其值来自 `agenda_version`。草拟或运行期间调整议程返回 409。轮次保存 `agenda_item_id`、`preset` 和 `phase`，这些字段随存档年代不同可能缺省或为空。
 
-议程接口另接受 `adopt_candidate` 与 `dismiss_candidate`，需带 `item_id`、`candidate_id` 和当前 `expected_version`；采用生成 revision，忽略只移除候选，版本冲突返回 409。旧客户端仍可传 `allow_edits`，新轮次以只读执行。议题与 `note` 各自最多 12,000 个 Unicode 码点。
+议程接口另接受 `adopt_candidate` 与 `dismiss_candidate`，需带 `item_id`、`candidate_id` 和当前 `expected_version`；采用生成 revision，忽略只移除候选，版本冲突返回 409。议题与 `note` 各自最多 12,000 个 Unicode 码点。
 
 报告使用 `POST /api/studio/sessions/{id}/report` 的 `finish` 或 `retry` 操作；`GET /api/studio/sessions/{id}/report.md` 下载报告或带未完成标记的阶段稿。报告状态和 `review_mode` 记录在会话中。长会话 `GET` 支持 `If-None-Match` / `ETag`，未变化返回 304。具体字段和请求示例见 [接口说明](../web/static/api.html) 与 [OpenAPI 3.1](../web/static/openapi.json)。
 

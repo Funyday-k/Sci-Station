@@ -58,7 +58,7 @@ func TestAITransferChecksPendingAndCommittedMaterials(t *testing.T) {
 	malformed := store("Malformed marker", meeting.PaperExcerptMarker+`{"projectId":99}`+"\n\nPRIVATE_MALFORMED")
 	create := func(scope meeting.ProjectScope, ids ...string) *meeting.Session {
 		t.Helper()
-		s, err := engine.CreateScopedWithMaterials("Mode transfer fixture", scope, []string{"codex"}, ids)
+		s, err := engine.CreateScopedConfiguredWithMaterials("Mode transfer fixture", scope, []meeting.Member{{Model: studioFixtureModel}}, "work", nil, ids)
 		if err != nil {
 			t.Fatal(err)
 		}

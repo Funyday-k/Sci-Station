@@ -45,44 +45,37 @@ type reportMaterial struct {
 func reportMaterials(s *Session) reportMaterial {
 	m := reportMaterial{Topic: s.Topic, Seats: append([]string(nil), s.Seats...), Names: s.SeatNames(), ChangedModels: map[string]bool{}}
 	lastModels := map[string]string{}
-	for _, seat := range s.Seats {
-		if member := s.memberForSeat(seat); member != nil {
-			lastModels[seat] = member.Model
-			if member.ModelEpoch > 0 {
-				m.ChangedModels[seat] = true
-			}
+	for _, member := range s.Members {
+		lastModels[member.ID] = member.Model
+		if member.ModelEpoch > 0 {
+			m.ChangedModels[member.ID] = true
 		}
 	}
 	for i, a := range s.Agenda {
-		editor, round := a.EditedBy, a.SourceRound
+		editor, model, label, round := a.SourceSeat, a.SourceModel, a.SourceModelLabel, a.SourceRound
 		if n := len(a.Revisions); n > 0 {
+			// A revision owns the current wording, even when the same seat
+			// drafted the original item with a different model.
 			revision := a.Revisions[n-1]
-			round = revision.Round
-			if editor == "" {
-				editor = revision.Seat
-			}
+			editor, model, label, round = revision.Seat, "", "", revision.Round
+		} else if editor == "" && a.Source == "host" {
+			editor = "user"
 		}
-		if editor == "" {
-			editor = a.SourceSeat
-			if editor == "" && a.Source == "host" {
-				editor = "user"
-			}
-		}
-		label := s.HistoricalSeatName(editor, "", "", m.Names)
-		model := ""
-		for _, r := range s.Rounds {
-			if r.Number != round {
-				continue
-			}
-			for _, t := range r.Turns {
-				if t.Seat == editor {
-					model = r.RecordedTurnModel(t)
-					label = s.HistoricalSeatName(editor, model, t.ModelLabel, m.Names)
-					break
+		if model == "" && editor != "user" && round > 0 {
+			for _, r := range s.Rounds {
+				if r.Number != round {
+					continue
 				}
+				for _, t := range r.Turns {
+					if t.Seat == editor {
+						model, label = t.Model, t.ModelLabel
+						break
+					}
+				}
+				break
 			}
-			break
 		}
+		label = s.recordedSeatName(editor, model, label, m.Names)
 		m.Sources = append(m.Sources, reportSource{ID: fmt.Sprintf("A%d", i+1), Kind: "agenda", Text: a.Title, Status: a.Status, Round: round, Seat: editor, Model: model, seatLabel: label})
 	}
 	pointSources := map[string]string{}
@@ -96,14 +89,14 @@ func reportMaterials(s *Session) reportMaterial {
 			m.Sources = append(m.Sources, reportSource{ID: fmt.Sprintf("H%d", r.Number), Kind: "host", Text: r.Note, Round: r.Number, Seat: "user"})
 		}
 		for j, t := range r.Turns {
-			model := r.RecordedTurnModel(t)
-			if catalogModel := r.catalogTurnModel(t); catalogModel != "" {
-				if last := lastModels[t.Seat]; last != "" && last != catalogModel {
+			model := t.Model
+			if model != "" {
+				if last := lastModels[t.Seat]; last != "" && last != model {
 					m.ChangedModels[t.Seat] = true
 				}
-				lastModels[t.Seat] = catalogModel
+				lastModels[t.Seat] = model
 			}
-			label := s.HistoricalSeatName(t.Seat, model, t.ModelLabel, m.Names)
+			label := s.TurnSeatName(t, m.Names)
 			if t.Status == "done" && strings.TrimSpace(t.Text) != "" {
 				sourceID := fmt.Sprintf("R%d-T%d", r.Number, j+1)
 				m.Sources = append(m.Sources, reportSource{ID: sourceID, Kind: "public", Text: t.Text, Round: r.Number, Seat: t.Seat, Model: model, seatLabel: label, Points: append([]DiscussionPoint(nil), t.Points...), Positions: append([]Position(nil), t.Positions...)})

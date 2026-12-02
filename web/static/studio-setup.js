@@ -77,7 +77,7 @@
     let lastDraftSeat = 0, editingMember = null, directoryOpener = null;
     const seatTriggers = new Map();
     let models = [], modelIndex = new Map(), defaultModel = "", loading = false, issue = "", writing = false;
-    let request = 0, directoryLoaded = false, directoryRequest = null;
+    let request = 0, directoryLoaded = false;
 
     function save() {
       if (draftKey === null) return;
@@ -580,11 +580,7 @@
         return {...member, effort: member.effort || "auto", draftSeat};
       });
     }
-    function refresh() {
-      directoryRequest = readModelDirectory();
-      return directoryRequest;
-    }
-    async function readModelDirectory() {
+    async function refresh() {
       const current = ++request;
       loading = true; issue = ""; paintStatus(); paintOptions();
       try {
@@ -609,26 +605,6 @@
         }
       }
     }
-    async function applyLabPreset(mode, count, stillCurrent = () => true) {
-      if (!draftKey || writing || !["review","forum","prioritize"].includes(mode)) return false;
-      const key = draftKey, seats = Number(count);
-      if (!Number.isInteger(seats) || seats < 1 || seats > 4) return false;
-      const previousPreset = preset;
-      if (!directoryLoaded) await (loading && directoryRequest ? directoryRequest : refresh());
-      if (draftKey !== key || writing || preset !== previousPreset || !models.length || !stillCurrent()) return false;
-      preset = mode;
-      $("preset-" + mode).checked = true;
-      const roster = members.filter(validMember).slice(0, seats);
-      const preferred = modelIndex.get(defaultModel) || models[0];
-      while (roster.length < seats) {
-        const available = models.find(candidate => !roster.some(member => member.model === candidate.id));
-        roster.push(createMember(roster.length ? available || modelIndex.get(roster[0].model) : preferred));
-      }
-      members = roster;
-      selectionTouched = true;
-      save(); paintOptions(); paintMembers();
-      return true;
-    }
     const presetCardNodes = new Map();
     function paintPresetLabels() {
       for (const [id, zhTitle, enTitle, zhCaption, enCaption] of presetDefs) {
@@ -641,12 +617,11 @@
       }
     }
     function open(project) {
-      const key = (project.id || project.path) + (project.conversationGeneration ? ":"+project.conversationGeneration : "");
+      const key = project.id + (project.conversationGeneration ? ":"+project.conversationGeneration : "");
       if (draftKey === key) return;
       save();
       draftKey = key;
-      scope = project.global ? {scope: "global"} :
-        (project.id ? {project_id: project.id} : {project: project.path});
+      scope = project.global ? {scope: "global"} : {projectId: project.id};
       if(project.conversationGeneration) scope.conversationGeneration=project.conversationGeneration;
       $("create-project-access").textContent = project.global
         ? text("此会话无项目文件权限", "This session has no project file access")
@@ -775,7 +750,7 @@
       paintPresetLabels();
       if (draftKey !== null) { paintOptions(); paintMembers(); }
     });
-    return { open, suspend, complete, retire, setBusy, payload, canSubmit, mentionMembers, applyLabPreset,
+    return { open, suspend, complete, retire, setBusy, payload, canSubmit, mentionMembers,
       materialsChanged() { save(); paintStatus(); },
       resume:() => { if (!directoryLoaded && !loading) refresh(); } };
   }

@@ -40,11 +40,10 @@ test("every desktop surface mounts the same workspace navigation", () => {
     assert.equal(url.searchParams.get("project"), link.key === "settings" ? "project-B" : null);
   }
   assert.equal(navigation.destinations(new URL("/settings?project=A", origin)).find(l => l.active).key, "settings");
-  assert.equal(navigation.destinations(new URL("/studio?view=settings&project=A", origin)).find(l => l.active).key, "settings");
   assert.equal(navigation.isSettings(new URL("/settings", origin)), true);
   assert.equal(navigation.isSettings(new URL("/settings?section=plugins", origin)), true);
-  assert.equal(navigation.isSettings(new URL("/studio?view=settings", origin)), true);
-  assert.equal(navigation.isSettings(new URL("/studio?view=plugins", origin)), true);
+  assert.equal(navigation.isSettings(new URL("/studio?view=settings", origin)), false);
+  assert.equal(navigation.isSettings(new URL("/studio?view=plugins", origin)), false);
   assert.equal(navigation.destinations(new URL("/reader?paper=astro", origin)).find(l => l.active).key, "library");
 });
 
@@ -59,7 +58,7 @@ test("AI has one global entry and explicit chat and discussion modes with option
   assert.equal(navigation.modeURL("single", "A"), "/lab?project=A");
   assert.equal(navigation.modeURL("roundtable", null), "/studio?scope=global");
   assert.equal(navigation.aiMode(new URL("/settings", origin)), "");
-  assert.equal(navigation.aiMode(new URL("/studio?view=settings", origin)), "");
+  assert.equal(navigation.aiMode(new URL("/studio?view=settings", origin)), "roundtable");
 });
 
 test("settings navigation preserves sci.settings.entry for back-navigation from any surface", () => {
@@ -151,16 +150,15 @@ test("Settings restores all deep links and keyboard navigation across the six ca
     }
   };
   for (const [route, selected, target] of [
-    ["/settings", "general"], ["/studio?view=settings", "general"],
-    ...keys.map(key => ["/studio?view=plugins&section=" + key, key,
+    ["/settings", "general"],
+    ...keys.map(key => ["/settings?section=" + key, key,
       key === "models" ? "provider-profiles" : key === "storage" ? "settings-section-storage" : undefined]),
     ["/settings?section=appearance", "general", "settings-section-appearance"],
     ...["tools", "collaboration", "prompts"].map(key => ["/settings?section=" + key, "ai", "settings-section-" + key]),
     ...["modules", "calendar"].map(key => ["/settings?section=" + key, "storage", "settings-section-" + key]),
     ["/settings?section=plugins", "extensions", "settings-section-plugins"],
-    ["/studio?view=plugins", "extensions", "settings-section-plugins"],
     ["/settings?section=notes%22", "general"],
-    ["/studio?view=plugins&section=unknown", "extensions", "settings-section-plugins"],
+    ["/settings?section=unknown", "general"],
   ]) {
     location.href = origin + route;
     window.dispatchEvent(new Event("popstate"));
@@ -173,7 +171,7 @@ test("Settings restores all deep links and keyboard navigation across the six ca
   }
   assert.deepEqual(commits, []);
 
-  location.href = origin + "/studio?view=plugins&section=models&project=P#source";
+  location.href = origin + "/settings?section=models&project=P#source";
   window.RoundtableSettingsNav.restore();
   tabs[1].focus();
   for (const [key, expected] of [
@@ -185,13 +183,14 @@ test("Settings restores all deep links and keyboard navigation across the six ca
     assert.equal(document.activeElement.dataset.settingsPage, expected);
     assert.equal(location.searchParams.get("project"), "P");
     assert.equal(location.hash, "#source");
-    assert.equal(location.searchParams.get("view"), "settings");
+    assert.equal(location.pathname, "/settings");
+    assert.equal(location.searchParams.has("view"), false);
     assert.equal(location.searchParams.get("section"), expected === "general" ? null : expected);
   }
-  assert.equal(commits[0], "push");
+  assert.ok(commits.every(mode => mode === "replace"));
   window.RoundtableSettingsNav.select("plugins");
-  assert.equal(commits.at(-1), "push");
-  assert.equal(location.searchParams.get("view"), "plugins");
+  assert.equal(commits.at(-1), "replace");
+  assert.equal(location.searchParams.get("section"), "plugins");
   check("extensions");
 });
 

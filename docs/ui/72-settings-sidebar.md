@@ -51,8 +51,7 @@ select a title to return to it, or close the pane with **×** or Escape.
 - Keep the existing `/settings?section=...` targets. Route appearance to
   General & Appearance; models to Models & Providers; tools, collaboration and
   prompts to their rows under AI, CLI & Prompts; storage, modules and calendar
-  to their rows under Workspace & Storage; plugins to Extensions. Explicit
-  section takes precedence over the legacy `/studio?view=plugins` shortcut.
+  to their rows under Workspace & Storage; plugins to Extensions.
   Preserve the original return location, including project context, through
   Cmd+, and restore existing browser navigation state.
 - Keep the previous All Projects view as a row under My Projects. Preserve

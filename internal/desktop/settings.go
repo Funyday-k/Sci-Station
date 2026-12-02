@@ -72,7 +72,6 @@ func openSettings(dir string) (*settingsStore, error) {
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return nil, e
 	}
-	p.AllowEdits = false // Older preference files may still grant the retired write tool.
 	if err := validatePrefs(p, false); err != nil {
 		return nil, err
 	}
@@ -158,7 +157,7 @@ func (s *settingsStore) update(raw map[string]json.RawMessage) error {
 		return e
 	}
 	allowed := map[string]bool{"models": true, "child_models": true, "cli_paths": true, "timeout": true,
-		"max_children": true, "max_steps": true, "allow_edits": true, "magpie_port": true, "appearance": true,
+		"max_children": true, "max_steps": true, "magpie_port": true, "appearance": true,
 		"color_theme": true, "text_size": true, "codex_transport": true, "tool_budget": true}
 	delete(raw, "cli_status")
 	for k, v := range raw {
@@ -170,7 +169,6 @@ func (s *settingsStore) update(raw map[string]json.RawMessage) error {
 	if e := json.Unmarshal(patch, &next); e != nil {
 		return errors.New("设置格式有误")
 	}
-	next.AllowEdits = false
 	if e := validatePrefs(next, true); e != nil {
 		return e
 	}

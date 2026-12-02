@@ -30,8 +30,6 @@ type RoundOptions struct {
 	AgendaVersion   *int
 	MaterialIDs     []string
 	RequireSubagent bool
-	// Accepted for older callers. Roundtable models never edit project files.
-	AllowEdits *bool
 }
 
 // StartRound snapshots the selected plan and effective permissions.

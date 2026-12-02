@@ -77,8 +77,8 @@ type openAPISchema struct {
 }
 
 // TestPublishedResearchOpenAPI follows the downloaded contract through the
-// ordinary desktop listener. It checks documented research operations and
-// Studio project compatibility against isolated state.
+// ordinary desktop listener. It checks documented research and Studio
+// operations against isolated state.
 func TestPublishedResearchOpenAPI(t *testing.T) {
 	const host = "http://127.0.0.1:8765"
 	dir := t.TempDir()
@@ -90,6 +90,8 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const nextModel = "fixture/peer"
+	installStudioFixtureCatalog(t, prefs, studioFixtureModel, nextModel)
 	lab, err := research.New(filepath.Join(dir, "research"))
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +151,8 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	published := make(map[string]operationContract)
 	for path, methods := range doc.Paths {
 		if !strings.HasPrefix(path, "/api/research/") && !strings.HasPrefix(path, "/api/studio/projects") &&
-			path != "/api/studio/sessions" && path != "/api/studio/sessions/{id}" {
+			path != "/api/studio/sessions" && path != "/api/studio/sessions/{id}" &&
+			path != "/api/studio/sessions/{id}/members" && path != "/api/studio/settings" {
 			continue
 		}
 		for method, raw := range methods {
@@ -320,6 +323,21 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	}
 	type object = map[string]any
 	fields := func(raw []byte) object { return scienceWorkflowDecode[object](t, raw) }
+	sessionRequest := func(topic string, scope object) object {
+		payload := object{"topic": topic, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false}
+		for key, value := range scope {
+			payload[key] = value
+		}
+		return payload
+	}
+	for _, reply := range []object{
+		fields(run("getSettings", 200, "", nil)),
+		fields(run("updateSettings", 200, "", object{"timeout": 120})),
+	} {
+		if _, present := reply["allow_edits"]; present {
+			t.Fatalf("settings response advertised retired file-write permission: %+v", reply)
+		}
+	}
 	project := fields(run("createResearchProject", 201, "", object{"name": "Contract fixture"}))
 	projectID = project["id"].(string)
 	projectQuery := "?project=" + projectID
@@ -371,7 +389,7 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	project = fields(run("restoreResearchProject", 200, "", object{"revision": project["revision"].(float64) + 1}))
 	run("trashResearchProject", 204, "", object{"revision": project["revision"]})
 
-	// Use a real external project and a separate historical snapshot.
+	// The active project and its imported rules use the stable project ID.
 	var projects struct{ Projects []research.Project }
 	projects = scienceWorkflowDecode[struct{ Projects []research.Project }](t,
 		run("registerStudioProject", 200, "", object{"path": externalDir}))
@@ -397,12 +415,16 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	if byID["project"].(object)["id"] != projectID || len(saved) != 1 || saved[0].(object)["digest"] != ref["digest"] {
 		t.Fatalf("unexpected rule snapshot for project %s: %+v", projectID, byID)
 	}
-	run("getStudioProjectRules", 200, "?path="+url.QueryEscape(externalDir), nil)
-	disabled := fields(run("disableStudioProjectRule", 200, "", object{"id": projectID, "rule": ref}))
+	pathAssertion := "&path=" + url.QueryEscape(externalDir)
+	run("getStudioProjectRules", 200, activeQuery+pathAssertion, nil)
+	run("getStudioProjectRules", 404, activeQuery+"&path="+url.QueryEscape(replacementDir), nil)
+	run("getStudioProjectRules", 400, "?path="+url.QueryEscape(externalDir), nil)
+	disabled := fields(run("disableStudioProjectRule", 200, "", object{"id": projectID, "path": externalDir, "rule": ref}))
 	if len(disabled["rules"].([]any)) != 0 {
 		t.Fatalf("disabled rule remains in the active snapshot: %+v", disabled)
 	}
 
+	// An obsolete registry file is ignored by both candidate discovery and rules reads.
 	archivePath := filepath.Join(dir, "legacy-fixture")
 	const oldText = "Historical project-rule fixture."
 	historical := object{archivePath: object{"path": archivePath, "rules": []object{{
@@ -412,21 +434,11 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(server.projectsFile(), archive, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "projects.json"), archive, 0600); err != nil {
 		t.Fatal(err)
 	}
-	candidates := fields(run("getProjectImportCandidates", 200, "", nil))
-	if legacy := candidates["legacy"].([]any); len(legacy) != 1 || legacy[0].(object)["path"] != archivePath {
-		t.Fatalf("unexpected legacy project summaries: %+v", candidates)
-	}
-	legacyQuery := "?legacy=1&path=" + url.QueryEscape(archivePath)
-	run("getStudioProjectRules", 400, legacyQuery+"&id="+projectID, nil)
-	run("disableStudioProjectRule", 405, legacyQuery, object{"id": projectID, "rule": ref})
-	legacy := fields(run("getStudioProjectRules", 200, legacyQuery, nil))
-	oldRules := legacy["rules"].([]any)
-	if len(oldRules) != 1 || oldRules[0].(object)["text"] != oldText {
-		t.Fatalf("unexpected historical rule snapshot: %+v", legacy)
-	}
+	run("getProjectImportCandidates", 200, "", nil)
+	run("getStudioProjectRules", 400, "?legacy=1&path="+url.QueryEscape(archivePath), nil)
 
 	projectQuery = "?project=" + projectID
 	globalQuery := "?scope=global"
@@ -436,9 +448,22 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	}
 	projectDraft := fields(run("saveResearchLabDraft", 200, projectQuery, object{"text": "Previous project draft", "revision": 0}))
 	run("saveResearchLabDraft", 200, globalQuery, object{"text": "Global draft", "revision": 0})
-	session := fields(run("createStudioSession", 201, "", object{"topic": "Earlier project session", "project_id": projectID, "seats": []string{"codex"}}))
+	session := fields(run("createStudioSession", 201, "", sessionRequest("Earlier project session", object{"project": externalDir})))
+	if session["project_id"] != projectID {
+		t.Fatalf("the authorized path did not resolve to the stable project ID: %+v", session)
+	}
 	sessionID = session["id"].(string)
 	run("getStudioSession", 200, "", nil)
+	members := fields(run("getStudioSessionMembers", 200, "", nil))["members"].([]any)
+	if len(members) != 1 || members[0].(object)["id"] != "member-1" || members[0].(object)["model"] != studioFixtureCatalogModel(studioFixtureModel).ID {
+		t.Fatalf("unexpected current member configuration: %+v", members)
+	}
+	nextModelID := studioFixtureCatalogModel(nextModel).ID
+	changed := fields(run("changeStudioSessionMember", 200, "", object{"seat_id": "member-1", "model": nextModelID, "effort": "auto", "expected_version": 0}))
+	member := changed["members"].([]any)[0].(object)
+	if member["id"] != "member-1" || member["model"] != nextModelID || member["version"] != float64(1) {
+		t.Fatalf("member update did not retain seat ID and publish the new configuration: %+v", member)
+	}
 	run("saveResearchLabDraft", 200, projectQuery+"&thread="+sessionID, object{"text": "Previous thread draft", "revision": 0})
 
 	change := object{"revision": external["revision"], "path": replacementDir}
@@ -473,10 +498,10 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	if globalDraft := fields(run("getResearchLabDraft", 200, globalQuery+"&conversationGeneration=1", nil)); globalDraft["text"] != "Global draft" {
 		t.Fatalf("reset affected unrelated global draft: %+v", globalDraft)
 	}
-	run("createStudioSession", 409, "", object{"topic": "Stale project generation", "projectId": projectID})
-	current := fields(run("createStudioSession", 201, "", object{
-		"topic": "Current project session", "projectId": projectID, "conversationGeneration": 1,
-	}))
+	run("createStudioSession", 409, "", sessionRequest("Stale project generation", object{"projectId": projectID}))
+	current := fields(run("createStudioSession", 201, "", sessionRequest("Current project session", object{
+		"projectId": projectID, "conversationGeneration": 1,
+	})))
 	sessionID = current["id"].(string)
 
 	// Interrupt cleanup after the documented directory change has committed.
@@ -496,7 +521,7 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 		t.Fatalf("project response did not expose the interrupted cleanup: %+v", pending)
 	}
 	run("getResearchLabDraft", 409, projectQuery+"&conversationGeneration=2", nil)
-	run("createStudioSession", 409, "", object{"topic": "Cleanup still pending", "projectId": projectID, "conversationGeneration": 2})
+	run("createStudioSession", 409, "", sessionRequest("Cleanup still pending", object{"projectId": projectID, "conversationGeneration": 2}))
 	lab.SetConversationReset(engine.ResetProjectSessions)
 	change["revision"] = pending["revision"]
 	recovered := fields(run("updateResearchProjectDirectory", 200, "", change))
@@ -509,5 +534,10 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	external = fields(run("getResearchProject", 200, "", nil))
 	run("updateResearchProjectDirectory", 200, "", object{"revision": external["revision"], "path": ""})
 	run("getStudioProjectRules", 200, activeQuery, nil)
-	run("getStudioProjectRules", 404, "?path="+url.QueryEscape(externalDir), nil)
+	run("getStudioProjectRules", 403, activeQuery+pathAssertion, nil)
+
+	global := fields(run("createStudioSession", 201, "", sessionRequest("Global session", object{"scope": "global"})))
+	if _, present := global["project_id"]; present || global["project"] != "" {
+		t.Fatalf("global session has a project binding: %+v", global)
+	}
 }

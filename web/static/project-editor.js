@@ -136,7 +136,7 @@
           const scope=storedJSON(key.slice(railDraftPrefix.length));
           if(Array.isArray(scope) && scope[0]===id && older(scope[7])) sessionStorage.removeItem(key);
         } else if(key.startsWith("sci-station.roundtable-followup.v1.") ||
-          ["sci-station.paper-handoff","sci-station.lab-handoff","sci-station.roundtable-to-lab.v1","sci-station.lab-to-roundtable.v1"].includes(key)) {
+          ["sci-station.paper-handoff","sci-station.roundtable-to-lab.v1","sci-station.lab-to-roundtable.v1"].includes(key)) {
           const draft=storedJSON(sessionStorage.getItem(key));
           if(draft?.projectId===id && older(draft.projectGeneration)) sessionStorage.removeItem(key);
         }

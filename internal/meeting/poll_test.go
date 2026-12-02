@@ -71,7 +71,7 @@ func TestRunningRoundWaitsForConcurrentJournalPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := e.Create("Concurrent journal update", project, []string{"codex"})
+	session, err := createTestMeeting(e, "Concurrent journal update", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

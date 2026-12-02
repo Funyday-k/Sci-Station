@@ -44,7 +44,7 @@ func TestReportHTTPFromOpenSessionToMarkdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("Inspect the drawing", p, []string{"codex"})
+	s, err := e.CreateConfigured("Inspect the drawing", p, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}

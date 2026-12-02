@@ -182,12 +182,6 @@ func serveDiscovery(lab *research.Service, dir string, w http.ResponseWriter, r 
 			reject(w, 400, "无效的推荐反馈")
 			return
 		}
-		if edit.Run == "" && discovery.ValidArxivID.MatchString(edit.Arxiv) && edit.Key == "" {
-			// Backward-compatible writes from the prototype.
-			state.SetFeedback(research.ArxivWorkID(edit.Arxiv), edit.State, discovery.Feedback{})
-			saveDiscovery(w, file, state, "")
-			return
-		}
 		candidate, ok := state.Selected(edit)
 		if !ok {
 			reject(w, 404, "推荐论文不在该检索记录中")

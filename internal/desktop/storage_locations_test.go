@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -65,38 +64,39 @@ func TestDesktopDataLocationStartupAndExplicitPrecedence(t *testing.T) {
 
 func TestDesktopDataLocationRecoveryKeepsExistingRecords(t *testing.T) {
 	roots, missing := identityTestRoot(t)
-	if err := os.Remove(missing); err != nil {
+	if err := markNewRoot(missing); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(roots.dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	missingRecord, err := json.Marshal(missing)
+	binding, err := roots.authorize(missing, rootBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, previous := range []string{string(missingRecord), "damaged"} {
-		if err := os.WriteFile(filepath.Join(roots.dir, "last-workspace.json"), []byte(previous), 0600); err != nil {
-			t.Fatal(err)
-		}
-		choice, issue := roots.desktopInitial("")
-		if issue == nil {
-			if choice.dir != missing || choice.create || choice.rememberDefault {
-				t.Fatal("silently selected another data folder", choice)
-			}
-			if _, err := startRegisteredWorkspace(roots, choice, 0, false); !errors.Is(err, os.ErrNotExist) {
-				t.Fatal("expected missing remembered folder to fail on open", err)
-			}
-		} else if choice.dir != "" {
-			t.Fatal("selected a data folder from a damaged record", choice, issue)
-		}
-		for _, path := range []string{roots.defaultDataDir(), missing} {
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatal("initialized a missing data folder", path, err)
-			}
+	if err := roots.remember(missing, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(missing, missing+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	choice, err := roots.desktopInitial("")
+	if err != nil || choice.dir != missing || choice.create || choice.rememberDefault {
+		t.Fatal("silently selected another data folder", choice, err)
+	}
+	if _, err := startRegisteredWorkspace(roots, choice, 0, false); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("expected missing remembered folder to fail on open", err)
+	}
+	recentFile := filepath.Join(roots.dir, "last-workspace.json")
+	if err := os.WriteFile(recentFile, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if choice, err := roots.desktopInitial(""); err == nil || choice.dir != "" {
+		t.Fatal("selected a data folder from a damaged record", choice, err)
+	}
+	for _, path := range []string{roots.defaultDataDir(), missing} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("initialized a missing data folder", path, err)
 		}
 	}
-	if err := os.Remove(filepath.Join(roots.dir, "last-workspace.json")); err != nil {
+	if err := os.Remove(recentFile); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(roots.defaultDataDir(), 0700); err != nil {
@@ -106,7 +106,7 @@ func TestDesktopDataLocationRecoveryKeepsExistingRecords(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	choice, err := roots.desktopInitial("")
+	choice, err = roots.desktopInitial("")
 	if err != nil || choice.create {
 		t.Fatal(choice, err)
 	}
@@ -127,14 +127,14 @@ func TestDataLocationSettingsRenderAndNativeActions(t *testing.T) {
 	api := openNavigationFixture(t, custom)
 	api.workspaceDir = custom
 	api.desktop = true
-	page := navigationRequest(t, api, "GET", "/studio?view=settings", "", 200).Body.String()
+	page := navigationRequest(t, api, "GET", "/settings?section=storage", "", 200).Body.String()
 	for _, text := range []string{custom, filepath.Join(custom, "research", "library"), roots.defaultDataDir(), `id="storage-choose"`, `id="storage-reveal"`} {
 		if !strings.Contains(page, text) {
 			t.Fatal("storage page missing", text)
 		}
 	}
 	api.desktop = false
-	page = navigationRequest(t, api, "GET", "/studio?view=settings", "", 200).Body.String()
+	page = navigationRequest(t, api, "GET", "/settings?section=storage", "", 200).Body.String()
 	if strings.Contains(page, `id="storage-choose"`) || !strings.Contains(page, custom) {
 		t.Fatal("headless settings did not distinguish paths and desktop actions")
 	}

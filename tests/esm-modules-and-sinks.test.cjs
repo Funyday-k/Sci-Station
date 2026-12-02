@@ -177,7 +177,7 @@ test("newly extracted shared, reader, lab, research, and studio modules load cle
 
   const { createIdentityService } = loadESMInContext("modules/studio/identity.js", {});
   const idSvc = createIdentityService({
-    state: { session: { id: "s1", members: [{ id: "m1", label: "Analyst" }] }, legacyRosters: new Map(), titles: new Map(), titleJobs: new Map(), titleErrors: new Map(), sessions: [] },
+    state: { session: { id: "s1", members: [{ id: "m1", label: "Analyst" }] }, titles: new Map(), titleJobs: new Map(), titleErrors: new Map(), sessions: [] },
     assetFor: () => "",
   });
   assert.equal(idSvc.seatName("m1"), "Analyst");

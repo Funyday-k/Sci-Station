@@ -11,8 +11,47 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"scistation.local/desktop/internal/gateway"
 	"scistation.local/desktop/internal/meeting"
 )
+
+const studioFixtureModel = "fixture"
+
+func studioFixtureCatalogModel(name string) gateway.Model {
+	return (gateway.CompatibleProfile{ID: name, Name: name}).CatalogModel()
+}
+
+func studioFixtureMembers(models ...string) []map[string]string {
+	members := make([]map[string]string, 0, len(models))
+	for _, model := range models {
+		members = append(members, map[string]string{"model": studioFixtureCatalogModel(model).ID})
+	}
+	return members
+}
+
+func installStudioFixtureCatalog(t *testing.T, prefs *settingsStore, models ...string) *settingsStore {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if prefs == nil {
+		var err error
+		prefs, err = openSettings(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	profiles := &providerProfileStore{}
+	for _, name := range models {
+		profiles.records = append(profiles.records, profileRecord{profile: gateway.CompatibleProfile{ID: name, Name: name}})
+	}
+	prefs.gatewayOnce.Do(func() {
+		// The direct model catalog remains available without a running Magpie.
+		prefs.gateway = gateway.NewManagedGateway(func() int { return 0 }, profiles)
+	})
+	return prefs
+}
 
 func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	dir := t.TempDir()
@@ -31,7 +70,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := openNavigationFixture(t, t.TempDir())
-	host.meetings, host.prefs = engine, store
+	host.meetings, host.prefs = engine, installStudioFixtureCatalog(t, store, studioFixtureModel, "peer")
 	api := host.serve(8765)
 	do := func(method, path, body string, trusted bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, strings.NewReader(body))
@@ -46,10 +85,13 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if w := do("POST", "/api/studio/settings", `{"appearance":"dark"}`, false); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if w := do("GET", "/api/studio/settings", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"color_theme":"iris"`) || !strings.Contains(w.Body.String(), `"text_size":"standard"`) || !strings.Contains(w.Body.String(), `"allow_edits":false`) {
+	if w := do("GET", "/api/studio/settings", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"color_theme":"iris"`) || !strings.Contains(w.Body.String(), `"text_size":"standard"`) || strings.Contains(w.Body.String(), `"allow_edits"`) {
 		t.Fatal(w.Body)
 	}
-	if w := do("POST", "/api/studio/settings", `{"color_theme":"teal","models":{"codex":"sample"},"allow_edits":true}`, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"appearance":"light"`) || !strings.Contains(w.Body.String(), `"allow_edits":false`) {
+	if w := do("POST", "/api/studio/settings", `{"allow_edits":true}`, true); w.Code != 400 {
+		t.Fatal(w.Body)
+	}
+	if w := do("POST", "/api/studio/settings", `{"color_theme":"teal","models":{"codex":"sample"}}`, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"appearance":"light"`) || strings.Contains(w.Body.String(), `"allow_edits"`) {
 		t.Fatal(w.Body)
 	}
 	if w := do("POST", "/api/studio/settings", `{"text_size":"extra-large"}`, true); w.Code != 200 {
@@ -71,7 +113,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := loaded.get(); p.Appearance != "dark" || p.ColorTheme != "teal" || p.TextSize != "extra-large" || p.Models["codex"] != "sample" || p.Models["cursor"] == "" || p.AllowEdits {
+	if p := loaded.get(); p.Appearance != "dark" || p.ColorTheme != "teal" || p.TextSize != "extra-large" || p.Models["codex"] != "sample" || p.Models["cursor"] == "" {
 		t.Fatal(p)
 	}
 	project, err := os.MkdirTemp("/private/tmp", "roundtable-api-")
@@ -80,7 +122,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	}
 	defer os.RemoveAll(project)
 	testMeetingProject(t, host, project)
-	create, _ := json.Marshal(map[string]string{"topic": "Choose a project", "project": project})
+	create, _ := json.Marshal(map[string]any{"topic": "Choose a project", "project": project, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false})
 	w := do("POST", "/api/studio/sessions", string(create), true)
 	if w.Code != 201 {
 		t.Fatal(w.Body)
@@ -121,7 +163,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := openNavigationFixture(t, t.TempDir())
-	host.meetings, host.prefs = engine, store
+	host.meetings, host.prefs = engine, installStudioFixtureCatalog(t, store, studioFixtureModel, "peer")
 	api := host.serve(8765)
 	do := func(method, path, body string, trusted bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, strings.NewReader(body))
@@ -140,7 +182,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 	defer os.RemoveAll(project)
 	const topic = "Keep the complete original task, including its detailed constraints."
 	testMeetingProject(t, host, project)
-	body, _ := json.Marshal(map[string]any{"topic": topic, "project": project, "seats": []string{"cursor", "codex"}})
+	body, _ := json.Marshal(map[string]any{"topic": topic, "project": project, "members": studioFixtureMembers("peer", studioFixtureModel), "start_agenda_draft": false})
 	w := do("POST", "/api/studio/sessions", string(body), true)
 	if w.Code != 201 {
 		t.Fatal(w.Body)
@@ -189,7 +231,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 			t.Fatalf("title response: %v %v", response, err)
 		}
 	}
-	if calls.Load() != 1 || namedSeat.Load() != "cursor" {
+	if calls.Load() != 1 || namedSeat.Load() != "member-1" {
 		t.Fatalf("title call count=%d first seat=%v", calls.Load(), namedSeat.Load())
 	}
 	w = do("GET", prefix, "", false)
@@ -225,7 +267,7 @@ func TestStudioTitleHTTPReportsMissingFailureAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(project)
-	session, err := engine.Create("Original task", project, []string{"codex"})
+	session, err := engine.CreateConfigured("Original task", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}

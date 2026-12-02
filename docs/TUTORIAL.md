@@ -6,7 +6,7 @@
 
 On an Apple Silicon Mac with macOS 15 or later, install Go 1.26 and Xcode Command Line Tools. Run `make run` from the repository root. Choose **Projects → New Project** to create your first project. A fresh installation stores shared data and papers in your user Application Support directory. Existing installations reopen their saved data location. Open data storage in Settings to see the path or choose another library.
 
-When moving from a previously published app or the Go prototype, keep your original data and make a verified copy where applicable. The [workspace and recovery guide](workspaces.md) describes how each source is handled.
+To open a supported workspace or start a new one, follow the [workspace and recovery guide](workspaces.md).
 
 ## Navigation and appearance
 
@@ -45,4 +45,4 @@ In single chat, open **Plugins** to browse tools. Each detail view includes a wa
 
 ## Back up your research
 
-Quit the app before copying an entire workspace. Preserve its research records, paper files, Markdown sources and meeting history together, and copy any externally granted folders independently. Keep a protected copy and test reopening a separate copy. See [workspaces, backup and recovery](workspaces.md) for format markers, folder grants, prototype recovery and restoring from a backup.
+Quit the app before copying an entire workspace. Preserve its research records, paper files, Markdown sources and meeting history together, and copy any externally granted folders independently. Keep a protected copy and test reopening a separate copy. See [workspaces, backup and recovery](workspaces.md) for format markers, folder grants and restoring from a backup.

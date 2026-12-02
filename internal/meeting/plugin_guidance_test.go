@@ -63,13 +63,13 @@ func TestPluginGuidanceManualAndContinuousRounds(t *testing.T) {
 		} else if strings.Contains(prompt, "plugin_guidance") || strings.Contains(prompt, roundMethod) || !strings.Contains(request, "-guidance-3-") {
 			return "", errors.New("a disabled extension carried into the next round or gateway session")
 		}
-		if strings.Contains(prompt, reportMethod) || data["allow_edits"] != false || strings.Contains(rules, `{"action":"write"`) {
+		if strings.Contains(prompt, reportMethod) || data["allow_edits"] != nil || strings.Contains(rules, `{"action":"write"`) {
 			return "", errors.New("guidance changed the round's context or permissions")
 		}
-		if seat == "cursor" && strings.Contains(prompt, childResult) {
+		if seat == "member-2" && strings.Contains(prompt, childResult) {
 			return "", errors.New("private child result leaked across seats")
 		}
-		if n == 1 && seat == "codex" {
+		if n == 1 && seat == "member-1" {
 			if data["latest_instruction"] != "Keep all files read-only." {
 				return "", errors.New("extension replaced the host's instruction")
 			}
@@ -91,13 +91,12 @@ func TestPluginGuidanceManualAndContinuousRounds(t *testing.T) {
 		}
 		return nil, nil
 	})
-	s, err := e.Create("Review the analysis", project, []string{"codex", "cursor"})
+	s, err := createTestMeeting(e, "Review the analysis", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowEdits := false
 	config := &ContinuousConfig{Goal: "Verify the public results", MaxRounds: 4, SummaryEvery: 12}
-	started, err := e.StartRound(s.ID, "Keep all files read-only.", "", 0, RoundOptions{Preset: "work", Continuous: config, AllowEdits: &allowEdits})
+	started, err := e.StartRound(s.ID, "Keep all files read-only.", "", 0, RoundOptions{Preset: "work", Continuous: config})
 	if err != nil {
 		t.Fatal(err)
 	}

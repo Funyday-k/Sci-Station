@@ -32,7 +32,7 @@ func TestAgendaFromSynthesisThroughExecutionAndRecovery(t *testing.T) {
 			}
 			return `{"action":"say","text":"The dry run found an unchecked boundary. Add a reproducible boundary test, then compare its result and document outstanding exceptions.","followups":[{"title":"Compare alternatives","kind":"discussion"},{"title":"Broken entry","kind":"unknown"},{"title":15,"kind":"discussion"},{"title":"Add a boundary test","kind":"implementation"},{"title":"  ADD  a boundary test  ","kind":"implementation"},{"title":"Compare the result","kind":"discussion"},{"title":"Document exceptions","kind":"discussion"},{"title":"Past the limit","kind":"implementation"}]}`, nil
 		case 3:
-			if current["title"] != "Add a boundary test" || data["preset"] != "work" || data["allow_edits"] != false {
+			if current["title"] != "Add a boundary test" || data["preset"] != "work" || data["allow_edits"] != nil {
 				return "", errors.New("selected implementation was not the actual work round")
 			}
 			close(entered)
@@ -161,7 +161,7 @@ func TestAgendaLegacySessionAdditionValidationAndCancelledClosure(t *testing.T) 
 		<-ctx.Done()
 		return `{"action":"say","text":"Late result","followups":[{"title":"Never created","kind":"discussion"}]}`, nil
 	})
-	s, err := e.Create("Old meeting", project, []string{"codex"})
+	s, err := createTestMeeting(e, "Old meeting", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

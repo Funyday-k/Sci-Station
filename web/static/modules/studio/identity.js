@@ -2,30 +2,20 @@
 
 import { cleanTitle, detailText } from "./state.js";
 
-const legacyNames = { codex: "Codex", cursor: "Cursor" };
-
 export function modelByline({ label, model }) {
   return model && model !== label ? `${label} · ${model}` : label;
 }
 
 export function createIdentityService({ state, assetFor }) {
   function sessionMembers(session = state.session) {
-    if (session?.members?.length) return session.members;
-    const resolved = state.legacyRosters.get(session?.id)?.members;
-    return (session?.seats || []).map((id) => session.seat_overrides?.[id] || resolved?.find((member) => member.id === id) || ({
-      id,
-      source: id,
-      label: legacyNames[id] || id,
-      model: session.rounds?.at(-1)?.settings?.models?.[id] || "",
-      effort: "auto",
-    }));
+    return session?.members || [];
   }
 
   function seatName(id, session = state.session) {
     if (id === "user") return "主持人";
     const members = sessionMembers(session);
     const member = members.find((item) => item.id === id);
-    if (!member) return legacyNames[id] || id || "主持人";
+    if (!member) return id || "主持人";
     const name = member.label || member.model || member.id;
     if (members.filter((item) => (item.label || item.model || item.id) === name).length === 1) return name;
     return name + " · 席位 " + (members.indexOf(member) + 1);
@@ -39,21 +29,21 @@ export function createIdentityService({ state, assetFor }) {
   function turnIdentity(turn, session = state.session, round) {
     const id = turn.seat;
     if (id === "user") return { label: "主持人", model: "", source: "", effort: "" };
-    const model = turn.model || round?.settings?.models?.[id] || "";
+    const model = turn.model || "";
     const members = sessionMembers(session);
     const index = members.findIndex((member) => member.id === id);
     const current = members[index];
     const source = turn.model_source || (
       model.includes("/")
         ? model.split("/")[0]
-        : (current?.model === model ? current.source : "") || (legacyNames[id] ? id : "")
+        : (current?.model === model ? current.source : "")
     );
-    const savedLabel = turn.model_label || model || legacyNames[id] || (index >= 0 ? `席位 ${index + 1}` : id);
+    const savedLabel = turn.model_label || model || (index >= 0 ? `席位 ${index + 1}` : id);
     const matchingTurns = (round?.turns || []).filter((item) => (
-      (item.model_label || item.model || round?.settings?.models?.[item.seat]) === savedLabel
+      (item.model_label || item.model) === savedLabel
     ));
     const label = matchingTurns.length > 1 && index >= 0 ? `${savedLabel} · 席位 ${index + 1}` : savedLabel;
-    return { label, model, source, effort: turn.effort || round?.settings?.efforts?.[id] || "", asset: assetFor(source) };
+    return { label, model, source, effort: turn.effort || "", asset: assetFor(source) };
   }
 
   function sourceIdentity(id, session, roundNumber, source = {}) {

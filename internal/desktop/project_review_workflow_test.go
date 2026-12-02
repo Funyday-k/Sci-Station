@@ -133,7 +133,7 @@ func TestReviewedProjectSourceWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 		root := "/api/studio/sessions/" + room.ID
-		js("POST", root+"/run", map[string]any{"expected_round": 0, "allow_edits": false}, 202)
+		js("POST", root+"/run", map[string]any{"expected_round": 0}, 202)
 		for limit := time.Now().Add(5 * time.Second); time.Now().Before(limit); {
 			room, err = engine.Get(room.ID)
 			if err != nil {

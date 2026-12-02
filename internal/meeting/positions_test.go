@@ -15,7 +15,7 @@ func TestDiscussionPointsSurviveRoundsWithIndependentAttribution(t *testing.T) {
 	const secondID = "r1-s1-p2"
 	peerCalls := 0
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, path string) (string, error) {
-		if model == "cursor/child" {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
 			return `{"action":"say","text":"Private child proposal.","points":[{"text":"Private child proposal."}]}`, nil
 		}
 		data, err := discussionContext(prompt)
@@ -28,7 +28,7 @@ func TestDiscussionPointsSurviveRoundsWithIndependentAttribution(t *testing.T) {
 			if len(prior) != 0 {
 				return "", errors.New("a peer's live statement appeared in independent submission")
 			}
-			if seat == "codex" {
+			if seat == "member-1" {
 				return `{"action":"say","text":"Retain independent rounds. I support them because early answers stay private. Should we test two rounds?","points":[{"text":"Retain independent rounds.","stance":"support","reason":"I support them because early answers stay private."},{"text":"Should we test two rounds?"}]}`, nil
 			}
 			peerCalls++
@@ -48,10 +48,10 @@ func TestDiscussionPointsSurviveRoundsWithIndependentAttribution(t *testing.T) {
 				return "", errors.New("earlier public record or child isolation was lost")
 			}
 			origin := prior[0].(map[string]any)
-			if origin["seat"] != "codex" || origin["model"] != "codex/main" || origin["points"].([]any)[0].(map[string]any)["id"] != firstID {
+			if origin["seat"] != "member-1" || origin["model"] != "codex/main" || origin["points"].([]any)[0].(map[string]any)["id"] != firstID {
 				return "", fmt.Errorf("incorrect provenance in preceding statement %v", origin)
 			}
-			if seat == "codex" {
+			if seat == "member-1" {
 				return `{"action":"say","text":"I now have a reservation about the cost.","positions":[{"point_id":"r1-s1-p1","stance":"qualified","reason":"I now have a reservation about the cost."}]}`, nil
 			}
 			if strings.Contains(marshal(prior), "a reservation about the cost") {
@@ -61,7 +61,7 @@ func TestDiscussionPointsSurviveRoundsWithIndependentAttribution(t *testing.T) {
 		}
 		return "", errors.New("unexpected phase")
 	})
-	s, err := e.Create("Compare discussion designs", project, nil)
+	s, err := createTestMeeting(e, "Compare discussion designs", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}

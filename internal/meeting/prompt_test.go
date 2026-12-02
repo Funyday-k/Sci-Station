@@ -16,10 +16,10 @@ func TestSecretPromptRejectedBeforePersistence(t *testing.T) {
 	})
 	defer e.Shutdown(context.Background())
 	key := "sk-" + strings.Repeat("example", 4)
-	if _, err := e.Create(key, dir, []string{"codex"}); !errors.Is(err, credentials.ErrSecretInPrompt) {
+	if _, err := createTestMeeting(e, key, dir, "codex/main"); !errors.Is(err, credentials.ErrSecretInPrompt) {
 		t.Fatal("expected secret topic to be rejected")
 	}
-	session, err := e.Create("Review a reading task-"+strings.Repeat("a", 20), dir, []string{"codex"})
+	session, err := createTestMeeting(e, "Review a reading task-"+strings.Repeat("a", 20), dir, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -222,8 +222,11 @@ func TestRenameMaintainsIdentityRecordAndMeetingDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project.Path, "field-notes.md"), []byte("# Durable notes"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var session meeting.Session
-	rootFixtureRequest(t, a.api, "POST", "/api/studio/sessions", map[string]any{"topic": "Fixture discussion", "project_id": project.ID}, 201, &session)
+	scope := meeting.ProjectScope{ID: project.ID, Directory: project.Path}
+	session, err := a.api.meetings.CreateScopedConfiguredWithMaterials("Fixture discussion", scope, []meeting.Member{{Model: studioFixtureModel}}, "work", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := roots.remember(old, a.binding); err != nil {
 		t.Fatal(err)
 	}

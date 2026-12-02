@@ -173,7 +173,7 @@ func TestLabRunRecoveryUsesCurrentSettingsAndFreshPermissions(t *testing.T) {
 		t.Fatal("reopen substituted current settings for the recorded run")
 	}
 	next := scienceWorkflowDecode[meeting.Session](t, retry(1, 202))
-	if second := next.Rounds[1]; second.LabRun.RetryOfRound != 1 || second.Note != followup || !slices.Equal(second.MaterialIDs, []string{material.ID}) || second.Settings.AllowEdits {
+	if second := next.Rounds[1]; second.LabRun.RetryOfRound != 1 || second.Note != followup || !slices.Equal(second.MaterialIDs, []string{material.ID}) {
 		t.Fatalf("retry changed original input or permissions: %+v", second)
 	}
 	retry(1, 409)
@@ -236,13 +236,13 @@ func TestLabRunRecoversHistoricalInProgressSessionWithoutInventingSnapshots(t *t
 		t.Fatal(err)
 	}
 	defer engine.Shutdown(context.Background())
-	room, err := engine.CreateScopedWithMaterials("Historical question", meeting.ProjectScope{Global: true}, []string{"codex"}, nil)
+	room, err := engine.CreateScopedConfiguredWithMaterials("Historical question", meeting.ProjectScope{Global: true}, []meeting.Member{{Model: "historical-model"}}, "work", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	room.Status = "running"
 	room.Rounds = []meeting.Round{{Number: 1, Preset: "work", Phase: "work", Note: "Historical instruction",
-		Turns: []meeting.Turn{{Seat: "codex", Model: "historical-model", Status: "running"}}}}
+		Turns: []meeting.Turn{{Seat: "member-1", Model: "historical-model", Status: "running"}}}}
 	room.Events = append(room.Events, meeting.Event{ID: 2, Type: "round_started", Round: 1, At: room.CreatedAt})
 	data, err := json.Marshal(room)
 	if err != nil {

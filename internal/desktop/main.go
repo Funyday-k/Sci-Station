@@ -136,14 +136,13 @@ func startRegisteredWorkspace(roots desktopRoots, choice rootChoice, requested i
 			return nil, errWorkspaceReplaced
 		}
 		if expected.Marker == 0 {
-			actual.ID = expected.ID
 			expected = actual
 		}
 	}
 	// An explicit desktop port can refer to an already running headless
 	// process. Check that it serves the same authorized folder identity.
 	if desktop && requested != 0 && !choice.create {
-		expected, err = roots.authorize(dir, expected, false)
+		expected, err = roots.authorize(dir, expected)
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +154,7 @@ func startRegisteredWorkspace(roots desktopRoots, choice rootChoice, requested i
 		}
 	}
 	instance, err := startBoundWorkspace(dir, desktop, choice.create, expected, func(path string) (rootBinding, int, error) {
-		binding, err := roots.authorize(path, expected, choice.create)
+		binding, err := roots.authorize(path, expected)
 		if err != nil {
 			return rootBinding{}, 0, err
 		}
@@ -170,13 +169,6 @@ func startRegisteredWorkspace(roots desktopRoots, choice rootChoice, requested i
 		return nil, err
 	}
 	return instance, nil
-}
-
-// Unregistered workspaces are used only for isolated tests of the service.
-func startWorkspace(dir string, port int, desktop bool, create bool, setup ...rootSetup) (*workspaceInstance, error) {
-	return startBoundWorkspace(dir, desktop, create, rootBinding{}, func(path string) (rootBinding, int, error) {
-		return rootBinding{ID: rootID(path)}, port, nil
-	}, setup...)
 }
 
 func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding, resolve func(string) (rootBinding, int, error), setup ...rootSetup) (*workspaceInstance, error) {

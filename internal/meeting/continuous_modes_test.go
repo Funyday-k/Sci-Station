@@ -29,7 +29,6 @@ func TestContinuousModesAdvanceToCompletion(t *testing.T) {
 			var reviews, summaries atomic.Int32
 			var mu sync.Mutex
 			var observedPhases []string
-			var observedPermissions []bool
 			call := func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
 				instructions := deliberation.InstructionsFrom(ctx)
 				switch {
@@ -59,17 +58,15 @@ func TestContinuousModesAdvanceToCompletion(t *testing.T) {
 						return "", err
 					}
 					phase, _ := data["phase"].(string)
-					allowEdits, _ := data["allow_edits"].(bool)
 					mu.Lock()
 					observedPhases = append(observedPhases, phase)
-					observedPermissions = append(observedPermissions, allowEdits)
 					mu.Unlock()
 					return say("PUBLIC_ORIGINAL_QUOTE"), nil
 				}
 			}
 
 			e, project := engine(t, call)
-			s, err := e.Create("持续验证目标", project, []string{"codex"})
+			s, err := createTestMeeting(e, "持续验证目标", project, "codex/main")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +94,6 @@ func TestContinuousModesAdvanceToCompletion(t *testing.T) {
 
 			mu.Lock()
 			phases := append([]string(nil), observedPhases...)
-			permissions := append([]bool(nil), observedPermissions...)
 			mu.Unlock()
 			if len(phases) < len(tc.wantPhases) {
 				t.Fatalf("observed phases %v, want at least %v", phases, tc.wantPhases)
@@ -107,17 +103,9 @@ func TestContinuousModesAdvanceToCompletion(t *testing.T) {
 					t.Fatalf("phase %d = %q, want %q; all phases: %v", i, phases[i], phase, phases)
 				}
 			}
-			for i, allowEdits := range permissions {
-				if allowEdits {
-					t.Fatalf("round %d allow_edits = %v, want false", i+1, allowEdits)
-				}
-			}
 			for i, round := range final.Rounds {
 				if round.Preset != tc.preset || round.Phase != tc.wantPhases[min(i, len(tc.wantPhases)-1)] {
 					t.Fatalf("round %d plan = %s/%s, phases should follow %v", i+1, round.Preset, round.Phase, tc.wantPhases)
-				}
-				if round.Settings.AllowEdits {
-					t.Fatalf("round %d snapshotted allow_edits = %v, want false", i+1, round.Settings.AllowEdits)
 				}
 			}
 		})
@@ -148,7 +136,7 @@ func TestContinuousSingleSeatKeepsPrivateDelegationAcrossRounds(t *testing.T) {
 			return `{"action":"delegate","task":"check the available evidence"}`, nil
 		}
 	})
-	s, err := e.Create("Check the target", project, []string{"codex"})
+	s, err := createTestMeeting(e, "Check the target", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +168,7 @@ func TestContinuousNilKeepsManualOneRoundWorkflow(t *testing.T) {
 		}
 		return say("manual round finished"), nil
 	})
-	s, err := e.Create("manual workflow", project, []string{"codex"})
+	s, err := createTestMeeting(e, "manual workflow", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
