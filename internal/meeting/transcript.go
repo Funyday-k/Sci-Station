@@ -66,7 +66,7 @@ func renderTranscript(s *Session) string {
 		}
 		writePluginGuidanceNames(&b, r.PluginGuidance)
 		for _, turn := range r.Turns {
-			model := r.RecordedTurnModel(turn)
+			model := turn.Model
 			if model == "" {
 				model = "未记录"
 			}

@@ -42,6 +42,7 @@ func TestLabThreadsAndDraftsUseWorkspaceSessionRegistry(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = engine.Shutdown(context.Background()) })
+		installStudioFixtureCatalog(t, prefs, studioFixtureModel)
 		return engine, (&apiServer{prefs: prefs, research: lab, meetings: engine}).serve(8765)
 	}
 	engine, handler := open(root)
@@ -66,7 +67,7 @@ func TestLabThreadsAndDraftsUseWorkspaceSessionRegistry(t *testing.T) {
 	rooms := "/api/studio/sessions"
 	initialTopic := "Original evidence request\nPreserve fixed conditions."
 	room := scienceWorkflowDecode[meeting.Session](t, request("POST", rooms, map[string]any{
-		"topic": initialTopic, "project_id": first.ID, "seats": []string{"codex"},
+		"topic": initialTopic, "projectId": first.ID, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false,
 	}, 201))
 	session := rooms + "/" + room.ID
 	lab := "/api/research/lab/"

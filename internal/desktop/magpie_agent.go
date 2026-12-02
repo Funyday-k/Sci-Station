@@ -160,8 +160,6 @@ func (a *apiServer) readMagpieAgent(ctx context.Context, desktop magpieDesktop, 
 		if s.Connected {
 			s.Model, s.Port = cfg.Model, cfg.Port
 			s.Detail = "已使用 Magpie 为圆桌选定的模型。"
-		} else if errors.Is(err, magpieconfig.ErrCustomKey) {
-			s.Detail = err.Error()
 		} else if errors.Is(err, magpieconfig.ErrDisconnected) {
 			s.CanInstall = canInstall && entry.Spec == resource && !magpieconfig.ConnectionFileExists()
 			s.Detail = "圆桌 Agent 已注册。请在 Magpie 的 Agents 页面刷新列表，再为圆桌选择模型。"

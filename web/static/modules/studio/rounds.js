@@ -120,28 +120,6 @@ export function createRoundsController(deps) {
       : modelChanges(state.session);
   }
 
-  function loadLegacyRoster(session) {
-    if (session.members?.length || !session.seats?.length) return;
-    const previous = state.legacyRosters.get(session.id);
-    const key = JSON.stringify([
-      session.status,
-      session.rounds?.at(-1)?.number,
-      session.seat_overrides,
-      state.settings?.models,
-      state.settings?.efforts,
-    ]);
-    if (previous?.key === key) return;
-    const request = { key, members: previous?.members || [] };
-    state.legacyRosters.set(session.id, request);
-    api(`/sessions/${encodeURIComponent(session.id)}/members`).then((result) => {
-      if (state.legacyRosters.get(session.id) !== request) return;
-      request.members = Array.isArray(result.members) ? result.members : [];
-      if (state.session?.id === session.id) renderSeats();
-    }).catch(() => {
-      // The saved seat and turn remain readable when the legacy settings lookup is unavailable.
-    });
-  }
-
   function paintSeatAvailability() {
     const enabled = !state.writing && window.RoundtableMemberEditor.canEdit(state.session);
     for (const button of $("member-seats").querySelectorAll(".seat-edit")) {
@@ -165,7 +143,6 @@ export function createRoundsController(deps) {
       deps.getSeatEditor()?.update(null, state.writing);
       return;
     }
-    loadLegacyRoster(session);
     const orbit = $("member-orbit");
     const cards = $("member-seats");
     const identities = JSON.stringify([session.id, members]);
@@ -373,8 +350,7 @@ export function createRoundsController(deps) {
       const roundLabel = document.createElement("summary");
       roundLabel.textContent = `第 ${round.number} 轮`;
       const roundMode = document.createElement("span");
-      const access = actual.preset === "work" && round.settings?.allow_edits ? "旧版可写" : "只读";
-      roundMode.textContent = `${discussionPresets[actual.preset].label}${actual.preset !== "work" ? ` · ${discussionPresets[actual.preset].phases[actual.phase]}` : ""} · ${access}`;
+      roundMode.textContent = `${discussionPresets[actual.preset].label}${actual.preset !== "work" ? ` · ${discussionPresets[actual.preset].phases[actual.phase]}` : ""} · 只读`;
       context.append(roundLabel, roundMode);
       if (round.project_rules?.length) {
         const details = document.createElement("details");
@@ -748,7 +724,6 @@ export function createRoundsController(deps) {
   return {
     latestRound,
     allChanges,
-    loadLegacyRoster,
     paintSeatAvailability,
     renderSeats,
     openChildren,

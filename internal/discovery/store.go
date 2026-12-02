@@ -24,11 +24,7 @@ import (
 // SchemaVersion is the current persisted version of discovery*.json files.
 const SchemaVersion = 1
 
-var (
-	// ValidArxivID matches classic and modern arXiv identifiers with optional version.
-	ValidArxivID  = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9.-]*/[0-9]{7}|[0-9]{4}\.[0-9]{4,5})(?:v[0-9]+)?$`)
-	categoryRegex = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*$`)
-)
+var categoryRegex = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*$`)
 
 // Defaults holds persisted per-scope literature discovery defaults.
 type Defaults struct {
@@ -174,13 +170,11 @@ type View struct {
 type Edit struct {
 	Run      string `json:"run"`
 	Key      string `json:"key"`
-	Arxiv    string `json:"arxiv"`
 	State    string `json:"state"`
 	FetchPDF bool   `json:"fetch_pdf"`
 }
 
-// Load reads and validates a discovery state file, migrating legacy v0 records in memory
-// while preserving unknown fields for forward compatibility.
+// Load validates the current discovery format and retains unknown fields.
 func Load(path string) (State, error) {
 	s := State{Schema: SchemaVersion, Runs: []Run{}, Feedback: map[string]string{}, FeedbackPapers: map[string]Feedback{}}
 	b, err := workspace.ManagedReadFile(path)
@@ -197,20 +191,10 @@ func Load(path string) (State, error) {
 	if err = json.Unmarshal(b, &s); err != nil {
 		return s, err
 	}
-	switch {
-	case s.Unknown["schema_version"] == nil:
-		s.Schema = SchemaVersion
-		var old Run
-		if err = json.Unmarshal(b, &old); err != nil {
-			return s, err
-		}
-		if old.Query != "" || old.Updated != "" || len(old.Items) > 0 {
-			old.ID, old.Source, old.CrossList, old.TopK = "legacy", "arxiv", true, len(old.Items)
-			s.Runs = []Run{old}
-		}
-	case s.Schema != SchemaVersion:
+	if s.Schema != SchemaVersion {
 		return s, errors.New("发现记录版本不受支持")
-	case s.Unknown["runs"] == nil || s.Runs == nil:
+	}
+	if s.Unknown["runs"] == nil || s.Runs == nil {
 		return s, errors.New("发现记录缺少检索历史")
 	}
 	if s.Defaults != nil {
@@ -224,7 +208,7 @@ func Load(path string) (State, error) {
 	if s.FeedbackPapers == nil {
 		s.FeedbackPapers = map[string]Feedback{}
 	}
-	for _, key := range []string{"schema_version", "runs", "feedback", "feedback_papers", "query", "items", "updated", "defaults", "feedback_events"} {
+	for _, key := range []string{"schema_version", "runs", "feedback", "feedback_papers", "defaults", "feedback_events"} {
 		delete(s.Unknown, key)
 	}
 	return s, nil

@@ -70,9 +70,10 @@ async function main() {
     await ui.click("#provider-save");
     await ui.visible("#provider-list button[data-provider-edit]");
 
-    await ui.navigate(app.origin + "/studio?view=settings&section=models");
-    await eventually(() => ui.evaluate(() => location.pathname === "/studio" &&
-      new URLSearchParams(location.search).get("view") === "settings"), "legacy Settings navigation");
+    await ui.navigate(app.origin + "/research");
+    await ui.navigate(app.origin + "/settings?section=models");
+    await eventually(() => ui.evaluate(() => location.pathname === "/settings" &&
+      new URLSearchParams(location.search).get("section") === "models"), "Settings model deep link");
     await ui.visible('#settings-tab-models[aria-selected="true"]');
     await ui.visible("#provider-profiles");
     assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
@@ -80,7 +81,7 @@ async function main() {
     await ui.visible("#provider-key:enabled");
     assert.equal((await ui.visible("#provider-name")).value, "Menu smoke provider");
     assert.equal((await ui.visible("#provider-model")).value, "fixture-model");
-    console.log("PASS canonical Settings saved a direct provider and legacy Settings loaded it with API key controls enabled.");
+    console.log("PASS Settings saved a direct provider and reloaded it with API key controls enabled.");
 
     assert.ok(await browser.native({openSecondRoot: true}));
     const next = await eventually(async () => {

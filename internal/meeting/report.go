@@ -126,29 +126,6 @@ func (e *Engine) ChangeReport(id string, a ReportAction) (*Session, error) {
 		if err != nil {
 			return err
 		}
-		// A legacy meeting's current app defaults can differ from the actual
-		// seats recorded in its rounds. Retain those meeting-specific models.
-		if len(s.Members) == 0 {
-			configured := settings.Models
-			settings.Models = map[string]string{}
-			for _, round := range s.Rounds {
-				for seat, model := range round.Settings.Models {
-					if model != "" {
-						settings.Models[seat] = model
-					}
-				}
-				for _, turn := range round.Turns {
-					if turn.Model != "" {
-						settings.Models[turn.Seat] = turn.Model
-					}
-				}
-			}
-			for _, seat := range s.Seats {
-				if s.memberForSeat(seat) != nil {
-					settings.Models[seat] = configured[seat]
-				}
-			}
-		}
 		projection, projectionErr = material.forReportPrompt()
 		if s.Report == nil {
 			pluginGuidance, err := e.snapshotPluginGuidance(reportGuidance)

@@ -42,7 +42,7 @@ func TestPublicBoardStreamIsEphemeralAndHostRevisionWins(t *testing.T) {
 		}
 		return firstPart + lastPart, nil
 	})
-	s, err := e.Create("Live editing", project, []string{"codex"})
+	s, err := createTestMeeting(e, "Live editing", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestPublicBoardStreamIsEphemeralAndHostRevisionWins(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	c := view.Cursors[0]
-	if c.Seat != "codex" || c.Round != 1 || c.TargetID != id || c.Field != "body" || c.Text != "Measured lag" || c.Offset != 12 || c.BaseVersion != 1 || c.Complete {
+	if c.Seat != "member-1" || c.Round != 1 || c.TargetID != id || c.Field != "body" || c.Text != "Measured lag" || c.Offset != 12 || c.BaseVersion != 1 || c.Complete {
 		t.Fatal(c)
 	}
 	check, err := e.Get(s.ID)
@@ -122,17 +122,17 @@ func TestBoardCursorRoomsAndExpiry(t *testing.T) {
 	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) {
 		return "", errors.New("unexpected model")
 	})
-	s, err := e.Create("Multiple editors", project, nil)
+	s, err := createTestMeeting(e, "Multiple editors", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	empty, endEmpty := e.presence.stream(ctx, s, "codex", 1)
+	empty, endEmpty := e.presence.stream(ctx, s, "member-1", 1)
 	endEmpty()
 	if TextDeltaFromContext(empty) != nil {
 		t.Fatal("unpublished page streamed")
 	}
-	other, err := e.Create("Other meeting", project, nil)
+	other, err := createTestMeeting(e, "Other meeting", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,14 +145,14 @@ func TestBoardCursorRoomsAndExpiry(t *testing.T) {
 		child, finish := e.presence.stream(ctx, s, seat, 1)
 		return stream{TextDeltaFromContext(child), finish}
 	}
-	a, b := start("codex"), start("cursor")
+	a, b := start("member-1"), start("member-2")
 	defer a.stop()
 	defer b.stop()
 	prefix := `{"action":"say","text":"Note","board_updates":[{"op":"rename_board","title":"`
 	a.push(prefix + "主持")
 	b.push(prefix + "測量")
 	view, err := e.BoardPresence(ctx, s.ID, nil)
-	if err != nil || len(view.Cursors) != 2 || view.Cursors[0].Seat != "codex" || view.Cursors[0].Offset != 2 || view.Cursors[1].Text != "測量" {
+	if err != nil || len(view.Cursors) != 2 || view.Cursors[0].Seat != "member-1" || view.Cursors[0].Offset != 2 || view.Cursors[1].Text != "測量" {
 		t.Fatal(view, err)
 	}
 	foreign, err := e.BoardPresence(ctx, other.ID, nil)
@@ -164,7 +164,7 @@ func TestBoardCursorRoomsAndExpiry(t *testing.T) {
 	a.stop()
 	a.push("late")
 	view, err = e.BoardPresence(ctx, s.ID, nil)
-	if err != nil || len(view.Cursors) != 1 || view.Cursors[0].Seat != "cursor" {
+	if err != nil || len(view.Cursors) != 1 || view.Cursors[0].Seat != "member-2" {
 		t.Fatal(view, err)
 	}
 	b.push(`"}]}`)
@@ -174,7 +174,7 @@ func TestBoardCursorRoomsAndExpiry(t *testing.T) {
 	}
 	// Exercise actual long-poll expiry without an arbitrary delay in the test.
 	e.presence.mu.Lock()
-	e.presence.rooms[s.ID].requests["cursor"].expires = time.Now().Add(25 * time.Millisecond)
+	e.presence.rooms[s.ID].requests["member-2"].expires = time.Now().Add(25 * time.Millisecond)
 	e.presence.mu.Unlock()
 	waitCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -213,7 +213,7 @@ func TestFailedAndCancelledStreamsWithdrawWithoutCommitting(t *testing.T) {
 					return "", errors.New("transport interrupted")
 				}
 			})
-			s, err := e.Create("Keep this title", project, []string{"codex"})
+			s, err := createTestMeeting(e, "Keep this title", project, "codex/main")
 			if err != nil {
 				t.Fatal(err)
 			}

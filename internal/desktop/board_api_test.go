@@ -24,7 +24,7 @@ func TestBoardHTTPRequiresTargetVersionAndReturnsWinningSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("Board HTTP", project, nil)
+	s, err := e.CreateConfigured("Board HTTP", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestBoardPresenceHTTPIsReadOnlyAndEphemeral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("Private meeting content", project, nil)
+	s, err := e.CreateConfigured("Private meeting content", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
 	}

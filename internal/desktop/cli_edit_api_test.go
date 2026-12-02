@@ -57,6 +57,7 @@ func TestCLIEditAPIUsesRecordedMeetingAndExactNativeRequest(t *testing.T) {
 	// transport is a fixture. Its answer cannot be produced by a loopback client.
 	host, shutdown := newCLIEditTestHost(t, dir)
 	defer shutdown()
+	installStudioFixtureCatalog(t, host.prefs, studioFixtureModel)
 	ctx := context.Background()
 	_ = host.cliEditWindowScript("http://127.0.0.1:8123")
 	type op = map[string]any
@@ -83,7 +84,7 @@ func TestCLIEditAPIUsesRecordedMeetingAndExactNativeRequest(t *testing.T) {
 	}
 	p := call("POST", "/api/research/projects", op{"name": "Approval fixture"}, 201)
 	pid := p["id"].(string)
-	session := call("POST", "/api/studio/sessions", op{"topic": "Proof", "project_id": pid, "seats": []string{"codex"}}, 201)
+	session := call("POST", "/api/studio/sessions", op{"topic": "Proof", "projectId": pid, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false}, 201)
 	id := session["id"].(string)
 	adapter := func(ctx context.Context, _ string, scope cliedit.Scope, sink cliedit.Sink) error {
 		if scope.MeetingID != id || scope.ProjectID != pid || scope.MeetingRound != 0 {

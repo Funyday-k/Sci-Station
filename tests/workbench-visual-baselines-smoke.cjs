@@ -414,7 +414,7 @@ async function seedSyntheticFixtures(host) {
 
   const meeting = await api("/api/studio/sessions", "POST", {
     topic: "Synthetic roundtable baseline review",
-    project_id: project.id,
+    projectId: project.id,
     members: [{model: "fixture/first"}, {model: "fixture/second"}],
     preset: "work",
     start_agenda_draft: true,
@@ -442,7 +442,7 @@ function screenRoute(screenId, fixtures) {
     case "reader":
       return `/reader?paper=${encodeURIComponent(fixtures.paper.id)}&project=${encodeURIComponent(fixtures.project.id)}`;
     case "settings-storage":
-      return "/studio?view=settings&section=storage";
+      return "/settings?section=storage";
     default:
       throw new Error(`Unknown screen id: ${screenId}`);
   }

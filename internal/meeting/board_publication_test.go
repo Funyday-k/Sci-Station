@@ -155,7 +155,7 @@ func TestBoardLegacyArchivesRequireActualPublicationEvidence(t *testing.T) {
 		{"real chair and host modules", "ready", "chair", boardPublished, authored, []string{"agenda", "materials", "note"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := e.Create("Archived", project, nil)
+			s, err := createTestMeeting(e, "Archived", project, "codex/main", "cursor/main")
 			if err != nil {
 				t.Fatal(err)
 			}

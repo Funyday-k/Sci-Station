@@ -18,9 +18,6 @@ func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, setting
 	defer cancel()
 	stepCtx = context.WithValue(stepCtx, codexRouteKey{}, codexRoute{mode: settings.CodexTransport, port: settings.MagpiePort})
 	stepCtx = context.WithValue(stepCtx, effortKey{}, settings.Efforts[seat])
-	if settings.CatalogModelIDs[seat] {
-		stepCtx = context.WithValue(stepCtx, exactCatalogKey{}, true)
-	}
 	if epoch := settings.ModelEpochs[seat]; epoch > 0 {
 		if key, ok := stepCtx.Value(sessionKey{}).(string); ok && key != "" {
 			stepCtx = context.WithValue(stepCtx, sessionKey{}, fmt.Sprintf("%s-model-%d", key, epoch))
@@ -441,7 +438,7 @@ func (e *Engine) child(ctx context.Context, room *Session, index int, childID, s
 	delete(childData, "plugin_guidance")
 	delete(childData, "research_connections")
 	delete(childData, "require_child_delegation")
-	childData["allow_edits"], childData["max_children"] = false, 0
+	childData["max_children"] = 0
 	evidence := newProjectEvidence()
 	paths := make([]string, 0, len(selected))
 	for path := range selected {

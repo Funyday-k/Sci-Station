@@ -144,7 +144,6 @@ modeTransfer = createModeTransferController({
   api,
   showError,
   getProjects: () => projects,
-  getSetup: () => integrations.getSetup(),
   getCreateMaterials: () => createMaterials,
   getRunMaterials: () => runMaterials,
   canLeaveFile: () => files.canLeaveFile(),
@@ -343,14 +342,6 @@ async function boot() {
         linked ? runMaterials : createMaterials,
         () => state.activeProject,
         $(linked ? "run-note" : "new-topic"),
-      );
-      await window.ScienceLabHandoff?.receive(
-        research,
-        linked,
-        state.session,
-        $(linked ? "run-note" : "new-topic"),
-        linked ? null : integrations.getSetup().applyLabPreset,
-        linked ? runMaterials : createMaterials,
       );
     } catch (error) {
       showError(error);

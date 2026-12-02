@@ -25,7 +25,7 @@ func TestContinuousPauseDuringReviewCanResumeWithoutRepeatingRound(t *testing.T)
 		}
 		return say("已核对"), nil
 	})
-	s, err := e.Create("task", project, []string{"codex"})
+	s, err := createTestMeeting(e, "task", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestContinuousStopsAtStallLimitAndRoundLimit(t *testing.T) {
 				}
 				return say("没有找到更多依据"), nil
 			})
-			s, err := e.Create("task", p, []string{"codex"})
+			s, err := createTestMeeting(e, "task", p, "codex/main")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestShutdownPausesActiveGoalDuringReview(t *testing.T) {
 		}
 		return say("已核对"), nil
 	})
-	s, err := e.Create("active goal", project, []string{"codex"})
+	s, err := createTestMeeting(e, "active goal", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,8 +76,7 @@ func (a *apiServer) validateMembers(ctx context.Context, members []meeting.Membe
 }
 
 func gatewayCall(g *gateway.Gateway) func(context.Context, string, string, string, string) (string, error) {
-	return func(ctx context.Context, seat, model, prompt, _ string) (string, error) {
-		model = meeting.CatalogModelID(ctx, seat, model)
+	return func(ctx context.Context, _, model, prompt, _ string) (string, error) {
 		effort, session := meeting.ModelRequest(ctx)
 		var images []gateway.InputImage
 		for _, m := range meeting.ModelVisualMaterials(ctx) {

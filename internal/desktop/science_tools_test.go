@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,25 +23,40 @@ import (
 
 func TestDiscoveryFeedbackSurvivesRelaunch(t *testing.T) {
 	dir := t.TempDir()
-	prefs, err := openSettings(dir)
-	if err != nil {
-		t.Fatal(err)
+	open := func() http.Handler {
+		t.Helper()
+		prefs, err := openSettings(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lab, err := research.New(filepath.Join(dir, "research"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return (&apiServer{prefs: prefs, research: lab}).serve(18765)
 	}
-	lab, err := research.New(filepath.Join(dir, "research"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	api := (&apiServer{prefs: prefs, research: lab}).serve(18765)
-	for _, step := range []struct{ method, route, body string }{{"POST", "feedback", `{"arxiv":"2402.00001","state":"saved"}`}, {"GET", "discover", ""}} {
-		req := httptest.NewRequest(step.method, "http://localhost:18765/api/research/tools/"+step.route, strings.NewReader(step.body))
+	call := func(api http.Handler, method, route, body string) discovery.View {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://localhost:18765/api/research/tools/"+route, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Roundtable", "1")
 		res := httptest.NewRecorder()
 		api.ServeHTTP(res, req)
-		var result discovery.State
-		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &result) != nil || result.Feedback["2402.00001"] != "saved" {
-			t.Fatalf("%s: %d %s", step.route, res.Code, res.Body.String())
+		if res.Code != 200 {
+			t.Fatalf("%s: %d %s", route, res.Code, res.Body.String())
 		}
+		return scienceWorkflowDecode[discovery.View](t, res.Body.Bytes())
+	}
+	api := open()
+	feed := `{"source":"arxiv","id":"2402.00001","title":"Fixture"}`
+	payload := fmt.Sprintf(`{"source":"daily","daily_feed":{"name":"papers.jsonl","text":%q}}`, feed)
+	run := call(api, "POST", "discover", payload)
+	edit := fmt.Sprintf(`{"run":%q,"key":"2402.00001","state":"saved"}`, run.ID)
+	if updated := call(api, "POST", "feedback", edit); updated.Feedback["2402.00001"] != "saved" {
+		t.Fatal(updated.Feedback)
+	}
+	if reopened := call(open(), "GET", "discover", ""); reopened.ID != run.ID || reopened.Feedback["2402.00001"] != "saved" {
+		t.Fatal(reopened)
 	}
 }
 
@@ -120,20 +134,32 @@ func TestDiscoveryFeedbackIsProjectScopedAndVersionIndependent(t *testing.T) {
 	}
 	project := scienceWorkflowDecode[research.Project](t, request("POST", "projects", `{"name":"Study"}`, 201))
 	scope := "?project=" + project.ID
-	request("POST", "tools/feedback"+scope, `{"arxiv":"2402.00001v1","state":"saved"}`, 200)
-	got := scienceWorkflowDecode[discovery.State](t, request("GET", "tools/discover"+scope, "", 200))
+	findVersion := func(version int) discovery.View {
+		feed := fmt.Sprintf(`{"source":"arxiv","id":"2402.00001v%d","title":"Discovery fixture"}`, version)
+		body := fmt.Sprintf(`{"source":"daily","daily_feed":{"name":"papers.jsonl","text":%q}}`, feed)
+		return scienceWorkflowDecode[discovery.View](t, request("POST", "tools/discover"+scope, body, 200))
+	}
+	first := findVersion(1)
+	request("POST", "tools/feedback"+scope, `{"arxiv":"2402.00001v1","state":"saved"}`, 400)
+	request("POST", "tools/feedback"+scope, fmt.Sprintf(`{"run":%q,"key":"2402.00001","state":"saved"}`, first.ID), 200)
+	got := scienceWorkflowDecode[discovery.View](t, request("GET", "tools/discover"+scope, "", 200))
 	if got.Feedback["2402.00001"] != "saved" {
 		t.Fatal(got)
 	}
-	global := scienceWorkflowDecode[discovery.State](t, request("GET", "tools/discover", "", 200))
+	global := scienceWorkflowDecode[discovery.View](t, request("GET", "tools/discover", "", 200))
 	if len(global.Feedback) != 0 {
 		t.Fatal(global)
 	}
-	removed := scienceWorkflowDecode[discovery.State](t, request("POST", "tools/feedback"+scope, `{"arxiv":"2402.00001v2","state":""}`, 200))
+	second := findVersion(2)
+	if second.ID == first.ID || second.Feedback["2402.00001"] != "saved" {
+		t.Fatal(second)
+	}
+	clear := fmt.Sprintf(`{"run":%q,"key":"2402.00001","state":""}`, second.ID)
+	removed := scienceWorkflowDecode[discovery.View](t, request("POST", "tools/feedback"+scope, clear, 200))
 	if len(removed.Feedback) != 0 {
 		t.Fatal(removed)
 	}
-	request("POST", "tools/feedback?project=unknown", `{"arxiv":"2402.00001","state":"saved"}`, 404)
+	request("POST", "tools/feedback?project=unknown", clear, 404)
 }
 
 func TestDiscoveryHistoryCategoryBoundaryAndRecoverableSelection(t *testing.T) {
@@ -223,7 +249,7 @@ func TestDiscoveryHistoryCategoryBoundaryAndRecoverableSelection(t *testing.T) {
 	}
 }
 
-func TestDiscoveryLegacyAndRejectsUnreadableState(t *testing.T) {
+func TestDiscoveryRejectsUnsupportedAndUnreadableState(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "discovery.json")
 	write := func(raw string) {
@@ -232,29 +258,16 @@ func TestDiscoveryLegacyAndRejectsUnreadableState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(`{"query":"legacy","updated":"2026-05-01T08:00:00Z","items":[{"arxiv":"2404.00001v1","title":"Example"}],"feedback":{"2404.00001v1":"saved"},"custom":{"keep":true}}`)
-	state, err := discovery.Load(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	view, _ := state.View("")
-	if view.ID != "legacy" || view.Feedback["2404.00001v1"] != "saved" || len(view.Items) != 1 {
-		t.Fatalf("legacy state lost: %+v", view)
-	}
-	if err := state.Save(file); err != nil {
-		t.Fatal(err)
-	}
-	state, err = discovery.Load(file)
-	if err != nil || state.Runs[0].Items[0].Arxiv != "2404.00001v1" || string(state.Unknown["custom"]) != `{"keep":true}` {
-		t.Fatalf("rewritten state lost fields: %+v %v", state, err)
-	}
-	for _, invalid := range []string{`{"schema_version":2,"runs":[]}`, `{"schema_version":null,"runs":[]}`, `{"schema_version":1}`, `{"runs":[`} {
+	for _, invalid := range []string{
+		`{"query":"old query","updated":"2026-05-01T08:00:00Z","items":[{"arxiv":"2404.00001v1","title":"Example"}],"feedback":{"2404.00001v1":"saved"},"custom":{"keep":true}}`,
+		`{"schema_version":2,"runs":[]}`, `{"schema_version":null,"runs":[]}`, `{"schema_version":1}`, `{"runs":[`,
+	} {
 		write(invalid)
 		lab, err := research.New(filepath.Join(dir, "research"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := httptest.NewRequest("POST", "/api/research/tools/feedback", strings.NewReader(`{"arxiv":"2404.00001v1","state":"hidden"}`))
+		r := httptest.NewRequest("POST", "/api/research/tools/feedback", strings.NewReader(`{"run":"fixture-run","key":"2404.00001","state":"hidden"}`))
 		w := httptest.NewRecorder()
 		serveDiscovery(lab, dir, w, r, "feedback", discovery.Dependencies{})
 		saved, err := os.ReadFile(file)

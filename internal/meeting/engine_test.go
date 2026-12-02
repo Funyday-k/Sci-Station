@@ -29,8 +29,20 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 func testSettings() Settings {
-	return Settings{Models: map[string]string{"codex": "codex/main", "cursor": "cursor/main"}, ChildModels: map[string]string{"codex": "codex/child", "cursor": "cursor/child"}, CLIPaths: map[string]string{"codex": "codex-bin", "cursor": "cursor-bin"}, Timeout: 3, MaxChildren: 1, MaxSteps: 8, AllowEdits: true}
+	return Settings{Models: map[string]string{"codex": "codex/main", "cursor": "cursor/main"}, Timeout: 3, MaxChildren: 1, MaxSteps: 8}
 }
+func createTestMeeting(e *Engine, topic, project string, models ...string) (*Session, error) {
+	return createScopedTestMeeting(e, topic, ProjectScope{Directory: project}, nil, models...)
+}
+
+func createScopedTestMeeting(e *Engine, topic string, scope ProjectScope, materialIDs []string, models ...string) (*Session, error) {
+	members := make([]Member, 0, len(models))
+	for _, model := range models {
+		members = append(members, Member{Model: model})
+	}
+	return e.CreateScopedConfiguredWithMaterials(topic, scope, members, "work", nil, materialIDs)
+}
+
 func engine(t *testing.T, call func(context.Context, string, string, string, string) (string, error)) (*Engine, string) {
 	t.Helper()
 	project := tempDir(t)
@@ -68,10 +80,20 @@ func TestSequentialParentsReadAndKeepChildPrivate(t *testing.T) {
 	call := func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		if strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child") {
+			if model != "codex/main" {
+				return "", errors.New("child used a different model")
+			}
+			counts["child"]++
+			if counts["child"] == 1 {
+				return `{"action":"read","path":"note.md","nickname":"Draft Reader"}`, nil
+			}
+			return say("PRIVATE CHILD RESULT"), nil
+		}
 		counts[model]++
 		step := counts[model]
 		order = append(order, model)
-		if executable != seat+"-bin" {
+		if executable != "" {
 			return "", errors.New("wrong executable")
 		}
 		if _, ok := ctx.Deadline(); !ok {
@@ -103,14 +125,7 @@ func TestSequentialParentsReadAndKeepChildPrivate(t *testing.T) {
 				}
 				return say("Codex followup public position"), nil
 			}
-		case "codex/child":
-			if !strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child") {
-				return "", errors.New("missing child boundary")
-			}
-			if step == 1 {
-				return `{"action":"read","path":"note.md","nickname":"Draft Reader"}`, nil
-			}
-			return say("PRIVATE CHILD RESULT"), nil
+
 		case "cursor/main":
 			if !strings.Contains(prompt, "Codex public position") || strings.Contains(prompt, "actual edited draft") {
 				return "", errors.New("peer's public view includes an unapplied change or misses the statement")
@@ -127,7 +142,7 @@ func TestSequentialParentsReadAndKeepChildPrivate(t *testing.T) {
 	}
 	e, root := engine(t, call)
 	project = root
-	s, err := e.Create("Research discussion", project, nil)
+	s, err := createTestMeeting(e, "Research discussion", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,13 +175,13 @@ func TestSequentialParentsReadAndKeepChildPrivate(t *testing.T) {
 	if _, err = e.Start(s.ID, "stale", "", 0); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale precondition accepted: %v", err)
 	}
-	if _, err = e.Start(s.ID, "Use your own prior private conclusion", "codex", 1); err != nil {
+	if _, err = e.Start(s.ID, "Use your own prior private conclusion", "member-1", 1); err != nil {
 		t.Fatal(err)
 	}
 	if s = settled(t, e, s.ID); s.Status != "ready" {
 		t.Fatal("own-seat followup failed:", s.Rounds[1].Turns[0].Error)
 	}
-	if _, err = e.Start(s.ID, "Peer followup must not receive private child conclusions", "cursor", 2); err != nil {
+	if _, err = e.Start(s.ID, "Peer followup must not receive private child conclusions", "member-2", 2); err != nil {
 		t.Fatal(err)
 	}
 	if s = settled(t, e, s.ID); s.Status != "ready" {
@@ -182,7 +197,7 @@ func TestSequentialParentsReadAndKeepChildPrivate(t *testing.T) {
 func TestParentAndChildCannotWriteProjectFiles(t *testing.T) {
 	count := 0
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		if model == "codex/child" {
+		if strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child") {
 			return `{"action":"write","path":"blocked.md","text":"bad"}`, nil
 		}
 		count++
@@ -202,7 +217,7 @@ func TestParentAndChildCannotWriteProjectFiles(t *testing.T) {
 		}
 		return "", errors.New("unexpected request")
 	})
-	s, err := e.Create("readonly boundaries", project, []string{"codex"})
+	s, err := createTestMeeting(e, "readonly boundaries", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +246,7 @@ func TestCancelAcrossEngineInstancesAndImmediateRestart(t *testing.T) {
 		return say("late output must be discarded"), nil
 	}
 	e, project := engine(t, call)
-	s, err := e.Create("cancel", project, nil)
+	s, err := createTestMeeting(e, "cancel", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +273,7 @@ func TestCancelAcrossEngineInstancesAndImmediateRestart(t *testing.T) {
 	if s.Status != "partial" || s.Rounds[0].Turns[0].Text != "" || s.Rounds[0].Turns[1].Status != "error" {
 		t.Fatal("cancelled work was published")
 	}
-	if _, err = other.Start(s.ID, "new round", "codex", 1); err != nil {
+	if _, err = other.Start(s.ID, "new round", "member-1", 1); err != nil {
 		t.Fatal(err)
 	}
 	if s = settled(t, other, s.ID); s.Status != "ready" {
@@ -303,7 +318,7 @@ func TestLegacyModelWriteCannotOverwriteUserEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("human edit", project, []string{"codex"})
+	s, err := createTestMeeting(e, "human edit", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,15 +344,15 @@ func TestRecoveryNoReplayAndUnknownWrite(t *testing.T) {
 		calls++
 		return say("unexpected"), nil
 	})
-	s, err := e.Create("recovery", project, nil)
+	s, err := createTestMeeting(e, "recovery", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = e.locked(func() error {
 		s.Status = "running"
 		s.Rounds = append(s.Rounds, Round{
-			Number: 1, Settings: Settings{AllowEdits: true},
-			Turns: []Turn{{Seat: "codex", Status: "running", Children: []Child{{ID: "child", Status: "running"}}, Reads: map[string]workspace.File{}, Changes: []workspace.Change{}}},
+			Number: 1,
+			Turns:  []Turn{{Seat: "member-1", Status: "running", Children: []Child{{ID: "child", Status: "running"}}, Reads: map[string]workspace.File{}, Changes: []workspace.Change{}}},
 		})
 		s.Operations = append(s.Operations, Operation{ID: "pending", Path: "note.md", Status: "pending", Text: "possibly written"})
 		return e.save(s)
@@ -354,15 +369,15 @@ func TestRecoveryNoReplayAndUnknownWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if calls != 0 || s.Status != "partial" || s.Rounds[0].Turns[0].Status != "error" || s.Rounds[0].Turns[0].Children[0].Status != "error" ||
-		!s.Rounds[0].Settings.AllowEdits || s.Operations[0].Status != "unknown" || s.Operations[0].Text != "possibly written" {
+		s.Operations[0].Status != "unknown" || s.Operations[0].Text != "possibly written" {
 		t.Fatalf("incorrect recovery: %+v", s)
 	}
-	if _, err = other.Start(s.ID, "Inspect the previous result", "codex", 1); err != nil {
+	if _, err = other.Start(s.ID, "Inspect the previous result", "member-1", 1); err != nil {
 		t.Fatal(err)
 	}
 	s = settled(t, other, s.ID)
-	if s.Status != "ready" || !s.Rounds[0].Settings.AllowEdits || s.Rounds[1].Settings.AllowEdits || len(s.Operations) != 1 {
-		t.Fatal("opening an old writable meeting changed history or restored its edit permission")
+	if s.Status != "ready" || len(s.Operations) != 1 {
+		t.Fatal("recovery changed the interrupted operation history")
 	}
 	if _, err = os.Stat(filepath.Join(project, "note.md")); !os.IsNotExist(err) {
 		t.Fatal("the recovered file edit was replayed")
@@ -384,7 +399,7 @@ func TestNestedJSONAndStepLimit(t *testing.T) {
 		count++
 		return `{"action":"read","path":"missing.md"}`, nil
 	})
-	s, err := e.Create("bounded loop", project, []string{"codex"})
+	s, err := createTestMeeting(e, "bounded loop", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +416,7 @@ func TestShutdownWaitsForEveryChildAndPersistsTerminalState(t *testing.T) {
 	started := make(chan struct{}, 2)
 	stopped := make(chan struct{}, 2)
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		if model == "codex/main" {
+		if !strings.HasPrefix(prompt, "PRIVATE TASK:") {
 			return `{"action":"delegate","task":"private bounded review"}`, nil
 		}
 		started <- struct{}{}
@@ -413,7 +428,7 @@ func TestShutdownWaitsForEveryChildAndPersistsTerminalState(t *testing.T) {
 	})
 	ids := []string{}
 	for range 2 {
-		s, err := e.Create("shutdown", project, []string{"codex"})
+		s, err := createTestMeeting(e, "shutdown", project, "codex/main")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -466,7 +481,7 @@ func TestShutdownHonorsDeadlineWhileCleanupContinues(t *testing.T) {
 		<-release
 		return "", ctx.Err()
 	})
-	s, err := e.Create("slow transport cleanup", project, []string{"codex"})
+	s, err := createTestMeeting(e, "slow transport cleanup", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,9 +538,9 @@ func TestActionExtractionRejectsAmbiguityAndNestedInstructions(t *testing.T) {
 func TestProtocolCorrectionPreservesSuccessfulOperationsAndPrivateChild(t *testing.T) {
 	counts := map[string]int{}
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		counts[model]++
-		if model == "codex/child" {
-			switch counts[model] {
+		if strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child") {
+			counts["child"]++
+			switch counts["child"] {
 			case 1:
 				return "子任务暂未返回动作。", nil
 			case 2:
@@ -535,6 +550,7 @@ func TestProtocolCorrectionPreservesSuccessfulOperationsAndPrivateChild(t *testi
 				return "私下结论如下：\n```json\n" + say("私有子任务结论") + "\n```", nil
 			}
 		}
+		counts[model]++
 		switch counts[model] {
 		case 1:
 			return `{"action":"read","path":"note.md"}`, nil
@@ -555,7 +571,7 @@ func TestProtocolCorrectionPreservesSuccessfulOperationsAndPrivateChild(t *testi
 	if err := os.WriteFile(filepath.Join(project, "note.md"), []byte("existing draft"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("protocol repair", project, []string{"codex"})
+	s, err := createTestMeeting(e, "protocol repair", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +618,7 @@ func TestInvalidProtocolHasTwoCorrectionsAndCannotClaimEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err := e.Create("no fake success", tempDir(t), []string{"codex"})
+			s, err := createTestMeeting(e, "no fake success", tempDir(t), "codex/main")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -637,12 +653,13 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 		mode, port := CodexRoute(ctx)
 		callsMu.Lock()
 		observations = append(observations, observed{model, mode, port})
-		if model == "codex/main" {
+		isChild := strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child")
+		if !isChild {
 			parentCalls++
 		}
 		step := parentCalls
 		callsMu.Unlock()
-		if model == "codex/child" {
+		if isChild {
 			return say("private result using the captured route"), nil
 		}
 		switch step {
@@ -660,7 +677,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("transport snapshot", tempDir(t), []string{"codex"})
+	s, err := createTestMeeting(e, "transport snapshot", tempDir(t), "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +686,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	}
 	<-entered
 	settingsMu.Lock()
-	settings.CodexTransport, settings.MagpiePort = "cli", 43120
+	settings.MagpiePort = 43120
 	settingsMu.Unlock()
 	close(release)
 	s = settled(t, e, s.ID)
@@ -683,7 +700,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = settled(t, e, s.ID)
-	if s.Status != "ready" || s.Rounds[1].Settings.CodexTransport != "cli" {
+	if s.Status != "ready" || s.Rounds[1].Settings.MagpiePort != 43120 {
 		t.Fatal("new round did not pick up new settings")
 	}
 	callsMu.Lock()
@@ -696,7 +713,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 			t.Fatalf("active round or child used changed settings: %+v", observation)
 		}
 	}
-	if observations[4].mode != "cli" || observations[4].port != 43120 {
+	if observations[4].mode != "magpie" || observations[4].port != 43120 {
 		t.Fatalf("next round did not use changed route: %+v", observations[4])
 	}
 }

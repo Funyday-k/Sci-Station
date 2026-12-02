@@ -40,7 +40,7 @@ func TestSessionStorageRecoveryAPI(t *testing.T) {
 				t.Fatal(err)
 			}
 			goodPath := filepath.Join(dir, good+".json")
-			goodData := fmt.Appendf(nil, `{"id":%q,"topic":"healthy meeting","seats":["codex","cursor"],"status":"running","rounds":[{"number":1,"turns":[{"seat":"codex","model":"codex","status":"done","text":"preserved"},{"seat":"cursor","model":"cursor","status":"running","text":"partial reply"}]}]}`, good)
+			goodData := fmt.Appendf(nil, `{"id":%q,"topic":"healthy meeting","seats":["member-1","member-2"],"members":[{"id":"member-1","model":"fixture/lead"},{"id":"member-2","model":"fixture/peer"}],"status":"running","rounds":[{"number":1,"turns":[{"seat":"member-1","model":"fixture/lead","status":"done","text":"preserved"},{"seat":"member-2","model":"fixture/peer","status":"running","text":"partial reply"}]}]}`, good)
 			if err := os.WriteFile(goodPath, goodData, 0600); err != nil {
 				t.Fatal(err)
 			}

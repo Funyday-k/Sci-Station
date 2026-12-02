@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
-const {compose,receive,key} = require("../web/static/lab-handoff.js");
+const {compose} = require("../web/static/lab-handoff.js");
 
 test("mode transfers are isolated by destination, workspace, project and folder generation",()=>{
   const {writeModeTransfer,readModeTransfer,clearModeTransfer,scopeOwnsModeSource}=require("../web/static/lab-handoff.js");
@@ -21,39 +21,20 @@ test("mode transfers are isolated by destination, workspace, project and folder 
     assert.equal(readModeTransfer("single",draft),null);
     assert.deepEqual(readModeTransfer("single",rebound),rebound);
     assert.throws(()=>writeModeTransfer("single",{...draft,materials:[{id:"../file",name:"Other file"}]}));
-    const preset={...draft,sourceSessionId:"",materials:[],context:"α".repeat(6500),roundtablePreset:{mode:"forum",seats:3}};
-    writeModeTransfer("roundtable",preset);
-    assert.deepEqual(readModeTransfer("roundtable",preset),preset);
-    assert.equal(readModeTransfer("roundtable",{...preset,projectGeneration:1}),null);
-    assert.throws(()=>writeModeTransfer("single",preset));
-    assert.throws(()=>writeModeTransfer("roundtable",{...preset,materials:draft.materials}));
-    assert.throws(()=>writeModeTransfer("roundtable",{...preset,sourceSessionId:draft.sourceSessionId}));
-    assert.throws(()=>writeModeTransfer("roundtable",{...preset,roundtablePreset:{mode:"forum",seats:1}}));
-    assert.throws(()=>writeModeTransfer("roundtable",{...preset,roundtablePreset:undefined}));
+    const shortDraft = {...draft, sourceSessionId:"", context:"Review before sending."};
+    writeModeTransfer("roundtable", shortDraft);
+    assert.deepEqual(readModeTransfer("roundtable", shortDraft), shortDraft);
+    assert.throws(() => writeModeTransfer("roundtable", {...shortDraft, context:"α".repeat(2401)}));
     assert.ok(scopeOwnsModeSource({project_id:"physics",project:"/fixture/physics"},"physics"));
     assert.ok(!scopeOwnsModeSource({project:"/fixture/other"},""));
     clearModeTransfer("single");
     assert.equal(readModeTransfer("single",draft),null);
   } finally {global.sessionStorage=previous;}
 });
-const setup = {projectId:"p1",sessionId:"",title:"复核",prompt:"检查近似。",mode:"review",seats:2,question:"验证边界条件。"};
+const setup = {projectId:"p1",sessionId:"",title:"复核",prompt:"检查近似。",mode:"review",seats:1,question:"验证边界条件。"};
 test("workflows preserve source provenance and Unicode limits",()=>{
  const text=compose({...setup,resource:{server:"https://tools.example/mcp",uri:"urn:paper:one",sha256:"f".repeat(64),excerpt:"原文。"}});
  assert.match(text,/urn:paper:one/);assert.match(text,/验证边界/);assert.throws(()=>compose({...setup,prompt:"a".repeat(6600)}));
-});
-test("a preset only enters the selected project and stays an unsent draft",async()=>{
- let stored=JSON.stringify(setup), calls=0;
- global.sessionStorage={getItem:k=>k===key?stored:null,removeItem:()=>{stored=null;}};
- const box={value:"原有问题",dispatchEvent(){},focus(){}};
- await receive({id:"wrong",path:"/tmp/q"},"",null,box,()=>{throw Error("wrong project")});assert.equal(box.value,"原有问题");
- await receive({id:"p1",path:"/tmp/p",conversationGeneration:1},"",null,box,()=>{throw Error("old project folder")});assert.equal(box.value,"原有问题");
- await receive({id:"p1",path:"/tmp/p"},"",null,box,async(mode,seats)=>{assert.equal(mode,"review");assert.equal(seats,2);calls++});
- assert.equal(calls,1);assert.match(box.value,/原有问题/);assert.match(box.value,/检查近似/);assert.equal(stored,null);
- stored=JSON.stringify({...setup,sessionId:"s1"});
- await assert.rejects(receive({id:"p1",path:"/tmp/p"},"s1",{id:"s1",project_id:"other",project:"/tmp/p"},box,null));
- assert.notEqual(stored,null);
- await receive({id:"p1",path:"/tmp/p"},"s1",{id:"s1",project_id:"p1",project:"/tmp/previous"},box,null);
- assert.equal(stored,null);
 });
 test("project text selections retain the PDF page, digest and Unicode location",()=>{
  const {selectedCitation,ownsRun}=require("../web/static/lab-run.js");
@@ -63,17 +44,6 @@ test("project text selections retain the PDF page, digest and Unicode location",
  assert.throws(()=>selectedCitation(input,2,4));
  assert.ok(ownsRun({project_id:"p1",seats:["seat-1"]},{id:"p1"}));
  assert.ok(!ownsRun({project_id:"p2",seats:["seat-1"]},{id:"p1"}));
-});
-test("a reviewed multi-seat draft attaches each selected source once",async()=>{
- const m={id:"m1",name:"Evidence page 2",excerpt:"Recorded evidence"};
- const data={...setup,materials:[m]};
- let stored=JSON.stringify(data);
- global.sessionStorage={getItem:()=>stored,removeItem:()=>{stored=null;}};
- const box={value:"",dispatchEvent(){},focus(){}};
- let attachmentRows=[m];
- const controller={busy:()=>false,failed:()=>false,ready:()=>attachmentRows,set:rows=>{attachmentRows=rows;}};
- await receive({id:"p1"},"",null,box,null,controller);
- assert.deepEqual(attachmentRows,[m]);assert.equal(stored,null);
 });
 test("global runs use an explicit scope and never match a legacy directory session",()=>{
  const {ownsRun}=require("../web/static/lab-run.js");

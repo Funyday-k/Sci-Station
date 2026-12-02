@@ -75,7 +75,7 @@ func TestLabDiagnosticExportRequiresBoundScopeAndWorksOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Shutdown(context.Background())
-	s, err := engine.CreateScopedWithMaterials("Fixture", meeting.ProjectScope{Global: true}, []string{"codex"}, nil)
+	s, err := engine.CreateScopedConfiguredWithMaterials("Fixture", meeting.ProjectScope{Global: true}, []meeting.Member{{Model: studioFixtureModel}}, "work", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

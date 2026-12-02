@@ -311,7 +311,7 @@ func (e *Engine) context(s *Session, index int, importedGuidance string) (map[st
 func (e *Engine) projectContext(s *Session, index int, importedGuidance string, project *os.Root) (map[string]any, error) {
 	r := &s.Rounds[len(s.Rounds)-1]
 	t := &r.Turns[index]
-	model := r.catalogTurnModel(*t)
+	model := t.Model
 	member := s.memberForSeat(t.Seat)
 	handoffAfter := 0
 	if member != nil {
@@ -380,14 +380,14 @@ func (e *Engine) projectContext(s *Session, index int, importedGuidance string, 
 				continue
 			}
 			completed := old.Status == "done" && strings.TrimSpace(old.Text) != ""
-			recordedModel := s.Rounds[ri].RecordedTurnModel(*old)
+			recordedModel := old.Model
 			if s.Rounds[ri].Number > covered {
 				participation = append(participation, map[string]any{"round": s.Rounds[ri].Number, "seat": old.Seat, "model": recordedModel, "status": old.Status, "has_completed_statement": completed})
 			}
 			if completed {
 				prior = append(prior, publicStatement{Round: s.Rounds[ri].Number, Seat: old.Seat, Model: recordedModel, Text: old.Text, Points: old.Points, Positions: old.Positions})
 			}
-			if (old.Seat != t.Seat || s.Rounds[ri].catalogTurnModel(*old) != model || s.Rounds[ri].Number <= handoffAfter) && s.Rounds[ri].Number > covered {
+			if (old.Seat != t.Seat || recordedModel != model || s.Rounds[ri].Number <= handoffAfter) && s.Rounds[ri].Number > covered {
 				for _, c := range old.Changes {
 					changes[c.Path] = map[string]any{"round": s.Rounds[ri].Number, "seat": old.Seat, "model": recordedModel, "change": c}
 				}
@@ -458,7 +458,7 @@ private:
 			if old.Seat != t.Seat {
 				continue
 			}
-			if previous := s.Rounds[ri].catalogTurnModel(*old); previous == "" || previous != model {
+			if old.Model == "" || old.Model != model {
 				break private
 			}
 			for ci := len(old.Children) - 1; ci >= 0 && len(privateMemory) < 6; ci-- {
@@ -470,11 +470,7 @@ private:
 			}
 		}
 	}
-	members := make([]Member, 0, len(s.Seats))
-	for _, seat := range s.Seats {
-		members = append(members, s.effectiveMember(seat, r.Settings))
-	}
-	data := map[string]any{"active_agenda": s.findAgenda(r.AgendaItemID), "open_agenda": openAgenda(s), "imported_project_reference": importedGuidance, "topic": s.Topic, "project": s.Project, "seat": t.Seat, "model": t.Model, "members": members, "round": r.Number, "preset": plan.Preset, "phase": plan.Phase, "latest_instruction": r.Note, "prior_rounds": priorRounds, "catalog": catalog, "prior_statements": prior, "public_participation": participation, "peer_changes": peer, "user_changes": userChanges, "user_changed_content": userFiles, "uncertain_edits": uncertain, "own_private_child_memory": privateMemory, "allow_edits": false, "max_children": r.Settings.MaxChildren}
+	data := map[string]any{"active_agenda": s.findAgenda(r.AgendaItemID), "open_agenda": openAgenda(s), "imported_project_reference": importedGuidance, "topic": s.Topic, "project": s.Project, "seat": t.Seat, "model": t.Model, "members": s.Members, "round": r.Number, "preset": plan.Preset, "phase": plan.Phase, "latest_instruction": r.Note, "prior_rounds": priorRounds, "catalog": catalog, "prior_statements": prior, "public_participation": participation, "peer_changes": peer, "user_changes": userChanges, "user_changed_content": userFiles, "uncertain_edits": uncertain, "own_private_child_memory": privateMemory, "max_children": r.Settings.MaxChildren}
 	if member != nil && member.ModelEpoch > 0 {
 		data["model_handoff"] = map[string]any{"after_round": handoffAfter, "previous_model": member.PreviousModel}
 	}

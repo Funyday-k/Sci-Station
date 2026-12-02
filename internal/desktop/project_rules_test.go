@@ -52,6 +52,12 @@ func TestProjectRulesViewAndDisableWithoutSource(t *testing.T) {
 	}
 	projectTestRequest(t, handler, http.MethodPost, "/rules", map[string]any{"id": id, "rule": old}, 409, nil)
 	request := map[string]any{"id": id, "rule": current}
+	projectTestRequest(t, handler, http.MethodGet, query+"&legacy=1", nil, 400, nil)
+	projectTestRequest(t, handler, http.MethodPost, "/rules?legacy=1", request, 400, nil)
+	projectTestRequest(t, handler, http.MethodGet, query, nil, 200, &view)
+	if len(view.Rules) != 1 {
+		t.Fatal("a rejected request changed the current rule")
+	}
 	for range 2 {
 		projectTestRequest(t, handler, http.MethodPost, "/rules", request, 200, &view)
 		if view.Project.RuleCount != 0 || view.Rules == nil || len(view.Rules) != 0 {
@@ -62,10 +68,10 @@ func TestProjectRulesViewAndDisableWithoutSource(t *testing.T) {
 	if view.Project.Path != project || len(view.Rules) != 0 {
 		t.Fatalf("expected project registration without rules, got %+v", view)
 	}
-	projectTestRequest(t, handler, http.MethodGet, "/rules?path="+url.QueryEscape(projectTestDir(t)), nil, 404, nil)
+	projectTestRequest(t, handler, http.MethodGet, "/rules?path="+url.QueryEscape(projectTestDir(t)), nil, 400, nil)
 }
 
-func TestRoundCapturesProjectRuleVersionsAndRejectsBrokenRegistry(t *testing.T) {
+func TestRoundCapturesProjectRuleVersionsAndIgnoresHistoricalRegistry(t *testing.T) {
 	const ruleText = "round-rule-guidance-snapshot"
 	project := projectTestDir(t)
 	server := openNavigationFixture(t, projectTestDir(t))
@@ -74,7 +80,7 @@ func TestRoundCapturesProjectRuleVersionsAndRejectsBrokenRegistry(t *testing.T) 
 	continueFirstSeat := make(chan struct{})
 	engine, err := meeting.New(projectTestDir(t), func(ctx context.Context, seat, model, prompt, program string) (string, error) {
 		prompts <- prompt
-		if seat == "codex" {
+		if seat == "member-1" {
 			select {
 			case <-continueFirstSeat:
 			case <-ctx.Done():
@@ -97,7 +103,7 @@ func TestRoundCapturesProjectRuleVersionsAndRejectsBrokenRegistry(t *testing.T) 
 		}
 	})
 	engine.SetProjectAccess(server.research.WithProjectDirectory)
-	session, err := engine.CreateScopedWithMaterials("Check imported project rules", testMeetingProject(t, server, project), []string{"codex", "cursor"}, nil)
+	session, err := engine.CreateScopedConfiguredWithMaterials("Check imported project rules", testMeetingProject(t, server, project), []meeting.Member{{Model: "test-codex"}, {Model: "test-cursor"}}, "work", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +142,8 @@ func TestRoundCapturesProjectRuleVersionsAndRejectsBrokenRegistry(t *testing.T) 
 		t.Fatal(err)
 	}
 	checkPrompt(true)
-	projectTestRequest(t, server.serve(8765), http.MethodPost, "/rules", map[string]any{"path": project, "rule": ref}, 200, nil)
+	projectTestRequest(t, server.serve(8765), http.MethodPost, "/rules", map[string]any{"path": project, "rule": ref}, 400, nil)
+	projectTestRequest(t, server.serve(8765), http.MethodPost, "/rules", map[string]any{"id": session.ProjectID, "path": project, "rule": ref}, 200, nil)
 	close(continueFirstSeat)
 	checkPrompt(true)
 	settleRound()
@@ -155,7 +162,7 @@ func TestRoundCapturesProjectRuleVersionsAndRejectsBrokenRegistry(t *testing.T) 
 
 	// An unreadable historical rule registry cannot take a current project or
 	// its canonical rules out of service.
-	if err := os.WriteFile(server.projectsFile(), []byte("{"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(server.prefs.file), "projects.json"), []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	projectTestRequest(t, server.serve(8765), http.MethodGet, "/rules?id="+session.ProjectID, nil, 200, nil)
@@ -182,17 +189,13 @@ func TestRebindingProjectClearsPreviousFolderRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(server.projectsFile(), legacy, 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(filepath.Dir(server.prefs.file), "projects.json"), legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := server.meetingScope("", old, ""); !errors.Is(err, os.ErrPermission) {
 		t.Fatal("historical rule entry selected a project", err)
 	}
-	var archive projectRulesView
-	projectTestRequest(t, server.serve(8765), "GET", "/rules?legacy=1&path="+url.QueryEscape(old), nil, 200, &archive)
-	if len(archive.Rules) != 1 || archive.Rules[0].Text != "old instruction" {
-		t.Fatal(archive)
-	}
+	projectTestRequest(t, server.serve(8765), http.MethodGet, "/rules?legacy=1&path="+url.QueryEscape(old), nil, 400, nil)
 	importTestProjectRule(t, server, old, "current instructions")
 	owner, err := server.meetingScope("", old, "")
 	if err != nil || owner.ID == "" {
@@ -237,7 +240,7 @@ func TestRebindingProjectClearsPreviousFolderRules(t *testing.T) {
 	if _, err = server.meetingScope(owner.ID, "", ""); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("archived project resolved", err)
 	}
-	if saved, err := os.ReadFile(server.projectsFile()); err != nil || !bytes.Equal(legacy, saved) {
+	if saved, err := os.ReadFile(filepath.Join(filepath.Dir(server.prefs.file), "projects.json")); err != nil || !bytes.Equal(legacy, saved) {
 		t.Fatal("historical archive changed", err)
 	}
 }

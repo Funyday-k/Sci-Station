@@ -44,8 +44,8 @@ func TestLongReportCoversEveryPublicTurnAndValidatesOnlyItsVisibleQuotes(t *test
 
 func TestReportUsesLatestExplicitPositionAndPublicSeatLabels(t *testing.T) {
 	s := &Session{Seats: []string{"member-1", "member-2", "member-3"}, Members: []Member{{ID: "member-1", Model: "model/a", Label: "甲"}, {ID: "member-2", Model: "model/a", Label: "甲"}, {ID: "member-3", Model: "model/b", Label: "乙"}}, Rounds: []Round{
-		{Number: 1, Turns: []Turn{{Seat: "member-1", Model: "model/a", Status: "done", Text: "支持试点", Points: []DiscussionPoint{{ID: "p1", Text: "试点"}}, Positions: []Position{{PointID: "p1", Stance: "support", Reason: "支持试点"}}}}},
-		{Number: 2, Turns: []Turn{{Seat: "member-1", Model: "model/a", Status: "done", Text: "看到追加预算，我现在反对了", Positions: []Position{{PointID: "p1", Stance: "oppose", Reason: "我现在反对了"}}}}},
+		{Number: 1, Turns: []Turn{{Seat: "member-1", Model: "model/a", ModelLabel: "甲", Status: "done", Text: "支持试点", Points: []DiscussionPoint{{ID: "p1", Text: "试点"}}, Positions: []Position{{PointID: "p1", Stance: "support", Reason: "支持试点"}}}}},
+		{Number: 2, Turns: []Turn{{Seat: "member-1", Model: "model/a", ModelLabel: "甲", Status: "done", Text: "看到追加预算，我现在反对了", Positions: []Position{{PointID: "p1", Stance: "oppose", Reason: "我现在反对了"}}}}},
 	}}
 	m := reportMaterials(s)
 	out := m.appendices()

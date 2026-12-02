@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,14 +242,14 @@ func (r desktopRoots) readRecent() (recentWorkspace, error) {
 	if err != nil {
 		return recentWorkspace{}, err
 	}
+	return decodeRecent(data)
+}
+
+func decodeRecent(data []byte) (recentWorkspace, error) {
 	var recent recentWorkspace
-	if json.Unmarshal(data, &recent.Path) != nil {
-		if json.Unmarshal(data, &recent) != nil || recent.Version != 1 {
-			return recentWorkspace{}, errors.New("上次工作区的位置记录无法读取")
-		}
-	}
-	if !filepath.IsAbs(recent.Path) || filepath.Clean(recent.Path) != recent.Path || strings.ContainsRune(recent.Path, 0) {
-		return recentWorkspace{}, errors.New("上次工作区的位置记录无法读取")
+	if json.Unmarshal(data, &recent) != nil || recent.Version != 1 || !recent.Bound || recent.Identity == "" ||
+		!filepath.IsAbs(recent.Path) || filepath.Clean(recent.Path) != recent.Path || strings.ContainsRune(recent.Path, 0) {
+		return recentWorkspace{}, errors.New("上次工作区的位置记录无法读取 / Unrecognized recent-workspace record")
 	}
 	return recent, nil
 }
@@ -264,6 +263,27 @@ func (r desktopRoots) remember(path string, binding rootBinding) error {
 	return r.withRecentLock(func() error { return r.writeRecent(path, binding) })
 }
 
+func overlayFields(raw json.RawMessage, value any) (json.RawMessage, error) {
+	known, err := json.Marshal(value)
+	if err != nil || len(raw) == 0 {
+		return known, err
+	}
+	var original, fields map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &original); err != nil {
+		return nil, err
+	}
+	if original == nil {
+		return known, nil
+	}
+	if err = json.Unmarshal(known, &fields); err != nil {
+		return nil, err
+	}
+	for key, value := range fields {
+		original[key] = value
+	}
+	return json.Marshal(original)
+}
+
 func (r desktopRoots) writeRecent(path string, binding rootBinding) error {
 	actual, err := folderIdentity(path)
 	if err != nil || binding.ID == "" || !binding.matches(actual) {
@@ -274,15 +294,9 @@ func (r desktopRoots) writeRecent(path string, binding rootBinding) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if len(data) > 0 {
-		var legacy string
-		if json.Unmarshal(data, &legacy) == nil {
-			data = nil
-		} else {
-			var known struct{ Version int }
-			if json.Unmarshal(data, &known) != nil || known.Version != 1 {
-				return errors.New("无法覆盖未知最近工作区记录 / Unrecognized recent-workspace record")
-			}
+	if err == nil {
+		if _, err := decodeRecent(data); err != nil {
+			return err
 		}
 	}
 	raw, err := overlayFields(data, recentWorkspace{Version: 1, Path: path, Identity: binding.ID, Bound: true})
@@ -294,7 +308,7 @@ func (r desktopRoots) writeRecent(path string, binding rootBinding) error {
 
 func (r desktopRoots) refreshRecent(choice rootChoice, instance *workspaceInstance) error {
 	prior := choice.recent
-	if (prior.Path == "" && !choice.rememberDefault) || (prior.Bound && prior.Path == instance.dir) {
+	if (prior.Path == "" && !choice.rememberDefault) || prior.Path == instance.dir {
 		return nil
 	}
 	return r.withRecentLock(func() error {
@@ -312,7 +326,7 @@ func (r desktopRoots) afterRename(path string, binding rootBinding) error {
 		if err != nil || recent.Path == "" {
 			return err
 		}
-		if recent.Identity == binding.ID || (recent.Identity == "" && slices.Contains(binding.Paths, recent.Path)) {
+		if recent.Identity == binding.ID {
 			return r.writeRecent(path, binding)
 		}
 		return nil
@@ -361,8 +375,6 @@ func (r desktopRoots) forget(expected string, stamp ...string) error {
 		return err
 	})
 }
-
-func rootID(dir string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(dir))) }
 
 type rootChoice struct {
 	dir             string

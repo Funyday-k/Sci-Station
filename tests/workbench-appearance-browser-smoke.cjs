@@ -8,13 +8,13 @@ const path = require("node:path");
 const {chromium, expect} = require("playwright/test");
 const {listen, closeServer, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
 
-async function checkSettingsAliases(page, origin) {
-  await page.goto(origin + "/studio?view=plugins&section=calendar");
+async function checkSettingsDeepLinks(page, origin) {
+  await page.goto(origin + "/settings?section=calendar");
   await expect(page.locator("#settings-tab-storage")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#settings-section-calendar")).toBeInViewport();
   await expect(page.locator("#back-to-table")).toBeHidden();
 
-  await page.goto(origin + "/studio?view=plugins");
+  await page.goto(origin + "/settings?section=plugins");
   await expect(page.locator("#settings-tab-extensions")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#settings-section-plugins")).toBeInViewport();
 }
@@ -40,7 +40,7 @@ async function changeLanguage(page, origin) {
 
 async function saveAppearance(page, origin, {mode, size, system}) {
   await page.emulateMedia({colorScheme: system});
-  await page.goto(origin + "/studio?view=settings&section=appearance");
+  await page.goto(origin + "/settings?section=appearance");
   const general = page.locator("#settings-tab-general");
   const theme = page.locator("#setting-appearance");
   const readingSize = page.locator("#setting-text-size");
@@ -146,7 +146,7 @@ async function smoke(binary) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
-    await checkSettingsAliases(page, origin);
+    await checkSettingsDeepLinks(page, origin);
     await changeLanguage(page, origin);
     for (const theme of [
       {mode: "dark", size: "extra-large", system: "light", text: "18px", small: "17px",

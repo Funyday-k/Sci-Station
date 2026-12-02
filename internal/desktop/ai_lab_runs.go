@@ -99,14 +99,14 @@ func inspectLabRun(room *meeting.Session, round meeting.Round) labRunInspection 
 	settings := round.Settings
 	result.Configuration = labRunConfiguration{Preset: round.Preset, Phase: round.Phase, Timeout: settings.Timeout,
 		MaxSteps: settings.MaxSteps, MaxChildren: settings.MaxChildren, Transport: settings.CodexTransport,
-		MayEditFiles: settings.AllowEdits, Budget: settings.ToolBudget}
+		Budget: settings.ToolBudget}
 	if prompt := round.PromptOverride; prompt != nil {
 		result.Configuration.Prompt = &labRunPrompt{ID: prompt.ID, Version: prompt.Version, Surface: prompt.Surface, Digest: prompt.Digest}
 	}
 	if len(round.Turns) == 1 {
 		turn := round.Turns[0]
 		result.Status = turn.Status
-		result.Configuration.Model = round.RecordedTurnModel(turn)
+		result.Configuration.Model = turn.Model
 		result.Configuration.ModelSource = turn.ModelSource
 		result.Configuration.Effort = turn.Effort
 		if result.Configuration.Effort == "" {

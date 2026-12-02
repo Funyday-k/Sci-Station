@@ -61,12 +61,11 @@
     return link;
   }
   function isSettings(url) {
-    return url.pathname === "/settings" ||
-      (url.pathname === "/studio" && ["settings", "plugins"].includes(url.searchParams.get("view")));
+    return url.pathname === "/settings";
   }
   function aiMode(url) {
     if (url.pathname === "/lab") return "single";
-    if (url.pathname === "/studio" && !isSettings(url)) return "roundtable";
+    if (url.pathname === "/studio") return "roundtable";
     return "";
   }
 
@@ -263,7 +262,7 @@
       window.RoundtableSettingsNav.select("plugins");
       return true;
     }
-    if (key === "roundtable" && url.pathname === "/studio" && !isSettings(url) && !url.searchParams.has("project")) {
+    if (key === "roundtable" && url.pathname === "/studio" && !url.searchParams.has("project")) {
       if (!window.dispatchEvent(new CustomEvent("roundtable:navigate",{detail:"table",cancelable:true}))) return true;
     }
     let destination=destinations(url).find(link=>link.key===key)?.href;

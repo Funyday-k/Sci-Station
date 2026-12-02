@@ -195,7 +195,7 @@ func TestSimultaneousHostBoardWritesUseDiskRevisionUnderLock(t *testing.T) {
 		return "", errors.New("unexpected model request")
 	}
 	first, project := engine(t, call)
-	s, err := first.Create("Versioned", project, nil)
+	s, err := createTestMeeting(first, "Versioned", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}

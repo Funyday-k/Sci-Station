@@ -67,12 +67,12 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 		case strings.Contains(prompt, `"stage":"drafting"`), strings.Contains(prompt, `"stage":"revising"`):
 			return `{"outcome":[{"text":"Check the measurement before proceeding.","evidence":[{"id":"R1-T1","quote":"Check the measurement."}]}]}`, nil
 		case strings.Contains(prompt, `"stage":"reviewing"`):
-			if seat != "cursor" {
+			if seat != "member-2" {
 				t.Errorf("expected a different seat to review, got %q", seat)
 			}
 			return `{"accuracy":"The claim matches the transcript.","readability":"Lead with the measurement.","evidence":[{"id":"R1-T1","quote":"Check the measurement."}]}`, nil
 		case strings.Contains(prompt, `"phase":"challenge"`):
-			if seat == "cursor" {
+			if seat == "member-2" {
 				return `{"action":"say","text":"I support the measurement check.","positions":[{"point_id":"r1-s1-p1","stance":"support","reason":"I support the measurement check."}]}`, nil
 			}
 			return `{"action":"say","text":"The sample is ready for inspection."}`, nil
@@ -80,7 +80,7 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 			if !strings.Contains(prompt, document) || !strings.Contains(prompt, "org.magpie.deliberation-checklist") {
 				t.Error("project catalog or enabled plugin guidance missing")
 			}
-			if seat == "codex" {
+			if seat == "member-1" {
 				return `{"action":"say","text":"Check the measurement.","points":[{"text":"Check the measurement.","stance":"support","reason":"Check the measurement."}]}`, nil
 			}
 			return `{"action":"say","text":"Retain the original record."}`, nil
@@ -101,7 +101,8 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		api := &apiServer{meetings: engine, research: projects, plugins: market}
+		prefs := installStudioFixtureCatalog(t, nil, "lead", "peer")
+		api := &apiServer{meetings: engine, research: projects, plugins: market, prefs: prefs}
 		engine.SetPluginGuidance(api.pluginGuidance)
 		return api, api.serve(8765)
 	}
@@ -132,12 +133,14 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 		}, 200)
 	}
 	request("POST", "/sessions", map[string]any{"topic": "Unknown project", "projectId": "missing"}, 404)
-	request("POST", "/sessions", map[string]any{"topic": "Wrong directory", "project_id": project.ID, "project": other}, 403)
-	request("POST", "/sessions", map[string]any{"topic": "Conflicting IDs", "projectId": project.ID, "project_id": "other"}, 400)
-	request("POST", "/sessions", map[string]any{"topic": "Conflicting empty ID", "projectId": "", "project_id": project.ID}, 400)
+	request("POST", "/sessions", map[string]any{"topic": "Wrong directory", "projectId": project.ID, "project": other}, 403)
+	request("POST", "/sessions", map[string]any{"topic": "Old project key", "project_id": project.ID}, 400)
+	request("POST", "/sessions", map[string]any{"topic": "Both project keys", "projectId": project.ID, "project_id": project.ID}, 400)
+	request("POST", "/sessions", map[string]any{"topic": "No member selection", "projectId": project.ID}, 400)
+	request("POST", "/sessions", map[string]any{"topic": "Old seat selection", "projectId": project.ID, "seats": []string{"codex"}}, 400)
 	request("POST", "/sessions", map[string]any{"topic": "Unselected directory", "project": projectTestDir(t)}, 403)
 	session := scienceWorkflowDecode[meeting.Session](t, request("POST", "/sessions",
-		map[string]any{"topic": "Review the measurement", "projectId": project.ID, "project_id": project.ID, "seats": []string{"codex", "cursor"}}, 201))
+		map[string]any{"topic": "Review the measurement", "projectId": project.ID, "members": studioFixtureMembers("lead", "peer"), "start_agenda_draft": false}, 201))
 	if session.ProjectID != project.ID || session.Project != dir {
 		t.Fatalf("wrong session scope: %q %q", session.ProjectID, session.Project)
 	}
@@ -214,7 +217,7 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 		PluginID: counter.ID, SourceID: counter.SourceID, SHA256: counter.SHA256, Version: counter.Version,
 		ActionID: counter.Actions[0].ID,
 	}, 200)
-	if !strings.Contains(string(action), "codex") || !strings.Contains(string(action), "cursor") {
+	if !strings.Contains(string(action), "lead") || !strings.Contains(string(action), "peer") {
 		t.Fatalf("plugin result lost the two seats: %s", action)
 	}
 	project = changeMeetingProjectDirectory(t, host, project, other)
@@ -226,18 +229,19 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 
 func TestGlobalRoundtableHasNoDirectoryGrant(t *testing.T) {
 	e, err := meeting.New(t.TempDir(), func(_ context.Context, _, _, prompt, _ string) (string, error) {
-		if !strings.Contains(prompt, `"allow_edits":false`) || !strings.Contains(prompt, `"catalog":[]`) {
+		if strings.Contains(prompt, `"allow_edits"`) || !strings.Contains(prompt, `"catalog":[]`) {
 			t.Errorf("global discussion received project file access")
 		}
 		return `{"action":"say","text":"Shared question answered."}`, nil
 	}, func() meeting.Settings {
-		return meeting.Settings{Models: map[string]string{"codex": "fixture"}, AllowEdits: true, Timeout: 1, MaxSteps: 1}
+		return meeting.Settings{Models: map[string]string{"codex": "fixture"}, Timeout: 1, MaxSteps: 1}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Shutdown(context.Background()) })
-	a := (&apiServer{meetings: e}).serve(8765)
+	prefs := installStudioFixtureCatalog(t, nil, studioFixtureModel)
+	a := (&apiServer{meetings: e, prefs: prefs}).serve(8765)
 	request := func(method, path, body string, want int) meeting.Session {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:8765/api/studio"+path, strings.NewReader(body))
@@ -253,17 +257,17 @@ func TestGlobalRoundtableHasNoDirectoryGrant(t *testing.T) {
 		}
 		return scienceWorkflowDecode[meeting.Session](t, w.Body.Bytes())
 	}
-	request("POST", "/sessions", `{"topic":"Bad scope","scope":"global","project_id":"one"}`, 400)
-	s := request("POST", "/sessions", `{"topic":"Shared question","scope":"global","seats":["codex"]}`, 201)
+	request("POST", "/sessions", `{"topic":"Bad scope","scope":"global","projectId":"one"}`, 400)
+	s := request("POST", "/sessions", fmt.Sprintf(`{"topic":"Shared question","scope":"global","members":[{"model":%q}],"start_agenda_draft":false}`, studioFixtureCatalogModel(studioFixtureModel).ID), 201)
 	path := "/sessions/" + s.ID
 	request("GET", path+"/files", "", 403)
 	request("POST", path+"/file", `{"path":"unexpected.txt","text":"no","version":"missing"}`, 403)
-	request("POST", path+"/run", `{"expected_round":0,"allow_edits":true}`, 202)
+	request("POST", path+"/run", `{"expected_round":0}`, 202)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		s = request("GET", path, "", 200)
 		if s.Status != "running" {
-			if s.Status != "ready" || s.Project != "" || s.ProjectID != "" || s.Rounds[0].Settings.AllowEdits {
+			if s.Status != "ready" || s.Project != "" || s.ProjectID != "" {
 				t.Fatal("global run did not complete without project permissions", s)
 			}
 			return
@@ -291,7 +295,8 @@ func TestUnscopedRoundtableKeepsProjectMaterialsSeparate(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = engine.Shutdown(context.Background()) })
 	engine.SetProjectAccess(science.WithProjectDirectory)
-	server := (&apiServer{research: science, meetings: engine}).serve(8765)
+	prefs := installStudioFixtureCatalog(t, nil, studioFixtureModel)
+	server := (&apiServer{research: science, meetings: engine, prefs: prefs}).serve(8765)
 
 	call := func(method, path string, input any, expected int) []byte {
 		t.Helper()
@@ -328,11 +333,11 @@ func TestUnscopedRoundtableKeepsProjectMaterialsSeparate(t *testing.T) {
 
 	const sessions = "studio/sessions"
 	input := func(p research.Project, attachments ...string) map[string]any {
-		fields := map[string]any{"topic": "Roundtable scope fixture", "seats": []string{"codex"}, "material_ids": attachments}
+		fields := map[string]any{"topic": "Roundtable scope fixture", "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false, "material_ids": attachments}
 		if p.ID == "" {
 			fields["scope"] = "global"
 		} else {
-			fields["project_id"] = p.ID
+			fields["projectId"] = p.ID
 		}
 		return fields
 	}
@@ -350,7 +355,7 @@ func TestUnscopedRoundtableKeepsProjectMaterialsSeparate(t *testing.T) {
 	unscopedPath := sessions + "/" + unscoped.ID
 	call("GET", unscopedPath+"/files", nil, 403)
 	run := func(path, material string, expected int) {
-		fields := map[string]any{"expected_round": 0, "allow_edits": true}
+		fields := map[string]any{"expected_round": 0}
 		if material != "" {
 			fields["material_ids"] = []string{material}
 		}
@@ -363,7 +368,7 @@ func TestUnscopedRoundtableKeepsProjectMaterialsSeparate(t *testing.T) {
 	case prompt := <-prompted:
 		if strings.Contains(prompt, "PROJECT_A_BODY") || strings.Contains(prompt, "PROJECT_B_BODY") ||
 			!strings.Contains(prompt, "USER_UPLOAD") || !strings.Contains(prompt, "LEGACY_ATTACHMENT") ||
-			!strings.Contains(prompt, `"catalog":[]`) || !strings.Contains(prompt, `"allow_edits":false`) {
+			!strings.Contains(prompt, `"catalog":[]`) || strings.Contains(prompt, `"allow_edits"`) {
 			t.Fatal("unscoped model prompt did not preserve its attachment and permission boundary")
 		}
 	case <-time.After(2 * time.Second):

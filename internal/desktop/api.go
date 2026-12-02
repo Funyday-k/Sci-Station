@@ -150,7 +150,7 @@ func (a *apiServer) serve(port int) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		stylePolicy := "style-src 'self'"
-		if r.URL.Path == "/" || r.URL.Path == "/research" || r.URL.Path == "/reader" || r.URL.Path == "/tools" || r.URL.Path == "/static/research.html" || r.URL.Path == "/static/reader.html" {
+		if r.URL.Path == "/" || r.URL.Path == "/research" || r.URL.Path == "/reader" || r.URL.Path == "/tools" {
 			// KaTeX and the PDF reader position glyphs and marks dynamically.
 			stylePolicy += " 'unsafe-inline'"
 		}
@@ -216,11 +216,11 @@ func (a *apiServer) serve(port int) http.Handler {
 			case "/favicon.ico":
 				path = "/static/roundtable-mark.png"
 			}
-			if !strings.HasPrefix(path, "/static/") || !fs.ValidPath(strings.TrimPrefix(path, "/")) {
+			name := strings.TrimPrefix(path, "/")
+			if !strings.HasPrefix(path, "/static/") || !fs.ValidPath(name) || filepath.Ext(name) == ".html" {
 				http.NotFound(w, r)
 				return
 			}
-			name := strings.TrimPrefix(path, "/")
 			body, err := web.ReadAsset(name)
 			if err != nil {
 				http.NotFound(w, r)
@@ -230,8 +230,6 @@ func (a *apiServer) serve(port int) http.Handler {
 				w.Header().Set("Content-Type", kind)
 			}
 			switch {
-			case strings.HasSuffix(name, ".html"):
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			case strings.HasSuffix(name, ".js"):
 				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			case strings.HasSuffix(name, ".css"):
@@ -396,11 +394,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			var b struct {
 				Topic, Project         string
-				ProjectID              *string `json:"projectId"`
-				LegacyProjectID        *string `json:"project_id"`
-				ConversationGeneration uint64  `json:"conversationGeneration"`
-				Scope                  string  `json:"scope"`
-				Seats                  []string
+				ProjectID              string `json:"projectId"`
+				ConversationGeneration uint64 `json:"conversationGeneration"`
+				Scope                  string `json:"scope"`
 				Members                []meeting.Member
 				Preset                 string
 				Agenda                 []json.RawMessage
@@ -411,25 +407,11 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 			if !jsonBody(w, r, &b) {
 				return
 			}
-			if b.ProjectID != nil && b.LegacyProjectID != nil && *b.ProjectID != *b.LegacyProjectID {
-				reject(w, 400, "projectId 与 project_id 必须一致")
-				return
-			}
-			projectID := ""
-			if b.ProjectID != nil {
-				projectID = *b.ProjectID
-			} else if b.LegacyProjectID != nil {
-				projectID = *b.LegacyProjectID
-			}
 			if err := meeting.ValidateTopic(b.Topic); err != nil {
 				fail(w, err)
 				return
 			}
-			if b.Members != nil && len(b.Seats) != 0 {
-				reject(w, 400, "请仅使用本场圆桌的模型席位")
-				return
-			}
-			scope, e := a.meetingScope(projectID, b.Project, b.Scope)
+			scope, e := a.meetingScope(b.ProjectID, b.Project, b.Scope)
 			if e != nil {
 				fail(w, e)
 				return
@@ -439,37 +421,28 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			scope.ConversationGeneration = b.ConversationGeneration
-			var s *meeting.Session
-			if b.Members != nil {
-				members, err := a.validateMembers(r.Context(), b.Members)
-				if err != nil {
-					fail(w, err)
-					return
-				}
-				var items []meeting.AgendaInput
-				for _, raw := range b.Agenda {
-					var item meeting.AgendaInput
-					if err := json.Unmarshal(raw, &item.Title); err != nil {
-						if err := json.Unmarshal(raw, &item); err != nil {
-							reject(w, 400, "议程项需要标题和类型")
-							return
-						}
-					}
-					items = append(items, item)
-				}
-				s, e = a.meetings.CreateScopedConfiguredWithMaterials(b.Topic, scope, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
-			} else {
-				if b.Preset != "" || len(b.Agenda) != 0 || b.Continuous != nil {
-					reject(w, 400, "请先为新圆桌选择模型")
-					return
-				}
-				s, e = a.meetings.CreateScopedWithMaterials(b.Topic, scope, b.Seats, b.MaterialIDs)
+			members, err := a.validateMembers(r.Context(), b.Members)
+			if err != nil {
+				fail(w, err)
+				return
 			}
+			var items []meeting.AgendaInput
+			for _, raw := range b.Agenda {
+				var item meeting.AgendaInput
+				if err := json.Unmarshal(raw, &item.Title); err != nil {
+					if err := json.Unmarshal(raw, &item); err != nil {
+						reject(w, 400, "议程项需要标题和类型")
+						return
+					}
+				}
+				items = append(items, item)
+			}
+			s, e := a.meetings.CreateScopedConfiguredWithMaterials(b.Topic, scope, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
 			if e != nil {
 				fail(w, e)
 				return
 			}
-			if b.Members != nil && (b.StartAgenda == nil || *b.StartAgenda) {
+			if b.StartAgenda == nil || *b.StartAgenda {
 				// The session already exists even if the service is closing before a
 				// draft can start. Returning its ID allows the host to reopen/retry.
 				if started, err := a.meetings.StartAgendaDraft(s.ID, &s.AgendaVersion); err == nil {
@@ -668,7 +641,6 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 			Note, Target, Preset, Phase string
 			Expected                    *int                      `json:"expected_round"`
 			AgendaVersion               *int                      `json:"agenda_version"`
-			AllowEdits                  *bool                     `json:"allow_edits"`
 			RequireSubagent             bool                      `json:"require_subagent"`
 			Continuous                  *meeting.ContinuousConfig `json:"continuous"`
 			MaterialIDs                 []string                  `json:"material_ids"`
@@ -681,7 +653,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next, e := a.meetings.StartRound(id, b.Note, b.Target, *b.Expected, meeting.RoundOptions{
-			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion, AllowEdits: b.AllowEdits, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
+			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
 		})
 		if e != nil {
 			fail(w, e)

@@ -26,15 +26,15 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 	legacyStatements := []publicStatement{}
 	for round := 1; round <= 24; round++ {
 		turns := []Turn{}
-		for _, seat := range []string{"codex", "cursor"} {
+		for _, seat := range []string{"member-1", "member-2"} {
 			turn := Turn{Seat: seat, Model: seat + "/main", Status: "done",
 				Text: fmt.Sprintf("Round %d from %s. ", round, seat) + strings.Repeat("实测<\n", 850)}
-			if round == 1 && seat == "codex" {
+			if round == 1 && seat == "member-1" {
 				turn.Text = oldText
 				turn.Points = []DiscussionPoint{{ID: oldPoint, Text: "A testable proposal."}}
 				turn.Children = []Child{{Status: "done", Text: private}}
 			}
-			if round == 2 && seat == "codex" {
+			if round == 2 && seat == "member-1" {
 				turn.Status, turn.Text = "error", partial
 			}
 			turns = append(turns, turn)
@@ -51,7 +51,7 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 	var legacyFile workspace.File
 	cursorCalls, childCalls := 0, 0
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		if seat == "codex" {
+		if seat == "member-1" {
 			return say(peerCurrent), nil
 		}
 		for _, hidden := range []string{peerCurrent, partial, private} {
@@ -59,16 +59,16 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 				return "", fmt.Errorf("hidden statement leaked: %s", hidden)
 			}
 		}
-		if model == "cursor/child" {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
 			childCalls++
 			switch childCalls {
 			case 1:
-				return `{"action":"read_statement","round":25,"seat":"codex"}`, nil
+				return `{"action":"read_statement","round":25,"seat":"member-1"}`, nil
 			case 2:
 				if !strings.Contains(prompt, "no completed public statement is visible") {
 					return "", errors.New("private child fetched the current, independent seat's statement")
 				}
-				return `{"action":"read_statement","round":1,"seat":"codex"}`, nil
+				return `{"action":"read_statement","round":1,"seat":"member-1"}`, nil
 			default:
 				if strings.Count(prompt, marshal(oldText)) != 1 {
 					return "", errors.New("child did not receive the exact earlier statement")
@@ -90,7 +90,7 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 			}
 			contextData["prior_statements"] = legacyStatements
 			contextData["peer_changes"] = []map[string]any{{
-				"round": 24, "seat": "codex", "change": legacyChange, "current_content": legacyFile,
+				"round": 24, "seat": "member-1", "change": legacyChange, "current_content": legacyFile,
 			}}
 			_, suffix, found := strings.Cut(prompt, "\nSTEPS REMAINING:")
 			if !found {
@@ -101,22 +101,22 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 			if len(prompt)*3 >= len(legacy) {
 				return "", errors.New("long meeting input should remove substantial repeated evidence")
 			}
-			return `{"action":"read_statement","round":25,"seat":"codex"}`, nil
+			return `{"action":"read_statement","round":25,"seat":"member-1"}`, nil
 		case 2:
 			if !strings.Contains(prompt, "no completed public statement is visible") {
 				return "", errors.New("independent parent fetched a same-round statement")
 			}
-			return `{"action":"read_statement","round":2,"seat":"codex"}`, nil
+			return `{"action":"read_statement","round":2,"seat":"member-1"}`, nil
 		case 3:
 			if strings.Count(prompt, "no completed public statement is visible") != 2 {
 				return "", errors.New("incomplete historical turn was accessible")
 			}
-			return `{"action":"read_statement","round":1,"seat":"codex"}`, nil
+			return `{"action":"read_statement","round":1,"seat":"member-1"}`, nil
 		case 4:
 			if strings.Count(prompt, marshal(oldText)) != 1 {
 				return "", errors.New("earlier original text was not restored verbatim")
 			}
-			return `{"action":"read_statement","round":1,"seat":"codex"}`, nil
+			return `{"action":"read_statement","round":1,"seat":"member-1"}`, nil
 		case 5:
 			if strings.Count(prompt, marshal(oldText)) != 1 || !strings.Contains(prompt, `"already_read":true`) {
 				return "", errors.New("repeated statement read was not deduplicated")
@@ -139,7 +139,7 @@ func TestLongMeetingKeepsReferencesAndFetchesVisibleOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes[23].Turns[0].Changes = []workspace.Change{legacyChange}
-	s, err := e.Create("Long meeting", project, []string{"codex", "cursor"})
+	s, err := createTestMeeting(e, "Long meeting", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestPromptEvidenceOmitsRepeatedFileAndBlockedWriteBodies(t *testing.T) {
 	written := strings.Repeat("second revision\n", 9000) + newMarker
 	parentCalls, childCalls := 0, 0
 	e, project := engine(t, func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		if model == "codex/child" {
+		if strings.HasPrefix(prompt, "PRIVATE TASK:") {
 			childCalls++
 			switch childCalls {
 			case 1:
@@ -234,7 +234,7 @@ func TestPromptEvidenceOmitsRepeatedFileAndBlockedWriteBodies(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, "work.md"), []byte(initial), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("File evidence", project, []string{"codex"})
+	s, err := createTestMeeting(e, "File evidence", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

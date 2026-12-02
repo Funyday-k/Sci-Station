@@ -80,6 +80,7 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		installStudioFixtureCatalog(t, prefs, studioFixtureModel)
 		return (&apiServer{prefs: prefs, research: lab, meetings: engine}).serve(8765), engine
 	}
 	api, engine := start()
@@ -177,10 +178,10 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 	excerpt := append([]byte("Sci-Station · 论文原文摘录 v1\n"), ref...)
 	excerpt = append(excerpt, []byte("\n\n"+quote)...)
 	material := scienceWorkflowDecode[meeting.Material](t, upload("/api/studio/materials", "paper-excerpt.txt", excerpt, nil))
-	// The explicit test seat avoids a live Magpie account or catalog connection.
-	created := scienceWorkflowDecode[meeting.Session](t, do(req("POST", "/api/studio/sessions", map[string]any{"topic": "Review the limitation", "project_id": a.ID, "seats": []string{"codex"}, "material_ids": []string{material.ID}}), 201))
+	// The fixture catalog lets the HTTP workflow select a member offline.
+	created := scienceWorkflowDecode[meeting.Session](t, do(req("POST", "/api/studio/sessions", map[string]any{"topic": "Review the limitation", "projectId": a.ID, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false, "material_ids": []string{material.ID}}), 201))
 	sessURL := "/api/studio/sessions/" + created.ID
-	do(req("POST", sessURL+"/run", map[string]any{"target": "codex", "expected_round": 0, "allow_edits": false}), 202)
+	do(req("POST", sessURL+"/run", map[string]any{"target": created.Seats[0], "expected_round": 0}), 202)
 	var session meeting.Session
 	for limit := time.Now().Add(4 * time.Second); time.Now().Before(limit); {
 		session = scienceWorkflowDecode[meeting.Session](t, do(req("GET", sessURL, nil), 200))
@@ -199,8 +200,9 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 	}
 	method := scienceWorkflowDecode[research.Note](t, do(req("POST", notes, map[string]string{"title": "Methods", "body": "Project assumptions."}), 201))
 	reviewPath := sessURL + "/research-reviews"
+	turnID := "round-1-" + created.Seats[0]
 	submit := func(operation, action, title, body string) research.MeetingReview {
-		proposal := map[string]any{"projectRevision": a.Revision, "turnId": "round-1-codex", "action": action, "title": title, "body": body}
+		proposal := map[string]any{"projectRevision": a.Revision, "turnId": turnID, "action": action, "title": title, "body": body}
 		return scienceWorkflowDecode[research.MeetingReview](t, do(req("POST", reviewPath, map[string]any{"decision": "propose", "operationId": operation, "projectId": a.ID, "proposal": proposal}), 201))
 	}
 	decide := func(v research.MeetingReview, decision string, status int) research.MeetingReview {
@@ -260,7 +262,7 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 	committed := decide(proposal, "accept", 200)
 	retry := decide(proposal, "accept", 200)
 	note := scienceWorkflowDecode[research.Note](t, do(req("GET", notes+"/"+committed.ResultID, nil), 200))
-	if retry.ResultID != note.ID || len(note.Evidence) != 1 || note.Evidence[0].Quote != quote || !strings.Contains(note.Body, "fingerprint="+paper.FileSHA256) || !strings.Contains(note.Body, "#round-1-codex") {
+	if retry.ResultID != note.ID || len(note.Evidence) != 1 || note.Evidence[0].Quote != quote || !strings.Contains(note.Body, "fingerprint="+paper.FileSHA256) || !strings.Contains(note.Body, "#"+turnID) {
 		t.Fatal("duplicate writeback or missing source link", note)
 	}
 	taskProposal := submit(strings.Repeat("3", 32), "create-task", "Recheck the mass range", "Recheck conditions")

@@ -23,7 +23,7 @@ async function main(binary) {
     const project = await app.request("/api/research/projects", "POST", {name: "Action fixture"}, 201);
     const archived = await app.request("/api/research/projects", "POST", {name: "Archived fixture"}, 201);
     const preset = await app.request("/api/research/lab/presets", "POST", {
-      title: "Personal Roundtable fixture", prompt: "Check the original research assumptions.", mode: "forum", seats: 3,
+      title: "Personal answer fixture", prompt: "Check the original research assumptions.", mode: "review", seats: 1,
     }, 201);
     const missingFromCatalog = await app.request("/api/research/projects", "POST", {name: "Catalog race fixture"}, 201);
     const notesPath = "/api/research/projects/" + project.id + "/notes";
@@ -166,7 +166,6 @@ async function main(binary) {
     const question = page.locator("#question");
     const toolsDialog = page.locator("#lab-tools-dialog");
     const tool = name => toolsDialog.locator(`[data-lab-tool="${name}"]`);
-    const toolBack = toolsDialog.locator("#lab-tool-back");
     const closeTools = toolsDialog.locator("header [data-lab-close]");
     async function roundTripRecommendations() {
       await page.locator("#lab-tools").click();
@@ -225,47 +224,14 @@ async function main(binary) {
     assert.match(await page.locator("#title").inputValue(), /研究问答/);
     await page.keyboard.press("Escape");
     assert.equal(await editSingle.evaluate(el=>document.activeElement===el),true);
-    await toolBack.click();
-    await tool("roundtable-templates").click();
-    await page.locator("#lab-legacy-template-list h3").filter({hasText: "双席独立复核"}).waitFor();
-    const savedPreset = page.locator(`#lab-legacy-template-list > li[data-template-id="${preset.id}"]`);
-    assert.match(await savedPreset.innerText(), /3 个席位.*多方权衡/);
-    await savedPreset.getByRole("button", {name: "编辑模板"}).click();
+    const savedPreset = page.locator(`#presets [data-template-id="${preset.id}"][data-template-action="edit"]`);
+    await savedPreset.click();
     await page.locator("#prompt").fill("Updated research assumptions.");
     await page.locator("#save").click();
     await page.getByText("个人模板已保存。").waitFor();
     const updatedPresets = await app.request("/api/research/lab/presets");
     const updatedPreset = updatedPresets.find(item => item.id === preset.id);
-    assert.deepEqual([updatedPreset.mode, updatedPreset.seats, updatedPreset.prompt], ["forum", 3, "Updated research assumptions."]);
-    await page.locator("#prompt").fill("Unsaved edit stays here if I cancel.");
-    await toolBack.click();
-    await savedPreset.getByRole("button", {name: "复核后转到圆桌"}).click();
-    const templateReview = page.locator("#lab-transfer-dialog");
-    await templateReview.waitFor();
-    assert.match(await templateReview.locator("textarea").inputValue(), /Updated research assumptions/);
-    const discardPrompt = page.waitForEvent("dialog");
-    const applyTemplate = templateReview.locator("#lab-transfer-apply");
-    const cancelled = applyTemplate.click();
-    const discard = await discardPrompt;
-    assert.match(discard.message(), /尚未保存/);
-    await discard.dismiss();
-    await cancelled;
-    assert.equal(await templateReview.isVisible(), true);
-    assert.equal(await page.locator("#prompt").inputValue(), "Unsaved edit stays here if I cancel.");
-    const discardAccepted = page.waitForEvent("dialog");
-    const confirmed = applyTemplate.click();
-    await (await discardAccepted).accept();
-    await confirmed;
-    const templateImport = page.locator("#studio-mode-import");
-    await templateImport.waitFor();
-    assert.match(await templateImport.locator("#studio-mode-preset").innerText(), /3 个席位/);
-    assert.equal(await page.locator("#new-topic").inputValue(), "");
-    await templateImport.locator("#studio-mode-apply").click();
-    await templateImport.waitFor({state: "hidden"});
-    assert.equal(await page.locator("#preset-forum").isChecked(), true);
-    assert.equal(await page.locator("#chosen-members > *").count(), 3);
-    assert.match(await page.locator("#new-topic").inputValue(), /Updated research assumptions/);
-    await page.locator("#new-topic").fill("");
+    assert.deepEqual([updatedPreset.mode, updatedPreset.seats, updatedPreset.prompt], ["review", 1, "Updated research assumptions."]);
     await page.goto(app.origin + "/lab?project=" + encodeURIComponent(project.id));
     await question.waitFor();
     const original = "Review the fixture research question.";

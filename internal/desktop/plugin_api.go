@@ -155,8 +155,8 @@ func pluginInput(s *meeting.Session, action plugins.Action, req pluginActionRequ
 				if turn.Status != "done" || strings.TrimSpace(turn.Text) == "" {
 					continue
 				}
-				model := round.RecordedTurnModel(turn)
-				name := s.HistoricalSeatName(turn.Seat, model, turn.ModelLabel, names)
+				model := turn.Model
+				name := s.TurnSeatName(turn, names)
 				rawSize += len(turn.Text) + len(turn.Seat) + len(name) + len(model) + 32
 				if rawSize > plugins.MaxInputBytes {
 					return nil, errors.New("公开发言超过工具的 256 KiB 容量，请缩小轮次范围")

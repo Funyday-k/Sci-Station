@@ -111,7 +111,7 @@ func TestLabEvidenceIsProjectAndRoundScopedAndFormalAdmissionUsesReviewedBody(t 
 	studioURL := "/api/studio/sessions/" + room.ID
 	run := func(expectedRound int, materialIDs []string) string {
 		t.Helper()
-		call("POST", studioURL+"/run", map[string]any{"expected_round": expectedRound, "allow_edits": false, "material_ids": materialIDs}, 202)
+		call("POST", studioURL+"/run", map[string]any{"expected_round": expectedRound, "material_ids": materialIDs}, 202)
 		var prompt string
 		select {
 		case prompt = <-prompts:

@@ -175,7 +175,7 @@ func TestBoardIgnoresUnsettledRoundsAndReadsLegacySessions(t *testing.T) {
 	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) {
 		return "", errors.New("unexpected model request")
 	})
-	s, err := e.Create("Legacy topic", project, nil)
+	s, err := createTestMeeting(e, "Legacy topic", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}

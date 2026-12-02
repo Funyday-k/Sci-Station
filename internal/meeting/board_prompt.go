@@ -55,7 +55,7 @@ func currentBoardPrompt(s *Session, blindRound int) boardPromptView {
 					if annotation.Body != "" {
 						activeAnnotations++
 					}
-					target := boardPointTarget{Round: round.Number, Seat: turn.Seat, Model: round.RecordedTurnModel(turn)}
+					target := boardPointTarget{Round: round.Number, Seat: turn.Seat, Model: turn.Model}
 					if len(point.Text) <= maxBoardPointExcerptBytes {
 						target.Text = point.Text
 					} else {

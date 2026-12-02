@@ -35,15 +35,15 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 				if !strings.Contains(program, "Return exactly ONE JSON object") || strings.Contains(prompt, "Return exactly ONE JSON object") {
 					return "", errors.New("stable action policy was not separated from user data")
 				}
-				if model == seat+"/child" {
+				if strings.Contains(program, "PRIVATE read-only child") {
 					if !strings.Contains(program, "PRIVATE read-only child") || strings.Contains(program, "current parent/chair") {
 						return "", errors.New("child inherited public parent instructions")
 					}
 					if strings.Contains(prompt, "PRIVATE read-only child") {
 						return "", errors.New("child policy duplicated in user data")
 					}
-					calls[model]++
-					switch calls[model] {
+					calls["child"]++
+					switch calls["child"] {
 					case 1:
 						return `{"action":"write","path":"evidence.txt","text":"child-must-not-write"}`, nil
 					case 2:
@@ -62,19 +62,19 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 				calls[key]++
 				order = append(order, key)
 				if phase != "work" {
-					if data["allow_edits"] != false {
+					if data["allow_edits"] != nil {
 						return "", errors.New("discussion context allowed writes")
 					}
-					if strings.Contains(prompt, "private evidence for owning parent") && seat == "cursor" {
+					if strings.Contains(prompt, "private evidence for owning parent") && seat == "member-2" {
 						return "", errors.New("private child result leaked to peer")
 					}
 				}
 				switch phase {
 				case "proposal":
-					if len(data["prior_statements"].([]any)) != 0 || strings.Contains(prompt, "codex independent proposal") || strings.Contains(prompt, "cursor independent proposal") {
+					if len(data["prior_statements"].([]any)) != 0 || strings.Contains(prompt, "member-1 independent proposal") || strings.Contains(prompt, "member-2 independent proposal") {
 						return "", errors.New("proposal was not blind")
 					}
-					if seat == "codex" {
+					if seat == "member-1" {
 						switch calls[key] {
 						case 1:
 							return `{"action":"read","path":"evidence.txt"}`, nil
@@ -93,20 +93,20 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 					}
 					return say(seat + " independent proposal"), nil
 				case "challenge":
-					if !strings.Contains(prompt, "codex independent proposal") || !strings.Contains(prompt, "cursor independent proposal") {
+					if !strings.Contains(prompt, "member-1 independent proposal") || !strings.Contains(prompt, "member-2 independent proposal") {
 						return "", errors.New("challenge did not receive prior proposals")
 					}
-					if strings.Contains(prompt, "codex current challenge") || strings.Contains(prompt, "cursor current challenge") {
+					if strings.Contains(prompt, "member-1 current challenge") || strings.Contains(prompt, "member-2 current challenge") {
 						return "", errors.New("challenge leaked a same-round peer answer")
 					}
 					return say(seat + " current challenge"), nil
 				case "synthesis":
-					if !strings.Contains(prompt, "codex current challenge") || !strings.Contains(prompt, "cursor current challenge") {
+					if !strings.Contains(prompt, "member-1 current challenge") || !strings.Contains(prompt, "member-2 current challenge") {
 						return "", errors.New("synthesis lacks verifiable preceding exchange")
 					}
 					return say(seat + " synthesis"), nil
 				case "work":
-					if data["allow_edits"] != false {
+					if data["allow_edits"] != nil {
 						return "", errors.New("project collaboration enabled automatic file edits")
 					}
 					switch calls[key] {
@@ -128,14 +128,14 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 			if err := os.WriteFile(evidence, []byte("original evidence"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			s, err := e.Create("Assess evidence", project, nil)
+			s, err := createTestMeeting(e, "Assess evidence", project, "codex/main", "cursor/main")
 			if err != nil {
 				t.Fatal(err)
 			}
 			for index, stage := range []string{"proposal", "challenge", "synthesis", "synthesis"} {
 				target := ""
 				if index == 3 {
-					target = "cursor"
+					target = "member-2"
 				}
 				if _, err = e.StartWithDiscussion(s.ID, "", target, index, preset, stage); err != nil {
 					t.Fatal(err)
@@ -145,13 +145,13 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 					t.Fatalf("%s failed: %+v", stage, s.Rounds[index].Turns)
 				}
 				r := s.Rounds[index]
-				if r.Preset != preset || r.Phase != stage || r.Settings.AllowEdits {
+				if r.Preset != preset || r.Phase != stage {
 					t.Fatal("stage metadata/permissions not snapshotted")
 				}
 				if stage == "synthesis" {
-					want := "codex"
+					want := "member-1"
 					if index == 3 {
-						want = "cursor"
+						want = "member-2"
 					}
 					if len(r.Turns) != 1 || r.Turns[0].Seat != want || r.Target != want {
 						t.Fatal("wrong synthesis chair")
@@ -168,7 +168,7 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 			if len(s.Rounds[0].Turns[1].Children) != 0 {
 				t.Fatal("child attached to peer")
 			}
-			if _, err = e.Start(s.ID, "review the remaining evidence", "codex", 4); err != nil {
+			if _, err = e.Start(s.ID, "review the remaining evidence", "member-1", 4); err != nil {
 				t.Fatal(err)
 			}
 			s = settled(t, e, s.ID)
@@ -184,10 +184,10 @@ func TestDiscussionStagesBlindReadOnlyAndSelectedSynthesis(t *testing.T) {
 			firstCursor := -1
 			lastCodex := -1
 			for i, key := range order {
-				if strings.HasPrefix(key, "cursor:proposal:") {
+				if strings.HasPrefix(key, "member-2:proposal:") {
 					firstCursor = i
 				}
-				if strings.HasPrefix(key, "codex:proposal:") {
+				if strings.HasPrefix(key, "member-1:proposal:") {
 					lastCodex = i
 				}
 			}
@@ -215,10 +215,10 @@ func TestDiscussionRetainsFailureAndAbsenceWithoutPartialOpinions(t *testing.T) 
 		failed, absent := false, false
 		for _, value := range records {
 			r := value.(map[string]any)
-			if r["seat"] == "cursor" && r["status"] == "error" {
+			if r["seat"] == "member-2" && r["status"] == "error" {
 				failed = true
 			}
-			if r["seat"] == "cursor" && r["status"] == "absent" {
+			if r["seat"] == "member-2" && r["status"] == "absent" {
 				absent = true
 			}
 		}
@@ -227,7 +227,7 @@ func TestDiscussionRetainsFailureAndAbsenceWithoutPartialOpinions(t *testing.T) 
 		}
 		return say("Qualified synthesis"), nil
 	})
-	s, err := e.Create("honest record", project, nil)
+	s, err := createTestMeeting(e, "honest record", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestDiscussionRetainsFailureAndAbsenceWithoutPartialOpinions(t *testing.T) 
 		if err != nil {
 			return err
 		}
-		old.Rounds = []Round{{Number: 1, Turns: []Turn{{Seat: "codex", Model: "old-codex", Status: "done", Text: "Verified old position"}, {Seat: "cursor", Model: "old-cursor", Status: "error", Text: "INCOMPLETE POSITION"}}}, {Number: 2, Target: "codex", Turns: []Turn{{Seat: "codex", Model: "old-codex", Status: "done", Text: "Verified followup"}}}}
+		old.Rounds = []Round{{Number: 1, Turns: []Turn{{Seat: "member-1", Model: "old-codex", Status: "done", Text: "Verified old position"}, {Seat: "member-2", Model: "old-cursor", Status: "error", Text: "INCOMPLETE POSITION"}}}, {Number: 2, Target: "member-1", Turns: []Turn{{Seat: "member-1", Model: "old-codex", Status: "done", Text: "Verified followup"}}}}
 		return e.save(old)
 	})
 	if err != nil {
@@ -263,7 +263,7 @@ func TestDiscussionRetainsFailureAndAbsenceWithoutPartialOpinions(t *testing.T) 
 	if loaded.Rounds[0].Preset != "work" || loaded.Rounds[0].Phase != "work" || loaded.Rounds[0].Turns[0].Text != "Verified old position" {
 		t.Fatal("legacy session defaults or text changed")
 	}
-	if _, err = e.StartWithDiscussion(s.ID, "", "cursor", 2, "review", "synthesis"); err != nil {
+	if _, err = e.StartWithDiscussion(s.ID, "", "member-2", 2, "review", "synthesis"); err != nil {
 		t.Fatal(err)
 	}
 	loaded = settled(t, e, s.ID)
@@ -281,13 +281,13 @@ func TestDiscussionRetainsFailureAndAbsenceWithoutPartialOpinions(t *testing.T) 
 
 func TestIndependentContextExcludesCurrentPeerArtifacts(t *testing.T) {
 	e, project := engine(t, func(context.Context, string, string, string, string) (string, error) { return say("unused"), nil })
-	s := &Session{Project: project, Seats: []string{"codex", "cursor"}, Rounds: []Round{
-		{Number: 1, Preset: "work", Phase: "work", Turns: []Turn{{Seat: "codex", Model: "old-model", Status: "done", Text: "PAST_PUBLIC"}}},
+	s := &Session{Project: project, Seats: []string{"member-1", "member-2"}, Rounds: []Round{
+		{Number: 1, Preset: "work", Phase: "work", Turns: []Turn{{Seat: "member-1", Model: "old-model", Status: "done", Text: "PAST_PUBLIC"}}},
 		{Number: 2, Preset: "review", Phase: "challenge", Settings: testSettings(), Turns: []Turn{
-			{Seat: "codex", Model: "codex/main", Status: "done", Text: "CURRENT_PEER_PUBLIC", Changes: []workspace.Change{{Path: "current-peer.md", Diff: "CURRENT_PEER_DIFF"}}, Children: []Child{{Status: "done", Text: "CURRENT_PEER_PRIVATE"}}},
-			{Seat: "cursor", Model: "cursor/main", Status: "running"},
+			{Seat: "member-1", Model: "codex/main", Status: "done", Text: "CURRENT_PEER_PUBLIC", Changes: []workspace.Change{{Path: "current-peer.md", Diff: "CURRENT_PEER_DIFF"}}, Children: []Child{{Status: "done", Text: "CURRENT_PEER_PRIVATE"}}},
+			{Seat: "member-2", Model: "cursor/main", Status: "running"},
 		}},
-	}, Operations: []Operation{{Seat: "codex", Round: 2, Path: "current-peer.md", Text: "CURRENT_PEER_OPERATION", Status: "unknown"}}}
+	}, Operations: []Operation{{Seat: "member-1", Round: 2, Path: "current-peer.md", Text: "CURRENT_PEER_OPERATION", Status: "unknown"}}}
 	data, err := e.context(s, 1, "")
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestDiscussionRequestDoesNotInterruptRunningLegacyWork(t *testing.T) {
 			return "", ctx.Err()
 		}
 	})
-	s, err := e.Create("existing work", project, []string{"codex"})
+	s, err := createTestMeeting(e, "existing work", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestDiscussionRetainsOriginalPriorHostNotesAsUserData(t *testing.T) {
 			return "", errors.New("prior_rounds includes current stage or omits history")
 		}
 		first, second := rounds[0].(map[string]any), rounds[1].(map[string]any)
-		if first["round"] != float64(1) || first["preset"] != "work" || first["phase"] != "work" || first["target"] != "codex" || first["host_note"] != oldNote {
+		if first["round"] != float64(1) || first["preset"] != "work" || first["phase"] != "work" || first["target"] != "member-1" || first["host_note"] != oldNote {
 			return "", errors.New("legacy host note or default stage lost")
 		}
 		if second["preset"] != "prioritize" || second["phase"] != "challenge" || second["host_note"] != middleNote {
@@ -370,7 +370,7 @@ func TestDiscussionRetainsOriginalPriorHostNotesAsUserData(t *testing.T) {
 		}
 		return say("Ranked with original constraints"), nil
 	})
-	s, err := e.Create("prioritize options", project, nil)
+	s, err := createTestMeeting(e, "prioritize options", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,8 +380,8 @@ func TestDiscussionRetainsOriginalPriorHostNotesAsUserData(t *testing.T) {
 			return err
 		}
 		old.Rounds = []Round{
-			{Number: 1, Target: "codex", Note: oldNote, Turns: []Turn{{Seat: "codex", Model: "codex/main", Status: "done", Text: "first position"}}},
-			{Number: 2, Preset: "prioritize", Phase: "challenge", Note: middleNote, Turns: []Turn{{Seat: "cursor", Model: "cursor/main", Status: "done", Text: "checked weights"}}},
+			{Number: 1, Target: "member-1", Note: oldNote, Turns: []Turn{{Seat: "member-1", Model: "codex/main", Status: "done", Text: "first position"}}},
+			{Number: 2, Preset: "prioritize", Phase: "challenge", Note: middleNote, Turns: []Turn{{Seat: "member-2", Model: "cursor/main", Status: "done", Text: "checked weights"}}},
 		}
 		return e.save(old)
 	})

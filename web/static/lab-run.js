@@ -37,7 +37,7 @@
       members: [member], preset, material_ids: materials.map(m => m.id), start_agenda_draft: false});
   }
   function advance(req, room, note, materials = []) {
-    const body = {expected_round: room.rounds?.length || 0, allow_edits: false};
+    const body = {expected_round: room.rounds?.length || 0};
     if (note) body.note = note;
     if (materials.length) body.material_ids = materials.map(m => m.id);
     return req(studio + "sessions/" + encodeURIComponent(room.id) + "/run", "POST", body);

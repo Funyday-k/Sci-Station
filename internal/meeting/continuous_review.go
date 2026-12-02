@@ -182,7 +182,7 @@ func (e *Engine) assessContinuous(ctx context.Context, s *Session) (ContinuousVe
 			}
 			id := fmt.Sprintf("R%d-T%d", round.Number, i+1)
 			text := shorten(turn.Text, 900)
-			public = append(public, continuousPublicSource{ID: id, Seat: turn.Seat, Model: round.RecordedTurnModel(turn), Text: text})
+			public = append(public, continuousPublicSource{ID: id, Seat: turn.Seat, Model: turn.Model, Text: text})
 			lookup[id] = turn.Text
 			excerpts[id] = append(excerpts[id], text)
 			added++
@@ -293,7 +293,7 @@ func (e *Engine) assessContinuous(ctx context.Context, s *Session) (ContinuousVe
 				id := fmt.Sprintf("R%d-T%d", round.Number, ti+1)
 				lookup[id] = turn.Text
 				excerpts[id] = append(excerpts[id], item.Quote)
-				item.Model = round.RecordedTurnModel(turn)
+				item.Model = turn.Model
 				items = append(items, checkpointSource{ContinuousItem: item, ID: id})
 				found = true
 				break

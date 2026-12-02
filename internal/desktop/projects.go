@@ -3,7 +3,6 @@ package desktop
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,17 +24,10 @@ const (
 	maxProjectSelections = 12
 	maxProjectRules      = research.MaxRoundtableRules
 	maxRuleBytes         = research.MaxRoundtableRuleBytes
-
-	maxRegisteredProjects = 256
 )
 
 type projectRuleRef = research.RoundtableRuleVersion
 type projectRule = research.RoundtableRule
-
-type projectRecord struct {
-	Path  string        `json:"path"`
-	Rules []projectRule `json:"rules"`
-}
 
 type projectSummary = research.RoundtableProjectSummary
 
@@ -70,81 +62,6 @@ type projectRulesView struct {
 }
 
 var errProjectRuleChanged = errors.New("规则文件已更新，请重新预览后再导入。")
-
-func (a *apiServer) projectsFile() string {
-	return filepath.Join(filepath.Dir(a.prefs.file), "projects.json")
-}
-
-func loadProjectRecords(file string) (map[string]projectRecord, error) {
-	data, err := workspace.ManagedReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return make(map[string]projectRecord), nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("无法读取项目规则配置：%w", err)
-	}
-	var projects map[string]projectRecord
-	if err := json.Unmarshal(data, &projects); err != nil {
-		return nil, fmt.Errorf("无法读取项目规则配置：%w", err)
-	}
-	invalid := errors.New("无法读取项目规则配置：项目记录格式无效")
-	if projects == nil || len(projects) > maxRegisteredProjects {
-		return nil, invalid
-	}
-	for path, project := range projects {
-		if !registeredProjectPath(path) || project.Path != path || project.Rules == nil || len(project.Rules) > maxProjectRules {
-			return nil, invalid
-		}
-		if !research.ValidRoundtableRules(project.Rules) {
-			return nil, invalid
-		}
-	}
-	return projects, nil
-}
-
-func overlayFields(raw json.RawMessage, value any) (json.RawMessage, error) {
-	known, err := json.Marshal(value)
-	if err != nil || len(raw) == 0 {
-		return known, err
-	}
-	var original, fields map[string]json.RawMessage
-	if err = json.Unmarshal(raw, &original); err != nil {
-		return nil, err
-	}
-	if original == nil {
-		return known, nil
-	}
-	if err = json.Unmarshal(known, &fields); err != nil {
-		return nil, err
-	}
-	for key, value := range fields {
-		original[key] = value
-	}
-	return json.Marshal(original)
-}
-
-func (a *apiServer) projectRecords() (map[string]projectRecord, error) {
-	return loadProjectRecords(a.projectsFile())
-}
-
-func projectSummaries(records map[string]projectRecord) []projectSummary {
-	summaries := make([]projectSummary, 0, len(records))
-	for _, project := range records {
-		summaries = append(summaries, project.summary())
-	}
-	sort.Slice(summaries, func(i, j int) bool {
-		return summaries[i].Path < summaries[j].Path
-	})
-	return summaries
-}
-
-func (p projectRecord) summary() projectSummary {
-	return projectSummary{Path: p.Path, Name: filepath.Base(p.Path), RuleCount: len(p.Rules)}
-}
-
-func registeredProjectPath(path string) bool {
-	return filepath.IsAbs(path) && path == filepath.Clean(path) && strings.IndexFunc(path, unicode.IsControl) < 0
-}
 
 func cleanProjectPath(path string) (string, error) {
 	path = strings.TrimSpace(path)
@@ -431,33 +348,21 @@ func (a *apiServer) projectRulesHandler(w http.ResponseWriter, r *http.Request) 
 		Path string         `json:"path"`
 		Rule projectRuleRef `json:"rule"`
 	}
-	if r.URL.Query().Get("legacy") == "1" && r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		reject(w, http.StatusMethodNotAllowed, "历史规则快照仅供查看")
-		return
-	}
 	if r.Method == http.MethodGet {
-		input.ID = r.URL.Query().Get("id")
-		input.Path = r.URL.Query().Get("path")
-		if r.URL.Query().Get("legacy") == "1" {
-			if input.ID != "" || !registeredProjectPath(input.Path) {
-				reject(w, http.StatusBadRequest, "请选择历史规则的来源路径")
+		query := r.URL.Query()
+		for key := range query {
+			if key != "id" && key != "path" {
+				reject(w, http.StatusBadRequest, "项目规则查询只接受 id 和 path")
 				return
 			}
-			records, err := a.projectRecords()
-			if err != nil {
-				fail(w, err)
-				return
-			}
-			record, found := records[input.Path]
-			if !found {
-				fail(w, os.ErrNotExist)
-				return
-			}
-			reply(w, 200, projectRulesView{Project: record.summary(), Rules: record.Rules})
+		}
+		input.ID = query.Get("id")
+		input.Path = query.Get("path")
+	} else if r.Method == http.MethodPost {
+		if r.URL.RawQuery != "" {
+			reject(w, http.StatusBadRequest, "请在请求正文中指定项目和规则")
 			return
 		}
-	} else if r.Method == http.MethodPost {
 		if !jsonBody(w, r, &input) {
 			return
 		}
@@ -471,26 +376,14 @@ func (a *apiServer) projectRulesHandler(w http.ResponseWriter, r *http.Request) 
 		reject(w, 405, "不支持这个操作")
 		return
 	}
-	var project research.Project
-	if input.ID != "" {
-		var found bool
-		project, found = lab.ActiveProject(input.ID)
-		if !found || (input.Path != "" && project.Path != input.Path) {
-			fail(w, os.ErrNotExist)
-			return
-		}
-
-	} else {
-		if !registeredProjectPath(input.Path) {
-			reject(w, 400, "请选择已添加的项目")
-			return
-		}
-		var found bool
-		project, found = lab.ProjectForDirectory(input.Path)
-		if !found {
-			fail(w, os.ErrNotExist)
-			return
-		}
+	if input.ID == "" {
+		reject(w, http.StatusBadRequest, "请选择已添加的项目")
+		return
+	}
+	project, found := lab.ActiveProject(input.ID)
+	if !found || (input.Path != "" && project.Path != input.Path) {
+		fail(w, os.ErrNotExist)
+		return
 	}
 	var rules []projectRule
 	var err error
@@ -538,12 +431,7 @@ func (a *apiServer) projectsHandler(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiServer) projectImportHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		records, err := a.projectRecords()
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		reply(w, http.StatusOK, map[string]any{"candidates": discoverProjects(records), "legacy": projectSummaries(records)})
+		reply(w, http.StatusOK, map[string]any{"candidates": discoverProjects()})
 		return
 	}
 	var request projectImportRequest

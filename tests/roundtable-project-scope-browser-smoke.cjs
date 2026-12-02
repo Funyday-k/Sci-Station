@@ -76,11 +76,15 @@ async function main() {
     assert.equal(new URL(await ui.evaluate(() => location.href)).searchParams.has("project"), false);
     assert.equal(await ui.evaluate(() => document.querySelector("#history")?.textContent.includes("全局圆桌")), false);
 
-    await ui.evaluate(({id, materials}) => {
-      sessionStorage.setItem("sci-station.lab-handoff", JSON.stringify({projectId:id, title:"Fixture", mode:"review",
-        seats:2, prompt:"A project-only handoff.", question:"A scoped draft", materials}));
-    }, {id:a.id, materials:attachments});
-    await ui.navigate(aRoute);
+    const {workspace} = await app.request("/api/health");
+    await ui.evaluate(({workspace, projectId, materials}) => {
+      window.ScienceLabHandoff.writeModeTransfer("roundtable", {workspace, projectId,
+        sourceSessionId:"", context:"A project-only handoff.", materials});
+    }, {workspace, projectId:a.id, materials:attachments});
+    await ui.navigate(aRoute + "&fromLab=1");
+    await ui.visible("#studio-mode-import");
+    assert.equal((await ui.visible(composer)).value, "");
+    await ui.click("#studio-mode-apply");
     await eventually(async () => (await ui.visible(composer)).value.includes("A project-only handoff."), "explicit A handoff received");
     const aDraft = (await ui.visible(composer)).value;
     await ui.visible("#create-materials", "A original");
@@ -144,7 +148,7 @@ async function main() {
       const saved = await app.request(aSaved);
       return saved.status === "ready" && !["pending","drafting"].includes(saved.agenda_draft_status);
     }, "fixture agenda settled");
-    await app.request(aSaved+"/run","POST",{expected_round:0, allow_edits:false},202);
+    await app.request(aSaved+"/run","POST",{expected_round:0},202);
     const completed = await eventually(async () => {
       const saved = await app.request(aSaved);
       return saved.status === "ready" && saved.rounds[0]?.turns.some(turn=>turn.status==="done") && saved;
@@ -227,34 +231,6 @@ async function main() {
     await ui.visible("#run-materials",pendingFile);
     assert.equal((await app.request(aSaved)).rounds[0].turns[0].text,completed.rounds[0].turns[0].text);
 
-    // An existing multi-seat template is reviewable in Lab and changes the
-    // Roundtable setup only on explicit Apply.
-    const template = {title:"Three-seat fixture", mode:"forum", seats:3, prompt:"Compare all three fixture views."};
-    const storedTemplate = await app.request("/api/research/lab/presets","POST",template,201);
-    await ui.navigate(app.origin+"/lab?project="+b.id);
-    await ui.click("#lab-tools");
-    await ui.click('[data-lab-tool="roundtable-templates"]');
-    await ui.click(`[data-template-id="${storedTemplate.id}"][data-template-action="review"]`);
-    await ui.visible("#lab-transfer-dialog");
-    assert.match((await ui.visible("#lab-transfer-context")).value,/Compare all three fixture views/);
-    await ui.click("#lab-transfer-apply");
-    const presetNote = await ui.visible("#studio-mode-preset");
-    assert.match(presetNote.text,/3 (?:个席位|seats)/);
-    assert.equal(await ui.evaluate(() => document.querySelector("#preset-forum").checked),false);
-    await ui.set(composer,"Keep the text already in the Roundtable draft.");
-    const templateAttachment = await pasteFile(composer,"#create-materials","existing-draft.txt","Keep this attachment on Apply.");
-    await ui.click("#studio-mode-apply");
-    await eventually(() => ui.evaluate(() => document.querySelector("#preset-forum").checked &&
-      document.querySelectorAll(".chosen-member").length===3),"explicit Apply configured three seats and the forum preset");
-    const applied = (await ui.visible(composer)).value;
-    assert.match(applied,/^Keep the text already in the Roundtable draft\./);
-    assert.match(applied,/Compare all three fixture views/);
-    await ui.visible("#create-materials","existing-draft.txt");
-    assert.equal(statements(),before+1);
-    const templateRoom = await create(undefined,b.id,[templateAttachment]);
-    assert.equal(templateRoom.preset,"forum");
-    assert.equal(templateRoom.seats.length,3);
-
     // A long-lived source can have up to 48 attachments. After an explicit
     // cancellation, choose a text-only transfer and leave all 13 bound here.
     const add = async i => {
@@ -262,19 +238,24 @@ async function main() {
       data.set("file",new Blob(["Synthetic content "+i],{type:"text/plain"}),`overflow-${i}.txt`);
       return (await app.request("/api/studio/materials","POST",data,201)).id;
     };
-    const extra = await Promise.all(Array.from({length:12},(_,i)=>add(i+1)));
-    const templateSaved = sessions+"/"+templateRoom.id;
+    const overflowMaterials = await Promise.all(Array.from({length:13},(_,i)=>add(i+1)));
+    const overflowTopic = "A Roundtable with many source attachments";
+    const overflowRoom = await app.request(sessions, "POST", {
+      topic:overflowTopic, projectId:b.id, start_agenda_draft:false,
+      members:[{model:"fixture/first", effort:"auto"}], preset:"work", material_ids:[overflowMaterials[0]],
+    }, 201);
+    const overflowSaved = sessions+"/"+overflowRoom.id;
     await eventually(async () => {
-      const saved = await app.request(templateSaved);
+      const saved = await app.request(overflowSaved);
       return saved.status==="ready" && !["pending","drafting"].includes(saved.agenda_draft_status);
-    }, "template Roundtable ready for an explicit round");
-    await app.request(templateSaved+"/run","POST",{expected_round:0,allow_edits:false,material_ids:extra},202);
+    }, "Roundtable ready for an explicit round");
+    await app.request(overflowSaved+"/run","POST",{expected_round:0,material_ids:overflowMaterials.slice(1)},202);
     await eventually(async () => {
-      const saved = await app.request(templateSaved);
+      const saved = await app.request(overflowSaved);
       return ["ready","partial"].includes(saved.status) && saved.rounds[0]?.turns.some(turn=>turn.status==="done") && saved.materials.length===13;
     }, "13 attachments have been committed to the source Roundtable");
     const beforeOverflow = statements();
-    await ui.navigate(app.origin+"/studio?"+new URLSearchParams({project:b.id,session:templateRoom.id}));
+    await ui.navigate(app.origin+"/studio?"+new URLSearchParams({project:b.id,session:overflowRoom.id}));
     await ui.visible("#chat-header");
     await ui.click("[data-ai-mode='single']");
     await ui.visible("#studio-mode-overflow-summary","13");
@@ -292,14 +273,14 @@ async function main() {
     });
     const afterCancel = await eventually(() => ui.evaluate(() => window.studioOverflowRetryResult ?? null),
       "read the Roundtable overflow retry measured before the close event");
-    assert.deepEqual(afterCancel,{closed:true,session:templateRoom.id,reopened:true});
+    assert.deepEqual(afterCancel,{closed:true,session:overflowRoom.id,reopened:true});
     await ui.visible("#studio-mode-overflow-summary","13");
     await ui.click('#studio-mode-overflow button[value="text-only"]');
     await ui.click("#lab-transfer-preview");
-    assert.match((await ui.visible("#lab-transfer-context")).value,/Compare all three fixture views/);
+    assert.ok((await ui.visible("#lab-transfer-context")).value.includes(overflowTopic));
     assert.equal(await ui.evaluate(() => document.querySelector("#lab-transfer-materials").childElementCount),0);
-    const overflowAfter = await app.request(templateSaved);
-    assert.deepEqual(overflowAfter.materials.map(item=>item.id),[templateAttachment,...extra]);
+    const overflowAfter = await app.request(overflowSaved);
+    assert.deepEqual(overflowAfter.materials.map(item=>item.id),overflowMaterials);
     assert.equal(statements(),beforeOverflow);
     await ui.click("#lab-transfer-dialog footer [data-lab-close]");
     await ui.click("#lab-transfer-dismiss");
@@ -317,7 +298,7 @@ async function main() {
 
     if (browser.errors) assert.deepEqual(browser.errors, []);
     assert.deepEqual(gateway.errors, []);
-    console.log("Roundtable project scope, pending attachments in both mode switches, explicit template Apply, and over-limit text-only review verified.");
+    console.log("Roundtable project scope, pending attachments in both mode switches, explicit draft Apply, and over-limit text-only review verified.");
   } finally {
     await browser?.close();
     await app?.close();

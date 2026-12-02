@@ -74,7 +74,7 @@ func TestSwitchBackWaitsForWorkspaceWritersPastCloseDeadline(t *testing.T) {
 			var clientDone chan struct{}
 			switch writer {
 			case "meeting":
-				started, err := engine.CreateScopedWithMaterials("Shutdown fixture", meeting.ProjectScope{Global: true}, []string{"codex"}, nil)
+				started, err := engine.CreateScopedConfiguredWithMaterials("Shutdown fixture", meeting.ProjectScope{Global: true}, []meeting.Member{{Model: "codex/fixture"}}, "work", nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

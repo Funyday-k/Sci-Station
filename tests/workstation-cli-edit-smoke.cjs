@@ -84,7 +84,7 @@ async function createScope(app, codex) {
   await Promise.all([writeFile(input, initial, {mode: 0o600}), writeFile(other, sentinel, {mode: 0o600})]);
   const meeting = await app.request("/api/studio/sessions", "POST", {
     topic: "Review the selected file change",
-    project_id: project.id,
+    projectId: project.id,
     members: [{model, effort: "auto"}],
     preset: "work"
   }, 201);

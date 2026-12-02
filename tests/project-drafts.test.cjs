@@ -8,8 +8,8 @@ const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
 const read = name => fs.readFileSync(path.join(__dirname, "..", "web", "static", name), "utf8");
 const plain = value => JSON.parse(JSON.stringify(value));
-const one = { path: "/work/one", name: "one" };
-const two = { path: "/work/two", name: "two" };
+const one = { id: "one", path: "/work/one", name: "one" };
+const two = { id: "two", path: "/work/two", name: "two" };
 
 test("a mounted composer opens settings on the meeting controller available when the command runs", () => {
   const { $ } = fakeDOM();
@@ -260,7 +260,8 @@ test("Roundtable defaults to no project and honors only explicit project selecti
   assert.equal(resolveSelection([], "/old"), null);
   assert.equal(resolveSelection([one, two], "/old"), null);
   assert.equal(resolveSelection([one], "/old"), null);
-  assert.equal(resolveSelection([one, two], two.path), two);
+  assert.equal(resolveSelection([one, two], two.path), null);
+  assert.equal(resolveSelection([one, two], two.id), two);
   assert.equal(resolveSelection([one, two], "").global, true);
   assert.equal(resolveSelection([one], "").global, true);
   assert.equal(resolveSelection([one, two], "@global").global, true);
@@ -275,14 +276,14 @@ test("project switching restores only that project's draft and drops legacy path
   };
   continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
-    [one.path]: {
+    [one.id]: {
       project: "/old-mismatched-path",
       topic: "first project draft",
       agenda: ["legacy agenda"],
       customAgenda: true,
       preset: "review",
     },
-    [two.path]: { topic: "second project draft", members: [null] },
+    [two.id]: { topic: "second project draft", members: [null] },
   })]]);
   vm.runInNewContext(read("studio-setup.js"), {
     window, document, Option: function(text, value) { this.text = text; this.value = value; },
@@ -298,19 +299,19 @@ test("project switching restores only that project's draft and drops legacy path
   assert.equal($("new-topic").value, "first project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
   assert.deepEqual(plain(setup.payload()), {
-    project: one.path, members: [{ model: "test", effort: "auto" }], preset: "review",
+    projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "review",
   });
   $("new-topic").value = "unsent edits";
   $("new-topic").listeners.input();
   setup.open(two);
   assert.equal($("new-topic").value, "second project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
-  assert.equal(setup.payload().project, two.path);
+  assert.equal(setup.payload().projectId, two.id);
   setup.suspend();
   assert.equal(setup.canSubmit(), false);
   setup.open(one);
   assert.equal($("new-topic").value, "unsent edits");
-  assert.equal(setup.payload().project, one.path);
+  assert.equal(setup.payload().projectId, one.id);
   setup.complete();
   setup.open(one);
   assert.equal($("new-topic").value, "");
@@ -612,7 +613,7 @@ test("project attachments and a named chief survive switching drafts", async () 
   };
   continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
-    [one.path]: {
+    [one.id]: {
       topic: "@Second · 席位 2，请起草议程",
       members: [{model:"first", effort:"auto"}, {model:"second", effort:"high"}],
     },
@@ -658,7 +659,7 @@ test("project attachments and a named chief survive switching drafts", async () 
   const { target } = resolveMention($("new-topic").value, setup.mentionMembers());
   assert.equal(target, "seat-2");
   assert.deepEqual(plain(setup.payload(target)), {
-    project: one.path, preset: "work", material_ids: ["material-1"],
+    projectId: one.id, preset: "work", material_ids: ["material-1"],
     members: [{model:"second", effort:"high"}, {model:"first", effort:"auto"}],
   });
   assert.match(draftStore.get("studio.setup-drafts.v1"), /notes\.md/);
@@ -705,12 +706,12 @@ test("setup shows read-only discussion in every preset and no project directorie
 
 test("create refuses a stale path and retains the current draft on a request failure", async () => {
   const { $, document } = fakeDOM();
-  const state = { writing: false, draftOpen: true, activeProject: one.path, enteredSessions: new Set() };
+  const state = { writing: false, draftOpen: true, activeProject: one.id, enteredSessions: new Set() };
   const calls = [];
   const errors = [];
   let completions = 0;
   let chiefTarget = "";
-  let payloadPath = two.path;
+  let payloadProject = two.id;
   let failNext = true;
   let focusedAfterCreation = "";
   $("table-scroll").focus = () => { focusedAfterCreation = "conversation"; };
@@ -725,7 +726,7 @@ test("create refuses a stale path and retains the current draft on a request fai
       canSubmit: () => true,
       payload: (target) => {
         chiefTarget = target;
-        return { project: payloadPath, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] };
+        return { projectId: payloadProject, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] };
       },
       complete: () => { completions++; },
     },
@@ -753,7 +754,7 @@ test("create refuses a stale path and retains the current draft on a request fai
   $("new-topic").value = "same draft";
   await submit();
   assert.equal(calls.length, 0);
-  payloadPath = one.path;
+  payloadProject = one.id;
   await submit();
   assert.equal(completions, 0);
   assert.equal($("new-topic").value, "same draft");
@@ -769,7 +770,7 @@ test("create refuses a stale path and retains the current draft on a request fai
   assert.deepEqual(plain(calls[0]), plain(calls[1]));
   assert.deepEqual(plain(calls[1]), {
     endpoint: "/sessions",
-    payload: { topic: "same draft", project: one.path, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
+    payload: { topic: "same draft", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
   });
 });
 

@@ -191,10 +191,6 @@ export function createRoomLayoutController(deps) {
   }
 
   function switchView(view) {
-    if (view === "settings" || view === "plugins") {
-      window.SciStationNav.command(view);
-      return;
-    }
     deps.closeHistoryMenu(false);
     if ($("project-dialog").open) $("project-dialog").close();
     if (view === "files") {

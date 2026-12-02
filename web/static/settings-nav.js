@@ -22,14 +22,10 @@
 
     if (!restore) {
       const url = new URL(location.href);
-      const legacy = url.pathname === "/studio";
-      const previousView = url.searchParams.get("view");
       if (category === "general" && key === category) url.searchParams.delete("section");
       else url.searchParams.set("section", key);
-      if (legacy) url.searchParams.set("view", category === "extensions" ? "plugins" : "settings");
-      else url.searchParams.delete("view");
-      const switchedView = legacy && previousView !== url.searchParams.get("view");
-      window.SciStationNav?.commitURL(url, switchedView ? "push" : "replace");
+      url.searchParams.delete("view");
+      window.SciStationNav?.commitURL(url, "replace");
     }
 
     window.dispatchEvent(new CustomEvent("roundtable:settings-page", { detail: category }));
@@ -49,8 +45,7 @@
   function restore(event) {
     const params = new URL(location.href).searchParams;
     const key = params.get("section");
-    const target = categories.has(key) || aliases.has(key) ? key :
-      params.get("view") === "plugins" ? "plugins" : "general";
+    const target = categories.has(key) || aliases.has(key) ? key : "general";
     activate(target, {restore: true, focusTab: event?.type === "popstate"});
   }
 

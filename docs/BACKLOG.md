@@ -44,4 +44,4 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 ## WORK-001 — Single Go/Wails research workstation
 
 - GitHub tracking: [Issue #13](https://github.com/Funyday-k/Sci-Station/issues/13).
-- The [accepted RFC](rfcs/RFC-0002-roundtable-workstation.md) and [desktop ADR](architecture/ADR-0004-roundtable-workstation.md) cover one macOS application, research and CLI permissions, compatibility and recovery, and the acceptance evidence required for cutover.
+- The [accepted RFC](rfcs/RFC-0002-roundtable-workstation.md) and [desktop ADR](architecture/ADR-0004-roundtable-workstation.md) cover one macOS application, research and CLI permissions, and the acceptance evidence required for cutover. Current workspace and API compatibility follows the [pre-1.0 policy](VERSIONING.md#pre-10-clean-slate-policy).

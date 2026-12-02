@@ -43,7 +43,7 @@ func TestPublicPromptRefreshesHostBoardBetweenCalls(t *testing.T) {
 			if err = json.Unmarshal([]byte(marshal(data["board"])), &board); err != nil {
 				return "", err
 			}
-			if seat != "cursor" || board.Title != "Second host edit" || board.SourceSeat != "user" || board.Version != 2 {
+			if seat != "member-2" || board.Title != "Second host edit" || board.SourceSeat != "user" || board.Version != 2 {
 				return "", fmt.Errorf("next seat did not receive the latest saved heading: %+v", board)
 			}
 			return say("I will compare the bounded sample."), nil
@@ -63,7 +63,7 @@ func TestPublicPromptRefreshesHostBoardBetweenCalls(t *testing.T) {
 		}
 	}
 	e, project := engine(t, publicCall)
-	s, err := e.Create("Original heading", project, []string{"codex", "cursor"})
+	s, err := createTestMeeting(e, "Original heading", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestPublicPromptRefreshesHostBoardBetweenCalls(t *testing.T) {
 		t.Helper()
 		select {
 		case seat := <-entered:
-			if seat != "codex" {
+			if seat != "member-1" {
 				t.Fatalf("in-flight request for %q", seat)
 			}
 		case <-time.After(2 * time.Second):
@@ -114,7 +114,7 @@ func TestPublicPromptRefreshesHostBoardBetweenCalls(t *testing.T) {
 		t.Fatalf("round lost the saved title or added calls: %+v, calls %d", s, calls.Load())
 	}
 	for _, module := range s.Board.Modules {
-		if module.Title == "Sample size" && module.SourceSeat == "codex" && module.Body == "The sample remains small." {
+		if module.Title == "Sample size" && module.SourceSeat == "member-1" && module.Body == "The sample remains small." {
 			return
 		}
 	}

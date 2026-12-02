@@ -194,9 +194,9 @@ func TestProjectRejectsOutOfScopePaths(t *testing.T) {
 	}); err == nil {
 		t.Fatal("accepted unsupported rule path")
 	}
-	records, err := server.projectRecords()
+	records, err := server.activeProjectSummaries()
 	if err != nil || len(records) != 0 {
-		t.Fatalf("malformed batch wrote to project registry: %+v %v", records, err)
+		t.Fatalf("malformed batch wrote to research projects: %+v %v", records, err)
 	}
 }
 
@@ -359,7 +359,7 @@ func TestProjectDiscoveryMetadataOnly(t *testing.T) {
 	writeProjectTestFile(t, home, ".alternate-claude/projects/"+projectIndexKey(project)+"/ignored.jsonl", "claude-transcript-not-read")
 	writeProjectTestFile(t, home, ".cursor/projects/"+strings.TrimPrefix(projectIndexKey(cursorOnly), "-")+"/mcp-auth.json", "cursor-token-not-read")
 	writeProjectTestFile(t, home, ".cursor/projects/"+strings.TrimPrefix(projectIndexKey(project), "-")+"/agent-transcripts/ignored.jsonl", "cursor-transcript-not-read")
-	got := discoverProjects(nil)
+	got := discoverProjects()
 	want := []projectCandidate{
 		{Path: cursorOnly, Name: "cli", Sources: []string{"Cursor CLI"}},
 		{Path: claudeOnly, Name: "paper", Sources: []string{"Claude Code"}},
@@ -465,7 +465,7 @@ func TestProjectImportedReferencesReachOnlyMatchingMeeting(t *testing.T) {
 	})
 	for _, dir := range []string{project, other} {
 		scope := testMeetingProject(t, api, dir)
-		session, err := engine.CreateScopedWithMaterials("Verify local rules", scope, []string{"codex"}, nil)
+		session, err := engine.CreateScopedConfiguredWithMaterials("Verify local rules", scope, []meeting.Member{{Model: "test-model"}}, "work", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -14,37 +14,53 @@ const reportDraftBudget = 32 << 10
 
 // SeatNames returns the public labels used for meeting citations and tools.
 func (s *Session) SeatNames() map[string]string {
-	names := map[string]string{"user": "主持人", "codex": "Codex", "cursor": "Cursor"}
+	names := map[string]string{"user": "主持人"}
 	counts := map[string]int{}
-	seats := s.Seats
-	if len(seats) == 0 {
-		for _, member := range s.Members {
-			seats = append(seats, member.ID)
-		}
-	}
-	for _, seat := range seats {
-		m := s.memberForSeat(seat)
-		if m == nil {
-			continue
-		}
+	for _, m := range s.Members {
 		name := m.Label
 		if name == "" {
 			name = m.Model
 		}
-		if name == "" {
-			name = m.ID
-		}
-		names[seat] = name
+		names[m.ID] = name
 		counts[name]++
 	}
-	for i, seat := range seats {
-		name := names[seat]
+	for i, m := range s.Members {
+		name := names[m.ID]
 		if counts[name] > 1 {
-			names[seat] = fmt.Sprintf("%s · 席位 %d", name, i+1)
+			names[m.ID] = fmt.Sprintf("%s · 席位 %d", name, i+1)
 		}
 	}
 	return names
 }
+
+// TurnSeatName uses the label and model captured when the turn ran.
+func (s *Session) TurnSeatName(t Turn, names map[string]string) string {
+	return s.recordedSeatName(t.Seat, t.Model, t.ModelLabel, names)
+}
+
+func (s *Session) recordedSeatName(seat, model, label string, names map[string]string) string {
+	if seat == "user" {
+		return names[seat]
+	}
+	if model == "" {
+		return seat
+	}
+	i := s.memberIndex(seat)
+	if i >= 0 {
+		current := s.Members[i]
+		if model == current.Model && label == current.Label {
+			return names[seat]
+		}
+	}
+	if label == "" {
+		label = model
+	}
+	if i >= 0 {
+		return fmt.Sprintf("%s · 席位 %d", label, i+1)
+	}
+	return label
+}
+
 func (m reportMaterial) seatName(seat string) string {
 	if name := m.Names[seat]; name != "" {
 		return name

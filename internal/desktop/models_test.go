@@ -97,10 +97,10 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	connect := func(model string, legacyKey string) {
+	connect := func(model string, extra map[string]string) {
 		fields := map[string]string{"baseURL": upstream.URL + "/v1", "model": model}
-		if legacyKey != "" {
-			fields["gatewayKey"] = legacyKey
+		for name, value := range extra {
+			fields[name] = value
 		}
 		b, err := json.Marshal(fields)
 		if err != nil {
@@ -108,7 +108,7 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 		}
 		write(connection, string(b))
 	}
-	connect("reviewers", "")
+	connect("reviewers", nil)
 	store, err := openSettings(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 		t.Fatal("accepted an unsupported effort")
 	}
 	g := studioGateway(store)
-	connect("work/alpha", "magpie-sci-station")
+	connect("work/alpha", nil)
 	c, err = g.Catalog(context.Background())
 	if err != nil || c.DefaultModel != "work/alpha" || auth.Load() != "Bearer magpie-sci-station" {
 		t.Fatal("cached agent config", err)
@@ -147,12 +147,12 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	}
 	call := gatewayCall(g)
 	for _, seat := range []string{"codex", "cursor"} {
-		if _, err := call(deliberation.WithInstructions(context.Background(), "protocol"), seat, "sample", "prompt", "unused"); err != nil {
+		if _, err := call(deliberation.WithInstructions(context.Background(), "protocol"), seat, seat+"/sample", "prompt", "unused"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := call(context.Background(), "cursor", "missing", "prompt", "unused"); err == nil {
-		t.Fatal("substituted a missing legacy seat")
+	if _, err := call(context.Background(), "cursor", "sample", "prompt", "unused"); err == nil {
+		t.Fatal("inferred a provider for an unlisted model")
 	}
 	if postCount.Load() != 5 {
 		t.Fatal("unexpected request count", postCount.Load())
@@ -175,12 +175,12 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("request did not cancel")
 	}
-	connect("work/alpha", "fixture-private-key")
+	connect("work/alpha", map[string]string{"gatewayKey": "fixture-private-key"})
 	auth.Store("")
 	if _, err = g.Catalog(context.Background()); err == nil || strings.Contains(err.Error(), "fixture-private-key") || auth.Load() != "" {
 		t.Fatal("unexpected request or credential disclosure for an unsupported connection")
 	}
-	connect("work/alpha", "")
+	connect("work/alpha", nil)
 	write(registry, `{"plugins":[{"spec":"`+spec+`","off":true}]}`)
 	w = httptest.NewRecorder()
 	a.models(w, httptest.NewRequest("GET", "/api/studio/models", nil))
@@ -320,7 +320,8 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 		t.Fatalf("initial agenda missing: %+v", s)
 	}
 	do("POST", path+"/title", map[string]any{}, 200)
-	do("POST", path+"/run", map[string]any{"expected_round": 0, "allow_edits": true}, 202)
+	do("POST", path+"/run", map[string]any{"expected_round": 0, "allow_edits": true}, 400)
+	do("POST", path+"/run", map[string]any{"expected_round": 0}, 202)
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 		if err = json.Unmarshal(do("GET", path, nil, 200), &s); err != nil {
 			t.Fatal(err)
@@ -334,7 +335,7 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 		t.Fatalf("meeting failed: %v", s.Rounds)
 	}
 	ts := s.Rounds[0].Turns
-	if len(ts[0].Children) != 1 || ts[0].Children[0].Effort != "high" || ts[0].Effort != "high" || ts[1].Effort != "auto" || len(ts[0].Changes) != 0 || s.Rounds[0].Settings.AllowEdits || len(s.Operations) != 0 || posts.Load() != 8 {
+	if len(ts[0].Children) != 1 || ts[0].Children[0].Effort != "high" || ts[0].Effort != "high" || ts[1].Effort != "auto" || len(ts[0].Changes) != 0 || len(s.Operations) != 0 || posts.Load() != 8 {
 		t.Fatalf("lost actions, members or efforts: %v", ts)
 	}
 	if ts[0].Children[0].Name != "Rhea" {

@@ -129,21 +129,42 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			t.Errorf("%s: obsolete global inspector or duplicate navigation toggle", route)
 		}
 	}
-	for _, legacy := range []string{"/studio?view=settings", "/studio?view=plugins", "/settings?section=appearance"} {
-		page := navigationRequest(t, api, "GET", legacy, "", 200).Body.String()
-		if !strings.Contains(page, `data-workspace-surface="settings"`) ||
-			!strings.Contains(page, `src="/static/settings.js"`) ||
-			strings.Contains(page, "settings-mode") ||
-			strings.Contains(page, `src="/static/studio.js"`) ||
-			strings.Contains(page, `src="/static/modules/studio/entry.js"`) ||
-			strings.Contains(page, `id="workspace-session-sidebar"`) {
-			t.Errorf("%s: expected isolated settings surface without settings-mode or studio scripts", legacy)
+	deepLink := navigationRequest(t, api, "GET", "/settings?section=appearance", "", http.StatusOK).Body.String()
+	if !strings.Contains(deepLink, `data-workspace-surface="settings"`) || !strings.Contains(deepLink, `id="settings-section-appearance"`) {
+		t.Error("appearance deep link must render the settings surface and its target section")
+	}
+}
+
+func TestWorkspaceShellRetiresStudioSettingsAndStaticHTMLRoutes(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	for _, view := range []string{"settings", "plugins"} {
+		page := navigationRequest(t, api, "GET", "/studio?view="+view, "", http.StatusOK).Body.String()
+		if !strings.Contains(page, `data-workspace-surface="studio"`) || strings.Contains(page, `id="settings-tab-models"`) {
+			t.Errorf("Studio with view=%s must render the studio surface", view)
 		}
 	}
-	old := navigationRequest(t, api, "GET", "/static/reader.html?paper=abc", "", http.StatusTemporaryRedirect)
-	if old.Header().Get("Location") != "/reader?paper=abc" {
-		t.Fatal(old.Header())
+	for _, surface := range workspaceSurfaces {
+		navigationRequest(t, api, "GET", "/static/"+surface.name+".html?section=models", "", http.StatusNotFound)
 	}
+	for _, name := range []string{"workspace-shell", "workspace-welcome", "session-transcript", "partials/studio-room"} {
+		navigationRequest(t, api, "GET", "/static/"+name+".html", "", http.StatusNotFound)
+	}
+	navigationRequest(t, api, "HEAD", "/static/reader.html", "", http.StatusNotFound)
+}
+
+func TestWorkspaceShellKeepsSettingsReachableWithAIDisabled(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	const modules = "/api/research/modules"
+	config := scienceWorkflowDecode[struct{ Revision string }](t, navigationRequest(t, api, "GET", modules, "", http.StatusOK).Body.Bytes())
+	navigationRequest(t, api, "PATCH", modules, `{"action":"set","id":"ai-lab","enabled":false,"revision":"`+config.Revision+`"}`, http.StatusOK)
+
+	for _, view := range []string{"settings", "plugins"} {
+		redirect := navigationRequest(t, api, "GET", "/studio?view="+view, "", http.StatusTemporaryRedirect)
+		if redirect.Header().Get("Location") != "/research" {
+			t.Errorf("Studio with view=%s must fall back to Research when AI is disabled", view)
+		}
+	}
+	navigationRequest(t, api, "GET", "/settings?section=plugins", "", http.StatusOK)
 }
 
 func TestWorkspaceRouteRecoveryIsScopedAndOrdered(t *testing.T) {
@@ -263,10 +284,16 @@ func TestWorkspaceAIScopesFollowModuleSettings(t *testing.T) {
 	defer instance.close()
 	api := instance.api
 	p := scienceWorkflowDecode[research.Project](t, navigationRequest(t, api, "POST", "/api/research/projects", `{"name":"Module fixture"}`, 201).Body.Bytes())
-	room := scienceWorkflowDecode[struct{ ID string }](t, navigationRequest(t, api, "POST", "/api/studio/sessions",
-		`{"topic":"Synthetic project discussion","seats":["codex"],"project_id":"`+p.ID+`"}`, 201).Body.Bytes())
-	global := scienceWorkflowDecode[struct{ ID string }](t, navigationRequest(t, api, "POST", "/api/studio/sessions",
-		`{"topic":"Synthetic global discussion","seats":["codex"],"scope":"global"}`, 201).Body.Bytes())
+	create := func(topic string, scope meeting.ProjectScope) *meeting.Session {
+		t.Helper()
+		session, err := api.meetings.CreateScopedConfiguredWithMaterials(topic, scope, []meeting.Member{{Model: studioFixtureModel}}, "work", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	room := create("Synthetic project discussion", meeting.ProjectScope{ID: p.ID, Directory: p.Path})
+	global := create("Synthetic global discussion", meeting.ProjectScope{Global: true})
 	set := func(project string, enabled bool) {
 		t.Helper()
 		path := "/api/research/modules"
@@ -299,12 +326,12 @@ func TestWorkspaceAIScopesFollowModuleSettings(t *testing.T) {
 		check(path, "/research?project="+p.ID)
 	}
 	check("/studio?session="+global.ID, "/studio?session="+global.ID)
-	check("/studio?view=settings&project="+p.ID, "/studio?view=settings&project="+p.ID)
-	check("/studio?view=plugins", "/studio?view=plugins")
+	check("/studio?view=settings&project="+p.ID, "/research?project="+p.ID)
+	check("/settings?project="+p.ID+"&section=storage", "/settings?project="+p.ID+"&section=storage")
 	navigationRequest(t, api, "POST", "/api/studio/sessions/"+room.ID+"/run", `{"expected_round":0}`, 409)
-	navigationRequest(t, api, "POST", "/api/studio/sessions", `{"topic":"Synthetic project discussion","project_id":"`+p.ID+`","seats":["codex"]}`, 409)
+	navigationRequest(t, api, "POST", "/api/studio/sessions", `{"topic":"Synthetic project discussion","projectId":"`+p.ID+`","members":[{"model":"fixture/model"}],"start_agenda_draft":false}`, 409)
 	set("", false)
-	for _, path := range []string{"/studio", "/lab", "/studio?scope=global", "/lab?run=" + global.ID} {
+	for _, path := range []string{"/studio", "/lab", "/studio?scope=global", "/studio?view=plugins", "/lab?run=" + global.ID} {
 		check(path, "/research")
 	}
 	set(p.ID, true)
@@ -322,8 +349,8 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	const id = "00000000000000000000000000000abc"
 	const message = "保存的发言 <sample>"
 	dir := filepath.Join(root, "unavailable-project")
-	record := meeting.Session{ID: id, Title: "历史讨论", Topic: "历史议题", Status: "running", Project: dir, Seats: []string{"codex"},
-		Rounds: []meeting.Round{{Number: 1, Note: "主持人原文", Turns: []meeting.Turn{{Seat: "codex", Model: "sample-model", Text: message, Status: "done"}}}}}
+	record := meeting.Session{ID: id, Title: "历史讨论", Topic: "历史议题", Status: "running", Project: dir, Seats: []string{"member-1"}, Members: []meeting.Member{{ID: "member-1", Model: "sample-model"}},
+		Rounds: []meeting.Round{{Number: 1, Note: "主持人原文", Turns: []meeting.Turn{{Seat: "member-1", Model: "sample-model", Text: message, Status: "done"}}}}}
 	data, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -341,7 +368,7 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	link := "/studio?session=" + id
 	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",
-		`id="round-1-codex"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
+		`id="round-1-member-1"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("transcript is missing %q", want)
 		}

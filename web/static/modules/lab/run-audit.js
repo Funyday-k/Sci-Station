@@ -61,7 +61,7 @@ function render(data, project) {
     ["思考程度", config.effort], ["讨论模式", [config.preset, config.phase].filter(Boolean).join(" · ")],
     ["连接方式", config.transport], ["每步超时", config.timeout ? `${config.timeout} 秒` : ""],
     ["模型步骤上限", config.max_steps || ""], ["子任务上限", config.max_steps ? String(config.max_children) : ""],
-    ["项目文件范围", config.may_edit_files ? "历史记录启用写入" : (data.scope === "global" ? "无项目文件权限" : "只读，写入需另行审核 CLI 编辑")],
+    ["项目文件范围", data.scope === "global" ? "无项目文件权限" : "只读，写入需另行审核 CLI 编辑"],
     ["项目规则", data.rules?.length ? "见下方版本" : (data.rules ? "无" : "无版本记录")],
     ["提示词版本", config.prompt ? `${config.prompt.id} · v${config.prompt.version} · ${config.prompt.surface}` : (record ? "内置" : "无版本记录")],
     ["工作区提示词 SHA-256", config.prompt?.digest], ["本轮模型指引 SHA-256", record?.prompt_digest]

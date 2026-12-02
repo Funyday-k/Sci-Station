@@ -24,7 +24,7 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 	settings.MagpiePort = 3425
 	e, err := New(tempDir(t), func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
 		calls.Add(1)
-		if seat != "cursor" || model != "cursor/main" || executable != "cursor-bin" {
+		if seat != "member-1" || model != "cursor/main" || executable != "" {
 			t.Errorf("title used another seat/child/model: %s %s %s", seat, model, executable)
 		}
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 3*time.Second {
@@ -48,7 +48,7 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	project = tempDir(t)
-	s, err := e.Create(topic, project, []string{"cursor", "codex"})
+	s, err := createTestMeeting(e, topic, project, "cursor/main", "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +103,12 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 
 func TestTitleFirstCodexUsesCurrentMainModelAndRoute(t *testing.T) {
 	settings := testSettings()
-	settings.Models["codex"] = "codex/current-main"
-	settings.CLIPaths["codex"] = "selected-codex"
 	settings.CodexTransport = "magpie"
 	settings.MagpiePort = 9876
 	settings.Timeout = 180
 	e, err := New(tempDir(t), func(ctx context.Context, seat, model, prompt, exe string) (string, error) {
 		mode, port := CodexRoute(ctx)
-		if seat != "codex" || model != "codex/current-main" || exe != "selected-codex" || mode != "magpie" || port != 9876 {
+		if seat != "member-1" || model != "codex/current-main" || exe != "" || mode != "magpie" || port != 9876 {
 			t.Error("title did not follow first parent current settings")
 		}
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > titleTimeout {
@@ -121,7 +119,7 @@ func TestTitleFirstCodexUsesCurrentMainModelAndRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.Create("改进文件保存流程，之后再完善状态显示。", tempDir(t), nil)
+	s, err := createTestMeeting(e, "改进文件保存流程，之后再完善状态显示。", tempDir(t), "codex/current-main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +142,7 @@ func TestTitleConcurrentOpensShareOneCallAndWaiterCancelIsLocal(t *testing.T) {
 			return "", ctx.Err()
 		}
 	})
-	s, err := e.Create("改善任务详情展示", project, nil)
+	s, err := createTestMeeting(e, "改善任务详情展示", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +202,7 @@ func TestTitleLeaseDeduplicatesDifferentEngines(t *testing.T) {
 		}
 	}
 	e, project := engine(t, call)
-	s, err := e.Create("优化任务列表筛选", project, nil)
+	s, err := createTestMeeting(e, "优化任务列表筛选", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +253,7 @@ func TestTitleSaveDoesNotOverwriteRunningRoundOrUserWrite(t *testing.T) {
 			return "", ctx.Err()
 		}
 	})
-	s, err := e.Create("完善编辑统计。请保留原始需求全文。", project, []string{"codex"})
+	s, err := createTestMeeting(e, "完善编辑统计。请保留原始需求全文。", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +304,7 @@ func TestTitleFailureAndInvalidAnswerAreRetryable(t *testing.T) {
 			return "改进导航栏", nil
 		}
 	})
-	s, err := e.Create("改进导航栏", project, nil)
+	s, err := createTestMeeting(e, "改进导航栏", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +338,7 @@ func TestTitleCancellationStorageWaitAndShutdown(t *testing.T) {
 		<-ctx.Done()
 		return "", ctx.Err()
 	})
-	s, err := e.Create("改善状态提示", project, nil)
+	s, err := createTestMeeting(e, "改善状态提示", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +355,7 @@ func TestTitleCancellationStorageWaitAndShutdown(t *testing.T) {
 	}
 
 	// A second untitled session tests cancellation while awaiting storage.
-	second, err := e.Create("优化连接检查", project, nil)
+	second, err := createTestMeeting(e, "优化连接检查", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +395,7 @@ func TestTitleLeaseWaitCanBeCancelled(t *testing.T) {
 		calls.Add(1)
 		return "修复搜索结果排序", nil
 	})
-	s, err := e.Create("修复搜索结果排序", project, nil)
+	s, err := createTestMeeting(e, "修复搜索结果排序", project, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}

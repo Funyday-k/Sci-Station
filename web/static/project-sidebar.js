@@ -30,7 +30,7 @@
   function activeTab(url) {
     if(url.pathname==="/lab")return "lab";
     if(url.pathname==="/reader")return "papers";
-    if(url.pathname==="/studio")return ["settings","plugins"].includes(url.searchParams.get("view")) ? "" : "lab";
+    if(url.pathname==="/studio")return "lab";
     if(url.pathname==="/tools")return {discover:"recommendations",calendar:"calendar"}[url.searchParams.get("tab")] || "";
     if(url.pathname!=="/research")return "";
     if(url.searchParams.get("view")==="meetings")return "lab";

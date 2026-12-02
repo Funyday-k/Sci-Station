@@ -21,7 +21,6 @@ const LoopbackIdentity = "magpie-" + AgentID
 const AgentFile = "sci-station.agent.js"
 
 var (
-	ErrCustomKey    = errors.New("此连接使用自定义网关密钥。请在 Magpie 中重新连接本机网关。")
 	ErrDisconnected = errors.New("请在 Magpie 的 Agents 页面为 Sci-Station 选择模型并连接")
 	ErrConfig       = errors.New("圆桌的 Magpie 连接配置无效，请在 Magpie 中重新连接")
 	ErrRegistry     = errors.New("无法读取 Magpie 插件状态")
@@ -131,11 +130,7 @@ func Load(fallbackPort int) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	var connection struct {
-		BaseURL   string `json:"baseURL"`
-		LegacyKey string `json:"gatewayKey"`
-		Model     string `json:"model"`
-	}
+	var connection map[string]json.RawMessage
 	fileErr := readJSON(path, 16<<10, &connection)
 	if fileErr != nil && !errors.Is(fileErr, os.ErrNotExist) {
 		return cfg, ErrConfig
@@ -147,12 +142,24 @@ func Load(fallbackPort int) (Config, error) {
 	if len(entries) == 0 && errors.Is(fileErr, os.ErrNotExist) {
 		return cfg, nil
 	}
-	// Previous plug-ins wrote Magpie's public loopback identifier to this
-	// field. A user-supplied credential may carry distinct access limits.
-	if connection.LegacyKey != "" && connection.LegacyKey != LoopbackIdentity {
-		return cfg, ErrCustomKey
+	// Only accept the connection fields written by the bundled Magpie adapter.
+	// An unsupported configuration might specify a different access policy.
+	var baseURL, model string
+	for field, raw := range connection {
+		var value *string
+		switch field {
+		case "baseURL":
+			value = &baseURL
+		case "model":
+			value = &model
+		default:
+			return cfg, ErrConfig
+		}
+		if err := json.Unmarshal(raw, value); err != nil {
+			return cfg, ErrConfig
+		}
 	}
-	if connection.BaseURL == "" && connection.Model == "" {
+	if baseURL == "" && model == "" {
 		return cfg, ErrDisconnected
 	}
 	enabled := false
@@ -165,11 +172,11 @@ func Load(fallbackPort int) (Config, error) {
 	if !enabled {
 		return cfg, ErrDisconnected
 	}
-	port, err := localPort(connection.BaseURL)
-	if err != nil || !oneValue(connection.Model, 512) {
+	port, err := localPort(baseURL)
+	if err != nil || !oneValue(model, 512) {
 		return cfg, ErrConfig
 	}
-	return Config{Port: port, Model: connection.Model, Connected: true}, nil
+	return Config{Port: port, Model: model, Connected: true}, nil
 }
 
 func oneValue(value string, max int) bool {

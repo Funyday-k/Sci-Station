@@ -1885,7 +1885,7 @@
         "tags": [
           "项目"
         ],
-        "description": "candidates 列出从圆桌、Codex、Claude Code、Cursor CLI 和 Cursor 桌面工作区发现的本机项目目录及来源。legacy 列出旧版保存的路径摘要，供查阅和恢复。",
+        "description": "candidates 列出从 Codex、Claude Code、Cursor CLI 和 Cursor 桌面工作区发现的本机项目目录及来源。",
         "responses": {
           "200": {
             "description": "成功。",
@@ -1976,40 +1976,32 @@
         "tags": [
           "项目"
         ],
-        "description": "使用当前活动项目的 id 获取保存的规则。提供 path 时会核对该绝对路径和当前目录授权；仅提供 path 时须唯一匹配一个当前已授权项目。历史快照使用 legacy=1 和原始绝对 path 只读查看，此时须省略 id。",
+        "description": "使用当前活动项目的 id 获取保存的规则。可用 path 核对该项目当前已授权的绝对目录。",
         "parameters": [
           {
             "name": "id",
             "in": "query",
             "description": "项目列表返回的稳定项目 ID。",
+            "required": true,
             "schema": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
           },
           {
             "name": "path",
             "in": "query",
-            "description": "兼容项目查询时传当前已授权的绝对目录；legacy=1 时传历史摘要中的原始目录。",
+            "description": "可选的绝对项目目录核对值。",
             "schema": {
               "type": "string",
               "minLength": 1
             }
-          },
-          {
-            "name": "legacy",
-            "in": "query",
-            "description": "设为 1 时读取 path 对应的历史规则快照。",
-            "schema": {"type": "string", "const": "1"}
           }
         ],
         "responses": {
           "200": {
-            "description": "活动项目的规则快照，或 legacy=1 时的只读历史快照。",
+            "description": "活动项目保存的规则快照。",
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {"$ref": "#/components/schemas/ProjectRulesResponse"},
-                    {"$ref": "#/components/schemas/LegacyProjectRulesResponse"}
-                  ]
+                  "$ref": "#/components/schemas/ProjectRulesResponse"
                 }
               }
             }
@@ -2034,7 +2026,7 @@
         "tags": [
           "项目"
         ],
-        "description": "使用项目 id 和已导入规则的相对路径与 digest 停用指定版本。兼容的绝对项目 path 须匹配当前已授权目录；省略 id 时须唯一匹配。重复停用幂等，规则已有新版本时返回 409。",
+        "description": "使用项目 id 和已导入规则的相对路径与 digest 停用指定版本。可用 path 核对该项目当前已授权的绝对目录。重复停用幂等，规则已有新版本时返回 409。",
         "parameters": [
           {
             "$ref": "#/components/parameters/Roundtable"
@@ -2124,7 +2116,7 @@
         "tags": [
           "项目"
         ],
-        "description": "为 projectId 创建项目圆桌或单席会话，或用 scope: global 创建全局会话。项目会话使用从科研项目读取的 conversationGeneration，旧客户端省略时按 0 处理。代次不符或该项目仍在清理时返回 409；请重新读取项目并确认清理完成，再创建会话。members 模式校验 Magpie 型号，默认异步请求首席拟议程，可用 start_agenda_draft: false 跳过。201 表示会话已保存。创建可以保存 continuous 配置；首轮需要另行发起。",
+        "description": "使用 projectId 或已登记且当前获授权的绝对目录 project 创建项目圆桌或单席会话。使用 scope 为 global 创建全局会话。项目会话使用科研项目的当前 conversationGeneration，省略按 0 处理。代次不符或项目仍在清理时返回 409。请求须包含 members，型号和思考档位由当前模型目录验证。会话保存后默认异步请求首席拟议程，start_agenda_draft 设为 false 可跳过。201 表示会话已保存。创建可保存 continuous 配置，首轮另行发起。",
         "responses": {
           "201": {
             "description": "成功。",
@@ -2150,6 +2142,16 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "description": "无法读取当前模型目录。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -2172,7 +2174,7 @@
                   "summary": "使用 Magpie 型号的新圆桌",
                   "value": {
                     "topic": "讨论当前方案",
-                    "projectId": "workspace-project-id",
+                    "projectId": "1a2b3c4d5e6f708192a3b4c5d6e7f809",
                     "members": [
                       {
                         "model": "provider/model",
@@ -2626,7 +2628,7 @@
         "tags": [
           "执行"
         ],
-        "description": "按原席位顺序返回实际使用的模型和思考强度。兼容旧会话的应用默认配置和已保存的单席覆盖。无需请求模型目录或启动推理。",
+        "description": "按原席位顺序返回已保存的模型和思考强度。没有保存成员配置的历史会话返回 members: null。读取会话配置无需请求模型目录或启动推理。",
         "responses": {
           "200": {
             "description": "当前席位配置。",
@@ -2636,7 +2638,7 @@
                   "type": "object",
                   "properties": {
                     "members": {
-                      "type": "array",
+                      "type": ["array", "null"],
                       "items": {
                         "$ref": "#/components/schemas/Member"
                       }
@@ -4870,12 +4872,6 @@
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
           },
-          "allow_edits": {
-            "type": "boolean",
-            "default": false,
-            "deprecated": true,
-            "description": "兼容旧设置字段。设置响应始终返回 false。会议中的项目文件编辑需要由主持人发起 CLI 审核。"
-          },
           "magpie_port": {
             "type": "integer",
             "minimum": 1,
@@ -4929,7 +4925,6 @@
           "timeout",
           "max_children",
           "max_steps",
-          "allow_edits",
           "magpie_port",
           "appearance",
           "codex_transport",
@@ -5002,12 +4997,6 @@
             "maximum": 40,
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
-          },
-          "allow_edits": {
-            "type": "boolean",
-            "default": false,
-            "deprecated": true,
-            "description": "兼容旧设置字段。设置响应始终返回 false。会议中的项目文件编辑需要由主持人发起 CLI 审核。"
           },
           "magpie_port": {
             "type": "integer",
@@ -5383,13 +5372,6 @@
             },
             "description": "按席位 ID 冻结的模型代次。未换过模型的席位省略。"
           },
-          "catalog_model_ids": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "description": "按席位 ID 标记本轮使用完整目录 ID 的配置。"
-          },
           "models": {
             "type": "object",
             "additionalProperties": {
@@ -5436,11 +5418,6 @@
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
           },
-          "allow_edits": {
-            "type": "boolean",
-            "default": false,
-            "description": "新讨论轮次始终为 false。历史轮次仍保留当时的权限快照。"
-          },
           "codex_transport": {
             "type": "string",
             "enum": [
@@ -5470,8 +5447,7 @@
           "cli_paths",
           "timeout",
           "max_children",
-          "max_steps",
-          "allow_edits"
+          "max_steps"
         ]
       },
       "Event": {
@@ -5654,14 +5630,7 @@
             "items": {
               "$ref": "#/components/schemas/Member"
             },
-            "description": "当前模型席位配置，按初始席位顺序保存。旧式固定席位会话可省略；完整实际配置可通过 GET members 读取。"
-          },
-          "seat_overrides": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Member"
-            },
-            "description": "旧式固定席位会话中，主持人改过的席位配置按席位 ID 保存。"
+            "description": "当前模型席位配置，按初始席位顺序保存。"
           },
           "preset": {
             "anyOf": [
@@ -5830,14 +5799,9 @@
             "type": "string",
             "description": "当前科研工作区的有效项目标识。创建全局会话时省略或传空字符串。"
           },
-          "project_id": {
-            "type": "string",
-            "deprecated": true,
-            "description": "兼容旧调用的项目 ID。与 projectId 同时提供时，两值必须完全一致，否则返回 400。"
-          },
           "project": {
             "type": "string",
-            "description": "兼容旧请求的已授权绝对目录。与项目 ID 同时提交时，须与该项目登记的目录一致。"
+            "description": "已登记且当前获授权的绝对项目目录。可用它选择项目；与 projectId 同时提交时，须与该项目登记的目录一致。"
           },
           "scope": {
             "enum": ["global", ""],
@@ -5850,24 +5814,7 @@
           "start_agenda_draft": {
             "type": "boolean",
             "default": true,
-            "description": "使用 members 时，是否立即请求首席草拟议程。"
-          },
-          "seats": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "codex",
-                "cursor"
-              ]
-            },
-            "uniqueItems": true,
-            "minItems": 0,
-            "maxItems": 2,
-            "default": [
-              "codex",
-              "cursor"
-            ]
+            "description": "是否在会话保存后异步请求首席草拟议程。"
           },
           "members": {
             "type": "array",
@@ -5912,7 +5859,7 @@
                 "type": "null"
               }
             ],
-            "description": "可选持续推进配置；须使用 members 创建方式。只配置模式，不在创建时启动模型。"
+            "description": "可选持续推进配置。创建会话时保存该配置，首轮另行启动。"
           },
           "material_ids": {
             "type": "array",
@@ -5921,70 +5868,19 @@
               "pattern": "^[0-9a-f]{32}$"
             },
             "maxItems": 12,
-            "description": "可选，关联已上传的材料；每个请求最多 12 个 ID，重复项会折叠。创建时绑定到会话；运行时绑定到会话并仅作为本轮材料优先提供。省略保持旧请求行为。"
+            "description": "可选，关联已上传的材料；每个请求最多 12 个 ID，重复项会折叠。创建时绑定到会话。"
           }
         },
-        "required": ["topic"],
+        "required": ["topic", "members"],
         "anyOf": [
           { "required": ["projectId"], "properties": { "projectId": { "minLength": 1 } } },
-          { "required": ["project_id"], "properties": { "project_id": { "minLength": 1 } } },
           { "required": ["project"], "properties": { "project": { "minLength": 1 } } },
           { "required": ["scope"], "properties": { "scope": { "const": "global" } } }
         ],
         "additionalProperties": false,
-        "description": "桌面创建提交 members，由 Magpie 目录校验型号和思考档位。按顺序分配席位，首项为首席。可用 agenda 提交既定事项作为首席草拟上下文，未提交时首席按议题拟议程。提交 members 时须省略 seats 或提供空列表；早期固定席位的请求不能指定非空 agenda 或 preset。 continuous 仅能与 members 配置席位模式一起提交；只预配置状态，不自动发起首轮。",
-        "allOf": [
-          {
-            "if": { "required": ["scope"], "properties": { "scope": { "const": "global" } } },
-            "then": { "properties": { "projectId": { "const": "" }, "project_id": { "const": "" }, "project": { "const": "" } } }
-          },
-          {
-            "if": {
-              "required": [
-                "members"
-              ]
-            },
-            "then": {
-              "properties": {
-                "seats": {
-                  "maxItems": 0
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "preset": {
-                  "const": ""
-                },
-                "agenda": {
-                  "maxItems": 0
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "continuous": {
-                  "type": "object"
-                }
-              },
-              "required": [
-                "continuous"
-              ]
-            },
-            "then": {
-              "required": [
-                "members"
-              ],
-              "properties": {
-                "seats": {
-                  "maxItems": 0
-                }
-              }
-            }
-          }
-        ]
+        "description": "提交 members，由当前模型目录校验型号和思考档位。按顺序分配席位，首项为首席。agenda 可提供既定事项作为草拟上下文。",
+        "if": { "required": ["scope"], "properties": { "scope": { "const": "global" } } },
+        "then": { "properties": { "projectId": { "const": "" }, "project": { "const": "" } } }
       },
       "RunRequest": {
         "type": "object",
@@ -6029,17 +5925,6 @@
             "type": "integer",
             "minimum": 0,
             "description": "可选，需等于当前 agenda_version。过期值返回 409。"
-          },
-          "allow_edits": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "兼容旧调用，无论该字段取何值，新讨论轮次的 rounds[].settings.allow_edits 始终为 false。"
           },
           "require_subagent": {
             "type": "boolean",
@@ -6166,25 +6051,6 @@
             "type": "object",
             "properties": {
               "action": {
-                "const": "write"
-              },
-              "path": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "action",
-              "path",
-              "text"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "action": {
                 "const": "delegate"
               },
               "task": {
@@ -6227,7 +6093,7 @@
             ]
           }
         ],
-        "description": "内部模型输出协议，仅用于说明执行边界；不是可直接 POST 的 HTTP 端点。父代理可 read/write/delegate/say；子代理只可 read/say。"
+        "description": "内部模型输出协议。父代理可使用 read、delegate 和 say，子代理可使用 read 和 say。"
       },
       "DiagnosticRequest": {
         "type": "object",
@@ -6879,29 +6745,6 @@
         "required": ["id", "path", "name", "rule_count"],
         "additionalProperties": false
       },
-      "LegacyProjectSummary": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "description": "旧版保存的绝对目录。"
-          },
-          "name": {
-            "type": "string"
-          },
-          "rule_count": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 24
-          }
-        },
-        "required": [
-          "path",
-          "name",
-          "rule_count"
-        ],
-        "additionalProperties": false
-      },
       "Projects": {
         "type": "object",
         "properties": {
@@ -6950,16 +6793,10 @@
             "items": {
               "$ref": "#/components/schemas/ProjectCandidate"
             }
-          },
-          "legacy": {
-            "type": "array",
-            "description": "旧版路径登记的只读摘要。",
-            "items": {"$ref": "#/components/schemas/LegacyProjectSummary"}
           }
         },
         "required": [
-          "candidates",
-          "legacy"
+          "candidates"
         ],
         "additionalProperties": false
       },
@@ -7815,15 +7652,6 @@
         ],
         "additionalProperties": false
       },
-      "LegacyProjectRulesResponse": {
-        "type": "object",
-        "properties": {
-          "project": {"$ref": "#/components/schemas/LegacyProjectSummary"},
-          "rules": {"type": "array", "items": {"$ref": "#/components/schemas/ProjectRule"}}
-        },
-        "required": ["project", "rules"],
-        "additionalProperties": false
-      },
       "ProjectRuleDisableRequest": {
         "type": "object",
         "properties": {
@@ -7835,16 +7663,16 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "兼容旧请求的绝对项目目录。提供时须和当前授权目录一致。"
+            "description": "可选的绝对项目目录核对值。提供时须和当前授权目录一致。"
           },
           "rule": {
             "$ref": "#/components/schemas/ProjectRuleReference"
           }
         },
         "required": [
+          "id",
           "rule"
         ],
-        "anyOf": [{"required": ["id"]}, {"required": ["path"]}],
         "additionalProperties": false
       },
       "UnreadableSessionError": {

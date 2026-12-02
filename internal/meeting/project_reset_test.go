@@ -35,20 +35,20 @@ func TestProjectResetRemovesOnlyConfirmedHistory(t *testing.T) {
 	oldOnly, neutral := store(excerpt+"old"), store("neutral upload also available to drafts")
 	unbound, shared := store("unbound fixture"), store("shared by both projects")
 	changed, retained := store(excerpt+"changed on disk"), store(excerpt+"also in a legacy session")
-	create := func(scope ProjectScope, seats []string, ids ...string) *Session {
+	create := func(scope ProjectScope, models []string, ids ...string) *Session {
 		t.Helper()
-		room, err := e.CreateScopedWithMaterials("Synthetic session", scope, seats, ids)
+		room, err := createScopedTestMeeting(e, "Synthetic session", scope, ids, models...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return room
 	}
-	chat := create(ProjectScope{ID: "alpha", Directory: firstDir}, []string{"codex"}, oldOnly.ID, neutral.ID, shared.ID, changed.ID, retained.ID)
+	chat := create(ProjectScope{ID: "alpha", Directory: firstDir}, []string{"codex/main"}, oldOnly.ID, neutral.ID, shared.ID, changed.ID, retained.ID)
 	dirs["alpha"] = currentDir
-	table := create(ProjectScope{ID: "alpha", Directory: currentDir}, nil, oldOnly.ID)
-	other := create(ProjectScope{ID: "beta", Directory: otherDir}, []string{"cursor"}, shared.ID)
-	global := create(ProjectScope{Global: true}, []string{"codex"})
-	legacy := &Session{ID: newID(), Topic: "Legacy synthetic session", Project: firstDir, Seats: []string{"codex"}, Materials: []Material{retained}}
+	table := create(ProjectScope{ID: "alpha", Directory: currentDir}, []string{"codex/main", "cursor/main"}, oldOnly.ID)
+	other := create(ProjectScope{ID: "beta", Directory: otherDir}, []string{"cursor/main"}, shared.ID)
+	global := create(ProjectScope{Global: true}, []string{"codex/main"})
+	legacy := &Session{ID: newID(), Topic: "Legacy synthetic session", Project: firstDir, Seats: []string{"member-1"}, Materials: []Material{retained}}
 	// Seed a record produced by an older writer. The current engine treats
 	// path-only records as read-only from the first time it opens them.
 	raw, err := json.Marshal(legacy)
@@ -152,7 +152,7 @@ func TestProjectResetFailureRetainsRetryIndexAndFencesStaleWrites(t *testing.T) 
 		}
 		return nil
 	})
-	s, err := e.CreateScopedWithMaterials("Synthetic old room", scope, []string{"codex"}, nil)
+	s, err := createScopedTestMeeting(e, "Synthetic old room", scope, nil, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,11 +191,11 @@ func TestProjectResetFailureRetainsRetryIndexAndFencesStaleWrites(t *testing.T) 
 	if _, err := e.LabDraft(LabScope{ProjectID: scope.ID}, "", &LabDraft{Text: "stale composer"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("old draft admitted: %v", err)
 	}
-	if _, err := e.CreateScopedWithMaterials("stale room", scope, nil, nil); !errors.Is(err, ErrConflict) {
+	if _, err := createScopedTestMeeting(e, "stale room", scope, nil, "codex/main", "cursor/main"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("old creation admitted: %v", err)
 	}
 	scope.ConversationGeneration = generation
-	fresh, err := e.CreateScopedWithMaterials("New room", scope, nil, nil)
+	fresh, err := createScopedTestMeeting(e, "New room", scope, nil, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestProjectResetDetectsWorkerInAnotherEngine(t *testing.T) {
 			})
 			e.SetProjectAccess(func(_ string, use func(*os.Root) error) error { return workspace.WithProjectRoot(dir, use) })
 			scope := ProjectScope{ID: "project", Directory: dir}
-			s, err := e.CreateScopedWithMaterials("Fixture work", scope, []string{"codex"}, nil)
+			s, err := createScopedTestMeeting(e, "Fixture work", scope, nil, "codex/main")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -285,7 +285,7 @@ func TestProjectResetPreservesUnreadableArchives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := e.CreateScopedWithMaterials("Fixture room", ProjectScope{ID: "project", Directory: dir}, nil, []string{m.ID})
+	s, err := createScopedTestMeeting(e, "Fixture room", ProjectScope{ID: "project", Directory: dir}, []string{m.ID}, "codex/main", "cursor/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestRestoredProjectHistoryIncludesDraftWithoutSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
-	room, err := e.CreateScopedWithMaterials("Synthetic archived room", ProjectScope{ID: "restored", Directory: dir}, []string{"codex"}, nil)
+	room, err := createScopedTestMeeting(e, "Synthetic archived room", ProjectScope{ID: "restored", Directory: dir}, nil, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,10 @@
 const api = "/api/research/lab/";
 const builtinTitles = {
   "paper-reading": ["精读论文", "Read a paper"], "research-question": ["研究问答", "Research question"],
-  "related-work": ["比较相关工作", "Compare related work"], "gap-planning": ["查找研究空缺", "Identify research gaps"],
-  "independent-check": ["双席独立复核", "Independent review"], "research-design": ["多席研究方案评议", "Research design review"],
-  "research-priorities": ["研究任务排序", "Research priorities"]
+  "related-work": ["比较相关工作", "Compare related work"], "gap-planning": ["查找研究空缺", "Identify research gaps"]
 };
-const modeNames = {review: ["方案评审", "Review"], forum: ["多方权衡", "Forum"], prioritize: ["优先级排序", "Prioritize"]};
 
-export function createTemplateController({$, req, tell, text, toolPanel, projectId, scopeAvailable, scopeGeneration, showTransfer, isHandingOff, action}) {
+export function createTemplateController({$, req, tell, text, toolPanel, action}) {
   let presets = [], current = null, original = null, selectedTemplate = null;
 
   const defaultTemplate = () => presets.find(p => p.id === "research-question");
@@ -36,39 +33,6 @@ export function createTemplateController({$, req, tell, text, toolPanel, project
     return edit;
   }
 
-  function renderRoundtableTemplates() {
-    const legacy = presets.filter(p => p.seats > 1);
-    $("lab-legacy-template-list").replaceChildren(...legacy.map(template => {
-      const entry = document.createElement("li"), identity = document.createElement("div"), title = document.createElement("h3"),
-        metadata = document.createElement("p"), actions = document.createElement("div"), open = document.createElement("button");
-      entry.dataset.templateId = template.id; identity.className = "lab-template-description"; title.textContent = templateTitle(template);
-      const mode = modeNames[template.mode] ? text(...modeNames[template.mode]) : template.mode;
-      const description = text(`${template.seats} 个席位 · ${mode}`, `${template.seats} seats · ${mode}`);
-      metadata.className = "hint"; metadata.textContent = description;
-      actions.className = "actions";
-      open.type = "button"; open.textContent = text("复核后转到圆桌", "Review and open Roundtable");
-      open.dataset.templateId = template.id; open.dataset.templateAction = "review";
-      open.onclick = async () => {
-        open.disabled = true;
-        const owner = projectId();
-        try {
-          const {workspace} = await req("/api/health");
-          if (owner !== projectId() || !scopeAvailable() || !$("lab-tools-dialog").open ||
-              toolPanel.active() !== "roundtable-templates" || !open.isConnected) return;
-          const context = [template.title, template.prompt].join("\n\n");
-          const roundtablePreset = {mode: template.mode, seats: template.seats};
-          $("lab-tools-dialog").close();
-          showTransfer("out", {workspace, projectId: owner, projectGeneration: scopeGeneration(owner), sourceSessionId: "", context, materials: [], roundtablePreset}, description);
-          $("lab-transfer-dialog").addEventListener("close", () => {
-            if (!isHandingOff()) toolPanel.open("roundtable-templates", findTemplateAction(template.id, "review") || undefined);
-          }, {once: true});
-        } catch (error) { tell(error.message); }
-        finally { open.disabled = false; }
-      };
-      identity.append(title, metadata); actions.append(open, templateEditButton(template)); entry.append(identity, actions); return entry;
-    }));
-  }
-
   function renderPresets() {
     const nav = $("presets"); nav.replaceChildren();
     for (const p of presets.filter(p => p.seats === 1)) {
@@ -78,7 +42,6 @@ export function createTemplateController({$, req, tell, text, toolPanel, project
       b.onclick = () => { if (canLeave()) { selectedTemplate = p.id; select(p); renderPresets(); nav.querySelector(`[data-id="${CSS.escape(p.id)}"]`)?.focus(); } };
       row.append(b, templateEditButton(p)); nav.append(row);
     }
-    renderRoundtableTemplates();
   }
 
   function editTemplate(template, opener) {

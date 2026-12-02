@@ -22,7 +22,7 @@ type projectCandidate struct {
 	Sources []string `json:"sources"`
 }
 
-func discoverProjects(registered map[string]projectRecord) []projectCandidate {
+func discoverProjects() []projectCandidate {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return []projectCandidate{}
@@ -54,9 +54,6 @@ func discoverProjects(registered map[string]projectRecord) []projectCandidate {
 			}
 		}
 		candidate.Sources = append(candidate.Sources, source)
-	}
-	for path := range registered {
-		add(path, "工作圆桌")
 	}
 	for _, path := range codexProjectPaths(codexDir) {
 		add(path, "Codex")

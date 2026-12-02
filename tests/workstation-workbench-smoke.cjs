@@ -560,10 +560,9 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
     await snapshot("10-library-compact");
 
     const meeting = await app.request("/api/studio/sessions", "POST", {
-      topic:"Compare the solar interpolation with the published model", project_id:project.id,
-      ...(baseline ? {seats:["codex"]} : {
-        members:[{model:reasoningModel},{model:automaticModel}], preset:"work", start_agenda_draft:true
-      })
+      topic:"Compare the solar interpolation with the published model", projectId:project.id,
+      members: baseline ? [{model:reasoningModel}] : [{model:reasoningModel}, {model:automaticModel}],
+      preset:"work", start_agenda_draft:!baseline
     }, 201);
     if (!baseline) {
       await wait(async () => (await app.request("/api/studio/sessions/" + meeting.id)).board?.state === "published",
