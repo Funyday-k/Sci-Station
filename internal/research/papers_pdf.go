@@ -94,6 +94,8 @@ func (s *PaperLibrary) attachPDF(w http.ResponseWriter, r *http.Request, p Paper
 		return
 	}
 	defer workspace.ManagedRemove(tmp)
+	releaseProjects := s.holdProjects()
+	defer releaseProjects()
 	s.mu.Lock()
 	current, ok := s.records[p.ID]
 	if !ok {
