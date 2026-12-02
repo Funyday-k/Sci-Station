@@ -8,6 +8,9 @@ switch between the two surfaces, locales and themes. Resize the window to
 900 × 620 or 1380 × 900. Preview platform is under Workspace & Storage.
 To inspect both conversation modes, switch to the workspace, open **AI**, then
 use the Chat / Roundtable switch in its header. The preview starts in Chat.
+Open **Conversations** with the history icon beside the selected AI entry.
+The secondary pane opens on the left. Use **+** to start a conversation,
+select a title to return to it, or close the pane with **×** or Escape.
 
 ## What changes
 
@@ -22,9 +25,16 @@ use the Chat / Roundtable switch in its header. The preview starts in Chat.
 
 ## One AI workspace, two modes
 
-- Shared: header and mode switch, history button, conversation title and scope,
-  transcript width, message and source styles, and a composer in the same place.
-  Do not add a second persistent sidebar. History follows the selected mode.
+- Conversation management starts collapsed. On desktop it opens between the
+  project sidebar and the transcript. At widths up to 780 px it temporarily
+  occupies the primary sidebar column. Closing it restores focus to its toggle.
+- The pane lists the current mode’s conversations and provides a new conversation
+  button. Switching sessions preserves each draft. Switching modes updates the
+  list while keeping the pane in its current open or closed state.
+- Both modes share the header switch, title and scope, transcript width, message
+  and source styles, and composer. Use icons for familiar actions such as new,
+  close and send, with translated tooltips and accessible names. Destinations
+  and mode switches pair an icon with their visible label.
 - Chat shows the assistant setting. Roundtable adds seat and round controls in
   a collapsible section and indicates speaker and round on the messages. Keep
   these additions out of the shared composer and navigation.
@@ -62,6 +72,7 @@ use the Chat / Roundtable switch in its header. The preview starts in Chat.
 
 ## Review decision
 
-The maintainer chose a single AI entry with a unified Chat/Roundtable interface.
+The maintainer chose one AI entry, a left conversation pane collapsed by default,
+and recognizable icons for buttons.
 Review the category order, project tree and shared AI layout before production changes. The main branch does not need to pick up this draft
 to review it. This proposal does not close the issue.
