@@ -1,5 +1,8 @@
 // Composer command menu and command builder for Roundtable studio (#45, #79).
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 export function mountCommandMenu({ root, button, commands } = {}) {
   if (!root || !button || !root.contains(button) || typeof commands !== "function") {
     throw new TypeError("RoundtableCommands.mount requires a root containing button and a commands callback");
@@ -21,7 +24,7 @@ export function mountCommandMenu({ root, button, commands } = {}) {
   button.setAttribute("aria-expanded", "false");
   if (!button.hasAttribute("aria-label") && !button.getAttribute("title")) button.setAttribute("aria-label", "输入工具");
   if (!button.querySelector("svg") && !button.textContent.trim()) {
-    const plus = window.RoundtableIcons?.iconNode?.("plus");
+    const plus = RoundtableIcons.iconNode("plus");
     if (plus) button.replaceChildren(plus);
   }
 
@@ -71,14 +74,14 @@ export function mountCommandMenu({ root, button, commands } = {}) {
       lastGroup = group;
       const row = document.createElement("button");
       row.type = "button";
-      row.className = "roundtable-commands-item";
+      row.className = "menu-item roundtable-commands-item";
       row.setAttribute("role", "menuitem");
       row.disabled = Boolean(item.disabled);
       row.dataset.commandIndex = String(index);
       const iconWrap = document.createElement("span");
       iconWrap.className = "roundtable-commands-icon";
       iconWrap.setAttribute("aria-hidden", "true");
-      const svg = window.RoundtableIcons?.iconNode?.(item.icon);
+      const svg = RoundtableIcons.iconNode(item.icon);
       if (svg) iconWrap.append(svg);
       row.append(iconWrap);
       const label = document.createElement("span");
@@ -192,19 +195,17 @@ export function mountComposerCommands({
   mention,
   mentionsAvailable,
   otherCommands,
-  openMeetingSettings,
   $,
   mountMenu = mountCommandMenu,
 }) {
-  const t = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
-  const continuousToggle = $(prefix + "-continuous-enabled");
+  const t = SciStationI18n.text;
   const runComposer = prefix === "run";
   return mountMenu({
     root,
     button: $(prefix + "-commands"),
     commands: () => {
       const extra = typeof otherCommands === "function" ? otherCommands() : (otherCommands || []);
-      const base = [
+      return [
         { label: t("添加图片", "Add image"), group: t("材料", "Materials"), icon: "image", run: () => materials.pick("image") },
         { label: t("添加文件", "Attach file"), group: t("材料", "Materials"), icon: "file", run: () => materials.pick("file") },
         {
@@ -215,27 +216,6 @@ export function mountComposerCommands({
           run: () => mention.open(),
         },
         ...extra,
-      ];
-      if (!runComposer) return base;
-      return [
-        ...base,
-        {
-          label: continuousToggle.checked ? t("关闭持续推进", "Disable continuous rounds") : t("开启持续推进", "Enable continuous rounds"),
-          group: t("推进", "Progress"),
-          icon: "continue",
-          disabled: continuousToggle.disabled,
-          run: () => continuousToggle.click(),
-        },
-        {
-          label: t("持续推进设置", "Continuous settings"),
-          group: t("推进", "Progress"),
-          icon: "sliders",
-          disabled: !continuousToggle.checked || continuousToggle.disabled,
-          run() {
-            $(prefix + "-continuous-options").querySelector("details").open = true;
-            openMeetingSettings($(prefix + "-continuous-goal"));
-          },
-        },
       ];
     },
   });

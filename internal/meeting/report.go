@@ -10,6 +10,7 @@ import (
 )
 
 type MeetingReport struct {
+	Usage          *ModelUsage      `json:"usage,omitempty"`
 	PluginGuidance []PluginGuidance `json:"plugin_guidance,omitempty"`
 	Coverage       string           `json:"coverage,omitempty"`
 	DraftText      string           `json:"draft_text,omitempty"`

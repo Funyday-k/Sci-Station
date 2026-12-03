@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -87,6 +88,9 @@ class WindowsPackageContractTests(unittest.TestCase):
 
     def test_notices_cover_linked_modules_without_pinning_build_patch_versions(self) -> None:
         notices = verifier.read_notices(ROOT)
+        pinned_magpie_license = (ROOT / verifier.MAGPIE_LICENSE_SOURCE).read_bytes()
+        self.assertIn(pinned_magpie_license, (ROOT / "LICENSE").read_bytes())
+        self.assertIn(pinned_magpie_license, notices)
         buildinfo = "Sci-Station.exe: go1.26.1\n\tdep\tgithub.com/pdfcpu/pdfcpu\tv0.16.5\th1:example\n"
         verifier.assert_module_notices(buildinfo, notices)
         with self.assertRaisesRegex(verifier.PackageRejected, "example.org/new-module"):
@@ -99,6 +103,14 @@ class WindowsPackageContractTests(unittest.TestCase):
         installer = (ROOT / "packaging/windows/sci-station.iss").read_text(encoding="utf-8")
         self.assertIn(f"Copy-Item -LiteralPath (Join-Path $Repository '{verifier.NOTICES_SOURCE.as_posix()}')", stage)
         self.assertIn(f'Source: "{{#SourceDir}}\\{verifier.NOTICES_SOURCE.name}"; DestDir: "{{app}}"', installer)
+
+    def test_macos_app_copies_the_complete_license_before_signing_and_checks_it(self) -> None:
+        build = (ROOT / "packaging/macos/build.sh").read_text(encoding="utf-8")
+        verify = (ROOT / "packaging/macos/verify.sh").read_text(encoding="utf-8")
+        self.assertIn('LICENSE "$CONTENTS/Resources/LICENSE.txt"', build)
+        self.assertLess(build.index('LICENSE "$CONTENTS/Resources/LICENSE.txt"'), build.index('/usr/bin/codesign'))
+        self.assertIn('cmp "$ROOT/../LICENSE" "$APP/Contents/Resources/LICENSE.txt"', verify)
+        self.assertIn('packaging/magpie/LICENSE', verify)
 
     def test_archive_rejects_path_escape_and_bundled_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -143,6 +155,20 @@ class WindowsPackageContractTests(unittest.TestCase):
             with self.assertRaises(verifier.PackageRejected):
                 verifier.verify_zip(archive_path, ROOT, check_buildinfo=False)
 
+    def test_extraction_writes_the_exact_verified_notice_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            archive = base / "fixture.zip"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("Sci-Station/Sci-Station.exe", good_payload())
+                package.writestr("Sci-Station/release-metadata.json", "{}")
+                package.writestr(verifier.NOTICES_ENTRY, verifier.read_notices(ROOT))
+            destination = base / "out"
+            with mock.patch.object(verifier, "verify_zip"):
+                verifier.extract(archive, ROOT, destination)
+            extracted = destination / "Sci-Station" / verifier.NOTICES_SOURCE.name
+            self.assertEqual(extracted.read_bytes(), verifier.read_notices(ROOT))
+
     def test_opt_in_windows_build_meets_the_gui_contract(self) -> None:
         if os.environ.get("SCI_STATION_WINDOWS_STUB_CHECK") != "1":
             self.skipTest("set SCI_STATION_WINDOWS_STUB_CHECK=1 to cross-compile the Windows GUI")
@@ -169,6 +195,25 @@ class WindowsPackageContractTests(unittest.TestCase):
             self.assertEqual(
                 extracted.with_name(verifier.NOTICES_SOURCE.name).read_bytes(), verifier.read_notices(ROOT)
             )
+
+    def test_root_license_and_windows_notice_reject_missing_or_changed_magpie_text(self) -> None:
+        pinned = (ROOT / verifier.MAGPIE_LICENSE_SOURCE).read_bytes()
+        self.assertIn(b"THE SOFTWARE IS PROVIDED \"AS IS\"", pinned)
+        self.assertIn(b"AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM", pinned)
+        notices = verifier.read_notices(ROOT)
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            (fixture / verifier.NOTICES_SOURCE).parent.mkdir(parents=True)
+            (fixture / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
+            (fixture / verifier.MAGPIE_LICENSE_SOURCE).parent.mkdir(parents=True)
+            (fixture / verifier.MAGPIE_LICENSE_SOURCE).write_bytes(pinned)
+            (fixture / verifier.NOTICES_SOURCE).write_bytes(notices.replace(pinned, b"", 1))
+            with self.assertRaisesRegex(verifier.PackageRejected, "Windows notices"):
+                verifier.read_notices(fixture)
+            (fixture / verifier.NOTICES_SOURCE).write_bytes(notices)
+            (fixture / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes().replace(pinned, b"edited", 1))
+            with self.assertRaisesRegex(verifier.PackageRejected, "Windows notices"):
+                verifier.read_notices(fixture)
 
 
 if __name__ == "__main__":

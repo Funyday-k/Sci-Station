@@ -4,13 +4,14 @@ const {mkdir, mkdtemp, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
 const {chromium} = require("playwright");
-const {listen, closeServer, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
+const {listen, closeServer, enableExternalMagpieFixture, fixtureHome, launch} = require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base = await mkdtemp(path.join(tmpdir(), "sci25-composer-"));
   const calls = [], errors = [];
-  let releaseFollowup;
+  let releaseFollowup, releaseLinkedRun, releaseDraft;
   const holdFollowup = new Promise(resolve => {releaseFollowup = resolve;});
+  const holdLinkedRun = new Promise(resolve => {releaseLinkedRun = resolve;});
   const catalog = {
     "fixture/first": {label:"Fixture first", levels:["low", "high"]},
     "fixture/second": {label:"Fixture second", levels:["medium", "xhigh"]},
@@ -33,6 +34,7 @@ async function main(binary) {
       if(!prompt.startsWith("TITLE REQUEST:")) {
         calls.push({model:body.model, effort:body.reasoning_effort,prompt});
         if(prompt.includes("Wait for fixture followup")) await holdFollowup;
+        if(prompt.includes("Keep the linked fixture running")) await holdLinkedRun;
       }
       const content=prompt.startsWith("TITLE REQUEST:")?"Composer fixture":JSON.stringify({action:"say",text:"Fixture reply from "+body.model});
       send(200,{model:body.model,choices:[{finish_reason:"stop",message:{content}}]});
@@ -43,8 +45,10 @@ async function main(binary) {
     const spec=path.join(base,"Fixture.app","Contents","Resources","sci-station.agent.js");
     await mkdir(path.dirname(spec),{recursive:true});await writeFile(spec,"// Isolated fixture\n");
     const environment=await fixtureHome(base,gateway.address().port,spec), probe=await listen(), port=probe.address().port;
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.address().port);
     await closeServer(probe);
-    app=await launch(binary,port,path.join(base,"root"),environment,"serve");
+    app=await launch(binary,port,dataDir,environment,"serve");
     const project=await app.request("/api/research/projects","POST",{name:"Composer project"},201);
     const other=await app.request("/api/research/projects","POST",{name:"Other composer scope"},201);
     await app.request("/api/research/projects/"+project.id+"/notes","POST",{title:"Composer note",body:"Known project excerpt."},201);
@@ -53,6 +57,12 @@ async function main(binary) {
     page.setDefaultTimeout(10000);
     page.on("pageerror",error=>errors.push(error.message));
     const $=id=>page.locator("#"+id);
+    const assistant=$("lab-assistant-settings");
+    async function openAssistant() {
+      if (!await assistant.evaluate(details => details.open)) {
+        await assistant.locator("summary").first().click();
+      }
+    }
     const screenshotDir=process.env.SCI_STATION_LAB_SCREENSHOTS;
     if(screenshotDir) await mkdir(screenshotDir,{recursive:true});
     const screenshot=label=>screenshotDir && page.screenshot({path:path.join(screenshotDir,label+".png")});
@@ -60,33 +70,39 @@ async function main(binary) {
     await page.locator("#question:enabled").waitFor();
     assert.match(await page.title(),/Sci-Station/);
     assert.equal(await $("project").inputValue(),"@global");
+    assert.equal(await $("ai-session-scope").innerText(),"不关联项目");
+    assert.equal(await $("workspace-session-sidebar").isHidden(),true);
+    assert.equal(await assistant.evaluate(details => details.open),false);
     const inspect=()=>page.evaluate(()=>{
       const box=selector=>document.querySelector(selector).getBoundingClientRect();
-      const [main,heading,composer,actions]=["#lab-workspace","#lab-empty h1","#lab-composer",".lab-composer-tools"].map(box);
-      return {midpoint:Math.abs((heading.top+actions.bottom)/2-(main.top+main.bottom)/2),
-        adjacent:composer.top-heading.bottom<36&&actions.top-composer.bottom<20,
+      const [main,heading,composer,actions]=["#lab-workspace","#ai-session-title","#lab-composer",".lab-composer-tools"].map(box);
+      return {headingAtTop:heading.top-main.top<80,
+        composerAtBottom:main.bottom-composer.bottom<40,
+        actionsInside:actions.bottom<=composer.bottom&&actions.right<=composer.right,
+        aligned:Math.abs(heading.left-composer.left)<=1,
         noOverflow:document.documentElement.scrollWidth<=innerWidth&&main.bottom<=innerHeight+1};
     });
     for(const [width,height] of [[1440,900],[900,620],[520,490]]) {
       await page.setViewportSize({width,height});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      const geometry=await inspect();assert.ok(geometry.midpoint<35,JSON.stringify(geometry));
-      assert.equal(geometry.adjacent,true);assert.equal(geometry.noOverflow,true);
+      const geometry=await inspect();
+      for (const [key,value] of Object.entries(geometry)) assert.equal(value,true,`${key} at ${width}×${height}`);
       await screenshot(`lab-blank-${width}x${height}`);
     }
     await page.setViewportSize({width:900,height:620});
+    await openAssistant();
     const slider=$("lab-effort");
     await page.locator("#lab-effort:enabled").waitFor();
     await slider.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
     assert.equal(await $("lab-effort-value").innerText(),"高");
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/automatic");
+    await $("lab-model").selectOption("external-magpie/fixture/automatic");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.ok(await slider.isDisabled());
     assert.equal(await $("lab-effort-value").innerText(),"自动");
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/first");
+    await $("lab-model").selectOption("external-magpie/fixture/first");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
 
@@ -105,6 +121,7 @@ async function main(binary) {
     await $("lab-tools-directory").waitFor();
     await page.locator("#lab-tools-dialog footer [data-lab-close]").click();
     await page.waitForFunction(()=>document.activeElement?.id==="lab-tools");
+    await openAssistant();
 
     await $("lab-attach").click();
     assert.ok(await $("lab-file-picker").isVisible());
@@ -125,7 +142,7 @@ async function main(binary) {
     for(const label of ["composer-fixture.txt","Composer note"]) await $("local-list").getByText(label,{exact:true}).waitFor();
     assert.equal(calls.length,0);
     await $("lab-model-trigger").click();
-    await $("lab-model").selectOption("fixture/second");
+    await $("lab-model").selectOption("external-magpie/fixture/second");
     await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     await slider.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"),"极高");
@@ -135,14 +152,14 @@ async function main(binary) {
     async function restoredQuestion() {
       for(const label of ["composer-fixture.txt","Composer note"]) await $("local-list").getByText(label,{exact:true}).waitFor();
       await page.waitForFunction(()=>document.getElementById("lab-effort").getAttribute("aria-valuetext")==="极高");
-      assert.equal(await $("lab-model").inputValue(),"fixture/second");
+      assert.equal(await $("lab-model").inputValue(),"external-magpie/fixture/second");
       await page.waitForFunction(value=>document.getElementById("question").value===value,question);
     }
     await $("project").selectOption(other.id);
     await page.locator("#question:enabled").waitFor();
     assert.equal(await $("question").inputValue(),"");
     assert.equal(await $("local-list").locator("li").count(),0);
-    assert.equal(await $("lab-model").inputValue(),"fixture/first");
+    assert.equal(await $("lab-model").inputValue(),"external-magpie/fixture/first");
     assert.equal(await slider.getAttribute("aria-valuetext"),"自动");
     const stashed=await page.evaluate(id=>Object.entries(sessionStorage).find(([key])=>key.startsWith("sci-station.lab-mode-draft.v1:"+id+":"))?.[1],project.id);
     assert.ok(stashed);
@@ -163,30 +180,38 @@ async function main(binary) {
     await page.waitForURL(from);
     await restoredQuestion();
     await page.setViewportSize({width:900,height:620});
+    await $("workspace-session-toggle").click();
+    await $("workspace-session-sidebar").waitFor();
     await page.locator('[data-ai-mode="roundtable"]').click();
-    await $("lab-transfer-apply").click();
-    await $("studio-mode-import").waitFor();
-    await $("studio-mode-dismiss").click();
-    await page.goto(draftRoute);
+    await page.waitForURL(url => url.pathname === "/studio" && url.searchParams.get("project") === project.id);
+    assert.equal(new URL(page.url()).searchParams.has("fromLab"),false);
+    await $("workspace-session-sidebar").waitFor();
+    await page.locator('[data-ai-mode="single"]').click();
+    await page.waitForURL(draftRoute);
+    await $("workspace-session-sidebar").waitFor();
     await restoredQuestion();
+    await $("workspace-session-close").click();
+    await $("workspace-session-sidebar").waitFor({state:"hidden"});
+    await page.waitForFunction(()=>document.activeElement?.id==="workspace-session-toggle");
     assert.equal(calls.length,0);
     await $("lab-start").click();
     await page.getByText("Fixture reply from fixture/second",{exact:true}).waitFor();
     assert.equal(calls[0].model,"fixture/second");assert.equal(calls[0].effort,"xhigh");
     assert.match(calls[0].prompt,/Known local file content/);assert.match(calls[0].prompt,/Known project excerpt/);
     assert.equal(await $("lab-workspace").getAttribute("data-lab-state"),"conversation");
-    assert.ok(await $("lab-empty").isHidden());
+    assert.match(await $("ai-session-title").innerText(),/Analyze the two fixture sources|Composer fixture/);
     const id=new URL(page.url()).searchParams.get("run");
     const before=await app.request("/api/studio/sessions/"+id);
     assert.equal(before.members[0].effort,"xhigh");
+    await openAssistant();
     await $("lab-edit-model").click();
-    await $("member-editor-model").selectOption("fixture/first");
+    await $("member-editor-model").selectOption("external-magpie/fixture/first");
     await $("member-editor-effort").press("End");
     assert.equal(await $("member-editor-effort").getAttribute("aria-valuetext"),"高");
     await page.locator(".member-editor button[type=submit]").click();
     await $("lab-existing-model-label").getByText("Fixture first · 高",{exact:true}).waitFor();
     const after=await app.request("/api/studio/sessions/"+id);
-    assert.equal(after.members[0].model,"fixture/first");assert.equal(after.members[0].effort,"high");
+    assert.equal(after.members[0].model,"external-magpie/fixture/first");assert.equal(after.members[0].effort,"high");
     assert.deepEqual(after.rounds,before.rounds);
     await $("lab-reply").fill("Wait for fixture followup.");
     await $("lab-resume").click();
@@ -195,6 +220,52 @@ async function main(binary) {
     releaseFollowup();
     await page.getByText("Fixture reply from fixture/first",{exact:true}).waitFor();
     assert.equal(calls[1].model,"fixture/first");assert.equal(calls[1].effort,"high");
+    await $("workspace-session-toggle").click();
+    const linkedDraft = url => url.pathname === "/api/research/lab/draft" && url.searchParams.get("thread") === id;
+    const holdDraft = new Promise(resolve => {releaseDraft = resolve;});
+    await page.route(linkedDraft, async route => {
+      if (route.request().method() === "PUT") await holdDraft;
+      await route.continue();
+    });
+    const draftArrived = page.waitForRequest(request => linkedDraft(new URL(request.url())) && request.method() === "PUT");
+    await $("lab-reply").fill("Retain this unsent follow-up.");
+    await page.locator('[data-ai-mode="roundtable"]').click();
+    await draftArrived;
+    await $("lab-new-thread").click();
+    await page.locator("#question:enabled").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("run"),false);
+    await $("question").fill("Retain this unsent new chat question.");
+    await page.locator(`[data-lab-thread="${id}"]`).click();
+    await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
+    const saveFinished = page.waitForResponse(response => linkedDraft(new URL(response.url())) && response.request().method() === "PUT" && response.ok());
+    releaseDraft();
+    await saveFinished;
+    await page.unroute(linkedDraft);
+    await assert.rejects(page.waitForURL(url => url.pathname === "/studio", {timeout:500}), /Timeout/);
+    await page.locator('[data-ai-mode="roundtable"]').click();
+    await page.waitForURL(url => url.pathname === "/studio" && url.searchParams.get("project") === project.id);
+    assert.equal(await page.locator(`#history [data-session-id="${id}"]`).count(),0);
+    await page.locator('[data-ai-mode="single"]').click();
+    await page.waitForURL(url => url.pathname === "/lab" && url.searchParams.get("run") === id);
+    await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
+    await $("lab-new-thread").click();
+    await page.waitForFunction(value=>document.getElementById("question").value===value,"Retain this unsent new chat question.");
+    await page.locator(`[data-lab-thread="${id}"]`).click();
+    await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
+    await $("lab-new-thread").click();
+    await openAssistant();
+    await $("project").selectOption(other.id);
+    await $("project").selectOption(project.id);
+    await page.locator(`[data-lab-thread="${id}"]`).click();
+    await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
+    await page.evaluate(() => history.go(-2));
+    await page.waitForURL(url => url.pathname === "/lab" && url.searchParams.get("project") === project.id && !url.searchParams.has("run"));
+    await page.waitForFunction(value=>document.getElementById("lab-workspace").dataset.labState==="new" &&
+      document.getElementById("question").value===value,"Retain this unsent new chat question.");
+    await page.locator(`[data-lab-thread="${id}"]`).click();
+    await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
+    await $("workspace-session-close").click();
+    assert.equal(calls.length,2);
     assert.deepEqual(errors,[]);
     const messageBottom=await page.locator(".lab-composer-dock").boundingBox();
     assert.ok(messageBottom.y + messageBottom.height <= 621);
@@ -213,8 +284,24 @@ async function main(binary) {
     assert.equal(await $("project").inputValue(),other.id);
     assert.equal(await $("local-list").getByText("stale-scope.txt",{exact:true}).count(),0);
     assert.equal(uploads,0);
-    console.log("Single chat composer layout, plugin navigation, catalog-backed keyboard slider, draft return with local file and project excerpt, and effective settings for the first and following turns passed.");
-  } finally {releaseFollowup();await browser?.close();await app?.close();await closeServer(gateway);await rm(base,{recursive:true,force:true});}
+
+    const linked = await app.request("/api/studio/sessions","POST",{
+      topic:"Keep the linked fixture running.",
+      projectId:other.id,
+      conversation_mode:"roundtable",
+      members:[{model:"fixture/first", effort:"high"}],
+      start_agenda_draft:false,
+    },201);
+    const linkedAPI = "/api/studio/sessions/"+linked.id;
+    await app.request(linkedAPI+"/run","POST",{expected_round:0},202);
+    await page.goto(app.origin+"/lab?"+new URLSearchParams({project:other.id,run:linked.id}));
+    await $("lab-stop").waitFor();
+    assert.equal(await page.locator(`[data-lab-thread="${linked.id}"]`).count(),0);
+    const cancelled = page.waitForResponse(response => new URL(response.url()).pathname === linkedAPI+"/cancel" && response.status() === 202);
+    await $("lab-stop").click();
+    await cancelled;
+    console.log("Chat layout and composer, assistant settings, distinct mode history, scoped draft restoration, plugin navigation, and effective model settings passed.");
+  } finally {releaseFollowup();releaseLinkedRun();releaseDraft?.();await browser?.close();await app?.close();await closeServer(gateway);await rm(base,{recursive:true,force:true});}
 }
 
 main(process.argv[2]).catch(error=>{console.error(error);process.exitCode=1;});

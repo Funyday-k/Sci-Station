@@ -6,6 +6,26 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- The project Knowledge panel opens claim drafts from Reader, AI Lab and Roundtable. Review the statement, its conditions and local evidence before accepting a claim or relation. The panel includes revision history, archive and restore actions, and interrupted-write recovery. Project Overview and Graph flag accepted claims and relations with stale evidence.
+
+- **Models & Providers** now lets you configure provider presets, models, OS-stored key slots, fallback order and the optional local Magpie bridge. Chat and Roundtable group models by provider and show their vision support and available reasoning levels.
+
+- Wiki notes, paper bodies, AI conversations and meeting reports share a reading width and spacing for text, equations, figures and tables. Chat and Roundtable keep source links beside the evidence and fold activity details. Library and project overviews give titles more prominence than metadata.
+
+- Standardize buttons, preference switches and dialogs across the workstation. Chat and sidebar Ask now show the exact paper excerpts before sending them to the selected model. Switching conversations or projects dismisses the pending review. Windows confirmation dialogs use native Yes/No buttons with the requested action in the title.
+
+- The research API can save, review, archive and restore source-backed claims and their relationships. Project graphs show accepted revisions with current evidence health. Save conflicts and interrupted writes retain recovery copies for inspection.
+
+- Consolidate workstation styles by surface and load the shell, tools and settings through native ES modules. Roundtable continues to load its meeting and document review tools on demand.
+
+- Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
+
+- Review tokens and costs per turn in AI Lab, by seat in Roundtable, or across saved sessions in **Settings → Models & Providers**. Each view distinguishes reported charges, offline estimates and unpriced calls. Roundtable hosts can set a token budget and choose **Continue next window** after a budget pause.
+
+- AI Lab and Roundtable now save per-attempt token usage and reported or offline-estimated costs. The desktop API returns session, round, seat and workspace totals with measurement and pricing coverage. Continuous Progress accepts a soft token budget and pauses for host confirmation when a settled round reaches it or lacks the counts needed to evaluate it.
+
+- AI Lab and Roundtable can use workspace-configured OpenAI, Anthropic, Gemini, DeepSeek, Ollama, vLLM and custom compatible models. Explicit routes can rotate stored key slots and switch models before an answer starts. Existing direct profiles keep their model IDs and OS credentials. The standalone Magpie connection now requires opt-in.
+
 - Settings now uses `/settings`. Roundtable creation uses `members` and the `projectId` field for project IDs. Removed the prototype recovery command, path-indexed rule archive and obsolete AI Lab Roundtable template picker. Discussion rounds are read-only.
 
 - Settings now opens to General & Appearance and applies display preferences immediately. Six categories group providers, AI tools, storage, extensions and app information. Direct links to Settings sections open their original controls.
@@ -14,6 +34,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ### Fixed
 
+- Fix a desktop startup crash when workspace settings change before the native menu is ready, and stop menu updates as soon as the app starts quitting.
 - Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.
 - Replace `explorer.exe /select,` shelling with Win32 `SHOpenFolderAndSelectItems` so revealing files and workspaces on Windows supports paths containing commas, avoids false exit-code-1 errors, and shares consistent path validation.
 - Align Windows CLI discovery, installed-client inventory, health checks, and `cliedit` supervision across strictly verified trusted-root `.cmd` npm shims, versioned Codex Desktop binaries, a shared constrained Node.js runtime path resolver (`platformproc.ToolPathFor`), and filesystem-identity-backed path authorization (including case-sensitive NTFS directories and approval-time re-verification).

@@ -1,8 +1,10 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+
 export function mount({dialog, trigger, onNavigate}) {
   const directory = "directory";
   const heading = dialog.querySelector("#lab-tools-title");
   const back = dialog.querySelector("#lab-tool-back");
-  const body = dialog.querySelector(".lab-dialog-content");
+  const body = dialog.querySelector(".dialog-body");
   const status = dialog.querySelector("[data-lab-status]");
   const pages = new Map([...dialog.querySelectorAll("[data-lab-tool-page]")].map(page => [page.dataset.labToolPage, page]));
   const cards = new Map([...dialog.querySelectorAll("[data-lab-tool]")].map(card => [card.dataset.labTool, card]));
@@ -10,7 +12,7 @@ export function mount({dialog, trigger, onNavigate}) {
 
   function updateHeading() {
     const {zhTitle, enTitle} = pages.get(active).dataset;
-    heading.textContent = (typeof window !== "undefined" && window.SciStationI18n?.text(zhTitle, enTitle)) || zhTitle;
+    heading.textContent = SciStationI18n.text(zhTitle, enTitle);
   }
 
   function show(page, focus = heading) {

@@ -1,3 +1,4 @@
+import {SciStationNav} from "../shell/workspace-nav.js";
 import {apiRoot, by, errorText, fetchJSON, local, message, node, paperID, place, rememberPosition, scrollExtent, state, text} from "./state.js";
 import {hasAnnotationDraft, resetSelection, setRegionMode} from "./selection.js";
 
@@ -117,8 +118,8 @@ export function showBrowserPage(number, {restore = false, track = true, ocr = fa
     for (const param of ['annotation', 'fingerprint', 'quote', 'start', 'end', 'ocr'])
       u.searchParams.delete(param);
   }
-  if (window.SciStationNav?.commitURL)
-    window.SciStationNav.commitURL(u, 'replace');
+  if (SciStationNav?.commitURL)
+    SciStationNav.commitURL(u, 'replace');
   else
     history.replaceState(null, '', u);
   by('pageStatus').textContent = text(
@@ -130,20 +131,18 @@ export function showBrowserPage(number, {restore = false, track = true, ocr = fa
     rememberPosition(true);
 }
 
-export function registerShellReader() {
-  window.SciShellReader = () => {
-    if (!state.paper) return null;
-    const quote = state.selection?.selected_text || '';
-    const idx = state.selection?.selectionStart;
-    const valid = Boolean(quote && state.pageData && Number.isInteger(idx) && state.pageData.text.slice(idx, idx + quote.length) === quote);
-    const offset = valid ? Array.from(state.pageData.text.slice(0, idx).replace(/\r\n?/g, '\n')).length : 0;
-    return {
-      id: state.paper.id,
-      title: state.paper.title,
-      page: state.paper.has_pdf ? state.currentPage : 0,
-      quote,
-      citation: valid ? {kind: 'paper', id: paperID, page: state.currentPage, hash: state.paper.file_sha256, quote, offset} : null
-    };
+export function readerContext() {
+  if (!state.paper) return null;
+  const quote = state.selection?.selected_text || '';
+  const idx = state.selection?.selectionStart;
+  const valid = Boolean(quote && state.pageData && Number.isInteger(idx) && state.pageData.text.slice(idx, idx + quote.length) === quote);
+  const offset = valid ? Array.from(state.pageData.text.slice(0, idx).replace(/\r\n?/g, '\n')).length : 0;
+  return {
+    id: state.paper.id,
+    title: state.paper.title,
+    page: state.paper.has_pdf ? state.currentPage : 0,
+    quote,
+    citation: valid ? {kind: 'paper', id: paperID, page: state.currentPage, hash: state.paper.file_sha256, quote, offset} : null
   };
 }
 
@@ -256,8 +255,8 @@ export async function goPage(number, {restore = false, track = true, scroll = 0,
       for (const param of ['annotation', 'fingerprint', 'quote', 'start', 'end', 'ocr'])
         u.searchParams.delete(param);
     }
-    if (window.SciStationNav?.commitURL)
-      window.SciStationNav.commitURL(u, 'replace');
+    if (SciStationNav?.commitURL)
+      SciStationNav.commitURL(u, 'replace');
     else
       history.replaceState(null, '', u);
     if (!restore)

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {tmpdir} = require("node:os");
-const {buildNativeFixture, chromeDriver, closeServer, eventually, fixtureHome,
+const {buildNativeFixture, chromeDriver, closeServer, eventually, enableExternalMagpieFixture, fixtureHome,
   launch, listen, localGateway, webkitDriver} = require("./workstation-workflow-smoke.cjs");
 
 async function main() {
@@ -21,14 +21,16 @@ async function main() {
     await mkdir(path.dirname(spec), {recursive:true});
     await writeFile(spec, "// Offline workstation fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen(), port = probe.address().port;
     await closeServer(probe);
     if (native) {
       const driver = path.join(base, "driver");
       browser = await webkitDriver(driver);
-      app = await launch(binary, port, path.join(base, "root"), {...env, SCI_STATION_WORKFLOW_DRIVER_DIR:driver}, "app", browser.quit);
+      app = await launch(binary, port, dataDir, {...env, SCI_STATION_WORKFLOW_DRIVER_DIR:driver}, "app", browser.quit);
     } else {
-      app = await launch(binary, port, path.join(base, "root"), env, "serve");
+      app = await launch(binary, port, dataDir, env, "serve");
       browser = await chromeDriver(app.origin);
     }
     const {ui} = browser;
@@ -48,8 +50,29 @@ async function main() {
 
     const projectSelect = "#create-project", composer = "#new-topic", access = "#create-project-access";
     const optional = "@global", ai = "[data-workspace-nav] a[data-section='lab']";
-    const roundtable = "[data-ai-mode='roundtable']";
+    const roundtable = "[data-ai-mode='roundtable']", singleMode = "[data-ai-mode='single']";
+    const setupControls = "#studio-setup-controls", roomControls = "#studio-room-controls";
+    const transferControl = "[data-studio-transfer-to-chat]";
+    async function disclose(id) {
+      if (!await ui.evaluate(id => document.querySelector(id)?.open, id)) await ui.click(id + " > summary");
+    }
+    async function transferToChat(controls) {
+      await disclose(controls);
+      await ui.click(controls + " " + transferControl);
+    }
+    async function newRoundtable() {
+      if (await ui.evaluate(() => document.getElementById("workspace-session-sidebar").hidden)) {
+        await ui.click("#workspace-session-toggle");
+      }
+      await ui.click("#new-session");
+      await ui.visible(composer);
+      if (!await ui.evaluate(() => document.getElementById("workspace-session-sidebar").hidden)) {
+        await ui.click("#workspace-session-close");
+      }
+    }
+    const route = () => ui.evaluate(() => location.href).then(href => new URL(href));
     async function enterUnscopedRoundtable() {
+      await ui.navigate(app.origin + "/research");
       await ui.click(ai);
       await eventually(() => ui.evaluate(() => location.pathname === "/lab" && !new URL(location.href).searchParams.has("project")),
         "workspace AI entry has no project");
@@ -61,6 +84,7 @@ async function main() {
       await eventually(async () => (await ui.evaluate(() => document.querySelector("#create-project")?.value)) === expected,
         "selected optional project " + expected);
       assert.equal((await ui.visible(composer)).value, draft);
+      await disclose(setupControls);
       if (!await ui.evaluate(() => document.getElementById("setup-advanced").open)) {
         await ui.click("#setup-advanced > summary");
       }
@@ -74,11 +98,12 @@ async function main() {
     await enterUnscopedRoundtable();
     await checkDraft(optional, "", false);
     assert.equal(new URL(await ui.evaluate(() => location.href)).searchParams.has("project"), false);
-    assert.equal(await ui.evaluate(() => document.querySelector("#history")?.textContent.includes("全局圆桌")), false);
+    assert.equal(await ui.evaluate(() => document.getElementById("workspace-session-sidebar").hidden), true);
 
     const {workspace} = await app.request("/api/health");
-    await ui.evaluate(({workspace, projectId, materials}) => {
-      window.ScienceLabHandoff.writeModeTransfer("roundtable", {workspace, projectId,
+    await ui.evaluate(async ({workspace, projectId, materials}) => {
+      const {ScienceLabHandoff} = await import("/static/modules/shared/lab-handoff.js");
+      ScienceLabHandoff.writeModeTransfer("roundtable", {workspace, projectId,
         sourceSessionId:"", context:"A project-only handoff.", materials});
     }, {workspace, projectId:a.id, materials:attachments});
     await ui.navigate(aRoute + "&fromLab=1");
@@ -129,6 +154,8 @@ async function main() {
     const roomA = await create(undefined, a.id, [attachments[0].id]);
 
     await enterUnscopedRoundtable();
+    await eventually(async () => (await route()).searchParams.get("session") === unscoped.id, "unscoped Roundtable selection restored");
+    await newRoundtable();
     await checkDraft(optional, "", false);
     await ui.set(projectSelect, b.id);
     await checkDraft(b.id, "B isolated draft", true);
@@ -140,7 +167,9 @@ async function main() {
     assert.deepEqual(Object.fromEntries(stored.sessions.map(room => [room.id,room.project_id || ""])),
       {[unscoped.id]:"", [roomA.id]:a.id, [roomB.id]:b.id});
     await ui.click("#workspace-session-toggle");
-    await ui.visible("#workspace-session-sidebar #history", "未关联项目的会话");
+    await ui.visible("#workspace-session-sidebar #history-open-" + unscoped.id);
+    assert.equal(await ui.evaluate(() => document.querySelectorAll("#history [data-session-id]").length), 1);
+    await ui.click("#workspace-session-close");
 
     // A saved Roundtable keeps its original messages and pending follow-up when context moves both ways.
     const aSaved = sessions+"/"+roomA.id, aSession = aRoute+"&session="+roomA.id;
@@ -164,7 +193,26 @@ async function main() {
     await ui.set("#run-note",pending);
     const pendingFile = "roundtable-unsent.txt";
     await pasteFile("#run-note","#run-materials",pendingFile,"This Roundtable attachment is still in the composer.");
-    await ui.click("[data-ai-mode='single']");
+    await ui.click(singleMode);
+    await ui.visible("#question");
+    assert.equal((await route()).searchParams.get("project"), a.id);
+    assert.equal((await ui.visible("#question")).value, "");
+    assert.equal(await ui.evaluate(() => document.getElementById("lab-transfer-preview").getClientRects().length), 0);
+    const distinctChatDraft = "This project chat draft is separate from Roundtable.";
+    await ui.set("#question", distinctChatDraft);
+    await ui.click(roundtable);
+    await ui.visible("#run-note");
+    assert.equal((await route()).searchParams.get("project"), a.id);
+    assert.equal((await route()).searchParams.get("session"), roomA.id);
+    assert.equal((await ui.visible("#run-note")).value, pending);
+    await ui.visible("#run-materials",pendingFile);
+    await ui.click(singleMode);
+    assert.equal((await ui.visible("#question")).value, distinctChatDraft);
+    await ui.set("#question", "");
+    assert.equal(statements(),before);
+    await ui.click(roundtable);
+    await ui.visible("#run-note");
+    await transferToChat(roomControls);
     await ui.click("#lab-transfer-preview");
     const preview = (await ui.visible("#lab-transfer-context")).value;
     assert.ok(preview.includes(firstMessage) && preview.includes(pending));
@@ -203,7 +251,8 @@ async function main() {
     await ui.click("#lab-materials-dialog footer [data-lab-close]");
     await ui.visible("#local-list",pendingNote);
 
-    await ui.click(roundtable);
+    await disclose("#lab-assistant-settings");
+    await ui.click("#lab-transfer-out");
     await ui.visible("#lab-transfer-dialog");
     await ui.visible("#lab-transfer-materials",pendingNote);
     assert.match((await ui.visible("#lab-transfer-context")).value,/Keep this unsent single-chat follow-up\./);
@@ -242,7 +291,7 @@ async function main() {
     const overflowTopic = "A Roundtable with many source attachments";
     const overflowRoom = await app.request(sessions, "POST", {
       topic:overflowTopic, projectId:b.id, start_agenda_draft:false,
-      members:[{model:"fixture/first", effort:"auto"}], preset:"work", material_ids:[overflowMaterials[0]],
+      members:[{model:"external-magpie/fixture/first", effort:"auto"}], preset:"work", material_ids:[overflowMaterials[0]],
     }, 201);
     const overflowSaved = sessions+"/"+overflowRoom.id;
     await eventually(async () => {
@@ -257,7 +306,7 @@ async function main() {
     const beforeOverflow = statements();
     await ui.navigate(app.origin+"/studio?"+new URLSearchParams({project:b.id,session:overflowRoom.id}));
     await ui.visible("#chat-header");
-    await ui.click("[data-ai-mode='single']");
+    await transferToChat(roomControls);
     await ui.visible("#studio-mode-overflow-summary","13");
     await ui.evaluate(() => {
       const dialog = document.querySelector("#studio-mode-overflow");
@@ -266,7 +315,7 @@ async function main() {
       const session = new URL(location.href).searchParams.get("session");
       // Retry after the submit handler can settle, before the queued close event.
       queueMicrotask(() => {
-        document.querySelector("[data-ai-mode='single']").click();
+        document.querySelector("#studio-room-controls [data-studio-transfer-to-chat]").click();
         window.studioOverflowRetryResult = {closed,session,reopened:dialog.open};
       });
       return true;
@@ -286,9 +335,10 @@ async function main() {
     await ui.click("#lab-transfer-dismiss");
 
     await enterUnscopedRoundtable();
+    await newRoundtable();
     await checkDraft(optional,"",false);
     await ui.set(composer,"Unscoped draft travels without a project.");
-    await ui.click("[data-ai-mode='single']");
+    await transferToChat(setupControls);
     await ui.click("#lab-transfer-preview");
     assert.match((await ui.visible("#lab-transfer-context")).value,/Unscoped draft travels/);
     await ui.click("#lab-transfer-apply");
@@ -298,7 +348,7 @@ async function main() {
 
     if (browser.errors) assert.deepEqual(browser.errors, []);
     assert.deepEqual(gateway.errors, []);
-    console.log("Roundtable project scope, pending attachments in both mode switches, explicit draft Apply, and over-limit text-only review verified.");
+    console.log("Roundtable project scope, remembered mode selections, separate drafts, explicit source transfers, and over-limit text-only review verified.");
   } finally {
     await browser?.close();
     await app?.close();

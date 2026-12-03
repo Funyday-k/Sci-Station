@@ -1,10 +1,9 @@
 "use strict";
 const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
-const {join} = require("node:path");
 const vm = require("node:vm");
+const {loadESMInContext} = require("../../../tests/lib/esm-vm-loader.cjs");
 const {probe, reply, capabilities, menu, page} = JSON.parse(readFileSync(0, "utf8"));
-const bootstrap = readFileSync(join(__dirname, "../../../web/static/workspace-setup.js"), "utf8");
 
 function load(url, {frame = false, webview = true} = {}) {
   const messages = [];
@@ -20,7 +19,8 @@ function load(url, {frame = false, webview = true} = {}) {
   const context = vm.createContext({window, document, location, Event});
   const run = script => vm.runInContext(script, context);
   const fire = name => events.get(name)?.();
-  run(bootstrap);
+  const {initializeWorkspaceSetup} = loadESMInContext("modules/shell/workspace-setup.js", context);
+  initializeWorkspaceSetup();
   fire("pageshow");
   return {window, location, messages, run, fire};
 }

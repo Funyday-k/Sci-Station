@@ -38,24 +38,43 @@ Open `http://127.0.0.1:18765/research`. Open the macOS app to exercise PDFKit, E
 | Plugins | [internal/plugins/](../internal/plugins/) | Load and check versioned plugins. |
 | Packaging and verification | [packaging/](../packaging/), [tests/](../tests/), [Tools/](../Tools/) | Build and verify platform packages, exercise frontend behavior and native workflows, and run repository and release checks. |
 
+## Knowledge V1 local API
+
+The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Roundtable: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/knowledge-v1-review-and-recovery.md)
+
+| Method and path | Inputs and result |
+| --- | --- |
+| `GET records` | List visible records with status, source health and byte digest. |
+| `GET records/{id}` | Read a visible record, including the primary content for editing. |
+| `GET records/{id}/history` | Read the published revision referenced by the record. |
+| `GET records/{id}/history/{revision}` | Read a specific accepted revision. |
+| `GET records/{id}/review-parents` | List authorized accepted revisions to choose from when the primary or its review metadata needs recovery. |
+| `GET lookup` | Query `alias` and return all visible matching candidates. |
+| `POST sources/preview` | Read one authorized local Markdown line range or PDF page. Send the source's `representation`, `path`, `locator` and optional `paper_id`. Include its saved `sha256` to check the original binding, or omit it to capture a digest for a draft. The response includes `health`, the matching digest and available passage text (up to 32 KiB). A changed source returns its health alone. |
+| `POST drafts` | Pass `operation_id`, `format` (`markdown` or `yaml`) and `raw`. Omit `expected_byte_sha256` when creating a draft. Supply the loaded byte digest when editing. |
+| `POST review/preview` | Pass `operation_id`, `id` and `expected_byte_sha256` to get the exact proposal and its review digest. Supply `parent_revision_id` when explicitly selecting a historical parent for recovery. |
+| `POST review/accept` | Pass the same `operation_id`, `id` and `expected_byte_sha256`, plus the preview's `payload_sha256` and the human `reviewer`. |
+| `POST review/reject` | Pass the original `operation_id` to discard the pending approval. |
+| `POST archive` or `POST restore` | Pass a new `operation_id`, `id` and `expected_byte_sha256`. |
+| `GET recoveries` | Preview visible recovery copies, affected revisions, disk use and approval tokens. |
+| `POST recovery/reconcile` or `POST recovery/cleanup` | Pass `operation_id` and the current `preview_token` after explicit approval. Cleanup removes resolved recovery copies. |
+| `POST rebuild` | Pass `{}` to rebuild the authorized projection and return its record count. |
+
+HTTP `409` means the operation must be reviewed against the current record or authorization. Switching workspaces cancels pending requests. Pending review proposals are tied to the live workspace session. Reopen the recovery preview after an interrupted write to inspect its persisted operation before taking further action.
+
 ## Desktop layout and AI navigation
 
 The [workspace shell](../web/static/workspace-shell.html) renders navigation, the project tree, a toolbar and a single content region for every desktop route. Pages supply optional sidebar, breadcrumb and tool content through Go templates. Document pages use the shared page heading and gutters. Chat, Roundtable and Reader use the available viewport and own their internal transcript or PDF scroll area. Width and panel placement are managed by the shell. Home and project overviews use a row-aligned CSS grid. AI uses a second independently collapsible pane for conversation history. Settings substitutes its own categories for the regular navigation and restores the originating route on return.
 
 Roundtable declares feature assets in inert `template[data-view-assets]` groups in `studio.html`. The shell activates them at their declared cascade position. Project navigation, handoff and composer controls are shared by setup and the room. Creating a meeting prepares the room before submitting the draft. Document review and plugin tools load at their own entry points, and the AI rail can request the shared Markdown renderer separately.
 
-The sidebar and native Workspace menu open one AI destination. The shared switch selects single chat at `/lab` or a discussion at `/studio`. Settings has its own route at `/settings`. Link directly to a category or control with `/settings?section=…`. Project context comes from the route or the saved session. Switching modes prepares a scoped transfer for explicit review. Both conversation engines keep their own sessions, run controls and approvals.
+The sidebar has one AI entry. The native Workspace menu groups Chat and Roundtable under AI. The header changes between Chat at `/lab` and Roundtable at `/studio`. Each mode remembers its last conversation or empty state within the current workspace and project scope. Starting a run and transferring context for review remain explicit actions. Settings has its own route at `/settings`. Link directly to a category or control with `/settings?section=…`.
 
 ## Workbench layout rules
 
 UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and visual grammar ("Quiet Chrome, Rich Content") defined in the [UI Design System](UI-DESIGN-SYSTEM.md), alongside these layout and interaction rules across all desktop surfaces:
 
-- **Three AI concepts, one entry point each:**
-  - *Ask* — quick assistance scoped to the current object (paper, note, task or meeting), opened in the context rail;
-  - *Chat* — persisted single-agent conversation session (`/lab`);
-  - *Roundtable* — multi-seat meeting (`/studio`).
-
-  In-room views such as meeting chat and discussion stances are tabs inside the room side panel, never separate global entries.
+- **Workspace navigation.** The All projects index sits under My Projects. The tree precedes the route-specific sidebar block on every workspace surface. Ask opens in the current object's context rail. Chat and Roundtable share a header switch and a Conversations button. History starts collapsed and opens in the compact drawer at widths up to 780 px. Closing the pane returns keyboard focus to its button.
 - **Horizontal bars:** render at most two horizontal bars above the main content area (the global workspace bar plus at most one page bar), with an optional single-line status foot below content.
 - **Sidebars:** show at most one sidebar by default. Secondary sidebars (such as conversation history or an inspector) stay collapsed by default or fold into tabs / an icon rail so default sidebar chrome does not crowd the main content region.
 - **Primary actions:** place at most one primary-styled action per page. Secondary and lower-frequency actions use secondary, ghost, action-link or overflow-menu controls.
@@ -74,7 +93,7 @@ UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and v
 | --- | --- | --- | --- |
 | Buttons | `<button type="button" class="button [primary\|secondary\|ghost\|danger]">` or `.btn-icon` / `.icon-button` / `.workspace-icon` | `data-l10n-text` / `data-en`; icon-only buttons require `aria-label` + `data-l10n-aria-label` (or `data-en-aria-label`) | Native `Enter`/`Space` activation; visible focus ring on `:focus-visible` |
 | Form fields & switch | `<label>` wrapping or `for`-linked `<input>`, `<select>`, `<textarea>`, or `<input type="checkbox" role="switch">` | `<label>` text with `data-en` / `data-l10n-text`; input hint attributes localized via `interface-catalog.json` | Standard tab order; switch toggles on `Space` |
-| Dialog & footer | `<dialog aria-labelledby="…">` containing body and `<footer class="dialog-footer">` (`.dialog-footer-leading` / `.dialog-footer-trailing` or `.dialog-footer__actions`) | Heading `data-en` / `data-l10n-text`; close button `aria-label` | Modal `Escape` closes and restores focus to opener; `Tab` cycles inside |
+| Dialog & footer | `<dialog aria-labelledby="…">` containing a `.dialog-head` header, `.dialog-body`, and `<footer class="dialog-footer">` with optional `.dialog-footer-leading` / `.dialog-footer-trailing` groups | Heading `data-en` / `data-l10n-text`; close button `aria-label` | Modal `Escape` closes and restores focus to opener; `Tab` cycles inside |
 | Card variants | `<section class="card card--primary\|card--secondary\|card--compact\|card--empty">` | Heading uses `data-l10n-text` / `data-en` | Static landmark container; interactive children follow normal tab order |
 | Empty row | `<section class="empty-row">` with `.empty-row__title` and `.empty-row__meta` (≤ 56px tall) | `data-l10n-text` / `data-en` on title and status text | Non-interactive summary row (optional trailing `.action-link`) |
 | Action link | `<a class="action-link" href="…">` or `<button type="button" class="action-link">` | Link label uses `data-l10n-text` / `data-en` (trailing `→` is decorative CSS) | `Enter` activates link (`Enter`/`Space` on button); high-contrast `:focus-visible` ring |
@@ -100,15 +119,13 @@ Page and component layouts respond to their owning container's inline size (`@co
 
 ### Native ES modules and test seams
 
-Roundtable (`studio.html`), Research (`research.html`), AI Lab (`lab.html`), and Reader (`reader.html`) load feature-split native ES modules via a single `<script type="module">` entry per page without adding a frontend build step (ADR-0006):
+The Go host embeds the authored JavaScript and CSS directly. `workspace-shell.html` restores the saved theme before the first paint and runs `modules/shell/entry.js` for shared navigation, sidebar and native commands. Research, Reader, AI Lab, Roundtable, Settings and Science Tools each add one surface entry under `web/static/modules/`. The standalone welcome window and Living UI Kit load their own entries. [ADR-0006](architecture/ADR-0006-frontend-build-layer.md)
 
-- `web/static/modules/studio/entry.js` composes focused Studio modules (`state.js`, `identity.js`, `room-layout.js`, `rounds.js`, `files-review.js`, `history.js`, `session-flow.js`, `mode-transfer.js`, `integrations.js`, `composer.js`, `composer-input.js`, `continuous.js`, `input-limit.js`, `materials.js`, `projects.js`, `recovery.js`, `science-meeting.js`, `seat-mention.js`, `dom.js`, `diff.js`, `room.js`, `setup.js`, `settings-bridge.js`) while keeping `<template data-view-assets="...">` scripts lazy.
-- `web/static/modules/research/entry.js` composes `dom.js`, `wiki.js`, `files.js`, `form-helpers.js`, `papers.js`, `wiki-forms.js`, `tasks-materials.js`, `removals.js`, `materials.js`, and `library.js`.
-- `web/static/modules/lab/entry.js` composes `tools.js`, `evidence.js`, `run-audit.js`, `context.js`, `connectors.js`, `artifacts.js`, `run-sources.js`, `run-controller.js`, `templates.js`, and `graph.js`.
-- `web/static/modules/reader/entry.js` composes `state.js`, `selection.js`, `viewport.js`, `handoff.js`, `inspector.js`, and `search.js`.
-- `web/static/modules/shared/types.js` and `jsconfig.json` provide opt-in JSDoc type contracts with zero build-step or runtime overhead. Run `npx --yes -p typescript tsc --project jsconfig.json --noEmit` locally when checking JSDoc contracts.
-- All untrusted workspace data (paper titles, snippets, AI turn text, diffs, file paths, breadcrumbs, and search hits) is rendered via pure DOM APIs (`document.createElement`, `document.createElementNS`, `textContent`, `replaceChildren`). Markdown is sanitized with DOMPurify and inserted as a document fragment. Only the built-in seating and preset SVG illustrations use HTML sinks. Each carries an adjacent `/* html-sink: … */` justification comment enforced by `tests/esm-modules-and-sinks.test.cjs` and tracked by `Tools/scripts/check-frontend-metrics.py`.
-- CommonJS `node --test` suites execute native ES modules inside isolated `vm` contexts through `tests/lib/esm-vm-loader.cjs`. Do not introduce new `window.*` globals; the existing browser-shell and cross-script seams are `window.RoundtableIdentity`, `window.RoundtableRoomPanel`, `window.RoundtableMaterials`, `window.RoundtableContinuous`, `window.SciShellMeeting`, `window.SciShellReader`, `window.SciResearch`, `window.SciLabRun`, `window.SciStationNav`, and `window.RoundtableIcons`.
+- Import shared helpers by relative path. Keep surface initialization in its entry so importing a helper cannot mount another screen. Roundtable loads setup, room tools, file review and plugin assets when their views open. Its diff worker imports the same comparison code exercised by the unit tests.
+- `tokens.css` and `components.css` supply the theme and controls. Shared navigation and reading styles support the surface stylesheets. Keep view-specific overrides in the owning stylesheet and update the entry-point budgets when removing assets.
+- Use the exported navigation API within the frontend. Native menu dispatch enters through `window.SciStationNav.command`. The desktop host supplies document-scoped credential, connector and CLI review capabilities. Keep other feature APIs within the module graph.
+- Render workspace text with DOM APIs. Scientific Markdown passes through DOMPurify as a document fragment. The built-in seating and preset illustrations own the three reviewed SVG sinks.
+- Unit tests load ES modules in isolated VM contexts with `tests/lib/esm-vm-loader.cjs`. The architecture and DOM tests cover module entry points, global writes and HTML sinks. Run `npx --yes -p typescript tsc --project jsconfig.json --noEmit` for the opt-in JSDoc contracts.
 
 ## Work within the domain boundaries
 

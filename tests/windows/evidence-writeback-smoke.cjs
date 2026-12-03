@@ -18,15 +18,21 @@ const {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} = require("no
 const {tmpdir} = require("node:os");
 const path = require("node:path");
 const {setTimeout: delay} = require("node:timers/promises");
-const {closeServer, eventually, listen} = require("../workstation-workflow-smoke.cjs");
+const {
+  closeServer,
+  eventually,
+  listen,
+  enableExternalMagpieFixture,
+  externalMagpieModel
+} = require("../workstation-workflow-smoke.cjs");
 
 const projectsRoute = "/api/research/projects";
 const papersRoute = "/api/research/papers";
 const labSourcesRoute = "/api/research/lab/sources/";
 const sessionsRoute = "/api/studio/sessions";
-const settingsRoute = "/api/studio/settings";
 
-const MODEL_ID = "fixture/first";
+const UPSTREAM_MODEL_ID = "fixture/first";
+const MODEL_ID = externalMagpieModel(UPSTREAM_MODEL_ID);
 const PROJECT_NAME = "Windows evidence smoke project";
 const PRIMARY_PAPER_TITLE = "Windows Markdown Evidence Fixture";
 const STALE_PAPER_TITLE = "Windows Stale Markdown Fixture";
@@ -162,7 +168,7 @@ async function startEvidenceGateway() {
       if (req.method === "GET" && req.url === "/v1/models") {
         res.end(JSON.stringify({
           data: [{
-            id: MODEL_ID,
+            id: UPSTREAM_MODEL_ID,
             display_name: "Windows Evidence Fixture",
             owned_by: "fixture",
             kind: "chat",
@@ -464,11 +470,12 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
       await mkdir(dir, {recursive: true});
     }
     gateway = await startEvidenceGateway();
+    await enableExternalMagpieFixture(dataDir, gateway.port);
 
     const seeded = await withWorkstation(binary, dataDir, env, async app => {
-      const configured = await app.json(settingsRoute, "POST", {codex_transport: "magpie", magpie_port: gateway.port});
-      assert.equal(configured.codex_transport, "magpie");
-      assert.equal(configured.magpie_port, gateway.port);
+      const catalog = await app.json("/api/studio/models");
+      assert.ok(catalog.models.some(model => model.id === MODEL_ID),
+        `expected fixture model ${MODEL_ID} in studio model catalog`);
 
       const project = await app.json(projectsRoute, "POST", {name: fixture.projectName}, 201);
       assert.equal(project.managedDirectory, true);

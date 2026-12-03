@@ -117,7 +117,7 @@ func diagnosticTestServer(t *testing.T, port int, codex, cursor string) *apiServ
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefs.prefs.MagpiePort = port
+	configureExternalMagpieFixture(t, prefs, port, true)
 	prefs.prefs.CodexTransport = "magpie"
 	prefs.prefs.CLIPaths = map[string]string{"codex": codex, "cursor": cursor}
 	return &apiServer{prefs: prefs}
@@ -218,12 +218,36 @@ func TestDiagnosticsPreviewDoesNotSaveAndChangedConfigInvalidates(t *testing.T) 
 	if count.Load() != 4 {
 		t.Fatal("GET must not check changed config")
 	}
-	a.prefs.mu.Lock()
-	a.prefs.prefs.MagpiePort = port + 1
-	a.prefs.mu.Unlock()
+	configureExternalMagpieFixture(t, a.prefs, port%65535+1, true)
 	result = diagnosticDecode(t, diagnosticDo(t, a, "GET", ""))
 	if result.Sources["magpie"].State == "ready" {
 		t.Fatal("old port remained ready")
+	}
+}
+
+func TestDiagnosticsUsesOnlyEnabledConfiguredExternalMagpie(t *testing.T) {
+	port, requests := diagnosticFakeGateway(t)
+	otherPort, otherRequests := diagnosticFakeGateway(t)
+	a := diagnosticTestServer(t, port, "", "")
+	a.prefs.prefs.MagpiePort = otherPort
+	configureExternalMagpieFixture(t, a.prefs, port, false)
+	result := diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"magpie"}`))
+	if result.Sources["magpie"].State != "disabled" || requests.Load() != 0 || otherRequests.Load() != 0 {
+		t.Fatal("disabled diagnostics contacted a gateway", result.Sources["magpie"])
+	}
+	configureExternalMagpieFixture(t, a.prefs, port, true)
+	result = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"magpie"}`))
+	if result.Sources["magpie"].State != "ready" || result.Sources["magpie"].Port != port || requests.Load() != 2 || otherRequests.Load() != 0 {
+		t.Fatal("diagnostics did not use the configured port", result.Sources["magpie"])
+	}
+	override := fmt.Sprintf(`{"target":"magpie","magpie_port":%d}`, otherPort)
+	if w := diagnosticDo(t, a, "POST", override); w.Code != 400 || requests.Load() != 2 || otherRequests.Load() != 0 {
+		t.Fatalf("a preview overrode the configured port: %d", w.Code)
+	}
+	configureExternalMagpieFixture(t, a.prefs, port, false)
+	result = diagnosticDecode(t, diagnosticDo(t, a, "GET", ""))
+	if result.Sources["magpie"].State != "disabled" || result.Sources["magpie"].Port != 0 {
+		t.Fatal("disabled bridge retained an active diagnostics result", result.Sources["magpie"])
 	}
 }
 
@@ -374,7 +398,7 @@ while :; do /bin/sleep 1; done`)
 	if w.Code != 408 || time.Since(start) > 2*time.Second {
 		t.Fatalf("cancellation: %d after %s", w.Code, time.Since(start))
 	}
-	if a.diag.snapshot(a.prefs.get()).CheckedAt != "" {
+	if a.diag.snapshot(a.prefs.get(), a.prefs.externalMagpiePort()).CheckedAt != "" {
 		t.Fatal("cancelled check overwrote last results")
 	}
 }

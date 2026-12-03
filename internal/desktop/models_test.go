@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,9 +23,43 @@ import (
 	"scistation.local/desktop/internal/meeting"
 )
 
+func configureExternalMagpieFixture(t *testing.T, store *settingsStore, port int, enabled bool) {
+	t.Helper()
+	dir := t.TempDir()
+	payload, err := json.Marshal(map[string]any{
+		"version": 2, "profiles": []any{},
+		"external_magpie": map[string]any{"enabled": enabled, "port": port},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "provider-profiles.json"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := openProviderProfiles(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.providerProfiles = profiles
+}
+
+func externalMagpieFixturePort(t *testing.T, address string) int {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
 func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	write := func(name, contents string) {
 		t.Helper()
@@ -113,11 +148,12 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	configureExternalMagpieFixture(t, store, externalMagpieFixturePort(t, upstream.URL), true)
 	a := &apiServer{prefs: store}
 	w := httptest.NewRecorder()
 	a.models(w, httptest.NewRequest("GET", "/api/studio/models", nil))
 	var c gateway.Catalog
-	if err = json.Unmarshal(w.Body.Bytes(), &c); w.Code != 200 || err != nil || c.DefaultModel != "reviewers" || len(c.Models) != 5 || strings.Contains(w.Body.String(), "fixture-") {
+	if err = json.Unmarshal(w.Body.Bytes(), &c); w.Code != 200 || err != nil || c.DefaultModel != "external-magpie/reviewers" || len(c.Models) != 5 || strings.Contains(w.Body.String(), "fixture-") {
 		t.Fatalf("catalog response %v %d", err, w.Code)
 	}
 	if !slices.Equal(c.Models[0].Efforts, []string{"auto", "low"}) || !slices.Equal(c.Models[2].Efforts, []string{"auto"}) {
@@ -126,17 +162,17 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	if postCount.Load() != 0 || auth.Load() != "Bearer magpie-sci-station" {
 		t.Fatal("catalog used the wrong key or called a model")
 	}
-	validated, err := a.validateMembers(context.Background(), []meeting.Member{{ID: "forged", Model: "work/alpha", Source: "fake", Label: "fake", Effort: "high"}, {Model: "work/beta"}, {Model: "reviewers", Effort: "low"}})
+	validated, err := a.validateMembers(context.Background(), []meeting.Member{{ID: "forged", Model: "external-magpie/work/alpha", Source: "fake", Label: "fake", Effort: "high"}, {Model: "external-magpie/work/beta"}, {Model: "external-magpie/reviewers", Effort: "low"}})
 	if err != nil || validated[0].ID != "" || validated[0].Label != "Alpha" || validated[0].Source != "work" || validated[1].Effort != "auto" {
 		t.Fatalf("validation %v %v", validated, err)
 	}
-	if _, err = a.validateMembers(context.Background(), []meeting.Member{{Model: "work/beta", Effort: "high"}}); err == nil {
+	if _, err = a.validateMembers(context.Background(), []meeting.Member{{Model: "external-magpie/work/beta", Effort: "high"}}); err == nil {
 		t.Fatal("accepted an unsupported effort")
 	}
 	g := studioGateway(store)
 	connect("work/alpha", nil)
 	c, err = g.Catalog(context.Background())
-	if err != nil || c.DefaultModel != "work/alpha" || auth.Load() != "Bearer magpie-sci-station" {
+	if err != nil || c.DefaultModel != "external-magpie/work/alpha" || auth.Load() != "Bearer magpie-sci-station" {
 		t.Fatal("cached agent config", err)
 	}
 	for _, m := range validated {
@@ -147,7 +183,7 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	}
 	call := gatewayCall(g)
 	for _, seat := range []string{"codex", "cursor"} {
-		if _, err := call(deliberation.WithInstructions(context.Background(), "protocol"), seat, seat+"/sample", "prompt", "unused"); err != nil {
+		if _, err := call(deliberation.WithInstructions(context.Background(), "protocol"), seat, "external-magpie/"+seat+"/sample", "prompt", "unused"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,7 +195,10 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { _, err := g.Generate(ctx, "work/beta", "auto", "", "wait", "cancel"); done <- err }()
+	go func() {
+		_, err := g.Generate(ctx, "external-magpie/work/beta", "auto", "", "wait", "cancel")
+		done <- err
+	}()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -187,16 +226,18 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	if w.Code != 502 || strings.Contains(w.Body.String(), "fixture-") {
 		t.Fatalf("stale connection: status %d", w.Code)
 	}
-	if _, err = g.Generate(context.Background(), "work/beta", "auto", "", "test", "disconnected"); err == nil || postCount.Load() != 6 {
+	if _, err = g.Generate(context.Background(), "external-magpie/work/beta", "auto", "", "test", "disconnected"); err == nil || postCount.Load() != 6 {
 		t.Fatal("disconnected agent still used the gateway")
 	}
 }
 
 // Exercise the same HTTP routes and gateway adapter used by the desktop window.
 func TestStudioModelMembersThroughHTTP(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	const model = "one/model"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	const model = "external-magpie/one/model"
 	var parentStep, posts atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
@@ -213,7 +254,7 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if payload.Model != model || r.URL.Path != "/v1/chat/completions" || len(payload.Messages) == 0 {
+		if payload.Model != "one/model" || r.URL.Path != "/v1/chat/completions" || len(payload.Messages) == 0 {
 			t.Error("wrong request")
 			return
 		}
@@ -255,18 +296,17 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 			t.Error("unexpected effort")
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": output}}}})
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": output}}},
+			"usage":   map[string]int{"prompt_tokens": 100, "completion_tokens": 30, "total_tokens": 130},
+		})
 	}))
 	defer upstream.Close()
 	store, err := openSettings(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(strings.TrimPrefix(upstream.URL, "http://127.0.0.1:"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.prefs.MagpiePort = port
+	configureExternalMagpieFixture(t, store, externalMagpieFixturePort(t, upstream.URL), true)
 	engine, err := meeting.New(t.TempDir(), gatewayCall(studioGateway(store)), func() meeting.Settings { return store.get().Settings })
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +380,12 @@ func TestStudioModelMembersThroughHTTP(t *testing.T) {
 	}
 	if ts[0].Children[0].Name != "Rhea" {
 		t.Fatalf("lost the child name from the gateway response: %+v", ts[0].Children[0])
+	}
+	if s.Usage == nil || s.Rounds[0].Usage == nil || ts[0].Children[0].Usage == nil ||
+		s.Usage.Summary.TotalTokens != 1040 || s.Usage.Summary.AttemptCount != 8 ||
+		s.Usage.BySeat[s.Seats[0]].TotalTokens != 910 || s.Usage.BySeat[s.Seats[1]].TotalTokens != 130 ||
+		s.Rounds[0].Usage.Summary.TotalTokens != 780 || ts[0].Children[0].Usage.Summary.TotalTokens != 130 {
+		t.Fatalf("incomplete HTTP session usage: %+v", s.Usage)
 	}
 	if data, err := os.ReadFile(note); err != nil || string(data) != "old" {
 		t.Fatal("gateway model modified the project", err)

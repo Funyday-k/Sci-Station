@@ -1,12 +1,9 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
-const window = {};
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "web", "static", "board-cursors.js"), "utf8"), {window});
-const diff = (before, after, complete) => JSON.parse(JSON.stringify(window.RoundtableBoardCursors.diff(before, after, complete)));
+const {RoundtableBoardCursors} = loadESMInContext("modules/studio/board-cursors.js", {});
+const diff = (before, after, complete) => structuredClone(RoundtableBoardCursors.diff(before, after, complete));
 
 test("a streamed prefix keeps the unwritten canonical suffix without marking a deletion", () => {
   assert.deepEqual(diff("先确认合同原件。", "先确认", false), [

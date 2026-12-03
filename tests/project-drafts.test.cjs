@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
 
 const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
@@ -11,27 +10,17 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const one = { id: "one", path: "/work/one", name: "one" };
 const two = { id: "two", path: "/work/two", name: "two" };
 
-test("a mounted composer opens settings on the meeting controller available when the command runs", () => {
+test("the live composer offers message tools and the disclosure owns round configuration", () => {
   const { $ } = fakeDOM();
-  const window = {};
-  const sandbox = vm.createContext({ window, $ });
-  const { mountComposerCommands } = loadESMInContext("modules/studio/composer.js", sandbox);
-  let meetingActions;
-  const menu = mountComposerCommands({
-    prefix: "run",
-    root: {},
-    materials: {},
-    mention: {},
-    mentionsAvailable: () => false,
-    otherCommands: [],
-    openMeetingSettings: (input) => meetingActions.openSettings(input),
-    $,
-    mountMenu: (controls) => controls,
+  const { mountComposerCommands } = loadESMInContext("modules/studio/composer.js", { window: {} });
+  const controls = mountComposerCommands({
+    prefix: "run", root: {}, materials: {}, mention: {}, mentionsAvailable: () => false, $,
+    mountMenu: controls => controls,
   });
-  let focused;
-  meetingActions = { openSettings: (input) => { focused = input; } };
-  menu.commands().find((item) => item.label === "持续推进设置").run();
-  assert.equal(focused, $("run-continuous-goal"));
+  assert.deepEqual(Array.from(controls.commands(), item => item.label), ["添加图片", "添加文件", "@ 点名席位"]);
+  const room = read("partials/studio-room.html");
+  assert.ok(room.indexOf('id="studio-room-controls"') < room.indexOf('id="run-continuous-enabled"'));
+  assert.ok(room.indexOf('id="run-continuous-enabled"') < room.indexOf('id="run-form"'));
 });
 
 test("opening a Roundtable source replaces the anchor and keeps the history position", () => {
@@ -47,17 +36,17 @@ test("opening a Roundtable source replaces the anchor and keeps the history posi
   };
   const window = {addEventListener(){}};
   const document = {getElementById:()=>null,querySelector:()=>null,addEventListener(){}};
-  vm.runInNewContext(read("workspace-nav.js"), {window,document,history,location,URL,URLSearchParams});
   const { $ } = fakeDOM();
   const target = {id:"round-2-codex",isConnected:true,classList:{add(){}},focus(){}};
   let selectedTab = "opinions";
   let scrolled;
-  const { revealRoomTarget } = loadESMInContext("modules/studio/room.js", {
-    window,
-    location,
-    URL,
+  const sandbox = {
+    window, document, history, location, URL, URLSearchParams,
     requestAnimationFrame: callback => callback(),
-  });
+  };
+  const { initializeWorkspaceNav } = loadESMInContext("modules/shell/workspace-nav.js", sandbox);
+  initializeWorkspaceNav();
+  const { revealRoomTarget } = loadESMInContext("modules/studio/room.js", sandbox);
   revealRoomTarget(target, false, {
     $,
     state: { view: "table" },
@@ -118,11 +107,20 @@ function fakeDOM() {
   return { $, document: { createElement: node, createTextNode: text => Object.assign(node(), {textContent:text}), getElementById: $, querySelectorAll: () => [] } };
 }
 
-function continuous(window, document) {
-  vm.runInNewContext(read("ui-icons.js"), { window, document });
-  loadESMInContext("modules/studio/continuous.js", { window, document });
-  vm.runInNewContext(read("model-effort.js"), { window, document });
-  return window.RoundtableContinuous;
+function loadStudioSetup(document) {
+  const sandbox = {
+    window: {addEventListener() {}},
+    document,
+    Option: function(text, value) { this.text = text; this.value = value; },
+  };
+  const { RoundtableSetup } = loadESMInContext("modules/studio/studio-setup.js", sandbox, {mocks: {
+    "modules/studio/seating-plan.js": {
+      RoundtableSeating: {mount: () => ({render() {}, highlight() {}, reveal() {}})},
+    },
+  }});
+  const { mountContinuous } = loadESMInContext("modules/studio/continuous.js", sandbox);
+  const { RoundtableIcons } = loadESMInContext("modules/shared/ui-icons.js", sandbox);
+  return { RoundtableSetup, mountContinuous, RoundtableIcons };
 }
 
 function inputLimit(document) {
@@ -135,10 +133,12 @@ test("lazy document review follows the latest requested revision even when the s
   const waits = [], shown = [];
   const state = {selected:"meeting", session:{id:"meeting"}, view:"table", filePanelOpen:true};
   const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", {
-    document: { activeElement: null },
+    document: {activeElement: null, querySelector: () => null},
     CustomEvent: class {},
-    window: { SciShellLayout: { loadViewAssets: () => new Promise(resolve => waits.push(resolve)) }, dispatchEvent() {} },
-  });
+    window: {dispatchEvent() {}},
+  }, {mocks: {
+    "modules/studio/styles.js": {loadStudioStyle: () => new Promise(resolve => waits.push(resolve))},
+  }});
   const { openChanges: open } = createFilesReviewController({
     $,
     state,
@@ -161,22 +161,84 @@ test("lazy document review follows the latest requested revision even when the s
   assert.deepEqual(shown, ["second", "first"]);
 });
 
+test("document review starts the module worker with the normalized patch", async () => {
+  const { $, document } = fakeDOM();
+  document.createDocumentFragment = () => document.createElement("fragment");
+  $("review-unit").querySelectorAll = () => [];
+  const workers = [];
+  const sandbox = {
+    document, URL, URLSearchParams,
+    Worker: class {
+      constructor(url, options) {
+        this.url = url;
+        this.options = options;
+        workers.push(this);
+      }
+      postMessage(message) { this.message = message; }
+    },
+  };
+  const { createStudioState } = loadESMInContext("modules/studio/state.js", sandbox);
+  const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", sandbox);
+  const state = createStudioState();
+  state.selected = "meeting";
+  state.session = {id: state.selected};
+  const change = {path: "paper.md", before: "old", after: "new", revision: "revision"};
+  const diff = "@@ -1 +1 @@\n-old\n+new\n";
+  const files = createFilesReviewController({
+    $, state, allChanges: () => [change], api: async () => ({diff}),
+  });
+
+  files.showDiff(change);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(workers.length, 1);
+  assert.match(workers[0].url.pathname, /\/modules\/studio\/review-worker\.js$/);
+  assert.equal(workers[0].options.type, "module");
+  assert.equal(workers[0].message.path, change.path);
+  assert.equal(workers[0].message.diff, diff);
+});
+
+test("a failed lazy module request retries at a fresh URL and concurrent opens share the result", async () => {
+  const {retryableImport} = loadESMInContext("modules/shared/assets.js", {});
+  const attempts = [];
+  const module = {mount() {}};
+  const open = retryableImport(suffix => {
+    attempts.push("./feature.js" + suffix);
+    return suffix ? Promise.resolve(module) : Promise.reject(Error("offline"));
+  });
+
+  const first = open();
+  assert.equal(open(), first);
+  await assert.rejects(first, error => error.cause.message === "offline");
+  const retry = open();
+  assert.equal(open(), retry);
+  assert.equal(await retry, module);
+  assert.equal(open(), retry);
+  assert.deepEqual(attempts, ["./feature.js", "./feature.js?retry=1"]);
+});
+
 test("notice retries the failed Studio resource in the current room without reconnecting or clearing its draft", async () => {
   const { $ } = fakeDOM();
   const state = {selected:"meeting", session:{id:"meeting"}, view:"table"};
   const features = [], opened = [], attachments = ["fixture.pdf"];
   const failed = new Set(["files", "plugins"]);
   let reconnects = 0;
-  const window = {
-    SciShellLayout:{async loadViewAssets(feature) {
+  const stylesheetFeature = new Map([["studio-diff.css", "files"], ["plugin-market.css", "plugins"]]);
+  const ctx = {
+    window: {dispatchEvent() {}},
+    document: {activeElement: null, querySelector: () => null},
+    CustomEvent: class {},
+  };
+  const { createNoticeController } = loadESMInContext("modules/studio/state.js", ctx, {mocks: {
+    "modules/studio/styles.js": {async loadStudioStyle(path) {
+      const feature = stylesheetFeature.get(path);
+      assert.ok(feature, path);
       features.push(feature);
       if (failed.delete(feature)) throw Error("offline");
     }},
-    RoundtablePlugins:{mount:()=>({updateSession(){}, openTools:()=>opened.push("plugins")})},
-    dispatchEvent(){},
-  };
-  const ctx = vm.createContext({ window, document: { activeElement: null }, CustomEvent: class {} });
-  const { createNoticeController } = loadESMInContext("modules/studio/state.js", ctx);
+    "modules/shared/plugin-market.js": {
+      RoundtablePlugins: {mount: () => ({updateSession() {}, openTools: () => opened.push("plugins")})},
+    },
+  }});
   const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", ctx);
   const { createIntegrationsController } = loadESMInContext("modules/studio/integrations.js", ctx);
   const boot = () => { reconnects++; $("run-note").value = ""; attachments.length = 0; };
@@ -270,11 +332,6 @@ test("Roundtable defaults to no project and honors only explicit project selecti
 
 test("project switching restores only that project's draft and drops legacy path and agenda values", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
     [one.id]: {
       project: "/old-mismatched-path",
@@ -285,10 +342,8 @@ test("project switching restores only that project's draft and drops legacy path
     },
     [two.id]: { topic: "second project draft", members: [null] },
   })]]);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: key => draftStore.get(key),
@@ -321,9 +376,7 @@ test("project switching restores only that project's draft and drops legacy path
 
 test("Roundtable topics, attachments and continuous setup are scoped to the current folder generation", async () => {
   const { $, document } = fakeDOM();
-  const window = {addEventListener() {},RoundtableSeating:{mount:()=>({render() {}})}};
-  continuous(window,document);
-  vm.runInNewContext(read("studio-setup.js"),{window,document,Option:function(text,value) {this.text=text;this.value=value;}});
+  const { RoundtableSetup } = loadStudioSetup(document);
   const key="studio.setup-drafts.v1", config="studio.continuous-drafts.v1";
   const store = new Map([
     [key,JSON.stringify({p:{topic:"Old folder topic",materials:[{id:"old-file",name:"Old folder file"}]},other:{topic:"Other project's topic"}})],
@@ -331,7 +384,7 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   ]);
   let attachments=[];
   const materials={set:items=>{attachments=items || [];},reset:()=>{attachments=[];},ready:()=>attachments,busy:()=>false,failed:()=>false};
-  const mount=()=>window.RoundtableSetup.mount({
+  const mount=()=>RoundtableSetup.mount({
     api:async()=>({models:[{id:"test",efforts:[]}],default_model:"test"}),assetFor:()=>"",materials,
     storageGet:key=>store.get(key),storageSet:(key,value)=>store.set(key,value),
   });
@@ -363,6 +416,31 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   assert.equal($("new-topic").value,"Current folder topic");
 });
 
+test("registered project setup migrates once and global drafts remain isolated by workspace", async () => {
+  const { $, document } = fakeDOM();
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const key = "studio.setup-drafts.v1";
+  const store = new Map([[key, JSON.stringify({p:{topic:"Legacy project"}, "@global":{topic:"Unknown workspace"}})]]);
+  const setup = RoundtableSetup.mount({
+    api: async () => ({models:[]}), assetFor: () => "", storageGet:key => store.get(key), storageSet:(key,value) => store.set(key,value),
+  });
+  const globalProject = {id:"@global", global:true};
+  setup.open(globalProject, "/first");
+  assert.equal($("new-topic").value, "");
+  $("new-topic").value = "First workspace draft";
+  $("new-topic").listeners.input();
+  setup.open(globalProject, "/second");
+  assert.equal($("new-topic").value, "");
+  setup.open(globalProject, "/first");
+  assert.equal($("new-topic").value, "First workspace draft");
+  setup.open({id:"p"}, "/first");
+  assert.equal($("new-topic").value, "Legacy project");
+  setup.open({id:"p"}, "/second");
+  assert.equal($("new-topic").value, "");
+  assert.equal(JSON.parse(store.get(key))["@global"].topic, "Unknown workspace");
+  await new Promise(resolve => setImmediate(resolve));
+});
+
 test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
   const { $, document } = fakeDOM();
   const editor=$("project-editor"),confirm=$("project-directory-reset"),form=editor.querySelector("form");
@@ -383,23 +461,23 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   const directoryCalls=[], events=[];
   const location=new URL("http://fixture.test/lab?project=p&run=old&fromRoundtable=1");
   location.replace=url=>{location.href=url;};
-  const window={addEventListener() {},dispatchEvent:event=>events.push(event),SciProjectSidebar:{refresh:async()=>{}},
-    SciStationNav:{projectBadge:()=>"",isSettings:()=>false},
-    SciShellLayout:{request:async(route,method,body)=>{
-      if(route.endsWith("/pick-project")) {picks++;return {path:chosen};}
-      if(route.endsWith("/directory")) {
-        directoryCalls.push(plain(body));
-        if(project.conversationResetPending) {
-          assert.deepEqual(plain(body),{revision:project.revision,path:project.path,resetConversations:true});
-          project={...project,conversationResetPending:false};
-        } else if(body.path!==project.path) {
-          if(!body.resetConversations)throw Object.assign(Error("Needs confirmation"),{status:409,code:"confirmation_required"});
-          project={...project,path:body.path,revision:project.revision+1,conversationGeneration:1,conversationResetPending:true};
-          throw Object.assign(Error("Cleanup needs retry"),{status:503,code:"reset_pending"});
-        } else project={...project,revision:project.revision+1,conversationGeneration:0};
-      } else if(method==="PATCH") project={...project,name:body.name,revision:project.revision+1};
-      return project;
-    }}};
+  const window = {addEventListener() {}, dispatchEvent: event => events.push(event)};
+  const request = async (route, method, body) => {
+  if(route === "/api/health") return {workspace:"local"};
+  if(route.endsWith("/pick-project")) {picks++;return {path:chosen};}
+  if(route.endsWith("/directory")) {
+    directoryCalls.push(plain(body));
+    if(project.conversationResetPending) {
+      assert.deepEqual(plain(body),{revision:project.revision,path:project.path,resetConversations:true});
+      project={...project,conversationResetPending:false};
+    } else if(body.path!==project.path) {
+      if(!body.resetConversations)throw Object.assign(Error("Needs confirmation"),{status:409,code:"confirmation_required"});
+      project={...project,path:body.path,revision:project.revision+1,conversationGeneration:1,conversationResetPending:true};
+      throw Object.assign(Error("Cleanup needs retry"),{status:503,code:"reset_pending"});
+    } else project={...project,revision:project.revision+1,conversationGeneration:0};
+  } else if(method==="PATCH") project={...project,name:body.name,revision:project.revision+1};
+  return project;
+  };
   const webStorage=items=>Object.defineProperties({...items},{
     getItem:{value:function(key) {return this[key] || null;}},
     setItem:{value:function(key,value) {this[key]=String(value);}},
@@ -407,12 +485,18 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   });
   const key="studio.setup-drafts.v1", transfer="sci-station.roundtable-to-lab.v1";
   const ownDraft="sci-station.lab-mode-draft.v1:p::fixture", otherDraft="sci-station.lab-mode-draft.v1:other::fixture";
-  const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
+  const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p|local":{},"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
   const sessionStorage=webStorage({[ownDraft]:"{}",[otherDraft]:"{}",[transfer]:JSON.stringify({projectId:"p"})});
-  vm.runInNewContext(read("project-editor.js"),{window,document,URL,location,localStorage,sessionStorage,
-    CustomEvent:class {constructor(type,{detail}) {this.type=type;this.detail=detail;}},
-  });
-  const open=()=>window.SciProjectEditor.open("p"), select=()=>editor.querySelector("[data-folder]").onclick();
+  const {initializeProjectEditor} = loadESMInContext("modules/shell/project-editor.js", {
+    window, document, URL, location, localStorage, sessionStorage,
+    CustomEvent: class {constructor(type, {detail}) {this.type = type; this.detail = detail;}},
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {request}},
+    "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {projectBadge: () => "", isSettings: () => false}},
+  }});
+  const projectEditor = initializeProjectEditor();
+  const open = () => projectEditor.open("p"), select = () => editor.querySelector("[data-folder]").onclick();
   await open();
   fields.get("name").value="Renamed fixture";
   form.onsubmit({preventDefault() {}});
@@ -460,20 +544,19 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   assert.equal(sessionStorage.getItem(ownDraft),null);
   assert.equal(sessionStorage.getItem(transfer),null);
   assert.equal(sessionStorage.getItem(otherDraft),"{}");
-  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}});
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}});
   assert.deepEqual(plain(events.filter(event=>event.type==="sci:project-conversations-reset").map(event=>event.detail)),[{id:"p",generation:1}]);
 });
 
 test("the draft seat slider sends the chosen catalog level and resets it when the model changes", async () => {
   const { $, document } = fakeDOM();
-  const window = { addEventListener() {}, RoundtableSeating: { mount: () => ({ render() {} }) } };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({
-      models: [{id:"first", efforts:["auto", "high", "low"]}, {id:"second", efforts:["auto"]}],
+      models: [
+        {id: "first", source: "openai", input_modalities: ["text", "image"], efforts: ["auto", "high", "low"]},
+        {id: "second", source: "ollama", input_modalities: ["text"], efforts: ["auto"]},
+      ],
       default_model: "first",
     }),
     assetFor: () => "",
@@ -492,8 +575,15 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
 
   const picker = row().children.find(node => node.className === "chosen-identity").children[0];
   picker.listeners.click();
-  const secondOption = $("member-options").children.find(node => node.dataset?.modelId === "second");
-  secondOption.listeners.click();
+  const directoryRows = $("member-options").children;
+  const headings = directoryRows.filter(node => node.className === "directory-group-heading");
+  assert.deepEqual(headings.map(node => node.textContent), ["OpenAI", "Ollama"]);
+  const option = id => directoryRows.find(node => node.dataset?.modelId === id);
+  const capabilities = button => button.children.find(node => node.className === "model-option-details")
+    .children.find(node => node.className === "model-capabilities");
+  assert.deepEqual(capabilities(option("first")).children.map(node => node.textContent), ["图像输入", "思考程度：低、高"]);
+  assert.equal(capabilities(option("second")), undefined);
+  option("second").listeners.click();
   assert.equal(slider().max, "0");
   assert.equal(slider().disabled, true);
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
@@ -518,14 +608,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const rail = $("member-source-rail");
   // HTMLCollection is array-like, without Array.find and Array.filter.
   rail.replaceChildren = (...children) => { rail.children = {...children, length: children.length}; };
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {}, highlight() {}, reveal() {} }) },
-  };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
+  const { RoundtableSetup, RoundtableIcons } = loadStudioSetup(document);
   const catalogModels = [
     { id: "claude-sonnet-5.5", label: "Claude Sonnet 5.5", source: "group", efforts: ["auto"] },
     { id: "codex/gpt-6.2-astra", label: "GPT-6.2-Astra", source: "codex", efforts: ["auto", "high"] },
@@ -534,9 +617,9 @@ test("setup orders presets first, centers Add model until a seat is added, group
   ];
   let subagentsEnabled = true;
   const storage = new Map();
-  const setup = window.RoundtableSetup.mount({
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: catalogModels, default_model: "" }),
-    assetFor: src => window.RoundtableIcons.sourceMark(src),
+    assetFor: src => RoundtableIcons.sourceMark(src),
     storageGet: key => storage.get(key),
     storageSet: (key, value) => storage.set(key, value),
     subagentsEnabled: () => subagentsEnabled,
@@ -607,11 +690,6 @@ test("setup orders presets first, centers Add model until a seat is added, group
 
 test("project attachments and a named chief survive switching drafts", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
     [one.id]: {
       topic: "@Second · 席位 2，请起草议程",
@@ -626,11 +704,9 @@ test("project attachments and a named chief survive switching drafts", async () 
     busy() { return uploading; },
     failed() { return failed; },
   };
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const { resolveMention } = loadESMInContext("modules/studio/seat-mention.js", { window, document });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const { resolveMention } = loadESMInContext("modules/studio/seat-mention.js", { document });
+  const setup = RoundtableSetup.mount({
     api: async () => ({
       models: [{id:"first", label:"First", efforts:[]}, {id:"second", label:"Second", efforts:["high"]}],
       default_model: "first",
@@ -671,15 +747,8 @@ test("project attachments and a named chief survive switching drafts", async () 
 
 test("setup shows read-only discussion in every preset and no project directories in the global scope", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: () => "",
@@ -697,7 +766,7 @@ test("setup shows read-only discussion in every preset and no project directorie
   }
   setup.open({id: "@global", path: "", global: true});
   assert.equal($("create-project-access").textContent, "此会话无项目文件权限");
-  const html = read("studio.html") + "\n" + read("partials/studio-setup.html");
+  const html = read("partials/studio-setup.html") + read("partials/studio-room.html");
   assert.match(html, /配置持续推进/);
   assert.match(html, /创建后请先核对议程，再点击「开始持续推进」/);
   assert.ok(html.indexOf("id=\"create-project-access\"") < html.indexOf("id=\"create-continuous\""));
@@ -712,6 +781,7 @@ test("create refuses a stale path and retains the current draft on a request fai
   let completions = 0;
   let chiefTarget = "";
   let payloadProject = two.id;
+  let validContinuous = false;
   let failNext = true;
   let focusedAfterCreation = "";
   $("table-scroll").focus = () => { focusedAfterCreation = "conversation"; };
@@ -724,9 +794,11 @@ test("create refuses a stale path and retains the current draft on a request fai
     topicMention: { resolve: () => ({ target: "seat-2" }) },
     setup: {
       canSubmit: () => true,
+      validateContinuous: () => validContinuous,
       payload: (target) => {
         chiefTarget = target;
-        return { projectId: payloadProject, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] };
+        return { projectId: payloadProject, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"],
+          continuous:{goal:"same draft", max_rounds:6, summary_every:3, max_tokens_budget:12000} };
       },
       complete: () => { completions++; },
     },
@@ -754,6 +826,9 @@ test("create refuses a stale path and retains the current draft on a request fai
   $("new-topic").value = "same draft";
   await submit();
   assert.equal(calls.length, 0);
+  validContinuous = true;
+  await submit();
+  assert.equal(calls.length, 0);
   payloadProject = one.id;
   await submit();
   assert.equal(completions, 0);
@@ -770,22 +845,16 @@ test("create refuses a stale path and retains the current draft on a request fai
   assert.deepEqual(plain(calls[0]), plain(calls[1]));
   assert.deepEqual(plain(calls[1]), {
     endpoint: "/sessions",
-    payload: { topic: "same draft", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
+    payload: { topic: "same draft", conversation_mode: "roundtable", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"],
+      continuous:{goal:"same draft", max_rounds:6, summary_every:3, max_tokens_budget:12000} },
   });
 });
 
 test("continuous settings persist in drafts and survive all four meeting mode changes", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  const continuousAPI = continuous(window, document);
   const draftStore = new Map();
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup, mountContinuous } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: key => draftStore.get(key),
@@ -800,6 +869,18 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   $("new-topic").value = "Create topic";
   $("create-continuous-enabled").checked = true;
   $("create-continuous-enabled").listeners.change();
+  const createBudget = $("create-continuous-max-tokens-budget");
+  assert.equal(createBudget.value, "");
+  assert.equal("max_tokens_budget" in setup.payload().continuous, false);
+  for (const value of ["0", "-1", "1.5", "9007199254740992"]) {
+    createBudget.value = value;
+    createBudget.listeners.input();
+    assert.equal(setup.validateContinuous(), false);
+    assert.equal(createBudget.reportedValidity, true);
+  }
+  createBudget.value = "12000";
+  createBudget.listeners.input();
+  assert.equal(setup.validateContinuous(), true);
   $("create-continuous-criteria").value = "Complete the reproducible check";
   $("create-continuous-criteria").listeners.input();
   $("create-continuous-max-rounds").value = "6";
@@ -813,7 +894,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     input.listeners.change();
     assert.equal(setup.payload().preset, mode);
     assert.deepEqual(plain(setup.payload().continuous), {
-      goal: "Create topic", criteria: "Complete the reproducible check", max_rounds: 6, summary_every: 3,
+      goal: "Create topic", criteria: "Complete the reproducible check", max_rounds: 6, summary_every: 3, max_tokens_budget: 12000,
     });
   }
   setup.suspend();
@@ -823,8 +904,9 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   setup.open(one);
   assert.equal($("create-continuous-enabled").checked, true);
   assert.equal($("create-continuous-max-rounds").value, "6");
+  assert.equal(createBudget.value, "12000");
 
-  const runContinuous = continuousAPI.mount("run");
+  const runContinuous = mountContinuous("run");
   runContinuous.update({
     id: "session", topic: "Meeting topic", status: "ready",
     continuous: {status:"paused", config:{goal:"", criteria:"Keep the boundary evidence", max_rounds:8, summary_every:4}},
@@ -832,13 +914,16 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   assert.equal($("run-continuous-enabled").checked, true);
   $("run-continuous-max-rounds").value = "10";
   $("run-continuous-max-rounds").listeners.input();
+  $("run-continuous-max-tokens-budget").value = "15000";
+  $("run-continuous-max-tokens-budget").listeners.input();
   runContinuous.update({
     id: "session", topic: "Meeting topic", status: "ready",
     continuous: {status:"paused", config:{goal:"", criteria:"server refresh", max_rounds:2, summary_every:2}},
   });
   assert.equal($("run-continuous-max-rounds").value, "10", "polling must not replace edited values");
+  assert.equal($("run-continuous-max-rounds").disabled, false, "ordinary pauses retain editable configuration");
   assert.deepEqual(plain(runContinuous.payload("Meeting topic")), {
-    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4,
+    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4, max_tokens_budget: 15000,
   });
 
   const choice = {preset:"work", phases:{review:"proposal",prioritize:"proposal",forum:"proposal"}};
@@ -897,7 +982,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   assert.equal(sent[0].payload.target, "member-2");
   assert.deepEqual(plain(sent[0].payload.material_ids), ["material-1"]);
   assert.deepEqual(plain(sent[0].payload.continuous), {
-    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4,
+    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4, max_tokens_budget: 15000,
   });
   runContinuous.update(null);
   runContinuous.update({
@@ -918,4 +1003,190 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     continuous: {manual:true,status:"completed",config:{max_rounds:8,summary_every:4}},
   });
   assert.equal($("run-continuous-enabled").disabled, true, "closed meetings cannot re-enable continuous mode");
+});
+
+test("a token-budget pause requires explicit continuation and leaves the composer draft intact", async () => {
+  const { $, document } = fakeDOM();
+  const { mountContinuous } = loadStudioSetup(document);
+  const { executeRoundRun } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
+  const continuousUI = mountContinuous("run");
+  const config = {goal:"Original goal", criteria:"Original criterion", max_rounds:8, summary_every:4, max_tokens_budget:16000};
+  const paused = {status:"paused", reason:"token_budget_reached", start_round:1, config};
+  const previous = {number:3, preset:"review", phase:"proposal"};
+  const room = {id:"session", topic:"Topic", status:"ready", agenda_version:9, continuous:paused, rounds:[previous]};
+  const state = {selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
+  const reason = $("run-continuous-budget-reason");
+  const notice = $("run-continuous-budget-notice");
+  const button = $("run-continuous-resume");
+  const toggle = $("run-continuous-enabled");
+  const budget = $("run-continuous-max-tokens-budget");
+  const fields = ["goal", "criteria", "max-rounds", "summary-every"].map(name => $(`run-continuous-${name}`));
+  continuousUI.update({...room, continuous:{status:"configured", config}});
+  for (const input of fields) input.value = "Unapplied";
+  budget.value = "1";
+  const budgetOptions = $("run-continuous-options").querySelector("details");
+  budgetOptions.open = true;
+  continuousUI.update(room);
+  assert.deepEqual(fields.map(input => input.value), ["Original goal", "Original criterion", "8", "4"]);
+  assert.ok(fields.every(input => input.disabled));
+  assert.equal(budget.value, "16000");
+  assert.equal(budget.disabled, false);
+  assert.equal(toggle.disabled, false);
+  assert.equal(budgetOptions.open, true);
+  assert.match(reason.textContent, /已达到 Token 预算/);
+  assert.equal(notice.hidden, false);
+  assert.equal(button.disabled, false);
+  continuousUI.setBusy(true);
+  assert.equal(button.disabled, true);
+  assert.equal(toggle.disabled, true);
+  assert.equal(budget.disabled, true);
+  continuousUI.setBusy(false);
+  budget.value = "17000";
+  continuousUI.update({...room, continuous:{...paused, reason:"token_budget_unmeasurable"}});
+  assert.match(reason.textContent, /Token 记录不完整/);
+  assert.equal(notice.hidden, false);
+  assert.equal(budget.value, "17000", "a fresh snapshot in the same window preserves the draft budget");
+  toggle.checked = false;
+  toggle.listeners.change();
+  assert.equal(button.disabled, true);
+  assert.equal(toggle.disabled, false);
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal(budget.value, "17000");
+  continuousUI.update({...room, continuous:{...paused, start_round:3, config:{...config, max_tokens_budget:18000}}});
+  assert.equal(budget.value, "18000", "a different paused window loads its saved configuration");
+
+  $("run-note").value = "Unsent host direction";
+  let completeFlush;
+  const writes = [];
+  const mustPreserveDraft = () => assert.fail("Continuation must not consume the composer");
+  const deps = {
+    $, state, continuousUI,
+    seatMention:{resolve:mustPreserveDraft, clear:mustPreserveDraft, updateStatus() {}},
+    runMaterials:{reset:mustPreserveDraft},
+    paintTextLimit:mustPreserveDraft, discussionChoice:mustPreserveDraft, latestRound:() => previous,
+    board:{flush:() => new Promise(resolve => { completeFlush = resolve; }), revealDraft() {}},
+    sessionPath:suffix => "/sessions/session" + suffix,
+    api:async (path, payload) => {
+      writes.push({path,payload});
+      return {...room, status:"running", continuous:{...paused, status:"active", config:payload.continuous}};
+    },
+    stopPoll() {}, updateControls() { continuousUI.setBusy(state.writing); }, clearError() {}, clearModeFollowup:mustPreserveDraft,
+    updateSession(next) { state.session = next; continuousUI.update(next); },
+    handleSessionError(error) { throw error; }, schedulePoll() {},
+  };
+  await executeRoundRun(deps);
+  assert.equal(writes.length, 0, "normal submit cannot acknowledge a budget pause");
+  const resume = () => executeRoundRun(deps, { resumeBudget:true });
+  budget.value = "9007199254740992";
+  await resume();
+  assert.equal(budget.focused, true);
+  assert.equal(budget.reportedValidity, true);
+  assert.equal(writes.length, 0);
+  budget.value = "00020000";
+  const blocked = resume();
+  assert.equal(toggle.disabled, true);
+  assert.equal(budget.disabled, true);
+  completeFlush(false);
+  await blocked;
+  assert.equal(writes.length, 0);
+  assert.equal(toggle.disabled, false);
+  assert.equal(budget.disabled, false);
+  assert.equal(budget.value, "00020000");
+  const continuing = resume();
+  await resume();
+  completeFlush(true);
+  await continuing;
+  assert.deepEqual(plain(writes), [{
+    path:"/sessions/session/run",
+    payload:{agenda_version:9, expected_round:3, preset:"review", continuous:{...config, max_tokens_budget:20000}},
+  }]);
+  assert.equal($("run-note").value, "Unsent host direction");
+  assert.equal(state.agendaNote, "Draft agenda note");
+  assert.equal(budget.value, "20000", "the resumed window reflects the server's persisted budget");
+  assert.equal(budget.disabled, true);
+  assert.equal(toggle.disabled, true);
+  assert.equal(notice.hidden, true);
+  assert.equal($("run-continuous-window-active").hidden, false);
+  await resume();
+  assert.equal(writes.length, 1);
+  continuousUI.update({...room, status:"closed"});
+  assert.equal(notice.hidden, true);
+  continuousUI.update(null);
+  assert.equal(notice.hidden, true);
+});
+
+test("Roundtable locks preset and phase for budget continuation and restores the manual choice", () => {
+  const { $, document } = fakeDOM();
+  const { createRoundsController } = loadESMInContext("modules/studio/rounds.js", { window:{}, document });
+  const config = {status:"paused", reason:"token_budget_reached"};
+  const session = {status:"ready", continuous:config, rounds:[{number:1, preset:"review", phase:"proposal"}]};
+  const state = { session, selected:"roundtable", discussionChoices:new Map([
+    ["roundtable", {preset:"forum", phases:{forum:"synthesis"}}],
+  ]) };
+  const { paintDiscussionControls } = createRoundsController({ $, state, identity:{ sessionMembers:() => [] } });
+  const preset = $("run-preset"), phase = $("run-phase"), toggle = $("run-continuous-enabled");
+  toggle.checked = true;
+  paintDiscussionControls();
+  assert.equal(preset.disabled, true);
+  assert.equal(preset.value, "review");
+  assert.equal(phase.disabled, true);
+  assert.match(phase.children[0].textContent, /由持续推进选择/);
+  toggle.checked = false;
+  paintDiscussionControls();
+  assert.equal(preset.disabled, false);
+  assert.equal(preset.value, "forum");
+  assert.equal(phase.disabled, false);
+  assert.equal(phase.value, "synthesis");
+  toggle.checked = true;
+  session.continuous = {status:"active"};
+  session.rounds.push({number:2, preset:"review", phase:"challenge"});
+  paintDiscussionControls();
+  assert.equal(preset.value, "review");
+  assert.equal(phase.value, "challenge");
+  session.continuous = {status:"paused", reason:"other"};
+  paintDiscussionControls();
+  assert.equal(preset.disabled, false);
+  assert.equal(preset.value, "forum");
+  assert.equal(phase.value, "synthesis");
+});
+
+test("missing recalled rooms clear selection and transient reads keep retry and navigation usable", async () => {
+  const { $, document } = fakeDOM();
+  const noop = () => {};
+  const location = new URL("http://localhost/studio?project=one");
+  const window = {};
+  const scope = {id:"one",name:"One"};
+  const ctx = {window,document,location,URL,clearTimeout,Option:function(text,value){this.text=text;this.value=value;}};
+  const {createSessionFlowController} = loadESMInContext("modules/studio/session-flow.js",ctx);
+  const {createStudioState} = loadESMInContext("modules/studio/state.js",ctx);
+  const state = createStudioState();
+  state.workspace = "root";
+  state.sessions = [{id:"lost",project_id:scope.id}];
+  const errors=[], remembered=[];
+  const empty={reset:noop,close:noop,clear:noop,setSession:noop,suspend:noop,update:noop,updateSession:noop,open:noop,showRulesFor:noop,available:() => [scope]};
+  let responseCode=404;
+  const flow = createSessionFlowController({
+    $,state,api:async()=>{throw Object.assign(Error("Unreadable room"),{status:responseCode});},
+    showError:(error,retry)=>errors.push({error,retry}), clearError:noop, paintTextLimit:noop,
+    layout:{clearBoard:noop,resetRoomDisclosures:noop,switchView:noop,renderHeading:noop},
+    files:{closeChanges:noop,resetFiles:noop}, rounds:{renderSeats:noop},history:{renderHistory:noop},
+    recovery:{reveal:noop}, scienceMeeting:{update:noop},
+    getSetup:()=>empty,getProjects:()=>empty,getPluginsUI:()=>empty,
+    getRoom:()=>({board:empty,reportUI:empty,children:empty,agenda:empty,cliEdit:empty,readReview:empty}),
+    getContinuousUI:()=>empty,getRunMaterials:()=>empty,getCreateCommands:()=>empty,
+    rememberSelection:id=>remembered.push(id),
+  });
+  await flow.openSession("lost",{rememberedScope:scope.id});
+  assert.equal(state.selected,null);
+  assert.equal(state.draftOpen,true);
+  assert.equal(state.activeProject,scope.id);
+  assert.deepEqual(remembered,[""]);
+  assert.equal($("new-topic").focused,undefined,"restoring the page leaves pane focus alone");
+  responseCode=503;
+  await flow.openSession("lost",{rememberedScope:scope.id});
+  assert.equal(state.selected,"lost");
+  assert.equal(state.loadingSession,false);
+  assert.equal(typeof errors.at(-1).retry,"function");
+  assert.deepEqual(remembered,[""],"a transient read cannot retire the remembered room");
 });

@@ -1,5 +1,8 @@
 // Room layout, responsive chat/board panel, drawers, heading, and view switching (#79).
 
+import { SciContextRail } from "../shell/context-rail.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
 import { statusText } from "./state.js";
 
 export const contextDrawers = {
@@ -15,17 +18,14 @@ export function hasBoard(session) {
 export function createRoomLayoutController(deps) {
   const { $, state, identity } = deps;
   const tableView = $("table-view");
-  const roomIsCompact = () => getComputedStyle(tableView).getPropertyValue("--room-compact-layout").trim() === "1";
-
-  let compactWorkspace = roomIsCompact();
-  let chatVisible = !compactWorkspace;
-  let pairedChat = false;
+  let chatVisible = true;
   let boardSourceOpener = null;
   let roomTab = "chat";
 
   const roomTabs = () => [$("room-tab-chat"), $("room-tab-opinions")].filter(Boolean);
 
   function showRoomDrawer(active = "") {
+    if (active) $("studio-room-controls").open = true;
     for (const [toggle, panel] of Object.entries(contextDrawers)) {
       const expanded = toggle === active;
       $(toggle).setAttribute("aria-expanded", String(expanded));
@@ -35,9 +35,11 @@ export function createRoomLayoutController(deps) {
 
   function resetRoomDisclosures() {
     showRoomDrawer();
-    deps.getMeetingActions()?.close();
+    $("studio-room-controls").open = false;
+    $("room-usage").open = false;
+    deps.getRoom()?.meetingActions.close();
     deps.getRunCommands().close();
-    window.RoundtableOpinions?.close({ restoreFocus: false });
+    deps.getRoom()?.reportUI.closeOpinions();
     deps.getSeatMention().setContext();
   }
 
@@ -65,62 +67,53 @@ export function createRoomLayoutController(deps) {
     if (focus) (isOpinions ? opinionsTab : chatTab)?.focus({ preventScroll: true });
   }
 
-  function conversationInUse() {
-    const focus = document.activeElement;
-    return Boolean(
-      $("run-form").contains(focus) ||
-      ($("room-chat").contains(focus) && focus !== $("table-scroll")) ||
-      $("run-note").value ||
-      deps.getRunMaterials().items().length,
-    );
-  }
-
   function paintChatLayout() {
     const loaded = Boolean(state.session);
     const published = hasBoard(state.session);
     const showChat = loaded && (!published || chatVisible);
-    const showBoth = published && showChat && compactWorkspace && pairedChat;
     tableView.dataset.board = !loaded ? "absent" : published ? "published" : "empty";
-    tableView.dataset.chat = showBoth ? "paired" : showChat ? "on" : "off";
-    $("meeting-board").hidden = !published || (compactWorkspace && showChat && !showBoth);
+    tableView.dataset.chat = showChat ? "on" : "off";
+    $("meeting-board").hidden = !published || showChat;
     $("room-chat").hidden = !showChat;
     $("rail-to-board").hidden = !published;
     $("room-chat-toggle").hidden = !published;
     $("room-chat-toggle").setAttribute("aria-expanded", String(showChat));
-    $("room-chat-toggle").title = showChat ? "收起会议对话与观点" : "展开会议对话与观点";
+    const text = SciStationI18n.text;
+    const label = showChat ? text("打开议题板", "Open meeting board") : text("打开会议对话", "Open conversation");
+    $("room-chat-toggle").title = label;
+    $("room-chat-toggle").setAttribute("aria-label", label);
     if (!showChat) deps.getRunCommands().close();
   }
 
-  function setChatVisible(visible, { paired = false } = {}) {
+  function setChatVisible(visible) {
     chatVisible = visible;
-    pairedChat = paired;
     paintChatLayout();
   }
 
   function openRoomTab(tab, { focus = false } = {}) {
     deps.closeChanges(false);
-    window.RoundtableChildren?.close({ restoreFocus: false });
+    deps.getRoom()?.children.close({ restoreFocus: false });
     setRoomTab(tab);
     setChatVisible(true);
     if (focus) {
-      (tab === "opinions" ? $("room-tab-opinions") : $("run-form").hidden ? $("room-tab-chat") : $("run-note"))?.focus({ preventScroll: true });
+      (tab === "opinions" ? $("meeting-opinions") : $("run-form").hidden ? $("table-scroll") : $("run-note"))?.focus({ preventScroll: true });
     }
   }
 
   function clearBoard() {
-    deps.getBoardPresence()?.stop();
-    deps.getBoard()?.clear();
+    deps.getRoom()?.boardPresence.stop();
+    deps.getRoom()?.board.clear();
     boardSourceOpener = null;
     $("board-workspace").hidden = true;
-    $("setup-scroll").hidden = !state.draftOpen;
+    $("setup-view").hidden = !state.draftOpen;
     setRoomTab("chat");
-    setChatVisible(!compactWorkspace);
-    window.SciContextRail?.update?.();
+    setChatVisible(true);
+    SciContextRail.update();
   }
 
   function returnToBoard() {
-    if (compactWorkspace || !boardSourceOpener) setChatVisible(false);
-    deps.getBoard().focusTrigger(boardSourceOpener);
+    setChatVisible(false);
+    deps.getRoom()?.board.focusTrigger(boardSourceOpener);
     boardSourceOpener = null;
   }
 
@@ -163,22 +156,17 @@ export function createRoomLayoutController(deps) {
   }
 
   function renderHeading() {
-    const projectName = state.draftOpen
-      ? deps.getProjects().available().find((project) => project.id === state.activeProject)?.name
-      : "";
-    const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
-    const newTitle = text("新建圆桌", "New Roundtable");
-    const title = state.selected
-      ? identity.sessionTitle(identity.currentSummary())
-      : projectName
-        ? `${projectName} / ${newTitle}`
-        : newTitle;
-    $("view-title").textContent = title;
-    $("view-title").title =
+    const projectName = deps.getProjects().available().find((project) => project.id === state.activeProject)?.name;
+    const text = SciStationI18n.text;
+    const title = state.selected ? identity.sessionTitle(identity.currentSummary()) : text("新建圆桌", "New Roundtable");
+    $("ai-session-title").textContent = title;
+    $("ai-session-scope").textContent = projectName || state.session?.project ||
+      (state.activeProject && state.activeProject !== "@global" ? text("项目不可用", "Project unavailable") : text("不关联项目", "No project"));
+    $("ai-session-title").title =
       state.view === "table" && state.titleErrors.has(state.selected) && !state.titles.has(state.selected)
         ? "标题暂未生成，可在会话更多操作中重试命名。"
         : title;
-    $("view-title").setAttribute(
+    $("ai-session-title").setAttribute(
       "aria-busy",
       String(state.view === "table" && Boolean(state.titleJobs.get(state.selected)?.pending)),
     );
@@ -187,7 +175,7 @@ export function createRoomLayoutController(deps) {
     $("meeting-mode-status").hidden = !inMeeting;
     $("session-status").hidden = !state.session || state.session.status === "ready";
     document.title = `${title} · ${text("工作圆桌", "Roundtable")}`;
-    window.SciContextRail?.update?.();
+    SciContextRail.update();
   }
 
   function switchView(view) {
@@ -201,36 +189,27 @@ export function createRoomLayoutController(deps) {
     state.view = "table";
     const viewURL = new URL(location.href);
     viewURL.searchParams.delete("view");
-    if (!deps.isRestoringRoute()) window.SciStationNav.commitURL(viewURL, "push");
+    if (!deps.isRestoringRoute()) SciStationNav.commitURL(viewURL, "push");
     $("table-view").hidden = false;
     deps.syncBoardPresence();
     if (state.session) deps.schedulePoll();
     if (!state.selected && !$("create-form").hidden) deps.getSetup()?.resume();
     renderHeading();
-    window.SciShellLayout?.dismissSessionNav(true);
   }
 
-  function installGlobals() {
-    if (typeof window === "undefined") return;
-    window.RoundtableRoomPanel = Object.freeze({
-      openTab: openRoomTab,
-      setTab: setRoomTab,
-      activeTab: () => roomTab,
-    });
-    window.SciShellMeeting = () => {
-      const active = state.view === "table" && state.session && state.session.id === state.selected ? state.session : null;
-      if (!active) return null;
-      const seats = identity.sessionMembers(active).map((member) => identity.seatName(member)).filter(Boolean);
-      return {
-        id: active.id,
-        project: active.project_id || "",
-        title: identity.sessionTitle(active),
-        topic: active.topic || "",
-        mode: $("meeting-mode-label")?.textContent?.trim() || "",
-        access: $("meeting-mode-access")?.textContent?.trim() || "",
-        status: statusText(active.status),
-        seats,
-      };
+  function meetingContext() {
+    const active = state.view === "table" && state.session && state.session.id === state.selected ? state.session : null;
+    if (!active) return null;
+    const seats = identity.sessionMembers(active).map((member) => identity.seatName(member)).filter(Boolean);
+    return {
+      id: active.id,
+      project: active.project_id || "",
+      title: identity.sessionTitle(active),
+      topic: active.topic || "",
+      mode: $("meeting-mode-label")?.textContent?.trim() || "",
+      access: $("meeting-mode-access")?.textContent?.trim() || "",
+      status: statusText(active.status),
+      seats,
     };
   }
 
@@ -247,8 +226,8 @@ export function createRoomLayoutController(deps) {
         $(active).focus();
       }
     });
-    $("room-tab-chat")?.addEventListener("click", () => setRoomTab("chat"));
-    $("room-tab-opinions")?.addEventListener("click", () => setRoomTab("opinions"));
+    $("room-tab-chat")?.addEventListener("click", () => openRoomTab("chat"));
+    $("room-tab-opinions")?.addEventListener("click", () => openRoomTab("opinions"));
     document.querySelector(".room-panel-tabs")?.addEventListener("keydown", (event) => {
       const tabs = roomTabs();
       const index = tabs.indexOf(document.activeElement);
@@ -261,6 +240,7 @@ export function createRoomLayoutController(deps) {
       if (next < 0) return;
       event.preventDefault();
       setRoomTab(tabs[next].id === "room-tab-opinions" ? "opinions" : "chat", { focus: true });
+      setChatVisible(true);
     });
     // Match the editor to the transcript even with macOS always-visible scrollbars.
     const chatScroll = $("table-scroll");
@@ -268,21 +248,14 @@ export function createRoomLayoutController(deps) {
       const width = chatScroll.offsetWidth - chatScroll.clientWidth;
       $("room-chat").style.setProperty("--chat-scrollbar", width + "px");
     }).observe(chatScroll);
-    new ResizeObserver(() => {
-      const compact = roomIsCompact();
-      if (compact === compactWorkspace) return;
-      compactWorkspace = compact;
-      const keepChat = conversationInUse();
-      setChatVisible(!compactWorkspace || keepChat, { paired: keepChat && deps.getBoard()?.isDrawing() });
-    }).observe(tableView.closest(".workspace-region"));
     $("room-chat-toggle").addEventListener("click", () => {
       deps.closeChanges(false);
-      window.RoundtableChildren?.close({ restoreFocus: false });
+      deps.getRoom()?.children.close({ restoreFocus: false });
       setChatVisible(!chatVisible);
       if (chatVisible) {
-        if (roomTab === "opinions") $("room-tab-opinions")?.focus();
-        else ($("run-form").hidden ? $("rail-to-board") : $("run-note")).focus();
-      }
+        if (roomTab === "opinions") $("meeting-opinions").focus();
+        else ($("run-form").hidden ? $("table-scroll") : $("run-note")).focus();
+      } else $("meeting-board").focus();
     });
     $("rail-to-board").addEventListener("click", returnToBoard);
   }
@@ -291,7 +264,6 @@ export function createRoomLayoutController(deps) {
     showRoomDrawer,
     resetRoomDisclosures,
     setRoomTab,
-    conversationInUse,
     paintChatLayout,
     setChatVisible,
     openRoomTab,
@@ -301,13 +273,8 @@ export function createRoomLayoutController(deps) {
     restoreChatPosition,
     renderHeading,
     switchView,
-    installGlobals,
+    meetingContext,
     bindLayoutListeners,
-    getCompactWorkspace: () => compactWorkspace,
-    applyFirstBoardVisibility() {
-      pairedChat = compactWorkspace && conversationInUse();
-      chatVisible = !compactWorkspace || pairedChat;
-    },
     setBoardSourceOpener(opener) { boardSourceOpener = opener; },
   };
 }

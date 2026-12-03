@@ -51,7 +51,17 @@ fi
 
 cmp "$ROOT/macos/roundtable.icns" "$APP/Contents/Resources/roundtable.icns"
 cmp "$ROOT/magpie/sci-station.agent.js" "$APP/Contents/Resources/sci-station.agent.js"
-printf '%s\n' 'Info.plist' 'MacOS/sci-station' 'PkgInfo' 'Resources/roundtable.icns' \
+cmp "$ROOT/../LICENSE" "$APP/Contents/Resources/LICENSE.txt"
+python3 - "$ROOT/.." <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+pinned = (root / "packaging/magpie/LICENSE").read_bytes()
+if not pinned or pinned not in (root / "LICENSE").read_bytes():
+    raise SystemExit("Root LICENSE does not contain the complete pinned Magpie license.")
+PY
+printf '%s\n' 'Info.plist' 'MacOS/sci-station' 'PkgInfo' 'Resources/LICENSE.txt' 'Resources/roundtable.icns' \
 	'Resources/sci-station.agent.js' '_CodeSignature/CodeResources' |
 	LC_ALL=C sort | diff -u - <(cd "$APP/Contents" && find . ! -type d -print | sed 's|^\./||' | LC_ALL=C sort)
 

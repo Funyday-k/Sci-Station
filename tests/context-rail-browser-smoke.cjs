@@ -4,7 +4,7 @@ const {mkdir,mkdtemp,realpath,rm,writeFile}=require("node:fs/promises");
 const path=require("node:path");
 const {tmpdir}=require("node:os");
 const {chromium}=require("playwright");
-const {listen,closeServer,localGateway,fixtureHome,launch,sourcePDF}=require("./workstation-workflow-smoke.cjs");
+const {listen,closeServer,localGateway,enableExternalMagpieFixture,fixtureHome,launch,sourcePDF}=require("./workstation-workflow-smoke.cjs");
 
 async function main(binary) {
   const base=await mkdtemp(path.join(await realpath(tmpdir()),"sci-shell-layout-"));
@@ -14,8 +14,10 @@ async function main(binary) {
     const spec=path.join(base,"Smoke.app","Contents","Resources","sci-station.agent.js");
     await mkdir(path.dirname(spec),{recursive:true}); await writeFile(spec,"// Offline registration fixture.\n");
     const fixtureEnvironment=await fixtureHome(base,gateway.port,spec);
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe=await listen(),port=probe.address().port;await closeServer(probe);
-    const startHost=()=>launch(binary,port,path.join(base,"root"),fixtureEnvironment,"serve");
+    const startHost=()=>launch(binary,port,dataDir,fixtureEnvironment,"serve");
     host=await startHost();
     const api=host.request;
     const a=await api("/api/research/projects","POST",{name:"Solar fixture"},201);
@@ -41,7 +43,7 @@ async function main(binary) {
     const goto=async path=>{
       await page.goto(host.origin+path);
       await page.locator('#main[aria-busy="false"]').waitFor();
-      await page.waitForFunction(()=>!!window.SciShellLayout?.state);
+      await page.locator("body[data-rail-mode]").waitFor({state:"attached"});
     };
     async function capture(name){
       if(process.env.SCI_STATION_SHELL_SCREENSHOTS){
@@ -49,9 +51,19 @@ async function main(binary) {
       }
     }
     await goto("/research");
-    const eagerAssets=()=>page.evaluate(() => Boolean(window.katex || window.SciLabRun || window.SciStationReadReview || window.SciModelEffort));
-    assert.equal(await eagerAssets(),false);
     const mathAsset="/static/research-vendor/katex.min.js";
+    const runAsset="/static/modules/lab/lab-run.js";
+    const readReviewAsset="/static/modules/shared/model-read-review.js";
+    const effortAsset="/static/modules/shared/model-effort.js";
+    const requestedAssets=()=>page.evaluate(()=>performance.getEntriesByType("resource")
+      .map(entry=>new URL(entry.name).pathname));
+    async function assertRailAssetsDeferred() {
+      const requested=await requestedAssets();
+      for(const asset of [mathAsset,runAsset,readReviewAsset,effortAsset]) {
+        assert.ok(!requested.includes(asset), "Unexpected early request for " + asset);
+      }
+    }
+    await assertRailAssetsDeferred();
     await page.route("**"+mathAsset,route=>route.abort(),{times:1});
     const failedMath=page.waitForEvent("requestfailed",request=>request.url().endsWith(mathAsset));
     await goto("/research?project="+a.id);
@@ -59,11 +71,15 @@ async function main(binary) {
     const brief=page.locator(".dashboard-brief");
     assert.equal(await brief.locator("strong").textContent(),"Fixture formula:");
     assert.match(await brief.textContent(),/\$E=mc\^2\$/);
-    await page.evaluate(()=>window.SciResearch.refresh());
+    const refreshResearch=()=>page.evaluate(async ()=>{
+      const {SciResearch}=await import("/static/modules/research/workspace.js");
+      await SciResearch.refresh();
+    });
+    await refreshResearch();
     await brief.locator(".katex").waitFor();
-    await page.evaluate(()=>window.SciResearch.refresh());
+    await refreshResearch();
     await brief.locator(".katex").waitFor();
-    assert.equal(await page.locator('script[src="'+mathAsset+'"]').count(),1);
+    assert.equal(await page.locator('script[src$="'+mathAsset+'"]').count(),1);
     assert.equal(await page.locator('link[href*="katex.min.css"]').count(),1);
 
     const width=async selector=>(await page.locator(selector).boundingBox()).width;
@@ -72,7 +88,7 @@ async function main(binary) {
       await page.setViewportSize({width:readerWidth,height:900});
       await page.goto(host.origin+"/reader");
       await page.locator("#empty").filter({hasText:/未选择论文|Open a paper/}).waitFor();
-      await page.waitForFunction(()=>!!window.SciShellLayout?.state);
+      await page.locator("#shell-assist:enabled").waitFor();
       await mode("hidden");
       assert.ok(await readerInspector.isHidden());
       assert.equal(await width(".viewer"),await width(".layout"));
@@ -85,13 +101,13 @@ async function main(binary) {
       else assert.ok(await width(".viewer")<=viewerWidth-360);
       if(readerWidth===900){
         await page.locator("#reader-pin").click();
-        await page.waitForFunction(()=>window.SciShellLayout.state.panelPinned);
+        await page.locator('#reader-pin[aria-pressed="true"]').waitFor();
         await page.reload();
         await mode("inspector");await readerInspector.waitFor();
       }
       await page.locator("#reader-close").click();
       await mode("hidden");
-      await page.waitForFunction(()=>!window.SciShellLayout.state.panelPinned);
+      await page.locator('#reader-pin[aria-pressed="false"]').waitFor({state:"attached"});
       assert.equal(await page.locator(":focus").getAttribute("id"),"reader-inspect");
       await page.goto(host.origin+"/reader?paper="+paper.id);
       await page.locator("#title").filter({hasText:paper.title}).waitFor();
@@ -121,6 +137,27 @@ async function main(binary) {
     const projectRow=id=>page.locator('[data-row-project="'+id+'"]');
     const projectLink=id=>projectRow(id).locator('[data-row-part="link"]');
     const modulesFor=id=>projectRow(id).locator(".project-modules");
+    const treeSection = page.locator("#workspace-projects");
+    const allProjects = treeSection.locator("#workspace-all-projects");
+    const globalNavigation = page.locator("#workspace-sidebar [data-workspace-nav]");
+    const onlyAI = globalNavigation.locator('[href^="/lab"],[href^="/studio"]');
+    await goto("/research");
+    await allProjects.waitFor();
+    assert.equal(await allProjects.count(), 1);
+    assert.equal(await globalNavigation.locator("[data-section=projects]").count(), 0);
+    assert.equal(await onlyAI.count(), 1);
+    assert.equal(await onlyAI.getAttribute("data-section"), "lab");
+    const y = (await treeSection.boundingBox()).y;
+    await allProjects.click();
+    await page.waitForURL("**/research?view=projects");
+    await allProjects.and(page.locator('[aria-current="page"]')).waitFor();
+    assert.equal((await treeSection.boundingBox()).y, y);
+    await page.goto(host.origin + "/tools?tab=discover");
+    await page.locator(".tools-navigation").waitFor();
+    assert.equal((await treeSection.boundingBox()).y, y);
+    assert.ok(await treeSection.evaluate(tree => tree.getBoundingClientRect().bottom <=
+      document.querySelector(".tools-navigation").getBoundingClientRect().top + 1));
+
     const edit=page.locator("#project-editor");
     const rowMenu=page.locator("#project-row-menu");
     const focusedRow=async(id,part)=>{
@@ -151,7 +188,7 @@ async function main(binary) {
     await modulesFor(a.id).locator('[data-tab-key="lab"][aria-current="page"]').waitFor();
     assert.equal(await modulesFor(a.id).locator('[data-tab-key="meetings"]').count(),0);
     assert.equal(await modulesFor(b.id).locator('[data-tab-key="lab"]').count(),0);
-    await page.setViewportSize({width:900,height:620});
+    await page.setViewportSize({width:760,height:620});
     await page.locator("#workspace-nav-toggle").click();await projectLink(b.id).waitFor();
     await projectRow(b.id).locator(".project-more").click();
     await rowMenu.getByRole("menuitem",{name:/编辑项目信息|Edit project info/}).click();
@@ -209,17 +246,18 @@ async function main(binary) {
     assert.equal(await tree.locator("a[data-project][aria-current]").getAttribute("data-project"),a.id);
     assert.equal(await tabs.evaluate(node=>node.parentElement.querySelector("[data-project]")?.dataset.project),a.id);
     await tabs.locator('[data-tab-key="notes"]').dragTo(tabs.locator('[data-tab-key="papers"]'));
-    await page.waitForFunction(()=>window.SciShellLayout.state.tabOrder[0]==="notes");
+    await tabs.locator('a:nth-of-type(2)[data-tab-key="notes"]').waitFor();
     assert.equal(await tabs.locator("a").first().getAttribute("data-tab-key"),"overview");
     await tabs.locator('[data-tab-key="notes"]').press("Alt+ArrowDown");
-    await page.waitForFunction(()=>window.SciShellLayout.state.tabOrder[0]==="papers");
+    await tabs.locator('a:nth-of-type(2)[data-tab-key="papers"]').waitFor();
     assert.equal(await page.locator(":focus").getAttribute("data-tab-key"),"notes");
     const withTree=await width("#workarea");
     await toggle.click();
     await tree.waitFor({state:"hidden"});
     assert.ok(await width("#workarea")>withTree+180);
     await page.reload();
-    await page.waitForFunction(()=>window.SciShellLayout?.state?.width===376 && !window.SciShellLayout.state.treeExpanded);
+    await page.locator('#shell-divider[aria-valuenow="376"]').waitFor({state:"attached"});
+    await page.locator('#workspace-nav-toggle[aria-expanded="false"]').waitFor();
     await mode("hidden");
     await toggle.click();
     await tree.locator('[data-project="'+a.id+'"]').waitFor();
@@ -247,7 +285,7 @@ async function main(binary) {
     }
     await toggle.click();
     await tree.locator('[data-project="'+b.id+'"]').click();
-    await page.waitForFunction(id=>window.SciResearch.state.project?.id===id,b.id);
+    await page.getByRole("heading",{name:"Independent renamed fixture",exact:true}).waitFor();
     await tree.waitFor({state:"hidden"});
     await goto("/research?project="+a.id);
     await page.setViewportSize({width:1000,height:700});
@@ -298,7 +336,7 @@ async function main(binary) {
     await page.locator("#shell-assist").click();
     await page.locator("#rail-excerpt").filter({hasText:quote}).waitFor();
     await page.waitForFunction(()=>!!document.querySelector("#rail-model")?.value);
-    assert.equal(await page.locator("#rail-model").inputValue(),"fixture/first");
+    assert.equal(await page.locator("#rail-model").inputValue(),"external-magpie/fixture/first");
     await page.locator("#rail-prompt").fill("Explain this fixture's scope without changing any files.");
     await page.locator("#rail-close").click();
     await mode("hidden");
@@ -307,13 +345,17 @@ async function main(binary) {
     await mode("ai");
     assert.equal(await page.locator("#rail-prompt").inputValue(),"Explain this fixture's scope without changing any files.");
     await page.locator("#rail-excerpt").filter({hasText:quote}).waitFor();
-    assert.equal(await eagerAssets(),false);
-    await page.route("**/static/lab-run.js",route=>route.abort(),{times:1});
+    await assertRailAssetsDeferred();
+    // Retry the failed run module in the same reader without losing the question.
+    await page.route("**"+runAsset,route=>route.abort(),{times:1});
     await page.locator("#rail-send").click();
     await page.locator("#rail-status").filter({hasText:/请重试|try again/i}).waitFor();
     assert.equal(await page.locator("#rail-prompt").inputValue(),"Explain this fixture's scope without changing any files.");
     await page.locator("#rail-send").click();
     await page.locator("#rail-transcript").getByText(/first seat traced/i).waitFor({timeout:25000});
+    const railAssets=await requestedAssets();
+    assert.ok(railAssets.includes(runAsset));
+    assert.ok(railAssets.includes(readReviewAsset));
     const link=new URL(await page.locator("#rail-lab").getAttribute("href"),host.origin);
     assert.equal(link.searchParams.get("project"),a.id);
     const id=link.searchParams.get("run");assert.ok(id);
@@ -329,7 +371,7 @@ async function main(binary) {
     await page.locator("#shell-assist").click();
     await page.locator("#rail-transcript").getByText(/first seat traced/i).waitFor();
     await page.locator("#shell-pin").click();
-    await page.waitForFunction(()=>window.SciShellLayout.state.panelPinned);
+    await page.locator('#shell-pin[aria-pressed="true"]').waitFor();
     await page.goto(host.origin+"/research?project="+b.id);
     await page.waitForFunction(()=>document.body.dataset.railMode==="hidden" && !!document.querySelector("#project-modules a"));
     assert.equal(await page.locator("#shell-assist").isVisible(), false);
@@ -346,7 +388,7 @@ async function main(binary) {
     await page.locator("#rail-transcript").getByText(/first seat traced/i).waitFor({timeout:25000});
     assert.equal((await host.request("/api/research/interface/layout")).width,376);
     await page.locator("#shell-pin").click();
-    await page.waitForFunction(()=>!window.SciShellLayout.state.panelPinned);
+    await page.locator('#shell-pin[aria-pressed="false"]').waitFor();
     await page.reload();await mode("hidden");
     await page.locator("#new-project").click();
     await edit.locator('[name="name"]').fill("Disposable editor lifecycle");
@@ -384,7 +426,9 @@ async function main(binary) {
     for (const [width,height] of [[1440,900],[900,620]]) {
       await page.setViewportSize({width,height});
       await page.goto(host.origin+"/studio");
-      if (width<1000) await page.locator("#workspace-session-toggle").click();
+      const conversations = page.locator("#workspace-session-sidebar");
+      assert.equal(await conversations.isHidden(), true);
+      await page.locator("#workspace-session-toggle").click();
       await page.locator("#history-open-"+archive.id).click();
       await page.locator('body[data-workspace-surface="session-transcript"]').waitFor();
       await page.getByRole("heading",{name:archive.title}).waitFor();
@@ -407,7 +451,7 @@ async function main(binary) {
   }catch(err){
     if(page)console.error("Shell state",await page.evaluate(()=>({
       path:location.pathname,mode:document.body.dataset.railMode,status:document.querySelector("#rail-status")?.textContent,
-      selected:window.SciShellReader?.()?.quote,railQuote:document.querySelector("#rail-excerpt")?.textContent,page:document.querySelector("#pageNo")?.value,pageStatus:document.querySelector("#pageStatus")?.textContent,words:document.querySelector("#textLayer")?.textContent.slice(0,120),model:document.querySelector("#rail-model")?.value,modules:document.querySelector("#project-modules")?.textContent
+      selected:document.querySelector("#selectedText")?.textContent,railQuote:document.querySelector("#rail-excerpt")?.textContent,page:document.querySelector("#pageNo")?.value,pageStatus:document.querySelector("#pageStatus")?.textContent,words:document.querySelector("#textLayer")?.textContent.slice(0,120),model:document.querySelector("#rail-model")?.value,modules:document.querySelector("#project-modules")?.textContent
     })).catch(()=>null));
     throw err;
   }finally{

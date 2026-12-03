@@ -1,6 +1,6 @@
 export function createPaperForms(E, H) {
   const {state, $, el, fragment, enc, request, refresh, button, dialog, toast, statusLabel} = E;
-  const {copy, local, field, input, area, select, split, value, chosen, formFooter, bindForm, done, getFormEpoch} = H;
+  const {copy, local, field, input, area, select, split, value, chosen, dialogForm, bindForm, done, getFormEpoch} = H;
 
   function attachProjectBoxes(paper, creating) {
     if (!state.projects.length) return "";
@@ -12,16 +12,16 @@ export function createPaperForms(E, H) {
         el("div", {class: "project-choice"},
           el("label", {class: "check"},
             el("input",
-              {type: "checkbox", name: "project_ids", value: project.id, checked: selected.includes(project.id)}),
+              {type: "checkbox", "data-checkbox-role": "selection", name: "project_ids", value: project.id, checked: selected.includes(project.id)}),
             project.name),
           el("label", {class: "check"},
             el("input",
-              {type: "checkbox", name: "core_project_ids", value: project.id, checked: core.includes(project.id)}),
+              {type: "checkbox", "data-checkbox-role": "selection", name: "core_project_ids", value: project.id, checked: core.includes(project.id)}),
             copy("核心文献", "Core paper"))),
         el("details", {}, el("summary", {}, copy(`${project.name}的阅读安排`, `Reading plan for ${project.name}`)),
           el("fieldset", {disabled: !(selected.includes(project.id) || core.includes(project.id))},
             el("label", {class: "check"},
-              el("input", {type: "checkbox", name: "pinned-" + id, checked: link.is_pinned}),
+              el("input", {type: "checkbox", role: "switch", name: "pinned-" + id, checked: link.is_pinned}),
               local("sidebarPin", "置顶", "Pin")),
             el(
               "div", {class: "split"}, field(copy("排序序号", "Sort order"), input("order-" + id, link.sort_order, {
@@ -67,7 +67,7 @@ export function createPaperForms(E, H) {
         })),
         el("p", {class: "form-help", id: "paper-file-help"},
           copy("选择或拖入一份或多份 PDF。", "Choose or drop one or more PDFs.")),
-        el("button", {type: "button", class: "bare", "data-clear-pdf": true, hidden: true},
+        el("button", {type: "button", class: "button ghost small", "data-clear-pdf": true, hidden: true},
           copy("清除文件选择", "Clear file selection"))),
       el("p", {class: "form-help", "data-paper-source-status": true, role: "status"}));
   }
@@ -117,34 +117,34 @@ export function createPaperForms(E, H) {
                    area("references", p.references?.join("\n"),
                      {placeholder: "每行一条，可填写引用文本、DOI、arXiv 编号或 BibTeX 引用键"}))),
         E.library.metadataFields(p), attachProjectBoxes(p, false),
-        button(copy("引用文献", "Cite paper"), "show-citation", {id: p.id, kind: "bare"}),
+        button(copy("引用文献", "Cite paper"), "show-citation", {id: p.id, kind: "button ghost small"}),
         button(local("menuExportBibTeX", "导出 BibTeX", "Export BibTeX"), "export-paper-bibtex",
-          {id: p.id, kind: "bare"}),
+          {id: p.id, kind: "button ghost small"}),
         p.project_ids?.includes(state.project?.id) ? button(copy("从当前项目移除", "Remove from Current Project"),
-                                                       "confirm-paper-unlink", {id: p.id, kind: "bare danger"}) :
+                                                       "confirm-paper-unlink", {id: p.id, kind: "button danger small"}) :
                                                      "");
     const importDetails = () => fragment(
       el("details", {class: "paper-import-settings"},
         el("summary", {},
           local("paperImportOptions", "导入选项", "Import options") +
             (state.project ? " · " + state.project.name : "")),
-        el("label", {class: "check"}, el("input", {type: "checkbox", name: "lookup_metadata", checked: true}),
+        el("label", {class: "check"}, el("input", {type: "checkbox", role: "switch", name: "lookup_metadata", checked: true}),
           copy("查询在线元数据", "Look up online metadata")),
-        el("label", {class: "check"}, el("input", {type: "checkbox", name: "fetch_pdf"}),
+        el("label", {class: "check"}, el("input", {type: "checkbox", role: "switch", name: "fetch_pdf"}),
           copy("同时下载在线 PDF", "Also download the online PDF")),
         el("label", {class: "check", hidden: true, "data-link-fallback": true},
-          el("input", {type: "checkbox", name: "allow_link_only"}),
+          el("input", {type: "checkbox", role: "switch", name: "allow_link_only"}),
           copy("PDF 无法下载或阅读时仅保存链接", "Save the link if the PDF cannot be downloaded or read")),
         bibliographicFields, readingFields, attachProjectBoxes(null, true)),
-      el("button", {type: "button", class: "button", "data-import-preview-button": true},
+      el("button", {type: "button", class: "button secondary", "data-import-preview-button": true},
         copy("预览文献", "Preview paper")),
       el("p", {"data-import-preview": true, role: "status"}),
       el("ul", {"data-import-results": true, "aria-live": "polite"}));
     const title = local("paperImportTitle", "导入文献", "Import papers");
     dialog(edit ? copy("编辑文献", "Edit paper") : title,
-      el("form", edit ? {"data-library-paper": p.id} : {"data-paper-intake": true},
+      dialogForm(edit ? {"data-library-paper": p.id} : {"data-paper-intake": true},
         edit ? fragment(bibliographicFields, editDetails()) : fragment(paperImportSources(), importDetails()),
-        formFooter(edit ? copy("保存更改", "Save changes") : title, edit ? "paper:" + p.id : "")),
+        edit ? copy("保存更改", "Save changes") : title, {deletion: edit ? "paper:" + p.id : ""}),
       {wide: true});
     const completed = new Set();
     const outcomes = new Map();

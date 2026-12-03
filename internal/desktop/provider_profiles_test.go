@@ -91,7 +91,7 @@ func TestProviderProfilePreservesExtensionsAndFailedWrites(t *testing.T) {
 	if err != nil || reopened.Profiles()[0].BaseURL != second.BaseURL || reopened.Profiles()[0].Name != "After" {
 		t.Fatal("profile preferences did not survive reopen", err)
 	}
-	unknown := []byte(`{"version":2,"profiles":[],"future":true}`)
+	unknown := []byte(`{"version":3,"profiles":[],"future":true}`)
 	if err := os.WriteFile(file, unknown, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +150,16 @@ func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
 	if old.value != oldKey {
 		t.Fatal("retry did not store the key at the confirmed endpoint")
 	}
-	post("clear_key", "", nil, http.StatusOK)
+	post("clear_key", "", nil, http.StatusBadRequest)
+	post("clear_key", "", &profile.BaseURL, http.StatusOK)
 
 	current := profile
 	current.BaseURL = "https://other.example.test/v1"
 	if _, err := store.upsert(current); err != nil {
 		t.Fatal(err)
 	}
-	post("set_key", newKey, nil, http.StatusOK)
+	post("set_key", newKey, nil, http.StatusBadRequest)
+	post("set_key", newKey, &current.BaseURL, http.StatusOK)
 	next := keys(current.ID, current.BaseURL).(*mockMinerKeychain)
 	post("set_key", oldKey, &profile.BaseURL, http.StatusConflict)
 	post("clear_key", "", &profile.BaseURL, http.StatusConflict)
@@ -277,7 +279,7 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	if profile.ID == "" || calls.Load() != 1 {
 		t.Fatal("saving metadata submitted an unexpected provider call")
 	}
-	setKey := map[string]any{"action": "set_key", "id": profile.ID, "key": saved}
+	setKey := map[string]any{"action": "set_key", "id": profile.ID, "expected_base_url": profile.BaseURL, "key": saved}
 	do("POST", path, setKey, "", 403)
 	do("POST", path, setKey, proof, 200)
 	b := do("GET", path, nil, proof, 200)
@@ -287,7 +289,7 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 
 	catalog := scienceWorkflowDecode[gateway.Catalog](t, do("GET", "models", nil, "", 200))
 	model := profile.CatalogModel().ID
-	if len(catalog.Models) != 1 || catalog.DefaultModel != model || catalog.MagpieError == "" {
+	if len(catalog.Models) != 1 || catalog.DefaultModel != model || catalog.MagpieError != "" {
 		t.Fatal("direct models must remain available with Magpie offline")
 	}
 	project, err := filepath.EvalSymlinks(t.TempDir())
@@ -349,6 +351,6 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	}); err == nil || result != "" || observed.Len() != 0 {
 		t.Fatal("direct output leaked a credential echoed across events")
 	}
-	do("POST", path, map[string]any{"action": "clear_key", "id": profile.ID}, proof, 200)
+	do("POST", path, map[string]any{"action": "clear_key", "id": profile.ID, "expected_base_url": profile.BaseURL}, proof, 200)
 	do("POST", path, map[string]any{"action": "remove", "id": profile.ID}, proof, 200)
 }

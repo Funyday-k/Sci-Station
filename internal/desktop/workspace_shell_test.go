@@ -43,11 +43,31 @@ func navigationRequest(t *testing.T, api *apiServer, method, path, body string, 
 	return result
 }
 
+func assertWorkspaceScriptOrder(t *testing.T, route, page, surface string) {
+	t.Helper()
+	tags := []string{`<script src="/static/theme-bootstrap.js"></script>`, `<script type="module" src="/static/modules/shell/entry.js"></script>`}
+	if surface != "api" && surface != "session-transcript" {
+		tags = append(tags, `<script type="module" src="/static/modules/`+surface+`/entry.js"></script>`)
+	}
+	if count := strings.Count(page, "<script"); count != len(tags) {
+		t.Errorf("%s: got %d scripts, want %d", route, count, len(tags))
+	}
+	previous := -1
+	for _, tag := range tags {
+		current := strings.Index(page, tag)
+		if current <= previous {
+			t.Errorf("%s: missing or out of order %s", route, tag)
+		}
+		previous = current
+	}
+}
+
 func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	for route, surface := range workspaceSurfaces {
 		page := navigationRequest(t, api, "GET", route, "", 200).Body.String()
-		for _, component := range []string{"<!doctype html>", `class="workspace-bar"`, `id="workspace-sidebar"`, `id="workspace-nav-toggle"`, `id="workspace-context"`, "<nav data-workspace-nav ", "<nav data-workspace-settings ", `id="rail-close"`, `data-workspace-surface="` + surface.name + `"`, `src="/static/workspace-nav.js"`} {
+		assertWorkspaceScriptOrder(t, route, page, surface.name)
+		for _, component := range []string{"<!doctype html>", `class="workspace-bar"`, `id="workspace-sidebar"`, `id="workspace-nav-toggle"`, `id="workspace-context"`, "<nav data-workspace-nav ", "<nav data-workspace-settings ", `id="rail-close"`, `data-workspace-surface="` + surface.name + `"`} {
 			if strings.Count(page, component) != 1 {
 				t.Errorf("%s: missing or duplicate %s", route, component)
 			}
@@ -67,6 +87,11 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			}
 			first := page[contextStart:sessions]
 			second := page[sessions:toolbar]
+			for _, id := range []string{"ai-session-title", "ai-session-scope", "ai-conversations-title", "workspace-session-toggle", "workspace-session-close"} {
+				if strings.Count(page, `id="`+id+`"`) != 1 {
+					t.Errorf("%s: expected one shared AI control %s", route, id)
+				}
+			}
 			if !strings.Contains(first, `id="workspace-projects"`) || strings.Contains(second, `id="workspace-projects"`) {
 				t.Errorf("%s: project tree must stay in primary navigation", route)
 			}
@@ -101,12 +126,10 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			if strings.Contains(page, "settings-mode") {
 				t.Error("settings surface must not use legacy settings-mode body class")
 			}
-			for _, forbidden := range []string{`src="/static/studio.js"`, `src="/static/modules/studio/entry.js"`, `src="/static/meeting-board.js"`, `src="/static/seat-mention.js"`, `href="/static/studio.css"`} {
-				if strings.Contains(page, forbidden) {
-					t.Errorf("settings surface must not load studio asset %s", forbidden)
-				}
+			if strings.Contains(page, `href="/static/studio.css"`) {
+				t.Error("settings surface must not load the studio stylesheet")
 			}
-			for _, required := range []string{`src="/static/settings.js"`, `href="/static/settings.css"`, `data-workspace-layout="document"`} {
+			for _, required := range []string{`href="/static/settings.css"`, `data-workspace-layout="document"`} {
 				if !strings.Contains(page, required) {
 					t.Errorf("settings surface missing %s", required)
 				}
@@ -241,6 +264,31 @@ func TestWorkspaceRouteRecoveryKeepsCalendarDate(t *testing.T) {
 	}
 }
 
+func TestKnowledgeRouteResumesOnlyScopedRecords(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	project := scienceWorkflowDecode[research.Project](t, navigationRequest(t, api, "POST",
+		"/api/research/projects", `{"name":"Knowledge route fixture"}`, 201).Body.Bytes())
+	const id = "ced46de0-8533-45f0-926d-5339886ed132"
+	base := "/research?view=knowledge&project=" + project.ID
+	link, err := workspaceLocation(base + "&record=" + id + "&claim=one-time-handoff")
+	if err != nil || link.Query().Get("record") != id || link.Query().Has("claim") {
+		t.Fatalf("unexpected saved knowledge link: %v (%v)", link, err)
+	}
+	for _, route := range []string{"/research?view=knowledge&record=" + id, base + "&record=invalid", base + "&record=" + id + "&record=" + id} {
+		clean, err := workspaceLocation(route)
+		if err != nil || clean.Query().Has("record") {
+			t.Fatalf("unexpected record in %v (%v)", clean, err)
+		}
+	}
+	navigationRequest(t, api, "GET", base+"&record="+id, "", 200)
+	modules := "/api/research/modules?project=" + project.ID
+	config := scienceWorkflowDecode[struct{ Revision string }](t, navigationRequest(t, api, "GET", modules, "", 200).Body.Bytes())
+	navigationRequest(t, api, "PATCH", modules, `{"action":"set","id":"citation-graph","enabled":false,"revision":"`+config.Revision+`"}`, 200)
+	if dest := navigationRequest(t, api, "GET", base+"&record="+id, "", 307).Header().Get("Location"); dest != researchFallback(project.ID) {
+		t.Fatal(dest)
+	}
+}
+
 func TestWorkspaceResolutionFallsBackBeforeDomainLoads(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	projectResp := navigationRequest(t, api, "POST", "/api/research/projects", `{"name":"Navigation fixture"}`, 201)
@@ -367,13 +415,14 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	api := instance.api
 	link := "/studio?session=" + id
 	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	assertWorkspaceScriptOrder(t, link, page, "session-transcript")
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",
 		`id="round-1-member-1"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("transcript is missing %q", want)
 		}
 	}
-	for _, forbidden := range []string{`src="/static/studio.js"`, `src="/static/modules/studio/entry.js"`, `id="shell-assist"`, `id="run-form"`, dir} {
+	for _, forbidden := range []string{`id="shell-assist"`, `id="run-form"`, dir} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("unexpected transcript content %q", forbidden)
 		}
@@ -473,6 +522,39 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 	for _, forbidden := range []string{`data-workspace-nav`, `id="workspace-sidebar"`, `fetch(`} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("/dev/ui-kit unexpectedly contains %q", forbidden)
+		}
+	}
+}
+
+func TestWorkspaceNativeMenuScopeFollowsNativeNavigation(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	api.desktop = true
+	changes := 0
+	api.navigation.onNativeMenuChanged(func() { changes++ })
+	for _, test := range []struct {
+		agent, route, wantProject string
+		event, wantChanges        int
+	}{
+		{desktopUserAgent, "/research?project=first", "first", 10, 1},
+		{"Browser", "/research?project=other", "first", 30, 1},
+		{desktopUserAgent, "/lab?project=second", "second", 20, 2},
+		{desktopUserAgent, "/research?project=older", "second", 15, 2},
+		{desktopUserAgent, "/studio?project=second", "second", 40, 2},
+		{desktopUserAgent, "/research", "", 50, 3},
+	} {
+		body := `{"route":` + strconv.Quote(test.route) + `,"event":` + strconv.Itoa(test.event) + `}`
+		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/workspace/navigation", strings.NewReader(body))
+		request.Header.Set("X-Roundtable", "1")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("User-Agent", test.agent)
+		response := httptest.NewRecorder()
+		api.serve(8765).ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("save %s from %s: %d %s", test.route, test.agent, response.Code, response.Body.String())
+		}
+		if project := api.navigation.currentNativeProject(); project != test.wantProject || changes != test.wantChanges {
+			t.Errorf("save %s from %s updated menu to %q (%d times), want %q (%d times)",
+				test.route, test.agent, project, changes, test.wantProject, test.wantChanges)
 		}
 	}
 }

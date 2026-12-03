@@ -30,23 +30,30 @@ export function createFormHelpers(E) {
   const formStatus = () => fragment(el("p", {class: "error", "data-error": true, role: "alert"}),
     el("p", {class: "status", "data-status": true, role: "status"}));
 
-  function formFooter(label, deletion = "") {
+  function dialogForm(attrs, fields, label, {deletion = "", variant = "primary", leading = null, submitValue = null,
+    alternateSubmit = null} = {}) {
     let removeButton = null;
     if (deletion) {
       let title = copy("删除", "Delete");
       if (deletion.startsWith("project:")) title = local("projectArchiveAction", "归档项目", "Archive Project");
       if (deletion.startsWith("paper:")) title = copy("从共享文献库删除", "Delete from Shared Library");
-      removeButton = button(title, "confirm-delete", {id: deletion, kind: "bare danger"});
+      removeButton = button(title, "confirm-delete", {id: deletion, kind: "button ghost"});
     }
-    return fragment(formStatus(), el("div", {class: "form-foot"}, removeButton,
-      el("button", {type: "button", class: "button", "data-action": "close-dialog"}, local("appCancel", "取消", "Cancel")),
-      el("button", {type: "submit", class: "button primary"}, label)));
+    const formAttrs = {...attrs, class: ["dialog-shell", attrs.class].filter(Boolean).join(" ")};
+    return el("form", formAttrs, el("div", {class: "dialog-body"}, fields, formStatus()),
+      el("footer", {class: "dialog-footer"},
+        (removeButton || leading) && el("div", {class: "dialog-footer-leading"}, removeButton, leading),
+        el("div", {class: "dialog-footer-trailing"},
+          el("button", {type: "button", class: "button secondary", "data-action": "close-dialog"}, local("appCancel", "取消", "Cancel")),
+          el("button", {type: "submit", class: "button " + variant, value: submitValue}, label),
+          alternateSubmit)));
   }
 
-  let formEpoch = 0;
+  let formEpoch = 0, activeForm = null;
 
   function bindForm(onSubmit) {
     const f = $("dialog-content").querySelector("form");
+    activeForm = f;
     const token = ++formEpoch;
     f.addEventListener("submit", async e => {
       e.preventDefault();
@@ -72,7 +79,7 @@ export function createFormHelpers(E) {
   }
 
   function done(token) {
-    if (token === formEpoch) close();
+    if (token === formEpoch && activeForm?.isConnected !== false) close();
   }
 
   return {
@@ -86,8 +93,7 @@ export function createFormHelpers(E) {
     split,
     value,
     chosen,
-    formStatus,
-    formFooter,
+    dialogForm,
     bindForm,
     done,
     getFormEpoch: () => formEpoch,

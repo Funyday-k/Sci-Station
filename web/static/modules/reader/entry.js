@@ -1,11 +1,17 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {SciStationNav} from "../shell/workspace-nav.js";
+import {SciReaderGraphSource} from "../shared/reader-graph-source.js";
+import {initializeCitations} from "../shared/citation-panel.js";
+import {SciContextRail, registerReaderContext} from "../shell/context-rail.js";
 import {apiRoot, button, by, errorText, fetchJSON, flushPosition, inputs, local, message, node, paperID, place, projectID, rememberPosition, sourceNotice, state, text} from "./state.js";
 import {activateSelected, boxBetween, collectSelection, hasAnnotationDraft, relativePoint, resetSelection, setRegionMode, updateSelectionLabels} from "./selection.js";
-import {applyBrowserZoom, applyZoom, displayEmpty, focusWord, goPage, paintMarks, quoteRange, registerShellReader, scrollToBox, updatePageControls} from "./viewport.js";
-import {applyPaperSnapshot, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
-import {openHandoff, submitHandoff, updateMeetings, verifyExcerpt} from "./handoff.js";
+import {applyBrowserZoom, applyZoom, displayEmpty, focusWord, goPage, paintMarks, quoteRange, readerContext, scrollToBox, updatePageControls} from "./viewport.js";
+import {applyPaperSnapshot, bindReaderClaimActions, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
+import {finishHandoff, openHandoff, submitHandoff, updateMeetings, verifyExcerpt} from "./handoff.js";
 import {advanceFind, findText, showFind} from "./search.js";
 
-registerShellReader();
+initializeCitations();
+registerReaderContext(readerContext);
 
 export async function restoreReaderPosition() {
   const fingerprint = inputs.get('fingerprint');
@@ -77,7 +83,7 @@ export async function restoreReaderPosition() {
 }
 
 export async function initialize() {
-  if (window.SciStationI18n) await window.SciStationI18n.ready;
+  await SciStationI18n.ready;
   updatePageControls();
   by('home').href = '/research?view=papers' + (projectID ? '&project=' + encodeURIComponent(projectID) : '');
   by('title').textContent = local('routePDFReader', 'PDF 阅读器', 'PDF Reader');
@@ -102,7 +108,7 @@ export async function initialize() {
     state.savedNote = state.paper.notes || '';
     state.noteRevision = state.paper.revision;
     by('notes').value = state.savedNote;
-    window.SciReaderGraphSource?.open(state.paper, inputs, by, showTab);
+    SciReaderGraphSource.open(state.paper, inputs, by, showTab);
     state.annotations = state.paper.annotations || [];
     renderAnn();
     if (!state.paper.has_pdf) {
@@ -224,13 +230,18 @@ by('findButton').onclick = () => {
   showFind(by('findBar').hidden);
 };
 by('closeFind').onclick = () => showFind(false);
+by('findBar').addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  showFind(false);
+});
 by('searchForm').onsubmit = findText;
 by('reader-inspect').onclick = event => {
-  window.SciContextRail?.toggle('inspector', event?.currentTarget || by('reader-inspect'));
+  SciContextRail?.toggle('inspector', event?.currentTarget || by('reader-inspect'));
   if (!by('reader-inspector').hidden) focusInspector();
 };
-by('reader-close').onclick = () => window.SciContextRail?.close();
-by('reader-pin').onclick = () => window.SciContextRail?.pin();
+by('reader-close').onclick = () => SciContextRail?.close();
+by('reader-pin').onclick = () => SciContextRail?.pin();
 by('annTab').onclick = () => showTab(false);
 by('notesTab').onclick = () => showTab(true);
 by('notes').oninput = () => {
@@ -247,6 +258,7 @@ by('reloadAnnotations').onclick = async () => {
   }
 };
 by('saveNotes').onclick = saveNote;
+bindReaderClaimActions();
 by('reloadNote').onclick = async () => {
   try {
     applyPaperSnapshot(await fetchJSON(apiRoot), {replaceNote: true});
@@ -331,10 +343,14 @@ by('clearSelection').onclick = () => {
   resetSelection();
   window.getSelection()?.removeAllRanges();
 };
-by('handoff').onclick = () => openHandoff(state.selection).catch(e => message(errorText(e)));
+by('handoff').onclick = () => openHandoff(state.selection, by('handoff')).catch(e => message(errorText(e)));
 by('projectSelect').onchange = updateMeetings;
-by('cancelHandoff').onclick = () => by('handoffDialog').close();
-by('submitHandoff').onclick = submitHandoff;
+by('cancelHandoff').onclick = by('dismissHandoff').onclick = () => by('handoffDialog').close();
+by('handoffDialog').addEventListener('close', finishHandoff);
+by('handoffForm').onsubmit = event => {
+  event.preventDefault();
+  return submitHandoff();
+};
 window.addEventListener('resize', applyZoom);
 window.addEventListener('sci:language', () => {
   updateSelectionLabels();
@@ -430,17 +446,17 @@ if (moreButton && moreMenu) {
   });
   by('bib')?.addEventListener('click', e => {
     setMoreOpen(false);
-    if (!state.dispatchingCommand && typeof window.SciStationNav?.command === 'function') {
+    if (!state.dispatchingCommand && typeof SciStationNav?.command === 'function') {
       e.preventDefault?.();
-      window.SciStationNav.command('bibtex');
+      SciStationNav.command('bibtex');
     }
   });
   by('original')?.addEventListener('click', e => {
     setMoreOpen(false);
     if (!state.dispatchingCommand && document.body?.dataset?.nativeWorkspace !== undefined &&
-        typeof window.SciStationNav?.command === 'function') {
+        typeof SciStationNav?.command === 'function') {
       e.preventDefault?.();
-      window.SciStationNav.command('externalPDF');
+      SciStationNav.command('externalPDF');
     }
   });
 }
@@ -462,7 +478,7 @@ window.addEventListener('scistation:command', e => {
   else if (command === 'save' && !by('annotPanel').hidden && state.selection)
     void saveAnnotation();
   else if (command === 'inspector') {
-    window.SciContextRail?.show('inspector');
+    SciContextRail?.show('inspector');
     focusInspector();
   } else if (command === 'bibtex' && !by('bib').hidden) {
     state.dispatchingCommand = true;

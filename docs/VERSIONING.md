@@ -10,7 +10,7 @@ Release identifiers, workspace formats and extension contracts advance independe
 | Navigation | `workspace-navigation.json` version 1 records the latest route and selectors. | A missing, unsupported or corrupt record opens Home or the nearest valid route. Preserve research data outside navigation state. |
 | Research tasks | `tasks.json` version 1 stores unassigned tasks and optional `tagDefinitions` and `tagRevision` fields for the workspace task tag catalog. Project-owned tasks stay in their original project record. | Preserve task IDs, Apple Reminders links, string tag assignments, and unknown fields. Restore a verified copy if malformed or unsupported input prevents loading. |
 | Apple Reminders | Optional `appleReminderId` and `reminderRevision` fields link a task. Workspace `interface.json` version 1 stores optional `syncNewAppleReminders`. | Existing tasks open without a link and auto-publishing starts disabled. Preserve original task and eligible revision identity. |
-| Knowledge architecture | Existing notes and graph sources keep their formats. KnowledgeAtom is [proposed](rfcs/RFC-0001-knowledge-architecture.md). | A schema version requires the accepted decision and compatibility tests. |
+| Knowledge architecture | [RFC-0001](rfcs/RFC-0001-knowledge-architecture.md) and [ADR-0009](architecture/ADR-0009-knowledge-architecture-v1.md) specify the top-level integer `schema_version: 1` for claim Markdown frontmatter and relation YAML. | [Issue #81](https://github.com/Funyday-k/Sci-Station/issues/81) owns runtime support and compatibility tests. The repository preserves supported extension fields. New records include the creating `project_id` to scope a draft without sources or a relation with a missing endpoint. Back up `research/knowledge/` and `research/.sci-station/knowledge/recovery/` together. Receipts bind retry and cleanup to the original research directory identity. |
 | Plugins, research skills and templates | Use each component's declared format. | Advance only the affected component and document supported versions. |
 
 ## Pre-1.0 Clean-Slate Policy
@@ -21,9 +21,38 @@ These changes preserve credential isolation, workspace identity and project gran
 
 ## AI Lab session metadata and unsent drafts
 
+New sessions record their original conversation mode as `conversation_mode`.
+The values are `single` for Chat and Ask, and `roundtable` for Roundtable.
+A Chat session requires exactly one seat. The Studio creation API defaults to
+`roundtable` when callers omit the field. Session detail and summary reads
+include the mode for saved sessions, including older archives.
+
+For an archive without the field, a single seat with Lab thread metadata or
+the generated Lab workflow topic identifies Chat. Older Ask conversations
+used the `review` preset, left the agenda draft pending, and had no agenda
+from the host, continuous plan or report. Follow-up agenda items proposed
+by the model during a reply do not change the classification. A single-seat
+archive in a project or global scope matching these conditions is shown in
+Chat. Older API meetings that skipped or could not start their agenda draft can match the same
+conditions. Other archives are shown in Roundtable. Reading an older
+archive leaves its original record intact. Existing session links and
+project grants keep their behavior.
+
+Roundtable setup drafts include the workspace, project and conversation
+generation in their storage key. Opening a registered project claims its
+previous setup draft under the same project ID and generation. An older
+global setup draft has no workspace identifier. It stays in local storage
+and the workspace opens a fresh global draft.
+
 A single-seat session may include optional `lab_thread` presentation metadata with a title, archive timestamp and compare-and-swap revision. Missing metadata means the conversation is active and uses its original display title. Renaming preserves its topic, session ID, turns and evidence. Archiving preserves the scheduler and report state. Restore an archived conversation before starting a new round.
 
 Rounds can include optional version 1 `lab_run` metadata. It records a SHA-256 fingerprint of the model guidance assembled for the round and the prior round number when a user retries a failed or cancelled attempt. An older round can still show its recorded events, model and source references. Its missing settings and fingerprints remain unknown. A retry appends a separate round with current authorized settings and the saved input. The redacted diagnostics include retry round numbers and event kinds. The local history keeps the detailed records.
+
+Sessions, rounds, turns, child calls and reports can carry an optional `usage` object with `schema_version: 1`. Each provider attempt has a stable ID. Its record preserves measured counters, currency when supplied, and any estimate's offline rate revision. Session and round summaries include per-seat totals and coverage. An absent usage record leaves historical measurements unavailable. The workspace summary at `GET /api/studio/usage` reports coverage across readable sessions and counts unreadable archives separately.
+
+Currency totals can include `estimated_rate_revisions`, the sorted set of offline rate revisions used for that currency's estimates. A saved summary can omit this field. Detailed historical sessions can still supply the revisions from their individual attempts.
+
+Continuous Progress accepts an optional positive integer `continuous.max_tokens_budget` on the existing session creation and run requests. The desktop editor accepts values through 9,007,199,254,740,991, the largest safe JavaScript integer. A blank field leaves the window unbounded. The budget covers the rounds authorized by that start or resume, including their private calls and progress reviews. A budget pause saves the settled round and its continuation state. An explicit run request with the current `expected_round` and continuous configuration starts the next budget window.
 
 Unsent input lives in version 1 files under the workspace meeting store's `lab-drafts/` directory. Each file is scoped to a project or the explicit global scope, and to a session or a new conversation. It stores only editor text and its revision. Credential-like inputs are rejected. The meeting engine does not load drafts into prompts or diagnostics. Malformed records, unsupported versions and records with unknown fields are retained and cannot be overwritten by an editor save. To recover drafts, close Sci-Station and restore them with the matching meeting store and research root from a verified copy.
 

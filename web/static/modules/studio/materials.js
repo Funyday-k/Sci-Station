@@ -1,5 +1,7 @@
 // Meeting materials attachment uploader, preview dialog, and download helper (#79).
 
+import { SciStationI18n } from "../shared/interface-language.js";
+
 const MAX_ITEMS = 12;
 const MAX_BYTES = 12 * 1024 * 1024;
 const ENDPOINT = "/api/studio/materials";
@@ -78,19 +80,36 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
   const preview = document.createElement("dialog");
   preview.className = "roundtable-materials__preview";
   const previewHeader = document.createElement("header");
+  previewHeader.className = "dialog-head";
   const previewTitle = document.createElement("h2");
-  const previewTools = document.createElement("div");
+  const close = document.createElement("button");
+  close.className = "btn-icon";
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", SciStationI18n.text("关闭", "Close"));
+  close.setAttribute("data-l10n-aria-label", "close");
+  close.addEventListener("click", () => preview.close());
+  const previewBody = document.createElement("div");
+  previewBody.className = "dialog-body";
   const previewImage = document.createElement("img");
+  previewImage.className = "roundtable-materials__preview-image";
+  previewBody.append(previewImage);
+  const previewFooter = document.createElement("footer");
+  previewFooter.className = "dialog-footer";
+  const previewTools = document.createElement("div");
+  previewTools.className = "dialog-footer-leading";
   const dismiss = document.createElement("button");
-  dismiss.className = "roundtable-materials__action";
+  dismiss.className = "button secondary dialog-footer-trailing";
   dismiss.type = "button";
-  dismiss.textContent = "关闭";
+  dismiss.textContent = SciStationI18n.text("关闭", "Close");
+  dismiss.setAttribute("data-l10n-text", "close");
   dismiss.autofocus = true;
   dismiss.addEventListener("click", () => preview.close());
   previewTitle.id = `${root.id}-preview-title`;
   preview.setAttribute("aria-labelledby", previewTitle.id);
-  previewHeader.append(previewTitle, previewTools);
-  preview.append(previewHeader, previewImage);
+  previewHeader.append(previewTitle, close);
+  previewFooter.append(previewTools, dismiss);
+  preview.append(previewHeader, previewBody, previewFooter);
   root.append(downloadStatus, preview);
 
   let previewRow = "";
@@ -146,7 +165,7 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
     previewTitle.textContent = row.name;
     previewImage.alt = row.name;
     previewImage.src = originalHref(row.material.id) + "?preview=1";
-    previewTools.replaceChildren(originalLink(row.material, "下载", "roundtable-materials__action"), dismiss);
+    previewTools.replaceChildren(originalLink(row.material, "下载", "button ghost"));
     preview.showModal();
   }
 
@@ -165,7 +184,7 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
 
     const opener = document.createElement("button");
     opener.type = "button";
-    opener.className = "roundtable-materials__opener";
+    opener.className = "button ghost small roundtable-materials__opener";
     opener.setAttribute("aria-label", `预览 ${label}`);
     opener.setAttribute("aria-haspopup", "dialog");
     opener.addEventListener("click", () => openPreview(row));
@@ -230,7 +249,7 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
       if (row.status === "error") {
         const retry = document.createElement("button");
         retry.type = "button";
-        retry.className = "roundtable-materials__remove";
+        retry.className = "button ghost small roundtable-materials__remove";
         retry.textContent = "重试";
         retry.title = "重试上传";
         retry.setAttribute("aria-label", `重新上传：${row.name}`);
@@ -241,7 +260,7 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
 
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "roundtable-materials__remove roundtable-materials__remove--icon";
+      remove.className = "btn-icon roundtable-materials__remove roundtable-materials__remove--icon";
       remove.textContent = "×";
       remove.title = "移除材料";
       remove.setAttribute("aria-label", `移除材料：${row.name || "未命名文件"}`);
@@ -471,9 +490,4 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
     reset,
     setDisabled,
   };
-}
-
-// Keep the existing cross-script seam for lazy meeting-board.js.
-if (typeof window !== "undefined") {
-  window.RoundtableMaterials = { mount: mountMaterials, canPreview, originalHref, downloadOriginal };
 }

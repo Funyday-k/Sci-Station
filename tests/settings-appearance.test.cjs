@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
 
 const read = name => fs.readFileSync(require.resolve("../web/static/" + name), "utf8");
@@ -36,18 +36,29 @@ function fixture() {
   get("setting-text-size").name = "text_size";
   const saveStatus = document.createElement("span");
   document.getElementById = get;
+  document.querySelector = () => null;
   document.querySelectorAll = selector => selector === ".settings-save-state" ? [saveStatus] : [];
   document.documentElement = {dataset: {}, style: {}};
 
-  const window = Object.assign(new EventTarget(), {SciStationI18n: {text: (_, en) => en}});
+  const window = new EventTarget();
   const writes = [];
+  const usageRequests = [];
+  let language = "en";
+  get("provider-bridge-integration").hidden = true;
   const localStorage = new Map();
   const reply = (data, ok = true) => ({ok, status: ok ? 200 : 503, json: async () => structuredClone(data)});
-  const context = vm.createContext({
-    document, window, Event,
+  const sandbox = {
+    document, window, Event, URL, location: new URL("http://localhost/settings"),
     matchMedia: () => ({matches: false, addEventListener() {}}),
     localStorage: {getItem: key => localStorage.get(key), setItem: (key, value) => localStorage.set(key, value)},
     fetch(url, options) {
+      if (url === "/api/studio/usage") {
+        assert.equal(options.method, undefined);
+        assert.equal(options.cache, "no-store");
+        return new Promise(resolve => {
+          usageRequests.push({succeed: usage => resolve(reply(usage)), fail: () => resolve(reply({error: "Unavailable"}, false))});
+        });
+      }
       assert.equal(url, "/api/studio/settings");
       if (!options.method) return Promise.resolve(reply(initial));
       assert.equal(options.method, "POST");
@@ -59,12 +70,26 @@ function fixture() {
         });
       });
     },
+  };
+  const {initializeAppearance} = loadESMInContext("modules/shared/appearance.js", sandbox);
+  initializeAppearance();
+  loadESMInContext("modules/settings/entry.js", sandbox, {
+    mocks: {
+      "modules/shared/interface-language.js": {SciStationI18n: {
+        get language() { return language; }, text: (zh, en) => language === "en" ? en : zh,
+      }},
+      "modules/shared/plugin-market.js": {RoundtablePlugins: {mount() {}}},
+      "modules/shared/research-modules.js": {SciStationModules: {}, initializeResearchModules() {}},
+      "modules/settings/calendar-preferences.js": {initializeCalendarPreferences() {}},
+      "modules/settings/prompt-settings.js": {initializePromptSettings() {}},
+      "modules/settings/provider-profiles.js": {initializeProviderProfiles() {}},
+    },
   });
-  vm.runInContext(read("appearance.js"), context);
-  vm.runInContext(read("settings.js"), context);
 
   return {
-    get, group, color, form, saveStatus, writes, localStorage, display: document.documentElement.dataset,
+    get, group, color, form, saveStatus, writes, usageRequests, localStorage, display: document.documentElement.dataset,
+    openSection: detail => window.dispatchEvent(Object.assign(new Event("roundtable:settings-page"), {detail})),
+    language(next) { language = next; window.dispatchEvent(new Event("sci:language")); },
     choose(control, value) {
       control.value = value;
       const change = new Event("change", {bubbles: true});
@@ -74,6 +99,62 @@ function fixture() {
     mayLeave: () => window.dispatchEvent(new Event("beforeunload", {cancelable: true})),
   };
 }
+
+test("Models & Providers loads workspace usage on open and refreshes after an unavailable archive", async () => {
+  const app = fixture();
+  const status = app.get("workspace-usage-status"), counts = app.get("workspace-usage-sessions");
+  const summary = app.get("workspace-usage-summary"), refresh = app.get("workspace-usage-refresh");
+  await turn();
+  assert.equal(app.usageRequests.length, 0);
+  app.openSection("models");
+  assert.equal(refresh.disabled, true);
+  assert.match(status.textContent, /Loading workspace usage/);
+  app.openSection("models");
+  assert.equal(app.usageRequests.length, 1);
+  app.usageRequests.shift().fail();
+  await turn();
+  assert.equal(refresh.disabled, false);
+  assert.equal(counts.hidden, true);
+  assert.equal(summary.hidden, true);
+  assert.match(status.textContent, /Workspace usage is unavailable/);
+
+  refresh.dispatchEvent(new Event("click"));
+  const recorded = {
+    schema_version: 1, readable_sessions: 4, sessions_with_usage: 4, unreadable_sessions: 0,
+    summary: {attempt_count: 5, token_covered_attempts: 4, total_tokens: 3600, token_coverage_gaps: 1,
+      cache_read_tokens: {tokens: 1200, covered_attempts: 4}, unpriced_attempts: 1,
+      costs: [{currency: "USD", reported_amount: 0.023, estimated_amount: 0.012,
+        reported_attempts: 3, estimated_attempts: 1, estimated_rate_revisions: ["fixture-rate"]}]},
+  };
+  app.usageRequests.shift().succeed(recorded);
+  await turn();
+  assert.equal(summary.hidden, false);
+  assert.match(summary.textContent, /Recorded tokens 3,600.*Cache read 1,200.*Provider-reported.*Offline estimate/);
+  assert.match(summary.textContent, /Incomplete token coverage/);
+  assert.match(summary.textContent, /1 unpriced call/);
+  assert.equal(status.textContent, "Refreshed");
+  assert.equal(counts.children.length, 3);
+  assert.equal(counts.children[1].textContent, "Sessions with usage4");
+
+  app.language("zh-Hans");
+  assert.match(summary.textContent, /已记录 Token 3,600.*缓存读取 1,200/);
+  assert.equal(app.usageRequests.length, 0);
+  app.openSection("general");
+  app.openSection("models");
+  app.usageRequests.shift().succeed({schema_version: 1, readable_sessions: 2, sessions_with_usage: 0, unreadable_sessions: 1});
+  await turn();
+  assert.equal(summary.hidden, true);
+  assert.equal(counts.hidden, false);
+  assert.equal(counts.children[2].textContent, "无法读取的会话1");
+  assert.match(status.textContent, /暂无用量记录.*无法读取/);
+
+  refresh.dispatchEvent(new Event("click"));
+  app.usageRequests.shift().succeed({schema_version: 1, readable_sessions: 0, sessions_with_usage: 0, unreadable_sessions: 0});
+  await turn();
+  assert.equal(summary.hidden, true);
+  assert.equal(counts.hidden, false);
+  assert.match(status.textContent, /尚无会话/);
+});
 
 test("rapid theme changes keep the latest selection visible and restore the latest successful save on failure", async () => {
   const app = fixture();

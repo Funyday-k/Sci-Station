@@ -1,14 +1,56 @@
-import {apiRoot, button, by, errorText, fetchJSON, local, message, node, state, text} from "./state.js";
+import {SciContextRail} from "../shell/context-rail.js";
+import {bindClaimAction, knowledgeClaim, pdfKnowledgeSource, projectPaper, sourceBindingHint, startKnowledgeHandoff} from "../shared/knowledge-entry.js";
+import {apiRoot, button, by, errorText, fetchJSON, local, message, node, projectID, state, text} from "./state.js";
 import {activateSelected, hasAnnotationDraft, resetSelection} from "./selection.js";
 import {goPage, paintMarks, scrollToBox} from "./viewport.js";
 import {openHandoff} from "./handoff.js";
+
+export function bindReaderClaimActions() {
+  if (!projectID) return;
+  const noteAction = by('draftClaimNote'), selectionAction = by('draftClaimSelection');
+  if (noteAction) noteAction.hidden = false;
+  if (selectionAction) selectionAction.hidden = false;
+  bindClaimAction(noteAction, async () => {
+    const notes = by('notes'), paper = state.paper;
+    const statement = notes.value.slice(notes.selectionStart, notes.selectionEnd);
+    const draft = knowledgeClaim({statement, origin: "manual", tool: "reader",
+      sourceHint: text("论文笔记选段已作为读者推断填入。请绑定支持它的本地 PDF 页或 Markdown 行。",
+        "The selected paper note is a reader inference. Bind a supporting local PDF page or Markdown line range."),
+    });
+    if (!paper) return;
+    await startKnowledgeHandoff({project: projectID, paperID: paper.id,
+      isCurrent: () => state.paper === paper,
+      build: async (project, request) => {
+        if (!await projectPaper(project, paper.id, request)) throw new Error(text(
+          "当前项目已无法访问此论文。", "This project can no longer access the paper."));
+        return draft;
+      },
+    });
+  }, message);
+  bindClaimAction(selectionAction, async () => {
+    const paper = state.paper, selected = state.selection;
+    if (!paper || !selected?.selected_text) return;
+    await startKnowledgeHandoff({project: projectID, paperID: paper.id,
+      isCurrent: () => state.paper === paper && state.selection === selected,
+      build: async (project, request) => {
+        const source = await pdfKnowledgeSource(project, {
+          paperId: paper.id, sourceHash: paper.file_sha256, page: selected.page,
+          quote: selected.selected_text, annotationId: selected.id,
+          selectionStart: selected.selectionStart, selectionEnd: selected.selectionEnd, ocr: selected.ocr,
+        }, request).catch(() => null);
+        return knowledgeClaim({statement: selected.selected_text, origin: "manual", claimOrigin: "source_statement",
+          tool: "reader", sources: source ? [source] : [], sourceHint: source ? undefined : sourceBindingHint()});
+      },
+    });
+  }, message);
+}
 
 export function showTab(notes) {
   by('annTab').setAttribute('aria-selected', String(!notes));
   by('notesTab').setAttribute('aria-selected', String(notes));
   by('annotPanel').hidden = notes;
   by('notesPanel').hidden = !notes;
-  window.SciContextRail?.show('inspector');
+  SciContextRail?.show('inspector');
 }
 
 export function focusInspector() {
@@ -39,7 +81,7 @@ export function renderAnn() {
       await goPage(a.page);
       if (state.currentPage === a.page)
         scrollToBox(a.rects?.[0]);
-    }, 'where'));
+    }, 'button ghost small provenance-link where'));
     actions.append(button('编辑', async () => {
       if (hasAnnotationDraft()) {
         message(text('先保存或取消当前批注草稿。', 'Save or cancel the current annotation draft first.'));
@@ -50,7 +92,7 @@ export function renderAnn() {
         by('comment').focus();
     }));
     if (a.selected_text)
-      actions.append(button('入会', () => openHandoff(a)));
+      actions.append(button('入会', event => openHandoff(a, event.currentTarget)));
     const remove = button('删除', async () => {
       if (remove.dataset.confirm !== 'yes') {
         remove.dataset.confirm = 'yes';
@@ -67,11 +109,11 @@ export function renderAnn() {
       if (state.selection?.id === a.id && !hasAnnotationDraft())
         resetSelection();
       await refreshRevision();
-    });
+    }, "button danger small");
     actions.append(remove);
     card.append(actions);
     if (a.selected_text)
-      card.append(node('blockquote', a.selected_text));
+      card.append(node('blockquote', a.selected_text, 'provenance-rail'));
     else if (a.rects?.length)
       card.append(node('p', '原文区域', 'muted'));
     if (a.note)

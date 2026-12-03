@@ -1,3 +1,4 @@
+import {SciStationI18n} from "../shared/interface-language.js";
 /**
  * Shared state and DOM/fetch utilities for the PDF reader surface.
  * @typedef {import("../shared/types.js").PaperSummary} PaperSummary
@@ -85,8 +86,8 @@ export async function flushPosition() {
   }
 }
 
-export const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
-export const local = (key, zh, en, ...args) => window.SciStationI18n?.message?.(key, ...args) ?? text(zh, en);
+export const text = (zh, en) => SciStationI18n?.text(zh, en) ?? zh;
+export const local = (key, zh, en, ...args) => SciStationI18n?.message?.(key, ...args) ?? text(zh, en);
 export const pageLabel = page => local('readerPageFormat', `第 ${page} 页`, `Page ${page}`, page);
 
 export function message(value) {
@@ -106,11 +107,11 @@ export function node(tag, content, cls) {
   return el;
 }
 
-export function button(label, callback, cls) {
+export function button(label, callback, cls = "button secondary small") {
   const el = node('button', label, cls);
   el.type = 'button';
-  el.addEventListener('click', () => {
-    Promise.resolve(callback()).catch(e => message(errorText(e)));
+  el.addEventListener('click', event => {
+    Promise.resolve(callback(event)).catch(e => message(errorText(e)));
   });
   return el;
 }

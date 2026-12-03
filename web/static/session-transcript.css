@@ -15,5 +15,12 @@ body[data-workspace-surface="session-transcript"] .workspace-page { max-width: 9
 .transcript-round h2 { font-size: var(--text-lg); }
 .transcript-turn { margin-block: 16px; }
 .transcript-turn h3 { margin-bottom: 4px; font-size: inherit; overflow-wrap: anywhere; }
-.transcript-message { margin-top: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript-message {
+  max-inline-size: var(--reading-measure);
+  margin-block-start: 0;
+  font-size: var(--text-lg);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .transcript-turn, .transcript-round { scroll-margin-top: calc(var(--workspace-bar-height) + 12px); }

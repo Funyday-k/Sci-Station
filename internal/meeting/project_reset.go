@@ -97,6 +97,7 @@ func (e *Engine) ResetProjectSessions(projectID string, begin func() error) erro
 				}
 			}
 			e.presence.forget(id)
+			e.usageRetries.forget(id)
 		}
 		return syncExistingDirectory(e.dir)
 	})

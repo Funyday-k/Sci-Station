@@ -129,6 +129,8 @@
   --workspace-page-top: 24px;
   --workspace-page-inset: clamp(16px, 3vw, 32px);
 
+  --reading-measure: 72ch;
+
   /* Six semantic font sizes */
   --text-xs: calc(11px + var(--workspace-text-increase));
   --text-sm: calc(13px + var(--workspace-text-increase));

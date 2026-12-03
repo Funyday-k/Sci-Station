@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"scistation.local/desktop/internal/credentials"
 )
 
 const AgentID = "sci-station"
@@ -121,11 +123,13 @@ func Registered() ([]Entry, error) {
 	return entries, nil
 }
 
-// Load reads the current local model and address for each operation. An app that
-// has never been connected to Magpie can use its configured local port. Once
-// the plugin takes over, a disconnect stops that route until reconnected.
-func Load(fallbackPort int) (Config, error) {
-	cfg := Config{Port: fallbackPort}
+// Load reads the current model selection for an enabled bridge. The saved
+// connection must agree with the workspace's configured loopback port.
+func Load(configuredPort int) (Config, error) {
+	cfg := Config{Port: configuredPort}
+	if configuredPort < 1 || configuredPort > 65535 {
+		return cfg, ErrConfig
+	}
 	path, err := connectionPath()
 	if err != nil {
 		return cfg, err
@@ -173,14 +177,14 @@ func Load(fallbackPort int) (Config, error) {
 		return cfg, ErrDisconnected
 	}
 	port, err := localPort(baseURL)
-	if err != nil || !oneValue(model, 512) {
+	if err != nil || port != configuredPort || !oneValue(model, 512) {
 		return cfg, ErrConfig
 	}
-	return Config{Port: port, Model: model, Connected: true}, nil
+	return Config{Port: configuredPort, Model: model, Connected: true}, nil
 }
 
 func oneValue(value string, max int) bool {
-	return value != "" && len(value) <= max && strings.IndexFunc(value, func(r rune) bool {
+	return value != "" && len(value) <= max && !credentials.ContainsSecret(value) && strings.IndexFunc(value, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) == -1
 }
@@ -189,7 +193,7 @@ func oneValue(value string, max int) bool {
 // settings use localhost. Reject paths and authorities that change the route.
 func localPort(base string) (int, error) {
 	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" ||
+	if err != nil || strings.ContainsAny(base, "?#") || u.Scheme != "http" || u.User != nil || u.Fragment != "" ||
 		u.ForceQuery || u.RawQuery != "" || u.RawPath != "" ||
 		(u.Path != "/v1" && u.Path != "/v1/") ||
 		(u.Hostname() != "127.0.0.1" && !strings.EqualFold(u.Hostname(), "localhost")) {

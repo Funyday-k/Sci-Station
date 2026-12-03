@@ -1,27 +1,30 @@
+import {SciEvidence} from "../shared/research-evidence.js";
+import {SciContextRail} from "../shell/context-rail.js";
 import {renderTaskTagChip} from "./dom.js";
 import {renderFilePreview, renderProjectFilesList} from "./files.js";
 
 export function createTaskMaterialForms(E, H) {
   const {state, $, el, fragment, enc, request, projectPath, refresh, render, button, link, empty, dialog, toast, statusLabel, bytes} = E;
-  const {copy, local, field, input, area, select, split, value, chosen, formStatus, formFooter, bindForm, done} = H;
+  const {copy, local, field, input, area, select, split, value, chosen, dialogForm, bindForm, done} = H;
 
   function reviewedEvidence(entries, owner) {
     if (!entries?.length) return "";
     return el("section", {class: "task-evidence"}, el("h3", {}, "原文证据"), entries.map(e => {
-      const href = window.SciEvidence.href(owner, e);
-      const citation = href ? link(window.SciEvidence.label(e), href, "bare") : "";
+      const href = SciEvidence.href(owner, e);
+      const citation = href ? link(SciEvidence.label(e), href, "provenance-link") : "";
       const meeting = e.meetingId ? link("来源会议", "/studio?project=" + enc(e.source?.projectId ?? owner) +
-        "&session=" + enc(e.meetingId), "bare") : "";
-      return fragment(el("blockquote", {}, e.quote), el("div", {class: "actions"}, citation, meeting));
+        "&session=" + enc(e.meetingId), "provenance-link") : "";
+      return el("div", {class: "provenance-rail"},
+        el("blockquote", {}, e.quote), el("div", {class: "actions"}, citation, meeting));
     }));
   }
 
   function projectSourceExcerpt(owner, kind, id, locator) {
-    return request(projectPath("source-excerpts/" + kind + "/" + enc(id), owner) + "?" + window.SciEvidence.query(locator));
+    return request(projectPath("source-excerpts/" + kind + "/" + enc(id), owner) + "?" + SciEvidence.query(locator));
   }
 
   function sourceExcerptView(excerpt) {
-    return el("section", {class: "wiki-occurrence", "aria-label": "引用所在原文"},
+    return el("section", {class: "wiki-occurrence provenance-rail", "aria-label": "引用所在原文"},
       el("p", {class: "form-help"}, "第 ", excerpt.line, " 行 · 第 ", excerpt.column, " 列"),
       el("pre", {}, excerpt.before, el("mark", {}, excerpt.quote), excerpt.after));
   }
@@ -37,7 +40,7 @@ export function createTaskMaterialForms(E, H) {
       if (state.project !== project || state.view !== view) return;
       state.taskCatalog = catalog;
     }
-    if (task) window.SciContextRail?.selectObject("task", task.id);
+    if (task) SciContextRail?.selectObject("task", task.id);
     taskForm(task);
   }
 
@@ -56,17 +59,17 @@ export function createTaskMaterialForms(E, H) {
     const choices = catalog.tags.slice().sort((a, b) => a.name.localeCompare(b.name));
     let form;
     dialog(copy("管理任务标签", "Manage Task Tags"),
-      el("form", {class: "task-tag-manager"},
+      dialogForm({class: "task-tag-manager"},
         el("div", {class: "task-tag-layout"},
           el("div", {class: "task-tag-library"},
-            el("button", {type: "button", class: "button", "data-new-task-tag": true}, copy("新建标签", "New tag")),
+            el("button", {type: "button", class: "button secondary", "data-new-task-tag": true}, copy("新建标签", "New tag")),
             choices.length ? el("ul", {class: "task-tag-directory"},
                                choices.map(item =>
                                              el("li", {},
                                                el(
                                                  "button", {
                                                    type: "button",
-                                                   class: "button",
+                                                   class: "button secondary",
                                                    "data-task-tag-name": item.name,
                                                    "aria-pressed": String(item.name === name)
                                                  },
@@ -83,13 +86,12 @@ export function createTaskMaterialForms(E, H) {
               el("p", {class: "form-help"},
                 copy("删除自定义标签后，已关联的任务仍保留此标签，并恢复默认颜色。",
                   "Tasks keep this tag in its default colors when you delete its custom definition.")) :
-              "")),
-        formStatus(),
-        el("div", {class: "form-foot"},
-          el("button", {type: "submit", value: "set", class: "button primary"}, copy("保存标签", "Save tag")),
-          tag?.definition ? el("button", {type: "submit", value: "delete", class: "bare danger"},
-                              copy("删除自定义标签", "Delete custom tag")) :
-                            "")),
+              "")), copy("保存标签", "Save tag"), {
+        submitValue: "set",
+        leading: tag?.definition && el("button", {type: "button", class: "button ghost", "data-delete-task-tag": true},
+          copy("删除自定义标签", "Delete custom tag")),
+        alternateSubmit: tag?.definition && el("button", {type: "submit", value: "delete", class: "button danger", hidden: true})
+      }),
       {wide: true, canDismiss: () => !form?.dataset.pending});
     form = bindForm(async (f, _, submit) => {
       const operation = submit.value === "delete" ? "delete" : "set";
@@ -114,9 +116,14 @@ export function createTaskMaterialForms(E, H) {
     showPreview();
     form.addEventListener("input", showPreview);
     form.addEventListener("click", e => {
+      if (form.dataset.pending) return;
+      if (e.target.closest("[data-delete-task-tag]")) {
+        // Keep Save as the native default form action, including when pressing Enter.
+        form.requestSubmit(form.querySelector('button[value="delete"]'));
+        return;
+      }
       const edit = e.target.closest("[data-task-tag-name], [data-new-task-tag]");
-      if (!edit || form.dataset.pending) return;
-      showTaskTagEditor(edit.dataset.taskTagName || "");
+      if (edit) showTaskTagEditor(edit.dataset.taskTagName || "");
     });
     if (tag) form.elements.namedItem("color").focus();
     else form.elements.namedItem("tagName").focus();
@@ -133,7 +140,7 @@ export function createTaskMaterialForms(E, H) {
         el("div", {class: "task-options"},
           choices.map(
             ([id, title]) => el("label", {},
-              el("input", {type: "checkbox", name, value: id, checked: selected.includes(id)}), " ", title))));
+              el("input", {type: "checkbox", "data-checkbox-role": "selection", name, value: id, checked: selected.includes(id)}), " ", title))));
     const papers = state.papers.map(p => [p.id, p.title]);
     const assignedTags = t?.tags || [];
     const definitions = new Map(state.taskCatalog?.tags.map(tag => [tag.name, tag.definition]));
@@ -141,10 +148,10 @@ export function createTaskMaterialForms(E, H) {
       E.taskTagNames(assignedTags)
         .map(name => el("label", {},
                el("input",
-                 {type: "checkbox", name: "taskTagNames", value: name, checked: assignedTags.includes(name)}),
+                 {type: "checkbox", "data-checkbox-role": "selection", name: "taskTagNames", value: name, checked: assignedTags.includes(name)}),
                " ", E.taskTagChip(name, definitions.get(name))));
     dialog(t ? "编辑任务" : "添加任务",
-      el("form", {}, field("任务", input("title", t?.title, {required: true, autofocus: true, maxlength: "240"})),
+      dialogForm({}, [field("任务", input("title", t?.title, {required: true, autofocus: true, maxlength: "240"})),
         el("div", {class: "split"},
           field("类型", select("kind", [["general", "普通任务"], ["reading", "论文阅读"]], t?.kind || "general")),
           field("优先级", select("priority", Object.entries(E.taskPriorityLabels), t?.priority || "medium"))),
@@ -163,8 +170,8 @@ export function createTaskMaterialForms(E, H) {
                             "",
         field(copy("添加标签", "Add tags"),
           input("tags", "", {placeholder: copy("用逗号分隔", "Separate with commas")})),
-        field("说明", area("description", t?.description)), taskEvidence(t),
-        formFooter("保存任务", t ? "task:" + t.id : "")),
+        field("说明", area("description", t?.description)), taskEvidence(t)],
+        "保存任务", {deletion: t ? "task:" + t.id : ""}),
       {wide: true});
     bindForm(async (f, token) => {
       const body = {};
@@ -200,10 +207,9 @@ export function createTaskMaterialForms(E, H) {
   function materialForm(m = null) {
     const base = projectPath("materials" + (m ? "/" + enc(m.id) : ""));
     dialog(m ? "重命名材料" : "添加项目材料",
-      el("form", {},
-        m ? field("文件名", input("name", m.name, {required: true, autofocus: true})) :
+      dialogForm({}, m ? field("文件名", input("name", m.name, {required: true, autofocus: true})) :
             field("选择文件", el("input", {type: "file", name: "file", required: true})),
-        formFooter(m ? "保存名称" : "添加文件", m ? "material:" + m.id : "")));
+        m ? "保存名称" : "添加文件", {deletion: m ? "material:" + m.id : ""}));
     bindForm(async (f, token) => {
       let body;
       if (m) body = {
@@ -246,7 +252,7 @@ export function createTaskMaterialForms(E, H) {
     dialog(m.name,
       fragment(el("div", {class: "actions"}, button("重命名或删除", "edit-material", {id: m.id}),
                  excerpt ? button("查看完整材料", "read-material", {id: m.id}) : "",
-                 el("a", {class: "button", href: url, download: m.name}, "下载文件")),
+                 el("a", {class: "button secondary", href: url, download: m.name}, "下载文件")),
         el("p", {class: "subheading"}, bytes(m.size), " · ", m.mediaType),
         excerpt ? sourceExcerptView(excerpt) : el("div", {id: "file-display"})),
       {wide: true});
@@ -294,7 +300,7 @@ export function createTaskMaterialForms(E, H) {
       return;
     }
     dialog("新增知识关系",
-      el("form", {}, field("来源条目", select("source", choices, choices[0][0])),
+      dialogForm({}, [field("来源条目", select("source", choices, choices[0][0])),
         field("关系",
           select("kind",
             [
@@ -302,7 +308,7 @@ export function createTaskMaterialForms(E, H) {
               ["uses", "使用方法"]
             ],
             "related")),
-        field("目标条目", select("target", choices, choices[1][0])), formFooter("添加关系")));
+        field("目标条目", select("target", choices, choices[1][0]))], "添加关系"));
     bindForm(async (f, token) => {
       const source = value(f, "source"),
         target = value(f, "target");
@@ -321,7 +327,7 @@ export function createTaskMaterialForms(E, H) {
     const edge = state.graph.edges.find(e => e.id === id);
     if (!edge) return;
     dialog("移除知识关系",
-      el("form", {}, el("p", {}, "移除这条手工添加的关系？两个来源条目会保留。"), formFooter("移除关系")));
+      dialogForm({}, el("p", {}, "移除这条手工添加的关系？两个来源条目会保留。"), "移除关系", {variant: "danger"}));
     bindForm(async (_, token) => {
       await request(projectPath("graph/relations/" + enc(id)) + "?revision=" + enc(edge.revision), {
         method: "DELETE"
@@ -353,10 +359,10 @@ export function createTaskMaterialForms(E, H) {
       version: "missing"
     };
     dialog(path ? "编辑项目文件" : "新建项目文件",
-      el("form", {class: "note-edit"},
+      dialogForm({class: "note-edit"}, [
         field("相对路径",
           input("path", source.path, path ? {readonly: true} : {required: true, placeholder: "notes.md"})),
-        field("文本", area("text", source.text)), formFooter("保存到项目目录")),
+        field("文本", area("text", source.text))], "保存到项目目录"),
       {wide: true});
     bindForm(async (f, token) => {
       await request(base, {

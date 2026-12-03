@@ -1,5 +1,8 @@
 // Project rail and rule-import dialogs for Roundtable studio (#79).
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 const maxProjectSelections = 12;
 
 const element = (tag, className, text) => {
@@ -14,7 +17,7 @@ const iconButton = (glyph, label, className = "") => {
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
-  const svg = window.RoundtableIcons?.iconNode?.(glyph);
+  const svg = RoundtableIcons.iconNode(glyph);
   if (svg) button.replaceChildren(svg);
   return button;
 };
@@ -37,32 +40,37 @@ export function resolveSelection(projects, key) {
   return projects.find((project) => project.id === key) || null;
 }
 
-export function mountProjects({ api, history, loadResearch, rerender, newSession, projectsChanged }) {
+export function mountProjects({ api, loadResearch, rerender, projectsChanged }) {
   let registered = [];
   let research = [];
-  let lastSelected = null;
-  let lastProject = "";
-  const collapsed = new Set();
-  const actions = element("div", "project-rail-actions");
+  const actions = document.getElementById("studio-project-management");
   const addButton = iconButton("folderPlus", "添加项目");
   const importButton = iconButton("import", "导入项目配置");
-  actions.append(addButton, importButton);
-  const label = history.previousElementSibling;
-  label.append(actions);
+  const rulesButton = iconButton("file", "项目规则");
+  rulesButton.hidden = true;
+  actions.append(addButton, importButton, rulesButton);
+  let rulesProject;
+  rulesButton.addEventListener("click", () => openRules(rulesProject, rulesButton));
 
   const dialog = element("dialog", "project-dialog project-management");
   dialog.setAttribute("aria-labelledby", "project-management-heading");
-  const heading = element("div", "project-dialog-heading");
+  const heading = element("header", "dialog-head");
   const title = element("h2");
   title.id = "project-management-heading";
-  const close = iconButton("close", "关闭项目操作");
+  const close = iconButton("close", SciStationI18n.text("关闭", "Close"));
+  close.setAttribute("data-l10n-aria-label", "close");
+  close.setAttribute("data-l10n-title", "close");
   close.dataset.projectAction = "";
   heading.append(title, close);
+  const bodyFrame = element("div", "dialog-body");
   const body = element("div", "project-management-body");
   const status = element("p", "project-management-status");
   status.setAttribute("role", "status");
-  const footer = element("div", "project-dialog-actions");
-  dialog.append(heading, body, status, footer);
+  bodyFrame.append(body, status);
+  const footer = element("footer", "dialog-footer");
+  const footerActions = element("div", "dialog-footer-trailing");
+  footer.append(footerActions);
+  dialog.append(heading, bodyFrame, footer);
   document.body.append(dialog);
 
   let busy = false;
@@ -90,7 +98,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
     dialog.classList.toggle("project-management-wide", wide);
     status.textContent = "";
     body.replaceChildren();
-    footer.replaceChildren();
+    footerActions.replaceChildren();
     setBusy(false);
     if (!dialog.open) dialog.showModal();
   }
@@ -98,7 +106,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
     const button = textButton(caption, kind);
     button.dataset.projectAction = "";
     button.addEventListener("click", callback);
-    footer.append(button);
+    footerActions.append(button);
     return button;
   }
   function pathField(captionText, value = "") {
@@ -204,7 +212,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
     function renderCandidates() {
       if (!controller.active) return;
       body.replaceChildren();
-      footer.replaceChildren();
+      footerActions.replaceChildren();
       const caption = element("p", "quiet", "选择项目后，可预览并勾选项目规则。");
       body.append(caption);
       if (candidates.length) {
@@ -213,6 +221,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
           const row = element("label", "project-import-candidate");
           const check = element("input");
           check.type = "checkbox";
+          check.dataset.checkboxRole = "selection";
           check.checked = selected.has(candidate.path);
           check.addEventListener("change", () => {
             if (check.checked) selected.add(candidate.path);
@@ -265,7 +274,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
 
     function renderPreview(projects) {
       body.replaceChildren();
-      footer.replaceChildren();
+      footerActions.replaceChildren();
       const list = element("div", "project-import-rules");
       const choices = new Map();
       const intro = element("p", "quiet", "勾选要随圆桌讨论提供的规则。导入时保存所选文本的快照。");
@@ -293,6 +302,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
           details.append(summary, source, pre);
           const check = element("input");
           check.type = "checkbox";
+          check.dataset.checkboxRole = "selection";
           check.checked = false;
           check.setAttribute("aria-label", `导入 ${rule.path}`);
           check.addEventListener("change", () => {
@@ -309,7 +319,7 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
       footerAction("返回", "secondary", () => {
         status.textContent = "";
         renderCandidates();
-        footer.querySelector(".primary")?.focus();
+        footerActions.querySelector(".primary")?.focus();
       });
       const apply = footerAction("添加项目", "primary", async () => {
         if (busy) return;
@@ -397,8 +407,6 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
               rule: { path: rule.path, digest: rule.digest },
             });
             updateProjects({ projects: registered.map((item) => (item.id === project.id ? updated.project : item)) });
-            opener = Array.from(history.querySelectorAll("[data-project-rules]"))
-              .find((item) => item.dataset.projectRules === project.path) || opener;
             renderRules(updated);
             status.textContent = `已停用 ${rule.path}，下一轮生效。`;
           } catch (error) {
@@ -441,83 +449,13 @@ export function mountProjects({ api, history, loadResearch, rerender, newSession
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
 
-  function render(sessions, rows, selected, activeProject) {
-    const groups = new Map(available().map((project) => [project.id, { ...project, sessions: [], canCreate: true }]));
-    for (const session of sessions) {
-      const key = sessionProjectKey(session);
-      if (!groups.has(key)) {
-        const path = session.project || "";
-        const unscoped = key === unscopedProject.id;
-        const caption = unscoped ? "未关联项目的会话" : session.project_id ? "项目已停用" : "旧会话";
-        groups.set(key, { path, name: path ? caption + " · " + pathName(path) : caption, sessions: [], unscoped });
-      }
-      groups.get(key).sessions.push(session);
-      if (session.id === selected && selected !== lastSelected) collapsed.delete(key);
-    }
-    lastSelected = selected;
-    if (activeProject !== lastProject) collapsed.delete(activeProject);
-    lastProject = activeProject;
-    const fragment = document.createDocumentFragment();
-    if (!groups.size) fragment.append(element("p", "quiet", "还没有项目。"));
-    [...groups].forEach(([key, group], index) => {
-      const section = element("section", "project-rail-group");
-      const header = element("div", "project-rail-header");
-      const current = key === activeProject;
-      if (current) header.classList.add("current-project");
-      const trigger = element(group.canCreate ? "button" : "span", "project-rail-trigger");
-      trigger.title = group.path || group.name;
-      const toggle = iconButton("chevronRight", group.name, "project-rail-chevron");
-      toggle.disabled = !group.sessions.length;
-      const folder = element("span", "project-rail-folder");
-      const svg = window.RoundtableIcons?.iconNode?.("folder");
-      if (svg) folder.replaceChildren(svg);
-      const name = element("span", "project-rail-name", group.name);
-      if (!group.unscoped) trigger.append(folder);
-      trigger.append(name);
-      header.append(toggle, trigger);
-      if (group.canCreate) {
-        trigger.type = "button";
-        if (current) trigger.setAttribute("aria-current", "true");
-        trigger.addEventListener("click", () => {
-          collapsed.delete(key);
-          updateVisibility();
-          newSession(key);
-        });
-        if (Number.isInteger(group.rule_count)) {
-          const rules = iconButton("file", `查看 ${group.name} 的项目规则（${group.rule_count} 条生效）`, "project-rail-rules");
-          rules.dataset.projectRules = group.path;
-          rules.addEventListener("click", () => openRules(group, rules));
-          header.append(rules);
-        }
-        const add = iconButton("plus", `在 ${group.name} 中新建圆桌`, "project-rail-new");
-        add.addEventListener("click", () => newSession(key));
-        header.append(add);
-      }
-      const children = element("div", "project-rail-sessions");
-      children.id = `project-rail-sessions-${index}`;
-      toggle.setAttribute("aria-controls", children.id);
-      function updateVisibility() {
-        const closed = collapsed.has(key);
-        children.hidden = closed;
-        const caption = `${closed ? "展开" : "折叠"} ${group.name} 的圆桌`;
-        toggle.setAttribute("aria-expanded", String(!closed));
-        toggle.setAttribute("aria-label", caption);
-        toggle.title = caption;
-      }
-      toggle.addEventListener("click", () => {
-        if (collapsed.has(key)) collapsed.delete(key);
-        else collapsed.add(key);
-        updateVisibility();
-      });
-      group.sessions.forEach((session) => {
-        const row = rows.get(session.id);
-        if (row) children.append(row);
-      });
-      updateVisibility();
-      section.append(header, children);
-      fragment.append(section);
-    });
-    history.replaceChildren(fragment);
+  function showRulesFor(project) {
+    rulesProject = project;
+    rulesButton.hidden = !Number.isInteger(project?.rule_count);
+    if (rulesButton.hidden) return;
+    rulesButton.dataset.projectRules = project.path;
+    rulesButton.title = SciStationI18n.text("项目规则", "Project rules");
+    rulesButton.setAttribute("aria-label", rulesButton.title);
   }
-  return { render, available, load, openAdd, openImport };
+  return { available, load, showRulesFor };
 }

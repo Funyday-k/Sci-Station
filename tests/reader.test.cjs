@@ -2,12 +2,10 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
-const vm = require("node:vm");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const html = readFileSync(join(__dirname, "../web/static/reader.html"), "utf8");
 const shellHTML = readFileSync(join(__dirname, "../web/static/workspace-shell.html"), "utf8");
-const railScript = readFileSync(join(__dirname, "../web/static/context-rail.js"), "utf8");
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
 class Element extends EventTarget {
@@ -32,8 +30,9 @@ class Element extends EventTarget {
   closest() { return null; }
   getContext() { return {measureText: word => ({width: word.length * 8})}; }
   showModal() { this.open = true; }
-  close() { this.open = false; }
+  close() { this.open = false; this.dispatchEvent(new Event("close")); }
   focus() { this.focused = true; }
+  select() {}
 }
 
 async function mount(suffix = "", options = {}) {
@@ -48,26 +47,27 @@ async function mount(suffix = "", options = {}) {
   let destination, route, projectReads=0;
   let activeElement = null;
   const dispatchedCommands = [];
+  const trackFocus = function() { this.focused = true; activeElement = this; };
   for (const el of ids.values()) {
-    el.focus = function() { this.focused = true; activeElement = this; };
+    el.focus = trackFocus;
     el.click = function() { this.dispatchEvent(new Event("click")); };
   }
   const browser = new EventTarget();
   browser.getSelection = () => null;
-  browser.SciStationNav = {
+  let navigation = {
     update() {},
     command(key) {
       dispatchedCommands.push(key);
       return !browser.dispatchEvent(new CustomEvent("scistation:command", {detail: key, cancelable: true}));
     }
   };
-  browser.SciStationModules = {load:async()=>({}),isEnabled:()=>true};
+  let modules = {load: async () => ({}), isEnabled: () => true};
   const railActions = [];
   get("reader-inspector").hidden = true;
   get("notesPanel").hidden = true;
   get("readerMoreMenu").hidden = true;
   get("readerMoreButton").setAttribute("aria-expanded", "false");
-  browser.SciContextRail = {
+  let rail = {
     update() {},
     show(mode) { railActions.push(["show",mode]); get("reader-inspector").hidden = mode !== "inspector"; },
     toggle(mode) { railActions.push(["toggle",mode]); get("reader-inspector").hidden = !get("reader-inspector").hidden; },
@@ -76,8 +76,8 @@ async function mount(suffix = "", options = {}) {
   };
   const body = {dataset: options.nativeWorkspace ? {nativeWorkspace: ""} : {}};
   const env = {
-    document:{getElementById:get,createElement:()=>new Element(),createDocumentFragment:()=>new Element(),
-      createTextNode:text=>text, body, get activeElement(){ return activeElement; }},
+    document:{getElementById:get,createElement:()=>Object.assign(new Element(), {focus: trackFocus}),createDocumentFragment:()=>new Element(),
+      createTextNode:text=>text, addEventListener() {}, body, get activeElement(){ return activeElement; }},
     getComputedStyle:()=>({paddingLeft:"8px"}),
     Image:class {async decode() {}},
     Option:class {constructor(text,value){this.text=text;this.value=value;}},
@@ -106,6 +106,7 @@ async function mount(suffix = "", options = {}) {
           paper.revision++;
         data=[mark];
       } else if(url.endsWith("/verify-evidence")) {
+        await options.beforeVerify?.();
         if (options.invalidQuote)
           return {ok:false,status:409,text:async()=>JSON.stringify({error:"quote mismatch"})};
         return {ok:true,status:204};
@@ -133,7 +134,7 @@ async function mount(suffix = "", options = {}) {
       return {ok:true,status:200,json:async()=>data};
     }
   };
-  const ctx = vm.createContext(env);
+  let layout;
   if (options.realRail) {
     env.document.body = new Element();
     env.document.body.dataset.workspaceSurface = "reader";
@@ -141,17 +142,23 @@ async function mount(suffix = "", options = {}) {
     env.document.getElementById = id => ids.get(id) || null;
     env.document.querySelectorAll = () => [];
     env.document.querySelector = () => null;
-    env.document.addEventListener = () => {};
     env.matchMedia = () => ({matches:false,addEventListener() {}});
-    browser.SciShellLayout = {
+    env.MutationObserver = class { observe() {} };
+    env.AbortController = AbortController;
+    layout = {
       state:{mode:"hidden",panelPinned:false,width:360},
-      request:async url => (await env.fetch(url, {method:"GET"})).json(),
-      async save(patch) { Object.assign(this.state, patch); browser.SciContextRail.update(); }
+      async request(url) {
+        if (url === "/api/studio/models" && options.railRun) {
+          return {models:[{id:"fixture", efforts:["auto"]}], default_model:"fixture"};
+        }
+        return (await env.fetch(url, {method:"GET"})).json();
+      },
+      async save(patch) { Object.assign(this.state, patch); rail.update(); }
     };
-    browser.SciStationModules = {load:async()=>({}),isEnabled:()=>false};
-    browser.SciStationNav = {
+    modules = {load: async () => ({}), isEnabled: () => Boolean(options.railRun)};
+    navigation = {
       aiAvailable: () => true,
-      update() { browser.SciContextRail?.update(); },
+      update() { rail.update(); },
       route(path, params) { return path + "?" + new URLSearchParams(params); },
       commitURL(url) {
         route = String(url);
@@ -160,16 +167,27 @@ async function mount(suffix = "", options = {}) {
         this.update();
       }
     };
-    vm.runInContext(railScript, ctx);
-    browser.SciContextRail.update();
   }
-  loadESMInContext("modules/reader/entry.js", ctx);
+  const railPath = "modules/shell/context-rail.js";
+  const mocks = {
+    "modules/shell/workspace-nav.js": {SciStationNav: navigation},
+    "modules/shared/research-modules.js": {SciStationModules: modules},
+    "modules/shell/shell-navigation.js": {SciShellLayout: layout},
+  };
+  if (options.realRail) {
+    if (options.railRun) mocks["modules/lab/lab-run.js"] = {SciLabRun: options.railRun};
+    rail = loadESMInContext(railPath, env, {mocks}).initializeContextRail();
+  } else {
+    mocks[railPath] = {SciContextRail: rail, registerReaderContext() {}};
+  }
+  loadESMInContext("modules/reader/entry.js", env, {mocks});
+  const {readerContext} = loadESMInContext("modules/reader/viewport.js", env, {mocks});
   await nextTurn();
-  return {get,calls,memory,paper,browser,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
+  return {get,calls,memory,paper,browser,navigation,readerContext,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
 }
 
 test("editing an annotation on another PDF page keeps explicitly opened details visible", async () => {
-  const {get,browser,document,getRoute} = await mount("&page=2", {realRail:true});
+  const {get,readerContext,document,getRoute} = await mount("&page=2", {realRail:true});
   assert.equal(document.body.dataset.railMode, "hidden");
   get("reader-inspect").onclick({currentTarget:get("reader-inspect")});
   assert.equal(document.body.dataset.railMode, "inspector");
@@ -182,11 +200,11 @@ test("editing an annotation on another PDF page keeps explicitly opened details 
   assert.equal(get("reader-inspector").hidden, false);
   assert.equal(get("selectionBox").hidden, false);
   assert.equal(get("comment").focused, true);
-  assert.equal(browser.SciShellReader().quote, "Evidence");
+  assert.equal(readerContext().quote, "Evidence");
 });
 
 test("AI stays open with its frozen draft while the same PDF changes page and source anchor", async () => {
-  const {get,browser,document,memory} = await mount("&page=1", {realRail:true});
+  const {get,navigation,document,memory} = await mount("&page=1", {realRail:true});
   get("shell-assist").onclick({currentTarget:get("shell-assist")});
   get("rail-prompt").value = "Explain this paper's first-page argument.";
   get("rail-prompt").oninput();
@@ -195,13 +213,51 @@ test("AI stays open with its frozen draft while the same PDF changes page and so
   assert.equal(document.body.dataset.railMode, "ai");
   assert.equal(get("context-rail").hidden, false);
   const location = "http://localhost/reader?paper=P1&project=project&page=2&quote=Evidence&start=9&end=17&fingerprint=verified";
-  browser.SciStationNav.commitURL(location);
+  navigation.commitURL(location);
   assert.equal(document.body.dataset.railMode, "ai");
   assert.equal(get("rail-prompt").value, "Explain this paper's first-page argument.");
   const draft = JSON.parse(Array.from(memory.entries()).find(([key]) => key.startsWith("sci.shell.draft."))[1]);
   assert.equal(draft.context.paper, "P1");
   assert.equal(draft.context.project, "project");
   assert.equal(draft.context.page, 1);
+});
+
+test("Quick Ask invalidates an in-flight review on a reader context round trip", async () => {
+  const signals = [];
+  const railRun = {
+    paperFromRun: () => "",
+    async prepareQuestionSources(_req, _project, _workflow, _question, _citations, {signal}) {
+      signals.push(signal);
+      await new Promise(resolve => signal.addEventListener("abort", resolve, {once:true}));
+      return null;
+    }
+  };
+  const {get, navigation, document} = await mount("&page=1", {realRail:true, railRun});
+  const ai = get("shell-assist");
+  ai.onclick({currentTarget:ai});
+  await nextTurn();
+  get("rail-prompt").value = "Explain these calibration steps.";
+  get("rail-prompt").oninput();
+  const pending = get("rail-send").onclick();
+  await nextTurn();
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, false);
+
+  const paper = "http://localhost/reader?paper=P1&project=project&page=";
+  navigation.commitURL(paper + "2");
+  navigation.commitURL(paper + "1");
+  await pending;
+  assert.equal(document.body.dataset.railMode, "ai");
+  assert.equal(signals[0].aborted, true);
+  assert.equal(get("rail-prompt").value, "Explain these calibration steps.");
+
+  const retry = get("rail-send").onclick();
+  await nextTurn();
+  assert.equal(signals.length, 2);
+  assert.equal(signals[1].aborted, false);
+  ai.onclick({currentTarget:ai});
+  await retry;
+  assert.equal(signals[1].aborted, true);
 });
 
 test("the AI panel can retry a failed project lookup before opening a draft in its current generation", async () => {
@@ -235,30 +291,30 @@ test("reader panels still close across paper, project and surface boundaries", a
     "http://localhost/reader?paper=P1&project=another&page=1",
     "http://localhost/research?project=project&view=papers"
   ]) {
-    const {get,browser,document} = await mount("&page=1", {realRail:true});
+    const {get,navigation,document} = await mount("&page=1", {realRail:true});
     get("reader-inspect").onclick({currentTarget:get("reader-inspect")});
-    browser.SciStationNav.commitURL(destination);
+    navigation.commitURL(destination);
     assert.equal(document.body.dataset.railMode, "hidden", destination);
     assert.equal(get("reader-inspector").hidden, true, destination);
   }
 });
 
 test("non-reader navigation continues to dismiss unpinned panels on a query change", async () => {
-  const {get,browser,document} = await mount("", {realRail:true});
+  const {get,navigation,document} = await mount("", {realRail:true});
   document.body.dataset.workspaceSurface = "research";
-  browser.SciStationNav.commitURL("http://localhost/research?view=tasks&tab=list");
+  navigation.commitURL("http://localhost/research?view=tasks&tab=list");
   get("shell-assist").onclick({currentTarget:get("shell-assist")});
   assert.equal(document.body.dataset.railMode, "ai");
-  browser.SciStationNav.commitURL("http://localhost/research?view=tasks&tab=calendar");
+  navigation.commitURL("http://localhost/research?view=tasks&tab=calendar");
   assert.equal(document.body.dataset.railMode, "hidden");
 });
 
 test("the shell receives a Reader selection only for a loaded paper", async () => {
   const missing = await mount("", {missingPaper:true});
-  assert.equal(missing.browser.SciShellReader(), null);
+  assert.equal(missing.readerContext(), null);
   const loaded = await mount();
-  assert.equal(loaded.browser.SciShellReader().id, loaded.paper.id);
-  assert.equal(loaded.browser.SciShellReader().title, loaded.paper.title);
+  assert.equal(loaded.readerContext().id, loaded.paper.id);
+  assert.equal(loaded.readerContext().title, loaded.paper.title);
 });
 
 test("a stale paper fingerprint displays a warning and does not open the obsolete page anchor",async()=>{
@@ -288,11 +344,50 @@ test("sending an annotation hands a frozen quote and source identity to the chos
   assert.equal(get("handoffDialog").open,true);
   assert.deepEqual(get("sessionSelect").children.map(option => option.value), ["", "round"]);
   get("sessionSelect").value="round";
-  await get("submitHandoff").onclick();
+  await get("handoffForm").onsubmit({preventDefault() {}});
   const draft=JSON.parse(memory.get("sci-station.paper-handoff"));
   assert.deepEqual(draft,{projectId:"project",paperId:"P1",title:"Paper",page:1,quote:"Evidence",
     fingerprint:"verified",annotationId:"ann",selectionStart:0,selectionEnd:8,sessionId:"round"});
-  assert.equal(getDestination(),"http://localhost/studio?project=project&session=round");
+  assert.equal(getDestination(),"http://localhost/studio?project=project&session=round&fromReader=1");
+});
+
+test("cancelled handoff verification cannot submit a reopened dialog", async () => {
+  const verified = Promise.withResolvers();
+  const {get, memory, getDestination, getActiveElement} = await mount("", {beforeVerify: () => verified.promise});
+  const opener = get("annotations").children[0].children[0].children.find(button => button.textContent === "入会");
+  opener.dispatchEvent(new Event("click"));
+  await nextTurn();
+  const confirm = get("submitHandoff");
+  const footerCancel = get("dismissHandoff");
+  footerCancel.focus();
+  let prevented = false;
+  const submitting = get("handoffForm").onsubmit({preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(confirm.disabled, true);
+  footerCancel.onclick();
+  assert.equal(getActiveElement(), opener);
+  assert.equal(get("handoffDialog").open, false);
+
+  opener.dispatchEvent(new Event("click"));
+  await nextTurn();
+  assert.equal(get("handoffDialog").open, true);
+  assert.equal(confirm.disabled, false);
+  verified.resolve();
+  await submitting;
+  assert.equal(getDestination(), undefined);
+  assert.equal(memory.has("sci-station.paper-handoff"), false);
+});
+
+test("closing Reader find by keyboard returns focus to its toolbar control", async () => {
+  const {get, getActiveElement} = await mount();
+  get("findBar").hidden = true;
+  get("findButton").onclick();
+  assert.equal(getActiveElement(), get("findTerm"));
+  const escape = Object.assign(new Event("keydown", {cancelable: true}), {key: "Escape"});
+  assert.equal(get("findBar").dispatchEvent(escape), false);
+  assert.equal(get("findBar").hidden, true);
+  assert.equal(get("findButton").getAttribute("aria-expanded"), "false");
+  assert.equal(getActiveElement(), get("findButton"));
 });
 
 test("a Reader excerpt is sent only to the chosen project folder generation",async()=>{
@@ -300,7 +395,7 @@ test("a Reader excerpt is sent only to the chosen project folder generation",asy
   const actions=get("annotations").children[0].children[0];
   actions.children.find(b=>b.textContent==="入会").dispatchEvent(new Event("click"));
   await nextTurn();
-  await get("submitHandoff").onclick();
+  await get("handoffForm").onsubmit({preventDefault() {}});
   assert.equal(JSON.parse(memory.get("sci-station.paper-handoff")).projectGeneration,2);
 });
 
@@ -377,7 +472,7 @@ test("a source verification failure never submits the handoff", async () => {
   get("annotations").children[0].children[0].children
     .find(button => button.textContent === "入会").dispatchEvent(new Event("click"));
   await nextTurn();
-  await get("submitHandoff").onclick();
+  await get("handoffForm").onsubmit({preventDefault() {}});
   assert.equal(getDestination(), undefined);
   assert.equal(memory.size, 0);
   assert.match(get("message").textContent, /quote mismatch/);
@@ -423,8 +518,8 @@ test("reader consolidates headers to two rows with semantic warning tokens and s
   assert.equal(html.includes('class="titlebar"'), false);
   assert.match(html, /\{\{define "breadcrumb"\}\}[\s\S]*id="home"[\s\S]*id="title"[\s\S]*id="byline"/);
   const toolbar = html.slice(html.indexOf('<div class="toolbar"'), html.indexOf('<div id="findBar"'));
-  assert.match(toolbar, /id="handoff" class="primary"/);
-  assert.equal((toolbar.match(/class="primary"/g) || []).length, 1);
+  assert.match(toolbar, /id="handoff" class="button primary"/);
+  assert.equal((toolbar.match(/class="button primary"/g) || []).length, 1);
   assert.match(toolbar, /id="readerMoreMenu"[\s\S]*id="citation"[\s\S]*id="exportMarkdown"[\s\S]*id="bib"[\s\S]*id="original"/);
   assert.match(css, /#sourceNotice,\s*#graphCitation[\s\S]*var\(--warning-soft\)[\s\S]*var\(--warning\)/);
   assert.equal(css.includes("#f5df9a"), false);

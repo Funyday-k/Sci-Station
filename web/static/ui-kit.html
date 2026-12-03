@@ -9,8 +9,7 @@
   <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/components.css">
   <link rel="stylesheet" href="/static/ui-kit.css">
-  <script defer src="/static/ui-icons.js"></script>
-  <script defer src="/static/ui-kit.js"></script>
+  <script type="module" src="/static/modules/ui-kit/entry.js"></script>
 </head>
 <body class="ui-kit-page">
   <div class="ui-kit-root">
@@ -106,6 +105,12 @@
             <button type="button" class="button ghost" data-zh="Ghost 幽灵按钮" data-en="Ghost">Ghost 幽灵按钮</button>
             <button type="button" class="button danger" data-zh="Danger 危险操作" data-en="Danger">Danger 危险操作</button>
             <button type="button" class="button secondary" disabled data-zh="禁用状态" data-en="Disabled">禁用状态</button>
+          </div>
+          <div class="ui-kit-row">
+            <button type="button" class="button primary small" data-zh="保存" data-en="Save">保存</button>
+            <button type="button" class="button secondary small" data-zh="取消" data-en="Cancel">取消</button>
+            <button type="button" class="button ghost small" data-zh="重置" data-en="Reset">重置</button>
+            <button type="button" class="button danger small" data-zh="移除" data-en="Remove">移除</button>
           </div>
           <div class="ui-kit-row">
             <button type="button" class="btn-icon" aria-label="搜索" data-zh-aria-label="搜索" data-en-aria-label="Search"><svg class="ui-icon" data-ui-icon="search" aria-hidden="true"></svg></button>
@@ -223,6 +228,13 @@
               <summary data-zh="高级选项（默认折叠）" data-en="Advanced (collapsed by default)">高级选项（默认折叠）</summary>
               <p class="quiet" data-zh="低频参数、预算上限与回退策略折叠在此处，出现非默认值或校验错误时自动展开。" data-en="Low-frequency options live here and auto-open on non-default values or errors.">低频参数、预算上限与回退策略折叠在此处，出现非默认值或校验错误时自动展开。</p>
             </details>
+            <details class="disclosure disclosure--quiet">
+              <summary data-zh="引用来源 · 1" data-en="Sources · 1">引用来源 · 1</summary>
+              <div class="provenance-rail">
+                <a class="provenance-link" href="#uk-excerpt" data-zh="[S1] 第 4 页" data-en="[S1] p. 4">[S1] 第 4 页</a>
+                <p id="uk-excerpt" tabindex="-1" data-zh="两次曝光使用了同一张平场。" data-en="Both exposures used the same flat field.">两次曝光使用了同一张平场。</p>
+              </div>
+            </details>
             <details class="disclosure" open>
               <summary data-zh="高级选项（展开示例）" data-en="Advanced (expanded example)">高级选项（展开示例）</summary>
               <p class="quiet" data-zh="展开状态遵循统一的边框与 4px 间距节律。" data-en="Expanded state preserves uniform border and 4px spacing rhythm.">展开状态遵循统一的边框与 4px 间距节律。</p>
@@ -258,24 +270,22 @@
   </div>
 
   <dialog id="ui-kit-sample-dialog" aria-labelledby="ui-kit-dialog-title">
-    <div class="ui-kit-dialog-shell">
-      <header class="ui-kit-dialog-header">
-        <h2 id="ui-kit-dialog-title" class="ui-kit-dialog-title" data-zh="确认标准弹窗操作" data-en="Confirm Standard Dialog">确认标准弹窗操作</h2>
-        <button id="ui-kit-dialog-close" type="button" class="btn-icon" aria-label="关闭弹窗" data-zh-aria-label="关闭弹窗" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
-      </header>
-      <div class="ui-kit-dialog-body">
-        <p data-zh="所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。" data-en="Every dialog uses a shared header, scrollable body, and .dialog-footer with at most one .button.primary action.">所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。</p>
-      </div>
-      <footer class="dialog-footer">
-        <div class="dialog-footer-leading">
-          <button id="ui-kit-dialog-reset" type="button" class="button ghost" data-zh="重置样例" data-en="Reset sample">重置样例</button>
-        </div>
-        <div class="dialog-footer-trailing">
-          <button id="ui-kit-dialog-cancel" type="button" class="button secondary" data-zh="取消" data-en="Cancel">取消</button>
-          <button id="ui-kit-dialog-confirm" type="button" class="button primary" data-zh="确认" data-en="Confirm">确认</button>
-        </div>
-      </footer>
+    <header class="dialog-head">
+      <h2 id="ui-kit-dialog-title" data-zh="确认标准弹窗操作" data-en="Confirm Standard Dialog">确认标准弹窗操作</h2>
+      <button id="ui-kit-dialog-close" type="button" class="btn-icon" aria-label="关闭弹窗" data-zh-aria-label="关闭弹窗" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    </header>
+    <div class="dialog-body">
+      <p data-zh="所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。" data-en="Every dialog uses a shared header, scrollable body, and .dialog-footer with at most one .button.primary action.">所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。</p>
     </div>
+    <footer class="dialog-footer">
+      <div class="dialog-footer-leading">
+        <button id="ui-kit-dialog-reset" type="button" class="button ghost" data-zh="重置样例" data-en="Reset sample">重置样例</button>
+      </div>
+      <div class="dialog-footer-trailing">
+        <button id="ui-kit-dialog-cancel" autofocus type="button" class="button secondary" data-zh="取消" data-en="Cancel">取消</button>
+        <button id="ui-kit-dialog-confirm" type="button" class="button primary" data-zh="确认" data-en="Confirm">确认</button>
+      </div>
+    </footer>
   </dialog>
 </body>
 </html>

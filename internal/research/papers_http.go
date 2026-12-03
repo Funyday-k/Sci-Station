@@ -190,6 +190,8 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			paperReply(w, 200, updated)
 		case "DELETE":
+			releaseProjects := s.holdProjects()
+			defer releaseProjects()
 			rev, _ := strconv.Atoi(r.URL.Query().Get("revision"))
 			if err := s.remove(id, rev); err != nil {
 				paperError(w, err)

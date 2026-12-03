@@ -97,7 +97,11 @@ func (e *Engine) save(s *Session) error {
 	if e.projectAccess != nil && s.PathOnly() {
 		return fmt.Errorf("%w: 旧会话记录为只读", os.ErrPermission)
 	}
+	e.usageRetries.mu.Lock()
+	defer e.usageRetries.mu.Unlock()
+	e.usageRetries.mergeStoredCalls(s)
 	ensureBoard(s)
+	s.refreshUsageRollups()
 	s.UpdatedAt = now()
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -106,6 +110,7 @@ func (e *Engine) save(s *Session) error {
 	if err := workspace.ManagedAtomicWrite(filepath.Join(e.dir, s.ID+".json"), append(data, '\n')); err != nil {
 		return err
 	}
+	delete(e.usageRetries.bySession, s.ID)
 	e.presence.sync(s)
 	return nil
 }
@@ -168,7 +173,7 @@ func (e *Engine) recover(s *Session) error {
 		s.Status = "ready"
 	}
 	if s.Continuous.active() {
-		pauseContinuous(s, "应用退出，持续推进已暂停。已保存的工作不会重放。")
+		pauseContinuousAtBoundary(s, "应用退出，持续推进已暂停。已保存的工作不会重放。")
 	}
 
 	for i := range s.Operations {
@@ -204,6 +209,13 @@ func (e *Engine) CreateConfiguredWithMaterials(topic, project string, members []
 }
 
 func (e *Engine) CreateScopedConfiguredWithMaterials(topic string, scope ProjectScope, members []Member, preset string, continuous *ContinuousConfig, materialIDs []string, agenda ...AgendaInput) (*Session, error) {
+	return e.CreateConversation(topic, scope, ConversationRoundtable, members, preset, continuous, materialIDs, agenda...)
+}
+
+func (e *Engine) CreateConversation(topic string, scope ProjectScope, mode ConversationMode, members []Member, preset string, continuous *ContinuousConfig, materialIDs []string, agenda ...AgendaInput) (*Session, error) {
+	if err := mode.Validate(len(members)); err != nil {
+		return nil, err
+	}
 	if len(members) == 0 {
 		return nil, errors.New("请选择至少一位参会成员")
 	}
@@ -227,7 +239,7 @@ func (e *Engine) CreateScopedConfiguredWithMaterials(topic string, scope Project
 	if scope.Global && (scope.ID != "" || scope.Directory != "") {
 		return nil, errors.New("全局圆桌不能关联项目目录")
 	}
-	s := &Session{Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: configured, Seats: seats, Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
+	s := &Session{ConversationMode: mode, Board: MeetingBoard{State: boardEmpty}, ID: newID(), Topic: topic, ProjectID: scope.ID, Members: configured, Seats: seats, Status: "ready", CreatedAt: now(), Rounds: []Round{}, Events: []Event{}, UserChanges: []UserChange{}, Operations: []Operation{}, Materials: []Material{}}
 	if !scope.Global {
 		validated, err := workspace.Validate(scope.Directory)
 		if err != nil {
@@ -285,6 +297,11 @@ func (e *Engine) Get(id string) (*Session, error) {
 		if err = e.recover(s); err != nil {
 			return err
 		}
+		if e.usageRetries.pending(id) {
+			if err = e.save(s); err != nil {
+				return fmt.Errorf("%w: %w", errSaveModelUsage, err)
+			}
+		}
 		// load decoded a fresh session for this reader.
 		result = s
 		return nil
@@ -300,7 +317,7 @@ func (e *Engine) List() ([]Summary, error) {
 func (e *Engine) ListWithRecovery() ([]Summary, []sessionstore.Unreadable, error) {
 	result := []Summary{}
 	unreadable := []sessionstore.Unreadable{}
-	err := e.visitSessions(func(s *Session, issue *sessionstore.Unreadable) {
+	err := e.visitSessions(true, func(s *Session, issue *sessionstore.Unreadable) {
 		if issue != nil {
 			unreadable = append(unreadable, *issue)
 			return
@@ -308,7 +325,7 @@ func (e *Engine) ListWithRecovery() ([]Summary, []sessionstore.Unreadable, error
 		researchCitations := slices.ContainsFunc(s.Materials, func(material Material) bool {
 			return strings.HasPrefix(material.Excerpt, PaperExcerptMarker) || strings.HasPrefix(material.Excerpt, ProjectExcerptMarker)
 		})
-		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations})
+		result = append(result, Summary{ID: s.ID, Topic: s.Topic, Title: s.Title, ConversationMode: s.historyMode(), LabThread: s.LabThread, ProjectID: s.ProjectID, Project: s.Project, Preset: s.Preset, Members: s.Members, Seats: append([]string{}, s.Seats...), Status: s.Status, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, RoundCount: len(s.Rounds), HasResearchCitations: researchCitations, Usage: s.Usage.Rollup()})
 	})
 	if err != nil {
 		return nil, nil, err
@@ -317,7 +334,7 @@ func (e *Engine) ListWithRecovery() ([]Summary, []sessionstore.Unreadable, error
 	return result, unreadable, nil
 }
 
-func (e *Engine) visitSessions(visit func(*Session, *sessionstore.Unreadable)) error {
+func (e *Engine) visitSessions(recoverWorkers bool, visit func(*Session, *sessionstore.Unreadable)) error {
 	return e.locked(func() error {
 		ids, err := sessionstore.IDs(e.dir)
 		if err != nil {
@@ -338,8 +355,10 @@ func (e *Engine) visitSessions(visit func(*Session, *sessionstore.Unreadable)) e
 				}
 				continue
 			}
-			if err = e.recover(s); err != nil {
-				return err
+			if recoverWorkers {
+				if err = e.recover(s); err != nil {
+					return err
+				}
 			}
 			if visit != nil {
 				visit(s, nil)

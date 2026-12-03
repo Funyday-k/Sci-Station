@@ -205,12 +205,6 @@ func TestWindowsMaterialSystemPythonVSCodeAndValidation(t *testing.T) {
 		}
 	}
 
-	// Verify reveal confirmation uses Explorer wording on Windows.
-	title, _ := (materialLaunch{action: "reveal", project: home}).confirmation()
-	if !strings.Contains(title, "文件资源管理器") {
-		t.Fatalf("Windows reveal confirmation = %q, expected Explorer wording", title)
-	}
-
 	// Verify VS Code workspace staging keeps existing project tasks untouched.
 	materialTestWrite(t, home, ".vscode/tasks.json", `{"version":"2.0.0","tasks":[{"label":"Existing"}]}`+"\n", 0600)
 	wsPath, err := stageMaterialVSCodeWorkspace(materialLaunch{

@@ -1,3 +1,4 @@
+import {SciStationCitations} from "../shared/citation-panel.js";
 const organizationPath = "papers/organization";
 const bibtexPath = "papers/bibtex";
 const lines = text => String(text || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -23,7 +24,7 @@ const paperCommands = new Set(["reader", "externalPDF", "preview", "reveal", "co
 
 export function mountLibrary(E) {
   const {state, el, fragment, enc, request, button, dialog, render, refresh, toast} = E;
-  const {field, input, area, select, bindForm, formFooter, done, value} = E.libraryForm;
+  const {field, input, area, select, bindForm, dialogForm, done, value} = E.libraryForm;
   const text = (zh, en) => E.text?.(zh, en) ?? zh;
   const local = (key, zh, en) => E.local?.(key, zh, en) ?? text(zh, en);
   const selected = new Set();
@@ -133,7 +134,7 @@ export function mountLibrary(E) {
     if (!paper.tags?.length) return null;
     const chips = paper.tags.slice(0, 3).map(name => {
       const {color, text_color: textColor} = Object.hasOwn(state.organization.tags, name) ? state.organization.tags[name] : {};
-      const chip = el("button", {class: "tag paper-tag", type: "button", "data-action": "filter-paper-tag",
+      const chip = el("button", {class: "button ghost small tag paper-tag", type: "button", "data-action": "filter-paper-tag",
         "data-id": name, title: name}, name);
       if (hexColor.test(color)) {
         const [r, g, b] = color.slice(1).match(/../g).map(pair => {
@@ -151,7 +152,7 @@ export function mountLibrary(E) {
   }
 
   function selectionCheckbox(paper) {
-    return el("input", {type: "checkbox", "data-library-selection": paper.id,
+    return el("input", {type: "checkbox", "data-checkbox-role": "selection", "data-library-selection": paper.id,
       "aria-label": text("选择文献 ", "Select paper ") + paper.title, checked: selected.has(paper.id)});
   }
 
@@ -218,7 +219,7 @@ export function mountLibrary(E) {
     const rows = column ? [...papers].sort((a, b) => comparePapers(a, b, projectID, column)) : papers;
     const headings = shown.map(key => el("th", {scope: "col",
       "aria-sort": column === key ? (descending ? "descending" : "ascending") : null},
-      sortable.has(key) ? button(columns[key], "sort-library-column", {id: key, kind: "bare"}) : columns[key]));
+      sortable.has(key) ? button(columns[key], "sort-library-column", {id: key, kind: "button ghost small"}) : columns[key]));
     const contents = rows.map(paper => {
       const cells = shown.map(key => {
         if (key === "tags") return el("td", {}, paperTags(paper) || "—");
@@ -226,7 +227,7 @@ export function mountLibrary(E) {
           const marks = [
             paper.core_project_ids?.includes(projectID) && text("核心文献", "Core paper"),
             paper.project_links?.[projectID]?.is_pinned && text("已置顶", "Pinned")
-          ].filter(Boolean).map(mark => el("span", {class: "tag status-tag"}, mark));
+          ].filter(Boolean).map(mark => el("span", {}, mark));
           return el("th", {scope: "row"}, E.link(paper.title, E.reader(paper.id), "library-paper-title"),
             marks.length > 0 && el("div", {class: "library-paper-marks"}, marks));
         }
@@ -234,10 +235,10 @@ export function mountLibrary(E) {
       });
       const actions = el("div", {class: "library-table-actions"},
         !shown.includes("title") && E.link("阅读", E.reader(paper.id), "bare"),
-        button(text("引文", "Citation"), "show-citation", {id: paper.id, kind: "icon", glyph: "copy", iconOnly: true, title: text("引文", "Citation") + " · " + paper.title}),
-        button(text("编辑", "Edit"), "edit-paper", {id: paper.id, kind: "icon", glyph: "sliders", iconOnly: true, title: text("编辑", "Edit") + " · " + paper.title}),
+        button(text("引文", "Citation"), "show-citation", {id: paper.id, kind: "btn-icon", glyph: "copy", iconOnly: true, title: text("引文", "Citation") + " · " + paper.title}),
+        button(text("编辑", "Edit"), "edit-paper", {id: paper.id, kind: "btn-icon", glyph: "sliders", iconOnly: true, title: text("编辑", "Edit") + " · " + paper.title}),
         E.detailButton("paper", paper),
-        projectID && button("论文 Wiki", "open-paper-wiki", {id: paper.id, kind: "bare"}));
+        projectID && button("论文 Wiki", "open-paper-wiki", {id: paper.id, kind: "button ghost small"}));
       return el("tr", {}, el("td", {}, selectionCheckbox(paper)), cells, el("td", {}, actions));
     });
     return el("div", {class: "library-table-scroll", tabindex: 0, role: "region", "aria-label": "文献表格滚动区域"},
@@ -260,17 +261,17 @@ export function mountLibrary(E) {
       [["", "未归类"], ...collectionOptions()], saved.default_collection || ""));
     const bibliography = !columnsOnly && fragment(
       el("p", {class: "form-help"}, "工作区书目保存于 ", el("code", {}, "research/library/refs/library.bib"), "。"),
-      el("a", {class: "bare", href: "/api/research/papers/bibliography", download: "library.bib"}, "下载工作区书目"));
+      el("a", {class: "button ghost small", href: "/api/research/papers/bibliography", download: "library.bib"}, "下载工作区书目"));
     const items = ordered.map(key => el("li", {"data-column": key},
-      el("label", {}, el("input", {type: "checkbox", value: key, checked: saved.visible_columns.includes(key)}), " ", columns[key]),
+      el("label", {}, el("input", {type: "checkbox", role: "switch", value: key, checked: saved.visible_columns.includes(key)}), " ", columns[key]),
       el("div", {},
-        el("button", {type: "button", class: "bare", "data-move": "-1", "aria-label": "上移" + columns[key]}, "↑"),
-        el("button", {type: "button", class: "bare", "data-move": "1", "aria-label": "下移" + columns[key]}, "↓"))));
+        el("button", {type: "button", class: "button ghost small", "data-move": "-1", "aria-label": "上移" + columns[key]}, "↑"),
+        el("button", {type: "button", class: "button ghost small", "data-move": "1", "aria-label": "下移" + columns[key]}, "↓"))));
     dialog(columnsOnly ? local("toolbarLibraryColumns", "表格列", "Table columns") : "文献库设置",
-      el("form", {}, defaultCollection, el("fieldset", {}, el("legend", {}, "显示列与顺序"),
+      dialogForm({}, [defaultCollection, el("fieldset", {}, el("legend", {}, "显示列与顺序"),
         el("ol", {"data-library-columns": "", class: "library-columns"}, items),
-        el("button", {type: "button", class: "button", "data-reset-columns": ""}, "恢复默认列")),
-      bibliography, formFooter("保存设置")), {wide: true});
+        el("button", {type: "button", class: "button secondary", "data-reset-columns": ""}, "恢复默认列")),
+      bibliography], "保存设置"), {wide: true});
     const form = bindForm(async (f, token) => {
       const visible = [...f.querySelectorAll("[data-column] input:checked")].map(elInput => elInput.value);
       if (!visible.length) throw Error("请至少保留一个文献列");
@@ -331,7 +332,7 @@ export function mountLibrary(E) {
         field("优先级（0–5）", input("priority", "", ratingAttrs))),
       el("div", {class: "split"}, field("添加标签（每行一个）", area("addTags")), field("移除标签（每行一个）", area("removeTags"))));
     dialog("批量编辑 " + papers.length + " 篇文献",
-      el("form", {}, fields, el("ul", {"data-bulk-results": "", "aria-live": "polite"}), formFooter("应用更改")), {wide: true});
+      dialogForm({}, [fields, el("ul", {"data-bulk-results": "", "aria-live": "polite"})], "应用更改"), {wide: true});
     const completed = new Set();
     const outcomes = new Map();
     let changes;
@@ -481,19 +482,22 @@ export function mountLibrary(E) {
     const collections = collectionOptions();
     const tags = Object.keys(state.organization.tags).sort((a, b) => a.localeCompare(b));
     const collectionRows = collections.map(([id, path]) => el("div", {class: "row"},
-      el("span", {class: "row-main"}, path), button("重命名", "rename-library-collection", {id, kind: "bare"}),
-      button("删除", "delete-library-collection", {id, kind: "bare danger"})));
+      el("span", {class: "row-main"}, path), button("重命名", "rename-library-collection", {id, kind: "button ghost small"}),
+      button("删除", "delete-library-collection", {id, kind: "button danger small"})));
     const tagRows = tags.map(name => el("div", {class: "row"}, el("span", {class: "row-main"}, name),
-      button("颜色", "set-library-tag", {id: name, kind: "bare"}),
-      button("移除颜色", "delete-library-tag", {id: name, kind: "bare danger"})));
-    dialog("管理集合和标签", fragment(el("div", {class: "split"},
+      button("颜色", "set-library-tag", {id: name, kind: "button ghost small"}),
+      button("移除颜色", "delete-library-tag", {id: name, kind: "button danger small"})));
+    dialog("管理集合和标签", el("div", {class: "split"},
       el("section", {}, el("h3", {}, "文献集合"), collectionRows, button("新建集合", "create-library-collection")),
-      el("section", {}, el("h3", {}, "标签颜色"), tagRows, button("添加标签颜色", "set-library-tag"))),
-      el("div", {class: "form-foot"}, button("文献库设置", "library-preferences"), button("完成", "close-dialog"))), {wide: true});
+      el("section", {}, el("h3", {}, "标签颜色"), tagRows, button("添加标签颜色", "set-library-tag"))), {
+      wide: true,
+      leading: button("文献库设置", "library-preferences", {kind: "button ghost"}),
+      trailing: button("完成", "close-dialog")
+    });
   }
 
-  function organizationForm(title, fields, edit, read) {
-    dialog(title, el("form", {}, fields, formFooter("确认")));
+  function organizationForm(title, fields, edit, read, removing) {
+    dialog(title, dialogForm({}, fields, "确认", {variant: removing ? "danger" : "primary"}));
     bindForm(async (form, token) => {
       state.organization = await request(organizationPath, {method: "PATCH", body: {...edit, ...read(form)}});
       if (state.libraryCollection !== "unfiled" && !Object.hasOwn(state.organization.collections, state.libraryCollection)) {
@@ -516,7 +520,7 @@ export function mountLibrary(E) {
       creating && field("上级集合", select("parent_id", [["", "无"], ...collectionOptions()], state.libraryCollection)));
     organizationForm(creating ? "新建集合" : removing ? "删除集合" : "重命名集合", fields, {
       revision, operation, collection_id: id
-    }, form => ({name: value(form, "name"), parent_id: value(form, "parent_id")}));
+    }, form => ({name: value(form, "name"), parent_id: value(form, "parent_id")}), removing);
   }
 
   function tagForm(action, name) {
@@ -530,7 +534,7 @@ export function mountLibrary(E) {
     organizationForm(removing ? "移除标签颜色" : "设置标签颜色", fields, {
       revision, operation: removing ? "delete_tag" : "set_tag"
     }, form => ({name: form.elements.namedItem("name") ? value(form, "name") : name,
-      color: value(form, "color"), text_color: value(form, "text_color")}));
+      color: value(form, "color"), text_color: value(form, "text_color")}), removing);
   }
 
   document.addEventListener("change", ({target}) => {
@@ -548,14 +552,14 @@ export function mountLibrary(E) {
   });
 
   const otherActions = E.formAction;
-  E.formAction = async function(action, id) {
+  E.formAction = async function(action, id, opener) {
     if (action === "manage-library") {
       state.organization = await request(organizationPath);
       return manageLibrary();
     }
     if (action === "library-preferences") return libraryPreferencesForm();
     if (action === "library-columns") return libraryPreferencesForm({columnsOnly: true});
-    if (action === "show-citation") return window.SciStationCitations?.open(id);
+    if (action === "show-citation") return SciStationCitations.open(id, opener);
     if (action === "sort-library-column") {
       const library = libraryPreferences();
       await saveLibraryPreferences({
@@ -572,7 +576,7 @@ export function mountLibrary(E) {
     if (action === "export-library-bibtex") return exportBibtex(selection(visiblePapers).map(paper => paper.id), true);
     if (action === "edit-library-selection") return bulkEditForm();
     if (action === "export-paper-bibtex") return exportBibtex([id], false);
-    return otherActions(action, id);
+    return otherActions(action, id, opener);
   };
 
   E.library = {visiblePaperIds: () => visiblePapers.map(p => p.id), selectedPapers: () => selection(visiblePapers), lines, collectionPath, collectionField, metadataFields, metadataPayload, saveMetadata,

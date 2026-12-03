@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"scistation.local/desktop/internal/cli"
+	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/magpieconfig"
 	"scistation.local/desktop/internal/platformproc"
 )
@@ -55,28 +56,32 @@ type diagnosticResult struct {
 	Preview   bool                        `json:"preview"`
 }
 
-func diagnosticConfigKey(name string, p preferences) string {
+func diagnosticConfigKey(name string, p preferences, bridgePort int) string {
 	values := []any{p.CLIPaths[name], p.Models[name]}
 	if name == "magpie" {
-		values = []any{p.MagpiePort, p.Models["codex"]}
+		values = []any{bridgePort, p.Models["codex"]}
 	}
 	if name == "codex" {
 		values = append(values, p.CodexTransport)
 		if p.CodexTransport == "magpie" {
-			values = append(values, p.MagpiePort)
+			values = append(values, bridgePort)
 		}
 	}
 	b, _ := json.Marshal(values)
 	return string(b)
 }
 
-func (d *diagnosticStore) snapshot(p preferences) diagnosticResult {
+func (d *diagnosticStore) snapshot(p preferences, bridgePort int) diagnosticResult {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := diagnosticResult{CheckedAt: d.last.CheckedAt, Preview: d.last.Preview, Sources: map[string]diagnosticSource{}}
 	for _, name := range []string{"magpie", "codex", "cursor"} {
+		if name == "magpie" && bridgePort == 0 {
+			out.Sources[name] = disabledMagpieDiagnostic()
+			continue
+		}
 		if s, ok := d.last.Sources[name]; ok {
-			if s.configKey != "" && s.configKey != diagnosticConfigKey(name, p) {
+			if s.configKey != "" && s.configKey != diagnosticConfigKey(name, p, bridgePort) {
 				s = diagnosticSource{State: "unchecked", Title: "设置已变化，尚未重检", Detail: "上次检测针对不同端口、模型、程序路径或接入方式；请刷新，旧结果不代表当前连接。", CheckedAt: s.CheckedAt}
 			}
 			out.Sources[name] = s
@@ -123,8 +128,9 @@ func (a *apiServer) diagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	bridgePort := a.prefs.externalMagpiePort()
 	if r.Method == http.MethodGet {
-		reply(w, 200, a.diag.snapshot(a.prefs.get()))
+		reply(w, 200, a.diag.snapshot(a.prefs.get(), bridgePort))
 		return
 	}
 	var request *diagnosticRequest
@@ -150,8 +156,9 @@ func (a *apiServer) diagnostics(w http.ResponseWriter, r *http.Request) {
 	var p preferences
 	_ = json.Unmarshal(encoded, &p) // Detach immutable preference maps before preview patches.
 	preview := request.MagpiePort != nil || request.CodexTransport != nil || request.Models != nil || request.CLIPaths != nil
-	if request.MagpiePort != nil {
-		p.MagpiePort = *request.MagpiePort
+	if request.MagpiePort != nil && (bridgePort == 0 || *request.MagpiePort != bridgePort) {
+		reject(w, http.StatusBadRequest, "检测仅使用已启用的独立 Magpie 端口")
+		return
 	}
 	if request.CodexTransport != nil {
 		p.CodexTransport = *request.CodexTransport
@@ -195,14 +202,17 @@ func (a *apiServer) diagnostics(w http.ResponseWriter, r *http.Request) {
 	defer func() { a.diag.mu.Lock(); a.diag.busy = false; a.diag.mu.Unlock() }()
 	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
 	defer cancel()
-	result := a.diag.snapshot(p)
+	result := a.diag.snapshot(p, bridgePort)
 	result.Preview = preview
 	result.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	selected := map[string]diagnosticSource{}
 	needMagpie := request.Target == "all" || request.Target == "magpie" || (request.Target == "codex" && p.CodexTransport == "magpie")
 	var gateway diagnosticSource
 	if needMagpie {
-		gateway = diagnoseMagpie(ctx, p.MagpiePort, p.Models["codex"])
+		gateway = disabledMagpieDiagnostic()
+		if bridgePort != 0 {
+			gateway = diagnoseMagpie(ctx, bridgePort, p.Models["codex"])
+		}
 		selected["magpie"] = gateway
 	}
 	var wg sync.WaitGroup
@@ -228,7 +238,7 @@ func (a *apiServer) diagnostics(w http.ResponseWriter, r *http.Request) {
 	}
 	for name, source := range selected {
 		source.CheckedAt = result.CheckedAt
-		source.configKey = diagnosticConfigKey(name, p)
+		source.configKey = diagnosticConfigKey(name, p, bridgePort)
 		result.Sources[name] = source
 	}
 	a.diag.mu.Lock()
@@ -277,6 +287,10 @@ func diagnosticHTTP(ctx context.Context, port int, path string, out any) error {
 	return nil
 }
 
+func disabledMagpieDiagnostic() diagnosticSource {
+	return diagnosticSource{State: "disabled", Title: "独立 Magpie 未启用", Detail: externalMagpieDisabled}
+}
+
 func diagnoseMagpie(ctx context.Context, port int, model string) diagnosticSource {
 	s := diagnosticSource{State: "error", Title: "网关无法连接", Detail: "未能读取本机 Magpie 身份；请确认已启动且端口正确。未发送模型请求。", Port: port, Model: "codex/" + strings.TrimPrefix(model, "codex/")}
 	var hello struct {
@@ -318,7 +332,7 @@ func diagnoseMagpie(ctx context.Context, port int, model string) diagnosticSourc
 		// Magpie's catalog also contains routing-group names without a
 		// provider slash. They are valid gateway IDs, not Codex suggestions.
 		// Duplicate entries do not mean the gateway is disconnected.
-		if strings.TrimSpace(entry.ID) == "" || len(entry.ID) > 500 || strings.ContainsFunc(entry.ID, func(r rune) bool { return r < 32 || r == 127 }) {
+		if strings.TrimSpace(entry.ID) == "" || credentials.ContainsSecret(entry.ID) || len(entry.ID) > 500 || strings.ContainsFunc(entry.ID, func(r rune) bool { return r < 32 || r == 127 }) {
 			invalidEntries = true
 			continue
 		}
@@ -419,6 +433,9 @@ func diagnoseCLI(ctx context.Context, seat string, p preferences, gateway diagno
 		}
 		if transport == "magpie" {
 			s.State, s.Title, s.Detail = gateway.State, "Codex 网关路径已检查", "已检查 CLI 与 Magpie 目录；此路径由 Magpie 管理账户，不依赖本机 Codex 登录。没有发送模型请求，未验证推理。"
+			if gateway.State == "disabled" {
+				s.State, s.Title, s.Detail = "error", "Codex 网关路径受阻", externalMagpieDisabled
+			}
 			if gateway.State == "error" {
 				s.Title, s.Detail = "Codex 网关路径受阻", "CLI 可执行，但 Magpie 身份、目录或所选模型未通过检查；不会改用直连。"
 			}

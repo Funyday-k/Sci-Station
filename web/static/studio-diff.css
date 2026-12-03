@@ -409,9 +409,6 @@
       padding-top: 8px;
       padding-bottom: 9px;
     }
-    .conversation-pane .composer-bottom {
-      margin-top: 7px;
-    }
     .chat-header .participants-panel > summary {
       min-height: 35px;
     }
@@ -512,8 +509,8 @@
 .diff-pane,
 .file-editor,
 .project-files-disclosure,
-.children-task-list,
-.children-task-detail {
+.children-panel > .children-task-list,
+.children-panel > .children-task-detail {
   min-width: 0;
   min-height: 0;
   overscroll-behavior: contain;

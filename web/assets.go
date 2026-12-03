@@ -8,25 +8,21 @@ import "embed"
 //go:embed static/*
 var Assets embed.FS
 
-// ReadAsset serves the standalone chooser with the same theme and appearance
-// code as the workspace. Each welcome asset is one request on its rootless origin.
+// ReadAsset serves the rootless window's theme, components, and chooser styles as one sheet.
 func ReadAsset(name string) ([]byte, error) {
-	var theme, setup string
-	switch name {
-	case "static/workspace-welcome.css":
-		theme, setup = "static/tokens.css", "static/workspace-setup.css"
-	case "static/workspace-welcome.js":
-		theme, setup = "static/appearance.js", "static/workspace-setup.js"
-	default:
+	if name != "static/workspace-welcome.css" {
 		return Assets.ReadFile(name)
 	}
-	prefix, err := Assets.ReadFile(theme)
-	if err != nil {
-		return nil, err
+	var css []byte
+	for _, asset := range []string{"static/tokens.css", "static/components.css", "static/workspace-setup.css"} {
+		contents, err := Assets.ReadFile(asset)
+		if err != nil {
+			return nil, err
+		}
+		if len(css) > 0 {
+			css = append(css, '\n')
+		}
+		css = append(css, contents...)
 	}
-	body, err := Assets.ReadFile(setup)
-	if err != nil {
-		return nil, err
-	}
-	return append(append(prefix, '\n'), body...), nil
+	return css, nil
 }

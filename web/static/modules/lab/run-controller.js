@@ -1,23 +1,39 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {ScienceLabHandoff} from "../shared/lab-handoff.js";
+import {RoundtableMemberEditor} from "../shared/member-editor.js";
+import {SciModelEffort} from "../shared/model-effort.js";
+import {modelCapabilityBadges, modelOptions} from "../shared/model-catalog.js";
+import {SciStationReadReview} from "../shared/model-read-review.js";
+import {SciStationModules} from "../shared/research-modules.js";
+import {SciMarkdown} from "../shared/scientific-markdown.js";
+import {renderUsageSummary, usageRateRevisions} from "../shared/usage-format.js";
+import {SciShellLayout} from "../shell/shell-navigation.js";
+import {SciStationNav} from "../shell/workspace-nav.js";
+import {
+  statusText, scopeQuery, ownsRun, createSingle, advance, threadTitle, threadDetails, matchingThreads,
+  createDraft, recordedSource, messageText,
+} from "./lab-run.js";
+import {lastSession, rememberSession} from "../ai-session.js";
 import {canRetry, mount as mountRunAudit, retry as retryRunAudit} from "./run-audit.js";
 import {projectRows, render as renderArtifacts} from "./artifacts.js";
-import {inspection as evidenceInspection} from "./evidence.js";
+import {inspection as evidenceInspection, linkRecordedSources} from "./evidence.js";
 import {createSourceController} from "./run-sources.js";
 
 const studio = "/api/studio/";
 const chars = text => Array.from(text);
-const text = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
+const {text} = SciStationI18n;
 
-export function mountRunController({req, tell, form, scopeAvailable, rememberDraft, restoreModeDraft, restoreTemplate, resetTemplate, checkedMaterials, skillForRun, currentResource, consumeResource, setResource}) {
+export function mountRunController({req, tell, form, scopeAvailable, workspace, scopeLabel, rememberDraft, restoreModeDraft, restoreTemplate, resetTemplate, checkedMaterials, canLeaveTemplate, skillForRun, currentResource, consumeResource, setResource}) {
   const $ = id => document.getElementById(id);
-  const {statusText, scopeQuery, ownsRun, createSingle, advance, threadTitle, threadDetails, matchingThreads, createDraft, recordedSource, messageText} = window.SciLabRun;
-  let project = null, existingTasks = [], generation = 0;
+  let project = null, existingTasks = [], generation = 0, selectionEpoch = 0;
   let enabledModules = null;
   const recentRooms = new Map();
   let visibleRoom = null, renameTarget = null, painted = "", scrollOnOpen = false;
   let history = [], active = "", pollTimer = 0, models = [], modelFlight = null;
   let restoringDraft = null, compositionReady = false, defaultModel = "", retired = false;
+  let sourceScope = new AbortController();
   const effortChoices = new Map();
-  const reasoning = window.SciModelEffort.bind($("lab-effort"), $("lab-effort-value"), effort => {
+  const reasoning = SciModelEffort.bind($("lab-effort"), $("lab-effort-value"), effort => {
     effortChoices.set($("lab-model").value, effort);
   });
 
@@ -29,7 +45,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     updateComposer: () => updateComposer(),
   });
 
-  const memberEditor = window.RoundtableMemberEditor.mount({
+  const memberEditor = RoundtableMemberEditor.mount({
     loadModels: () => req(studio + "models"),
     write: (id, change) => {
       if (!scopeAvailable() || active !== id || memberLock(visibleRoom)) throw Error(text("当前对话无法更改模型。", "The model cannot be changed in this chat right now."));
@@ -53,22 +69,31 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   function bind(id, fn) {
     $(id).addEventListener("click", async () => {
       const button = $(id), started = generation;
+      const trigger = document.activeElement === document.body ? button : document.activeElement;
       button.dataset.labBusy = "1"; button.disabled = true; tell(""); updateComposer();
-      try { await fn(); } catch (error) { if (started === generation) tell(error.message); }
+      try { await fn(trigger); } catch (error) { if (started === generation) tell(error.message); }
       finally { delete button.dataset.labBusy; button.disabled = false; updateComposer(); }
     });
+  }
+
+  function rememberChat(id) {
+    if (project && scopeAvailable()) {
+      rememberSession(workspace(), project.id, project.conversationGeneration || 0, "single", id);
+    }
   }
 
   function lookAt(id) {
     const changed = active !== id;
     if (changed) {
+      selectionEpoch++;
       rememberComposition();
       sources.stopFileUpload();
       resetComposition();
-      window.SciStationReadReview?.update($("lab-read-review"), null);
+      SciStationReadReview.update($("lab-read-review"), null);
       visibleRoom = null;
       painted = ""; scrollOnOpen = Boolean(id);
       audit.show(null, null);
+      $("lab-citations").open = false;
       $("lab-result").hidden = true;
       void replyDraft.select(null);
     }
@@ -78,7 +103,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const url = new URL(location.href);
     if ((url.searchParams.get("run") || "") === id) return;
     if (id) url.searchParams.set("run", id); else url.searchParams.delete("run");
-    window.SciStationNav.commitURL(url, "replace");
+    SciStationNav.commitURL(url, "replace");
   }
 
   function restoreAttachments() {
@@ -115,6 +140,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   }
 
   function resetComposition() {
+    invalidateSourceScope();
     compositionReady = false;
     setResource(null); sources.clearAttachments();
     resetTemplate(); effortChoices.clear();
@@ -122,17 +148,26 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     effortOptions();
   }
 
+  function invalidateSourceScope() {
+    sourceScope.abort();
+    sourceScope = new AbortController();
+  }
+
+  function sourceConsent(trigger) {
+    return {signal: sourceScope.signal, trigger, focusFallback: () => [$(active ? "lab-reply" : "question"), $("ai-session-title")]};
+  }
+
   function updateComposer() {
     const archived = Boolean(visibleRoom?.lab_thread?.archived_at);
     const running = visibleRoom?.status === "running";
     const writable = Boolean(!active || (visibleRoom && !archived && ["ready", "partial"].includes(visibleRoom.status)));
     const scopeReady = scopeAvailable();
-    const enabled = !retired && scopeReady && window.SciStationModules.isEnabled(enabledModules, "ai-lab");
+    if (!scopeReady) invalidateSourceScope();
+    const enabled = !retired && scopeReady && SciStationModules.isEnabled(enabledModules, "ai-lab");
     const sending = Boolean($("lab-start").dataset.labBusy || $("lab-resume").dataset.labBusy);
     const uploading = sources.isUploading();
     const canAttach = writable && enabled && !restoringDraft && !sending;
     $("lab-workspace").dataset.labState = active ? "conversation" : "new";
-    $("lab-empty").hidden = Boolean(active);
     $("lab-opening-chat").hidden = !active || Boolean(visibleRoom);
     $("lab-thread-actions").hidden = !visibleRoom;
     $("lab-composer").hidden = !writable && !running;
@@ -158,7 +193,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("lab-existing-model").hidden = !visibleRoom;
     $("lab-edit-model").disabled = !enabled || sending || Boolean(locked);
     const memberLabel = member?.model ? [member.label || member.model,
-      window.SciModelEffort.label(member.effort)].filter(Boolean).join(" · ") : text("模型", "Model");
+      SciModelEffort.label(member.effort)].filter(Boolean).join(" · ") : text("模型", "Model");
     $("lab-existing-model-label").textContent = memberLabel;
     $("lab-edit-model").setAttribute("aria-label", text("更改对话模型", "Change chat model") + " · " + memberLabel);
     $("lab-model-lock").hidden = !locked;
@@ -166,14 +201,24 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     memberEditor.update(visibleRoom, sending || Boolean(locked));
     $("lab-readonly").hidden = Boolean(!active || !visibleRoom || writable || running);
     $("lab-readonly").textContent = archived ? text("此对话已归档。", "This chat is archived.") : text("此对话已结束。", "This conversation is closed.");
-    $("lab-run-state").textContent = visibleRoom ? [threadTitle(visibleRoom), archived ? text("已归档", "Archived") : "", statusText(visibleRoom.status)].filter(Boolean).join(" · ") : "";
-    $("lab-run-state").title = $("lab-run-state").textContent;
+    const title = $("ai-session-title");
+    title.textContent = visibleRoom ? threadTitle(visibleRoom) : active ? text("对话", "Chat") : text("新对话", "New chat");
+    title.title = title.textContent;
+    $("ai-session-scope").textContent = scopeLabel();
+    $("lab-transfer-out").disabled = !enabled || (!visibleRoom && Boolean(active));
   }
 
-  function dismissThreadNavigation() {
-    const layout = window.SciShellLayout;
-    if (layout?.dismissSessionNav) layout.dismissSessionNav(true);
-    else layout?.dismissProjectNav();
+  function canChangeSelection() {
+    if (sources.isUploading()) {
+      tell(text("请等文件添加完成后再切换对话。", "Wait for files to finish attaching before changing conversations."));
+      return false;
+    }
+    return canLeaveTemplate() && (rememberComposition() || confirm(text(
+      "部分草稿无法保存。继续切换？", "Some draft changes could not be saved. Switch conversations anyway?")));
+  }
+
+  function dismissThreadNavigation(restoreFocus = false) {
+    SciShellLayout.dismissSessionNav(restoreFocus, true);
   }
 
   function displayHistory() {
@@ -181,47 +226,62 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const focused = document.activeElement?.dataset.labThread;
     $("lab-history").replaceChildren(...rows.map(room => {
       const item = document.createElement("li"), button = document.createElement("button"), title = document.createElement("span"), detail = document.createElement("span");
-      button.type = "button"; button.dataset.labThread = room.id; button.setAttribute("aria-current", String(room.id === active));
+      button.type = "button"; button.className = "button ghost small"; button.dataset.labThread = room.id; button.setAttribute("aria-current", String(room.id === active));
       title.className = "lab-thread-title"; title.textContent = threadTitle(room); button.title = title.textContent;
       detail.className = "lab-thread-meta"; detail.textContent = (room.lab_thread?.archived_at ? text("已归档 · ", "Archived · ") : "") + threadDetails(room);
       button.append(title, detail); item.append(button);
-      button.onclick = () => { dismissThreadNavigation(); void openRun(room.id); };
+      button.onclick = () => {
+        if (active !== room.id && !canChangeSelection()) return;
+        dismissThreadNavigation(true);
+        void openRun(room.id);
+      };
       return item;
     }));
     if (focused) $("lab-history").querySelector(`[data-lab-thread="${CSS.escape(focused)}"]`)?.focus();
     $("lab-thread-empty").hidden = rows.length > 0;
   }
 
-  async function selectProject(next, sessions) {
+  async function selectProject(next, sessions, {restoreRemembered}) {
     if (retired) return;
+    selectionEpoch++;
     rememberComposition();
-    const token = ++generation, requested = new URL(location.href).searchParams.get("run");
+    const token = ++generation, route = new URL(location.href).searchParams;
+    const recalled = restoreRemembered && next && !route.has("run") && !route.has("fromRoundtable") && !route.has("tools")
+      ? lastSession(workspace(), next.id, next.conversationGeneration || 0, "single") : "";
+    const requested = route.get("run") || recalled;
     sources.stopFileUpload();
-    window.SciStationReadReview?.update($("lab-read-review"), null);
+    SciStationReadReview.update($("lab-read-review"), null);
     project = next; sources.setRecords([]); existingTasks = []; restoringDraft = null;
     clearTimeout(pollTimer); active = ""; visibleRoom = null; enabledModules = null;
     resetComposition();
     painted = ""; $("lab-thread-actions").open = false;
     audit.show(null, null);
+    $("lab-citations").open = false;
     void questionDraft.select(project);
     void replyDraft.select(null);
     $("lab-thread-search").value = ""; $("lab-show-archived").checked = false;
     $("local-record").replaceChildren(); sources.chooseRecord(); sources.displaySelected();
     $("lab-result").hidden = true;
-    history = [...recentRooms.values(), ...sessions.filter(s => !recentRooms.has(s.id))].filter(s => ownsRun(s, project)); displayHistory();
+    const owned = [...recentRooms.values(), ...sessions.filter(s => !recentRooms.has(s.id))].filter(s => ownsRun(s, project));
+    history = owned.filter(room => room.conversation_mode === "single");
+    displayHistory();
     if (!project) { lookAt(""); return; }
-    const linked = history.find(s => s.id === requested);
+    // Existing direct links can open a one-seat run even if it was created outside Chat.
+    const linked = (route.has("run") ? owned : history).find(s => s.id === requested);
     if (linked) {
       $("lab-show-archived").checked = Boolean(linked.lab_thread?.archived_at);
       displayHistory();
       void openRun(requested);
-    } else { lookAt(""); restoreAttachments(); }
+    } else {
+      lookAt(""); restoreAttachments();
+      if (!restoreRemembered && !route.has("run")) rememberChat("");
+    }
     const prefix = "/api/research/projects/" + encodeURIComponent(project.id) + "/";
-    const config = await window.SciStationModules.load(project.id);
+    const config = await SciStationModules.load(project.id);
     if (generation !== token) return;
     enabledModules = config;
     updateComposer();
-    const enabled = id => window.SciStationModules.isEnabled(config, id);
+    const enabled = id => SciStationModules.isEnabled(config, id);
     if (!active && enabled("ai-lab")) ensureModels();
     if (project.global) return;
     const [papers, notes, materials, tasks] = await Promise.all([
@@ -245,19 +305,27 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   function effortOptions() {
     const model = models.find(m => m.id === $("lab-model").value);
-    const effort = reasoning.setOptions(model?.efforts, effortChoices.get(model?.id));
+    const effort = reasoning.setOptions(SciModelEffort.available(model), effortChoices.get(model?.id));
     if (model && effort) effortChoices.set(model.id, effort);
     showModelLabel();
   }
 
   function showModelLabel() {
     const model = models.find(m => m.id === $("lab-model").value);
+    $("lab-model-capabilities").replaceChildren(...modelCapabilityBadges(model));
     $("lab-model-trigger-text").textContent = model?.label || model?.id || text("模型", "Model");
     $("lab-model-trigger").setAttribute("aria-label", [text("选择模型", "Choose model"), model?.label || model?.id].filter(Boolean).join(" · "));
   }
 
   function ensureModels() {
     if (!models.length) void loadModels().catch(() => {});
+  }
+
+  function paintModelOptions(selected) {
+    const picker = $("lab-model");
+    picker.replaceChildren(...modelOptions(models));
+    picker.value = models.some(item => item.id === selected) ? selected : defaultModel;
+    picker.disabled = !models.length;
   }
 
   function draftModelChoice() {
@@ -290,14 +358,11 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     if (modelFlight) return modelFlight;
     $("lab-model-state").textContent = text("正在读取模型目录…", "Loading models…");
     modelFlight = (async () => {
-      const previous = $("lab-model").value;
       const catalog = await req(studio + "models");
+      const previous = $("lab-model").value;
       models = catalog.models || [];
       defaultModel = models.some(m => m.id === catalog.default_model) ? catalog.default_model : models[0]?.id || "";
-      $("lab-model").replaceChildren(...models.map(m => new Option(m.label || m.id, m.id)));
-      if (models.some(m => m.id === previous)) $("lab-model").value = previous;
-      else if (defaultModel) $("lab-model").value = defaultModel;
-      $("lab-model").disabled = !models.length;
+      paintModelOptions(previous);
       effortOptions();
       if (!models.length) throw Error(text("模型目录为空，请检查 AI 设置。", "No models available. Check AI settings."));
       $("lab-model-state").textContent = text("可用模型 · ", "Available models · ") + models.length;
@@ -320,33 +385,35 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     if (!effectiveMember(room)) return text("模型信息暂时不可用。", "Model details are unavailable.");
     return "";
   }
-  async function start() {
+  async function start(trigger) {
     const data = form(), pid = project?.id, token = generation;
+    const consent = sourceConsent(trigger);
     const draft = questionDraft.capture(), expectedDraft = $("question").value;
     if (!data.question) throw Error(text("请先填写研究问题。", "Enter a research question."));
     if (data.seats !== 1) throw Error(text("无法载入单人对话模板。", "Could not load the chat template."));
     if (!project || !scopeAvailable()) throw Error("请选择科研项目或全局会话。");
-    if (!window.SciStationModules.isEnabled(enabledModules, "ai-lab")) throw Error("AI 实验室模块未启用或仍在加载。");
+    if (!SciStationModules.isEnabled(enabledModules, "ai-lab")) throw Error("AI 实验室模块未启用或仍在加载。");
     if (!$("lab-model").value) await loadModels();
-    if (token !== generation || active || !scopeAvailable()) return;
+    if (consent.signal.aborted || token !== generation || active || !scopeAvailable()) return;
     const member = {model: $("lab-model").value, effort: reasoning.value};
     if (!member.model || !member.effort) throw Error("请先读取模型目录并选择模型。");
     const scope = project.global ? "global" : "";
     const skill = await skillForRun(pid);
-    if (token !== generation || active || !scopeAvailable()) return;
-    const topic = window.ScienceLabHandoff.compose({...data, scope, projectId: pid, skill});
+    if (consent.signal.aborted || token !== generation || active || !scopeAvailable()) return;
+    const topic = ScienceLabHandoff.compose({...data, scope, projectId: pid, skill});
     const used = sources.getSelected().slice(), inherited = sources.getImportedMaterials().slice();
-    const materials = await sources.prepare(data.workflow, pid, data.question);
-    if (!materials || token !== generation || active || !scopeAvailable()) return;
+    const materials = await sources.prepare(data.workflow, pid, data.question, null, consent);
+    if (!materials || consent.signal.aborted || token !== generation || active || !scopeAvailable()) return;
     // Creating the session records a recoverable ID before the first model call.
     const room = await createSingle(req, project, topic, member, data.mode, materials);
     questionDraft.consume(draft, expectedDraft);
     recentRooms.set(room.id, room);
     if (token !== generation) return;
     history = [room, ...history];
-    if (active) { displayHistory(); return; }
+    if (active || consent.signal.aborted) { displayHistory(); return; }
     sources.consumeSelection(used, inherited); consumeResource(data.resource);
     lookAt(room.id);
+    rememberChat(room.id);
     void replyDraft.select(project, room.id);
     displayHistory(); renderRun(room);
     try {
@@ -358,23 +425,53 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   }
 
   function displaySources(room) {
-    const entries = [];
+    const entries = [], recorded = new Map();
     for (const [index, material] of (room.materials || []).entries()) {
       const source = recordedSource(material, project?.id, index);
       if (!source) continue;
-      const title = document.createElement("h3"), quote = document.createElement("blockquote"), link = document.createElement("a");
-      title.textContent = source.id + " · " + source.title; quote.textContent = source.quote;
-      link.href = source.href; link.textContent = source.label;
-      entries.push(title, quote, link);
+      recorded.set(source.id, {...source, round: material.added_round || 0});
+      const entry = document.createElement("section"), title = document.createElement("h3");
+      const quote = document.createElement("blockquote"), link = document.createElement("a");
+      entry.className = "ai-source provenance-rail";
+      entry.id = "lab-source-" + source.id;
+      entry.dataset.labFocusKey = entry.id;
+      entry.tabIndex = -1;
+      title.textContent = `[${source.id}] · ${source.title}`;
+      quote.textContent = source.quote;
+      link.href = source.href;
+      link.textContent = source.label;
+      link.className = "provenance-link";
+      link.dataset.labFocusKey = entry.id + "-locator";
+      entry.append(title, quote, link);
+      entries.push(entry);
     }
-    $("lab-citation-items").replaceChildren(...entries); $("lab-citations").hidden = !entries.length;
+    $("lab-citation-items").replaceChildren(...entries);
+    $("lab-citations").hidden = !entries.length;
+    return recorded;
   }
 
-  function userMessage(value, initial = false) {
+  function messageHeader(name, at) {
+    const header = document.createElement("header"), heading = document.createElement("h3");
+    header.className = "lab-turn-header";
+    heading.textContent = name;
+    header.append(heading);
+    const date = new Date(at || "");
+    if (!Number.isNaN(date.getTime())) {
+      const timestamp = document.createElement("time");
+      timestamp.dateTime = at;
+      timestamp.title = date.toLocaleString(SciStationI18n.language);
+      timestamp.textContent = date.toLocaleTimeString(SciStationI18n.language, {hour: "2-digit", minute: "2-digit"});
+      header.append(timestamp);
+    }
+    return header;
+  }
+
+  function userMessage(value, at, initial = false) {
     const body = messageText(value, initial);
     if (!body) return null;
-    const message = document.createElement("p");
-    message.className = "lab-turn-user";
+    const article = document.createElement("article"), message = document.createElement("p");
+    article.className = "ai-message lab-turn-user";
+    article.append(messageHeader(text("你", "You"), at), message);
     const origin = body.match(/(?:^|\n)Source Roundtable: (\/studio\?[^\n ]+)\s*$/);
     if (origin) {
       const query = new URL(origin[1], location.origin).searchParams;
@@ -382,23 +479,24 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
       if (bound && /^[a-f0-9]{32}$/.test(query.get("session") || "")) {
         const link = document.createElement("a"); link.href = origin[1]; link.textContent = text("打开来源圆桌", "Open source Roundtable");
         message.textContent = body.slice(0, origin.index).trim(); message.append(document.createElement("br"), link);
-        return message;
+        return article;
       }
     }
     message.textContent = body;
-    return message;
+    return article;
   }
 
   function renderRun(room) {
     if (!ownsRun(room, project) || active !== room.id) return;
     if ((room.lab_thread?.revision || 0) < (visibleRoom?.lab_thread?.revision || 0)) return;
+    const sameRoom = visibleRoom?.id === room.id;
     visibleRoom = room;
     if (recentRooms.has(room.id)) recentRooms.set(room.id, room);
     const rounds = room.rounds || [];
     const archived = Boolean(room.lab_thread?.archived_at);
     updateComposer();
     $("lab-result").hidden = false;
-    window.SciStationReadReview?.update($("lab-read-review"), room);
+    SciStationReadReview.update($("lab-read-review"), room);
     $("lab-archive-thread").hidden = archived;
     $("lab-restore-thread").hidden = !archived;
     $("lab-retry").hidden = !canRetry(room);
@@ -406,37 +504,81 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("lab-open").href = "/studio?" + new URLSearchParams(project.global ? {session: room.id} : {project: project.id, session: room.id});
     if (painted === room.updated_at) return;
     painted = room.updated_at;
-    displaySources(room);
-    $("lab-no-turns").hidden = Boolean(rounds.length);
     const timeline = $("lab-timeline");
+    const focused = document.activeElement;
+    const focusKey = sameRoom && timeline.contains(focused) ? focused.dataset.labFocusKey : "";
+    const focusTop = focusKey ? focused.getBoundingClientRect().top : 0;
     const atEnd = scrollOnOpen || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
+    const usage = room.usage?.schema_version === 1 ? room.usage.summary : null;
+    const usageFooter = $("lab-thread-usage");
+    usageFooter.hidden = !rounds.length && !usage;
+    if (!usageFooter.hidden) {
+      renderUsageSummary($("lab-thread-usage-summary"), usage, {
+        compact: true, totalsOnly: true, rateRevisions: usageRateRevisions(room, {summary: usage}),
+      });
+    }
+    const recorded = displaySources(room);
+    $("lab-no-turns").hidden = Boolean(rounds.length);
     const turns = [];
-    const first = userMessage(room.topic, true); if (first) turns.push(first);
+    const first = userMessage(room.topic, room.created_at, true);
+    if (first) turns.push(first);
     for (const round of rounds) {
-      if (round.note && !round.lab_run?.retry_of_round) { const note = userMessage(round.note); if (note) turns.push(note); }
+      if (round.note && !round.lab_run?.retry_of_round) {
+        const note = userMessage(round.note, round.created_at);
+        if (note) turns.push(note);
+      }
       for (const turn of round.turns || []) {
-        const article = document.createElement("article"), heading = document.createElement("h3");
-        article.className = "lab-turn-answer";
-        heading.textContent = [turn.model_label || turn.model || turn.seat, turn.status !== "done" ? statusText(turn.status) : ""].filter(Boolean).join(" · ");
-        if (round.lab_run?.retry_of_round) heading.textContent += text(` · 重试第 ${round.lab_run.retry_of_round} 轮`, ` · Retry of turn ${round.lab_run.retry_of_round}`);
+        const article = document.createElement("article");
+        article.className = "ai-message lab-turn-answer";
+        const header = messageHeader(turn.model_label || turn.model || turn.seat, turn.finished_at || turn.started_at);
+        const meta = [
+          turn.status !== "done" ? statusText(turn.status) : "",
+          round.lab_run?.retry_of_round ? text(`重试第 ${round.lab_run.retry_of_round} 轮`, `Retry of turn ${round.lab_run.retry_of_round}`) : ""
+        ].filter(Boolean);
+        if (meta.length) {
+          const label = document.createElement("span");
+          label.className = "lab-turn-meta";
+          label.textContent = meta.join(" · ");
+          header.append(label);
+        }
         const structured = turn.status === "done" && projectRows(room.topic, turn.text, room.materials || [], round.number, existingTasks, project.id);
         const body = document.createElement(turn.error ? "p" : "div");
         if (turn.error) body.textContent = turn.error;
         else if (turn.text) {
-          window.SciMarkdown.render(body, structured && !structured.error ? structured.narrative : turn.text, {headingShift: 3, cache: turn.status !== "running"});
-          heading.append(window.SciMarkdown.copyButton(turn.text));
+          SciMarkdown.render(body, structured && !structured.error ? structured.narrative : turn.text, {headingShift: 3, cache: turn.status !== "running"});
+          linkRecordedSources(body, recorded, round.number);
+          header.append(SciMarkdown.copyButton(turn.text));
         }
-        article.append(heading, body);
+        article.append(header, body);
         if (structured) article.append(renderArtifacts(structured));
+        const timeline = audit.timeline(room, project, round);
+        if (timeline) article.append(timeline);
         if (!project.global && room.status !== "running" && turn.status === "done" && !turn.error && turn.text?.trim()) {
-          article.append(evidenceInspection({room: room.id, project: project.id, output: "round-" + round.number + "-" + turn.seat, req}));
+          const owner = project;
+          article.append(evidenceInspection({room: room.id, project: owner, model: turn.model,
+            output: "round-" + round.number + "-" + turn.seat, req,
+            isCurrent: () => project === owner && active === room.id}));
         }
         turns.push(article);
       }
     }
     $("lab-turns").replaceChildren(...turns);
     audit.show(room, project);
-    if (atEnd) requestAnimationFrame(() => { if (active === room.id) timeline.scrollTop = timeline.scrollHeight; });
+    if (focusKey) {
+      const target = timeline.querySelector(`[data-lab-focus-key="${CSS.escape(focusKey)}"]`);
+      if (target) {
+        target.focus({preventScroll: true});
+        timeline.scrollTop += target.getBoundingClientRect().top - focusTop;
+      }
+    } else if (atEnd) {
+      const selection = selectionEpoch;
+      requestAnimationFrame(() => {
+        const focused = document.activeElement;
+        if (selection === selectionEpoch && active === room.id && !(timeline.contains(focused) && focused.dataset.labFocusKey)) {
+          timeline.scrollTop = timeline.scrollHeight;
+        }
+      });
+    }
     scrollOnOpen = false;
   }
 
@@ -446,27 +588,29 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     const changed = active !== id;
     lookAt(id);
     if (changed) { $("lab-thread-actions").open = false; displayHistory(); }
-    if (!id) { $("lab-result").hidden = true; return; }
+    if (!id) { rememberChat(""); $("lab-result").hidden = true; return; }
     const token = generation;
     try {
       const room = await req(sessionURL(id));
       if (token !== generation || active !== id) return;
       if (!ownsRun(room, project)) { lookAt(""); $("lab-result").hidden = true; throw Error("此会话不属于当前项目。"); }
+      if (changed && room.conversation_mode === "single") rememberChat(room.id);
       void replyDraft.select(project, room.id);
       renderRun(room); if (room.status === "running") schedule(id);
     } catch (error) { if (token === generation && active === id) { $("lab-opening-chat").hidden = true; tell(error.message); } }
   }
 
-  async function ask() {
+  async function ask(trigger) {
     const room = visibleRoom, id = room?.id, pid = project?.id, token = generation;
+    const consent = sourceConsent(trigger);
     const draft = replyDraft.capture(), expectedDraft = $("lab-reply").value;
     const note = expectedDraft.trim(), resource = currentResource();
     if (!scopeAvailable() || !ownsRun(room, project) || room.lab_thread?.archived_at || id !== active || !["ready", "partial"].includes(room.status)) throw Error("请先打开可继续的会话。");
     if (!note) throw Error("请填写追问。");
     const used = sources.getSelected().slice(), inherited = sources.getImportedMaterials().slice();
-    const materials = await sources.prepare("", pid, note, room);
-    if (!materials || token !== generation || id !== active || !scopeAvailable()) return;
-    const message = window.ScienceLabHandoff.composeFollowup({question: note, projectId: pid, scope: project.global ? "global" : "", resource});
+    const materials = await sources.prepare("", pid, note, room, consent);
+    if (!materials || consent.signal.aborted || token !== generation || id !== active || !scopeAvailable()) return;
+    const message = ScienceLabHandoff.composeFollowup({question: note, projectId: pid, scope: project.global ? "global" : "", resource});
     const next = await advance(req, room, message, materials);
     replyDraft.consume(draft, expectedDraft);
     if (token === generation && id === active) {
@@ -512,7 +656,7 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   async function cancel() {
     const id = active, token = generation;
-    if (!history.some(s => s.id === id && ownsRun(s, project))) return;
+    if (!scopeAvailable() || !ownsRun(visibleRoom, project) || visibleRoom.id !== id) return;
     const room = await req(sessionURL(id) + "/cancel", "POST", {});
     if (token === generation && id === active) { renderRun(room); schedule(id); }
   }
@@ -524,7 +668,13 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
   $("local-rank").onchange = sources.updateSearchOptions;
   $("lab-thread-search").oninput = displayHistory;
   $("lab-show-archived").onchange = displayHistory;
-  bind("lab-new-thread", async () => { dismissThreadNavigation(); await openRun(""); $("question").focus(); });
+  bind("lab-new-thread", async () => {
+    if (active && !canChangeSelection()) return;
+    dismissThreadNavigation();
+    await openRun("");
+    if ($("question").disabled) $("ai-session-title").focus();
+    else $("question").focus();
+  });
   $("lab-edit-model").addEventListener("click", () => {
     const member = effectiveMember(visibleRoom);
     if (member && !memberLock(visibleRoom)) memberEditor.open(visibleRoom, member.id, $("lab-edit-model"));
@@ -537,7 +687,9 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("lab-rename-dialog").showModal();
     $("lab-thread-title").select();
   });
-  $("lab-rename-cancel").onclick = () => $("lab-rename-dialog").close();
+  $("lab-rename-dialog").addEventListener("close", () => {
+    if (!document.querySelector("dialog[open]")) $("lab-rename-thread").focus({preventScroll: true});
+  });
   $("lab-rename-form").onsubmit = async event => {
     event.preventDefault();
     const dialog = $("lab-rename-dialog");
@@ -555,7 +707,10 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     ["lab-discard-question-draft", questionDraft, $("question")],
     ["lab-discard-reply-draft", replyDraft, $("lab-reply")],
   ]) bind(id, async () => { draft.consume(draft.capture(), input.value); await draft.save(); });
-  window.addEventListener("pagehide", () => { if (!retired) { rememberComposition(); void questionDraft.save(); void replyDraft.save(); } });
+  window.addEventListener("pagehide", () => {
+    invalidateSourceScope();
+    if (!retired) { rememberComposition(); void questionDraft.save(); void replyDraft.save(); }
+  });
   bind("local-find", () => sources.findSources()); bind("local-search-more", () => sources.findSources(true));
   bind("local-rebuild", () => sources.runProjectSearch("", true)); bind("local-rebuild-source", () => sources.runProjectSearch("", true, true));
   $("local-search-stop").onclick = sources.abortSearch;
@@ -574,14 +729,21 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
     $("question").placeholder = text("输入研究问题…", "Ask a research question…");
     $("lab-reply").placeholder = text("继续追问…", "Ask a follow-up…");
     $("lab-thread-search").placeholder = text("搜索对话", "Search chats");
+    for (const id of ["lab-start", "lab-resume", "lab-stop", "lab-draft-trigger"]) {
+      $(id).title = $(id).getAttribute("aria-label");
+    }
+    paintModelOptions($("lab-model").value);
     displayHistory(); updateComposer(); showModelLabel();
     if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
   }
   drawLanguage(); window.addEventListener("sci:language", drawLanguage);
+  window.addEventListener("roundtable:models-changed", () => {
+    if (models.length || $("lab-model-dialog").open) void loadModels().catch(() => {});
+  });
 
   async function importTransfer(transfer, message) {
     if (retired || active || !project || project.id !== transfer.projectId ||
-        (project.conversationGeneration || 0) !== (transfer.projectGeneration || 0) || !window.SciStationModules.isEnabled(enabledModules, "ai-lab")) {
+        (project.conversationGeneration || 0) !== (transfer.projectGeneration || 0) || !SciStationModules.isEnabled(enabledModules, "ai-lab")) {
       throw Error(text("请在同一范围内打开新对话。", "Open a new chat in the same scope."));
     }
     const owner = project;
@@ -600,13 +762,16 @@ export function mountRunController({req, tell, form, scopeAvailable, rememberDra
 
   function retireProject(id) {
     if (project?.id !== id) return;
-    retired = true; generation++; clearTimeout(pollTimer); sources.stopFileUpload();
+    retired = true; generation++; selectionEpoch++;
+    clearTimeout(pollTimer); sources.stopFileUpload();
+    audit.show(null, null);
+    $("lab-thread-usage").hidden = true;
     questionDraft.retire(); replyDraft.retire(); resetComposition(); updateComposer();
   }
 
   return {
-    selectProject, updateComposer, ensureModels, compositionState, rememberComposition, importTransfer, retireProject,
-    activeRoom: () => visibleRoom, activeThread: () => active,
+    selectProject, updateComposer, ensureModels, compositionState, rememberComposition, canChangeSelection, importTransfer, retireProject,
+    activeRoom: () => visibleRoom, activeThread: () => active, selectionEpoch: () => selectionEpoch,
     restoringDraft: () => Boolean(restoringDraft),
     hasUnsavedInput: () => Boolean(sources.isUploading() || questionDraft.unsaved() || replyDraft.unsaved()),
     handoffDraftStamp: () => JSON.stringify([active, sources.getSelected().map(item => item.citation), sources.getImportedMaterials().map(item => item.id), currentResource()]),

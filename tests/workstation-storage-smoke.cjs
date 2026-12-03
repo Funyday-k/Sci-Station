@@ -67,8 +67,15 @@ async function main() {
         !!document.querySelector('[data-setup="default-storage"]')?.textContent), "workspace recovery");
       const borderColors = [];
       for (const mode of ["light", "dark"]) {
-        const styles = await driver.ui.evaluate(mode => {
-          window.RoundtableAppearance.setMode(mode);
+        const timeOrigin = await driver.ui.evaluate(theme => {
+          localStorage.setItem("studio.appearance", theme);
+          setTimeout(() => location.reload(), 0);
+          return performance.timeOrigin;
+        }, mode);
+        await eventually(() => driver.ui.evaluate(([origin, theme]) =>
+          performance.timeOrigin !== origin && document.readyState === "complete" &&
+          document.documentElement.dataset.theme === theme, [timeOrigin, mode]), "saved welcome theme on reload");
+        const styles = await driver.ui.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
           const button = getComputedStyle(document.querySelector('[data-setup="default-storage"]'));
           return {
@@ -79,7 +86,7 @@ async function main() {
             border: [button.borderTopStyle, button.borderTopWidth],
             borderColor: button.borderTopColor,
           };
-        }, mode);
+        });
         assert.equal(styles.scheme, mode);
         assert.equal(styles.heading, "24px");
         assert.ok(parseFloat(styles.tokenRadius) > 0);

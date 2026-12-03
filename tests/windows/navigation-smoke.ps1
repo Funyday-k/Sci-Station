@@ -1,6 +1,6 @@
 ﻿# Launch the extracted Windows package in an isolated user profile and exercise
-# Home, Library, the original PDF viewer, native settings, READ-001 Markdown
-# source-backed writeback reopen, and clean shutdown.
+# Workspace menu navigation, the original PDF viewer, native settings, READ-001
+# Markdown source-backed writeback reopen, and clean shutdown.
 # Requires PowerShell 7 on Windows. This script does not install WebView2 or claim
 # that a Windows Server runner is a Windows 11 client.
 
@@ -167,6 +167,14 @@ public static class SciStationWindowProbe {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int command);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern IntPtr GetMenu(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetSubMenu(IntPtr menu, int position);
+    [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] private static extern uint GetMenuItemID(IntPtr menu, int position);
+    [DllImport("user32.dll")] private static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetMenuString(IntPtr menu,
+        uint item, StringBuilder buffer, int count, uint flags);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint message, UIntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -514,6 +522,29 @@ public static class SciStationWindowProbe {
     public static string Title = "";
     public static int Width;
     public static int Height;
+
+    public static bool InvokeMenu(string[] path) {
+        const uint byPosition = 0x400, disabled = 0x3, command = 0x111;
+        IntPtr menu = GetMenu(Handle);
+        for (int depth = 0; depth < path.Length && menu != IntPtr.Zero; depth++) {
+            int position = -1;
+            for (int i = 0; i < GetMenuItemCount(menu); i++) {
+                var title = new StringBuilder(256);
+                GetMenuString(menu, (uint)i, title, title.Capacity, byPosition);
+                if (title.ToString().Split('\t')[0] == path[depth]) {
+                    position = i;
+                    break;
+                }
+            }
+            if (position < 0 || (GetMenuState(menu, (uint)position, byPosition) & disabled) != 0) return false;
+            if (depth == path.Length - 1) {
+                uint id = GetMenuItemID(menu, position);
+                return id != UInt32.MaxValue && PostMessage(Handle, command, new UIntPtr(id), IntPtr.Zero);
+            }
+            menu = GetSubMenu(menu, position);
+        }
+        return false;
+    }
 
     public static bool Find(uint processId) {
         Handle = IntPtr.Zero;
@@ -1005,6 +1036,39 @@ try {
         }
     }
 
+    function Invoke-WorkspaceMenu {
+        param(
+            $Window,
+            [string]$WorkspaceMenuName,
+            [string[]]$Path,
+            [string]$Route,
+            [string]$WorkspaceDir = $dataDir
+        )
+        $navigation = Join-Path $WorkspaceDir 'workspace-navigation.json'
+        $deadline = [DateTime]::UtcNow.AddSeconds(25)
+        $nextInvoke = [DateTime]::MinValue
+        while ([DateTime]::UtcNow -lt $deadline) {
+            if ([DateTime]::UtcNow -ge $nextInvoke) {
+                # Full-document transitions (e.g. /research -> /lab) write
+                # workspace-navigation.json before the destination ES module
+                # attaches window.SciStationNav, so retry the Win32 menu command
+                # if the target route has not been saved after 3 seconds.
+                if (-not [SciStationWindowProbe]::InvokeMenu(@($WorkspaceMenuName) + $Path)) {
+                    Write-WindowFailure $Window "native Workspace menu item $($Path -join ' / ')"
+                }
+                $nextInvoke = [DateTime]::UtcNow.AddSeconds(3)
+            }
+            try {
+                $saved = Get-Content -LiteralPath $navigation -Raw | ConvertFrom-Json
+                if ($saved.route -eq $Route) { return }
+            } catch {
+                # The first navigation or an atomic replacement can be in flight.
+            }
+            Start-Sleep -Milliseconds 400
+        }
+        Write-WindowFailure $Window "Workspace menu route $Route"
+    }
+
     function Test-SidebarExpanded {
         param($Window)
         $sidebar = Find-ElementByAutomationId $Window 'workspace-sidebar'
@@ -1270,7 +1334,16 @@ try {
         $windowElement = $session1.Window
         Write-Output ("native_window={0} {1}x{2}" -f $session1.Title, $session1.Width, $session1.Height)
 
-        [void](Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch')
+        $editLayoutControl = Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after launch'
+        $localized = $editLayoutControl.Current.Name -eq '编辑布局'
+        $workspaceMenu = if ($localized) { '工作区' } else { 'Workspace' }
+        $homeMenu = if ($localized) { '首页' } else { 'Home' }
+        $libraryMenu = if ($localized) { '文献库' } else { 'Library' }
+        # The Win32 menu string escapes a literal ampersand with two ampersands.
+        $calendarMenu = if ($localized) { '日历与任务' } else { 'Calendar && tasks' }
+        $projectsMenu = if ($localized) { '所有项目' } else { 'All projects' }
+        $roundtableMenu = if ($localized) { '圆桌' } else { 'Roundtable' }
+        $settingsMenu = if ($localized) { '设置…' } else { 'Settings…' }
         $fixtureOutput = & node (Join-Path $ScriptDirectory 'import-reader-fixture.cjs') $registry
         if ($LASTEXITCODE -ne 0) { Write-SmokeFailure 'Could not seed the native window with the local PDF.' }
         $readerFixture = $fixtureOutput | ConvertFrom-Json
@@ -1278,7 +1351,7 @@ try {
         if ($libraryControls.Count -gt 0) {
             Write-SmokeFailure 'Library columns were visible before navigation.'
         }
-        Invoke-SidebarLink $windowElement @('Library', '论文库', '文献库') 'Library link'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @($libraryMenu) '/research?view=papers'
         [void](Wait-NamedElement $windowElement @('Import papers', '导入文献') 'Library import')
         [void](Wait-NamedElement $windowElement @('Table columns', '表格列') 'Library columns')
         $homeAfterLibrary = @(Get-NamedElements $windowElement @('Edit Layout', '编辑布局'))
@@ -1292,7 +1365,7 @@ try {
         Write-Output "PASS packaged WebView2 displayed paper $($readerFixture.id) via $readerEvidence. PDF body: $($readerFixture.passage)"
         Invoke-Element (Wait-NamedElement $windowElement @('Back to Library', '返回论文库', '返回文献库') 'Reader back to Library' -ControlType 'ControlType.Hyperlink')
         [void](Wait-NamedElement $windowElement @('Table columns', '表格列') 'Library after reading')
-        Invoke-SidebarLink $windowElement @('Home', '首页') 'Home link'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @($homeMenu) '/research'
         [void](Wait-NamedElement $windowElement @('Edit Layout', '编辑布局') 'Home after return')
         $libraryAfterHome = @(Get-NamedElements $windowElement @('Table columns', '表格列'))
         if ($libraryAfterHome.Count -gt 0) {
@@ -1301,7 +1374,12 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $dataDir '.sci-station-desktop'))) {
             Write-SmokeFailure 'The isolated workspace was not created by the packaged executable.'
         }
-        Invoke-SidebarLink $windowElement @('Settings', '设置') 'Settings link'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @($calendarMenu) '/research?tab=calendar&view=tasks'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @($projectsMenu) '/research?view=projects'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @('AI', 'Chat') '/lab?scope=global'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @('AI', $roundtableMenu) '/studio?scope=global'
+        Invoke-WorkspaceMenu $windowElement $workspaceMenu @($settingsMenu) '/settings'
+        Write-Output 'PASS the native Workspace menu opened Home, Library, Calendar & tasks, All projects, Chat, Roundtable and Settings.'
         [void](Wait-NamedElement $windowElement @('General & Appearance', '通用与外观') 'General & Appearance heading' -ControlType 'ControlType.Text')
         Invoke-Element (Wait-NamedElement $windowElement @('Models & Providers', '模型与服务商') 'Models & Providers tab' -ControlType 'ControlType.TabItem' -IncludeOffscreen)
         [void](Wait-NamedElement $windowElement @('Direct providers', '直连服务商') 'Native provider settings' -IncludeOffscreen)

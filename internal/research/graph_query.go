@@ -51,7 +51,7 @@ func parseGraphQuery(values url.Values) (graphQuery, error) {
 	}
 	for _, kind := range q.nodeKinds {
 		switch kind {
-		case "note", "method", "paper", "reference", "task", "meeting", "missing":
+		case "note", "method", "paper", "reference", "task", "meeting", "missing", "claim":
 		default:
 			return q, errors.New("无效的条目类型")
 		}

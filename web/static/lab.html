@@ -1,105 +1,100 @@
 {{define "head"}}
-<script defer src="/static/model-effort.js"></script>
-<script defer src="/static/model-read-review.js"></script>
-<script defer src="/static/lab-run.js"></script>
 <link rel="stylesheet" href="/static/research-vendor/katex.min.css">
-<link rel="stylesheet" href="/static/scientific-markdown.css">
-<script defer src="/static/research-vendor/marked.min.js"></script>
-<script defer src="/static/research-vendor/dompurify.min.js"></script>
-<script defer src="/static/research-vendor/katex.min.js"></script>
-<script defer src="/static/scientific-markdown.js"></script>
-<script defer src="/static/paper-body-preview.js"></script>
+<link rel="stylesheet" href="/static/reading.css">
 <link rel="stylesheet" href="/static/lab.css">
-<link rel="stylesheet" href="/static/lab-tools.css">
-<link rel="stylesheet" href="/static/member-editor.css">
-<script defer src="/static/member-editor.js"></script>
-<script defer src="/static/lab-handoff.js"></script>
 <script type="module" src="/static/modules/lab/entry.js"></script>
 {{end}}
 {{define "sidebar"}}
-<section class="lab-conversations" aria-labelledby="lab-chats-title">
-  <div class="lab-chats-heading">
-    <h2 id="lab-chats-title" data-en="Chats">研究对话</h2>
-    <button type="button" id="lab-new-thread" class="workspace-icon" aria-label="新建对话" data-en-aria-label="New chat"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
-  </div>
+<section class="lab-conversations" aria-labelledby="ai-conversations-title">
   <label class="lab-visually-hidden" for="lab-thread-search" data-en="Search chats">搜索对话</label>
   <input id="lab-thread-search" type="search" maxlength="96">
-  <label class="lab-archived-toggle"><input type="checkbox" id="lab-show-archived"><span data-en="Show archived">显示归档</span></label>
-  <ul id="lab-history" aria-labelledby="lab-chats-title"></ul>
+  <label class="lab-archived-toggle"><input type="checkbox" role="switch" id="lab-show-archived"><span data-en="Show archived">显示归档</span></label>
+  <ul id="lab-history" aria-labelledby="ai-conversations-title"></ul>
   <p class="hint" id="lab-thread-empty" hidden data-en="No chats in this view.">此处没有对话。</p>
 </section>
 {{end}}
 {{define "content"}}
 <main class="shell workspace-pane lab-workspace" id="lab-workspace" data-lab-state="new">
   <section class="lab-timeline" id="lab-timeline" tabindex="0" aria-label="对话记录" data-en-aria-label="Conversation">
-    <div class="lab-transcript-width">
+    <div class="ai-reading-column">
+      {{template "aiConversationHeading" .}}
+      <details id="lab-assistant-settings" class="disclosure ai-session-options">
+        <summary data-en="Assistant settings">助手设置</summary>
+        <div class="disclosure-body lab-session-options">
+          <label class="lab-scope-label"><span data-en="Project (optional)">项目（可选）</span><select id="project"></select></label>
+          <div id="lab-model-controls" class="lab-model-controls">
+            <button type="button" id="lab-model-trigger" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-model-dialog"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-model-trigger-text">模型</span></button>
+            <div class="lab-effort-control">
+              <label for="lab-effort" class="lab-visually-hidden" data-en="Reasoning effort">思考程度</label>
+              <input id="lab-effort" type="range" min="0" max="0" step="1" value="0" disabled>
+              <output id="lab-effort-value" for="lab-effort"></output>
+            </div>
+          </div>
+          <div id="lab-existing-model" class="lab-model-controls" hidden>
+            <button type="button" id="lab-edit-model" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-describedby="lab-model-lock"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-existing-model-label"></span></button>
+            <p id="lab-model-lock" class="hint" hidden></p>
+          </div>
+          <button type="button" class="button secondary small" id="lab-transfer-out" data-en="Carry context into Roundtable" aria-haspopup="dialog" aria-controls="lab-transfer-dialog">带入上下文到圆桌</button>
+          <details id="lab-thread-actions" class="disclosure" hidden>
+            <summary data-en="Chat actions">对话操作</summary>
+            <div class="disclosure-body lab-thread-options">
+              <button class="button ghost small" type="button" id="lab-rename-thread" data-en="Rename" aria-haspopup="dialog" aria-controls="lab-rename-dialog">重命名</button>
+              <button class="button ghost small" type="button" id="lab-archive-thread" data-en="Archive">归档</button>
+              <button class="button ghost small" type="button" id="lab-restore-thread" data-en="Restore" hidden>取消归档</button>
+              <button class="button ghost small" type="button" id="lab-export" data-en="Export redacted diagnostics">导出脱敏诊断包</button>
+              <a id="lab-open" data-en="Review outcomes or CLI edits in Roundtable">在圆桌中审核成果或 CLI 编辑</a>
+            </div>
+          </details>
+        </div>
+      </details>
       <p id="lab-opening-chat" class="hint" role="status" hidden data-en="Opening chat…">正在打开对话…</p>
       <div id="lab-result" hidden>
-        <h1 id="lab-run-state" class="lab-thread-heading"></h1>
         <div id="lab-turns"></div>
         <p id="lab-no-turns" class="hint" hidden data-en="This chat was saved before an answer was available.">此对话已保存，尚无回答。</p>
-        <button type="button" id="lab-retry" hidden>重试本轮</button>
-        <details id="lab-citations" class="lab-disclosure" hidden><summary data-en="Sources cited in this chat">对话引用的原文</summary><div id="lab-citation-items"></div></details>
-        <details id="lab-run-audit" class="lab-disclosure" hidden><summary data-en="Run history">运行回顾</summary>
+        <button type="button" class="button secondary small" id="lab-retry" hidden>重试本轮</button>
+        <footer id="lab-thread-usage" class="lab-thread-usage" hidden>
+          <strong data-en="Session usage">会话用量</strong>
+          <div id="lab-thread-usage-summary"></div>
+        </footer>
+        <details id="lab-citations" class="disclosure disclosure--quiet lab-disclosure" hidden><summary data-en="Sources cited in this chat">对话引用的原文</summary><div id="lab-citation-items"></div></details>
+        <details id="lab-run-audit" class="disclosure disclosure--quiet lab-disclosure" hidden><summary data-en="Run history">运行回顾</summary>
           <label><span data-en="Turn">查看轮次</span><select id="lab-audit-round"></select></label>
-          <p id="lab-audit-status" class="hint" role="status"></p><div id="lab-audit-content"></div>
+          <p id="lab-audit-status" class="hint" role="status"></p>
+          <div id="lab-audit-usage"></div>
+          <div id="lab-audit-content"></div>
         </details>
       </div>
     </div>
   </section>
   <section class="lab-composer-dock" aria-label="写消息" data-en-aria-label="Message composer">
-    <div class="lab-transcript-width">
+    <div class="ai-reading-column">
       <div id="lab-transfer-notice" class="lab-transfer-notice" hidden>
         <p data-en="Context from Roundtable is ready to review.">可复核从圆桌带来的上下文。</p>
-        <button type="button" id="lab-transfer-preview" data-en="Review import">复核转入内容</button>
-        <button type="button" id="lab-transfer-dismiss" data-en="Dismiss">忽略</button>
+        <button class="button secondary small" type="button" id="lab-transfer-preview" data-en="Review import" aria-haspopup="dialog" aria-controls="lab-transfer-dialog">复核转入内容</button>
+        <button class="button ghost small" type="button" id="lab-transfer-dismiss" data-en="Dismiss">忽略</button>
       </div>
-      <div id="lab-empty"><h1 data-en="What are you working on?">你想研究什么？</h1></div>
       <section class="model-read-review" id="lab-read-review" aria-live="polite" hidden></section>
-      <div id="lab-composer" class="lab-composer">
+      <div id="lab-composer" class="lab-composer ai-composer-surface">
         <div id="lab-attachments" class="lab-attachments" hidden>
           <ul id="local-list" aria-label="本消息选用的项目原文" data-en-aria-label="Project excerpts attached to this message"></ul>
           <div id="source" hidden>
             <details><summary id="source-title"></summary><blockquote id="excerpt"></blockquote></details>
-            <button type="button" id="remove" data-en="Remove">移除</button>
+            <button class="button ghost small" type="button" id="remove" data-en="Remove">移除</button>
           </div>
         </div>
         <label id="lab-initial"><span class="lab-visually-hidden" data-en="Research question">研究问题</span><textarea id="question" rows="2" maxlength="2500" disabled></textarea></label>
         <div id="lab-followup" hidden><label><span class="lab-visually-hidden" data-en="Follow-up message">追问</span><textarea id="lab-reply" rows="2" maxlength="2500" disabled></textarea></label></div>
-        <div class="lab-send-actions">
-          <button type="button" id="lab-start" class="primary" data-en="Send">发送</button>
-          <button type="button" id="lab-resume" class="primary" hidden data-en="Send">发送</button>
-          <button type="button" id="lab-stop" hidden data-en="Stop">停止</button>
-        </div>
-      </div>
-      <div class="lab-composer-tools">
-        <div class="lab-composer-options">
-          <label class="lab-scope-label"><span class="lab-visually-hidden" data-en="Project (optional)">项目（可选）</span><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><select id="project"></select></label>
-          <button type="button" id="lab-attach" class="lab-tool-button" aria-haspopup="dialog"><svg class="ui-icon" data-ui-icon="file" aria-hidden="true"></svg><span data-en="Files">文件</span></button>
-          <button type="button" id="lab-tools" class="lab-tool-button" aria-haspopup="dialog"><svg class="ui-icon" data-ui-icon="tools" aria-hidden="true"></svg><span data-en="Plugins">插件</span></button>
-          <button type="button" id="lab-draft-trigger" class="workspace-icon lab-draft-trigger" aria-label="草稿操作" data-en-aria-label="Draft actions" aria-haspopup="dialog"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
-          <details id="lab-thread-actions" class="lab-menu" hidden>
-            <summary class="workspace-icon" aria-label="对话操作" data-en-aria-label="Chat actions"><svg class="ui-icon" data-ui-icon="settings" aria-hidden="true"></svg></summary>
-            <div>
-              <button type="button" id="lab-rename-thread" data-en="Rename">重命名</button>
-              <button type="button" id="lab-archive-thread" data-en="Archive">归档</button>
-              <button type="button" id="lab-restore-thread" data-en="Restore" hidden>取消归档</button>
-              <button type="button" id="lab-export" data-en="Export redacted diagnostics">导出脱敏诊断包</button>
-              <a id="lab-open" data-en="Review outcomes or CLI edits in Roundtable">在圆桌中审核成果或 CLI 编辑</a>
-            </div>
-          </details>
-        </div>
-        <div id="lab-model-controls" class="lab-model-controls">
-          <button type="button" id="lab-model-trigger" class="lab-tool-button" aria-haspopup="dialog" aria-controls="lab-model-dialog"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-model-trigger-text">模型</span></button>
-          <div class="lab-effort-control">
-            <label for="lab-effort" class="lab-visually-hidden" data-en="Reasoning effort">思考程度</label>
-            <input id="lab-effort" type="range" min="0" max="0" step="1" value="0" disabled>
-            <output id="lab-effort-value" for="lab-effort"></output>
+        <div class="lab-composer-tools">
+          <div class="lab-composer-options">
+            <button type="button" id="lab-attach" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-materials-dialog"><svg class="ui-icon" data-ui-icon="file" aria-hidden="true"></svg><span data-en="Files">文件</span></button>
+            <button type="button" id="lab-tools" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-tools-dialog"><svg class="ui-icon" data-ui-icon="tools" aria-hidden="true"></svg><span data-en="Plugins">插件</span></button>
+            <button type="button" id="lab-draft-trigger" class="workspace-icon" title="草稿操作" aria-label="草稿操作" data-en-aria-label="Draft actions" aria-haspopup="dialog" aria-controls="lab-draft-dialog"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
           </div>
-        </div>
-        <div id="lab-existing-model" class="lab-model-controls" hidden>
-          <button type="button" id="lab-edit-model" class="lab-tool-button" aria-haspopup="dialog" aria-describedby="lab-model-lock"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-existing-model-label"></span></button>
-          <p id="lab-model-lock" class="hint" hidden></p>
+          <div class="lab-send-actions">
+            <button type="button" id="lab-start" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send"><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
+            <button type="button" id="lab-resume" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send" hidden><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
+            <button type="button" id="lab-stop" class="workspace-icon" title="停止" aria-label="停止" data-en-aria-label="Stop" hidden><svg class="ui-icon" data-ui-icon="stop" aria-hidden="true"></svg></button>
+          </div>
         </div>
       </div>
       <p id="lab-readonly" class="hint" hidden></p>
@@ -109,61 +104,64 @@
 </main>
 
 <dialog id="lab-materials-dialog" class="lab-dialog" aria-labelledby="lab-materials-title">
-  <header><h2 id="lab-materials-title" data-en="Attach files or sources">添加文件或原文</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="lab-dialog-content">
+  <header class="dialog-head"><h2 id="lab-materials-title" data-en="Attach files or sources">添加文件或原文</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
+  <div class="dialog-body">
   <div class="lab-local-file-actions">
-    <button type="button" id="lab-file-picker" data-en="Choose local files">选择本地文件</button>
+    <button class="button secondary small" type="button" id="lab-file-picker" data-en="Choose local files">选择本地文件</button>
     <input id="lab-file-input" type="file" multiple hidden>
   </div>
   <fieldset id="local-sources" hidden><legend data-en="Project sources">项目原文</legend>
 <label><span data-en="Source">来源</span><select id="local-record"></select></label>
 <details id="local-search"><summary data-en="Search project sources">检索项目原文</summary><label><span data-en="Search scope">检索范围</span><select id="local-search-scope"><option value="project" data-en="Project text · papers, notes, and materials">项目文本 · 论文 Markdown、笔记和文本材料</option><option value="exact-project" data-en="Search each source · including PDFs">逐份查找 · 包括 PDF</option><option value="record" data-en="Current source">当前来源</option></select></label>
 <label id="local-rank-label"><span data-en="Local ranking">本地排序</span><select id="local-rank"><option value="lexical" data-en="Keywords">关键词</option><option value="hybrid" data-en="Keyword and local vector ranking">关键词与确定性词项向量</option></select></label>
-<label><span data-en="Search terms">要查找的词句</span><input id="local-query" type="search" maxlength="240"></label><div class="actions"><button type="button" id="local-find" data-en="Find passages">查找匹配段落</button><button type="button" id="local-search-more" hidden data-en="Search next six">继续检索后六份</button><button type="button" id="local-search-stop" hidden data-en="Stop search">停止检索</button></div>
-<div class="actions" id="local-index-actions" hidden><button type="button" id="local-rebuild" data-en="Rebuild project index">重建项目索引</button><button type="button" id="local-rebuild-source" data-en="Rebuild source index">重建当前来源索引</button></div>
+<label><span data-en="Search terms">要查找的词句</span><input id="local-query" type="search" maxlength="240"></label><div class="actions"><button class="button secondary small" type="button" id="local-find" data-en="Find passages">查找匹配段落</button><button class="button secondary small" type="button" id="local-search-more" hidden data-en="Search next six">继续检索后六份</button><button class="button ghost small" type="button" id="local-search-stop" hidden data-en="Stop search">停止检索</button></div>
+<div class="actions" id="local-index-actions" hidden><button class="button ghost small" type="button" id="local-rebuild" data-en="Rebuild project index">重建项目索引</button><button class="button ghost small" type="button" id="local-rebuild-source" data-en="Rebuild source index">重建当前来源索引</button></div>
 <p id="local-search-status" role="status" hidden></p><ul id="local-hits"></ul></details>
 <label id="local-page-label"><span data-en="PDF page">PDF 页码</span><input id="local-page" type="number" value="1" min="1" step="1"></label>
 <div id="body-controls" hidden><a id="body-manage" data-en="Import, convert, or view paper text">导入、转换或查看论文正文</a>
 <label><span data-en="Go to Markdown line">跳到 Markdown 行号</span><input id="body-line" type="number" value="1" min="1" step="1"></label></div>
-<button type="button" id="local-preview" data-en="Preview text">预览正文</button>
+<button class="button secondary small" type="button" id="local-preview" data-en="Preview text">预览正文</button>
 <div id="local-window" hidden><label id="body-sections-label" hidden><span data-en="Jump to section">跳到章节</span><select id="body-sections"></select></label><p id="body-location" hidden></p><label><span data-en="Select a passage to cite (up to 1,000 characters)">选中要引用的正文（每段最多 1,000 字）</span><textarea id="local-text" rows="6" readonly></textarea></label>
 <div id="body-preview-figures" class="paper-body-figures" hidden></div>
-<div class="actions"><button type="button" id="local-prev" data-en="Previous passage">上一段</button><button type="button" id="local-next" data-en="Next passage">下一段</button><button type="button" id="local-add" data-en="Attach excerpt">加入选段</button></div></div>
+<div class="actions"><button class="button ghost small" type="button" id="local-prev" data-en="Previous passage">上一段</button><button class="button ghost small" type="button" id="local-next" data-en="Next passage">下一段</button><button class="button secondary small" type="button" id="local-add" data-en="Attach excerpt">加入选段</button></div></div>
 </fieldset>
 
   </div>
-  <footer><p data-lab-status role="status"></p><button type="button" data-lab-close data-en="Done">完成</button></footer>
+  <footer class="dialog-footer">
+    <p data-lab-status role="status"></p>
+    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
+  </footer>
 </dialog>
 <dialog id="lab-tools-dialog" class="lab-dialog" aria-labelledby="lab-tools-title">
-  <header>
+  <header class="dialog-head">
     <div class="lab-tools-heading">
       <button type="button" class="workspace-icon" id="lab-tool-back" aria-label="返回" data-en-aria-label="Back" hidden><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg></button>
       <h2 id="lab-tools-title" tabindex="-1">插件与科研工具</h2>
     </div>
     <button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
   </header>
-  <div class="lab-dialog-content">
+  <div class="dialog-body">
   <nav id="lab-tools-directory" data-lab-tool-page="directory" data-zh-title="插件与科研工具" data-en-title="Plugins and research tools" aria-labelledby="lab-tools-title">
-    <button type="button" data-lab-tool="discovery" data-lab-tool-route="/tools?tab=discover&amp;trigger=lab"><svg class="ui-icon" data-ui-icon="search" aria-hidden="true"></svg><span><strong data-en="Literature recommendations">文献推荐</strong><small data-en="Search papers and review recommendations">检索论文并查看推荐</small></span><svg class="ui-icon lab-tool-nav-arrow" data-ui-icon="arrowUpRight" aria-hidden="true"></svg></button>
-    <button type="button" data-lab-tool="graph"><svg class="ui-icon" data-ui-icon="subagent" aria-hidden="true"></svg><span><strong data-en="Project graph">项目图谱</strong><small data-en="Find connections and attach evidence">查看关联并附加证据</small></span></button>
-    <button type="button" data-lab-tool="skills"><svg class="ui-icon" data-ui-icon="file" aria-hidden="true"></svg><span><strong data-en="Project skills">项目技能</strong><small data-en="Select or import Markdown instructions">选择或导入 Markdown 工作指引</small></span></button>
-    <button type="button" data-lab-tool="connectors"><svg class="ui-icon" data-ui-icon="tools" aria-hidden="true"></svg><span><strong data-en="Research connectors (MCP)">科研连接（MCP）</strong><small data-en="Review and run read-only operations">逐次批准并执行只读操作</small></span></button>
-    <button type="button" data-lab-tool="templates"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span><strong data-en="Answer templates">单人回答模板</strong><small data-en="Choose instructions for the first message">为首条消息选择工作指引</small></span></button>
+    <button class="button secondary" type="button" data-lab-tool="discovery" data-lab-tool-route="/tools?tab=discover&amp;trigger=lab"><svg class="ui-icon" data-ui-icon="search" aria-hidden="true"></svg><span><strong data-en="Literature recommendations">文献推荐</strong><small data-en="Search papers and review recommendations">检索论文并查看推荐</small></span><svg class="ui-icon lab-tool-nav-arrow" data-ui-icon="arrowUpRight" aria-hidden="true"></svg></button>
+    <button class="button secondary" type="button" data-lab-tool="graph"><svg class="ui-icon" data-ui-icon="subagent" aria-hidden="true"></svg><span><strong data-en="Project graph">项目图谱</strong><small data-en="Find connections and attach evidence">查看关联并附加证据</small></span></button>
+    <button class="button secondary" type="button" data-lab-tool="skills"><svg class="ui-icon" data-ui-icon="file" aria-hidden="true"></svg><span><strong data-en="Project skills">项目技能</strong><small data-en="Select or import Markdown instructions">选择或导入 Markdown 工作指引</small></span></button>
+    <button class="button secondary" type="button" data-lab-tool="connectors"><svg class="ui-icon" data-ui-icon="tools" aria-hidden="true"></svg><span><strong data-en="Research connectors (MCP)">科研连接（MCP）</strong><small data-en="Review and run read-only operations">逐次批准并执行只读操作</small></span></button>
+    <button class="button secondary" type="button" data-lab-tool="templates"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span><strong data-en="Answer templates">单人回答模板</strong><small data-en="Choose instructions for the first message">为首条消息选择工作指引</small></span></button>
   </nav>
   <section id="lab-tool-page-graph" data-lab-tool-page="graph" data-zh-title="项目图谱" data-en-title="Project graph" hidden>
 <p class="hint" data-lab-project-tool-note hidden data-en="Select a research project in the chat to use the project graph.">请在对话中选择科研项目，再读取项目图谱。</p>
-<div class="actions"><button type="button" id="graph-nodes" data-en="Load graph items">读取项目条目</button></div>
+<div class="actions"><button class="button secondary small" type="button" id="graph-nodes" data-en="Load graph items">读取项目条目</button></div>
 <div id="graph-controls" hidden>
 <label><span data-en="Query">查询</span><select id="graph-operation"><option value="reading" data-en="Paper reading order">论文阅读顺序</option><option value="missing-core" data-en="Unlinked references of core papers">核心论文引用的未关联文献</option><option value="stale-citations" data-en="Find stale citations">查找待核对的陈旧引文</option><option value="unsupported-claims" data-en="Find claims that need evidence">查找需核对证据的声明</option><option value="stale-artifacts" data-en="Find outcomes to review">查找待复核的保存成果</option><option value="method-lineage" data-en="Method lineage">方法沿革</option><option value="bridge" data-en="Shortest relationship path">最短关系路径</option></select></label>
 <label id="graph-focus-field"><span data-en="Start">起点</span><select id="graph-node"></select></label>
 <label id="graph-target-field" hidden><span data-en="End">终点</span><select id="graph-target"></select></label>
 <label id="graph-direction-field" hidden><span data-en="Direction">方向</span><select id="graph-direction"><option value="both" data-en="Both directions">双向</option><option value="outgoing" data-en="Outgoing">沿关系方向</option><option value="incoming" data-en="Incoming">逆关系方向</option></select></label>
 <label id="graph-depth-field"><span data-en="Depth">深度 </span><input type="number" id="graph-depth" value="3" min="1" max="10"></label>
-<button type="button" id="graph-preview" data-en="Preview graph context">预览图谱资料</button>
+<button class="button secondary small" type="button" id="graph-preview" data-en="Preview graph context">预览图谱资料</button>
 </div>
 <div id="graph-preview-panel" hidden>
 <label><span data-en="Graph excerpt">图谱资料</span><textarea id="graph-preview-text" rows="6" readonly></textarea></label>
-<button type="button" id="use-graph-preview" data-en="Attach to message">加入当前消息</button>
+<button class="button secondary small" type="button" id="use-graph-preview" data-en="Attach to message">加入当前消息</button>
 </div></section>
 <section id="lab-tool-page-skills" data-lab-tool-page="skills" data-zh-title="项目技能" data-en-title="Project skills" hidden>
 <p class="hint" data-lab-project-tool-note hidden data-en="Select a research project in the chat to use project skills.">请在对话中选择科研项目，再使用项目技能。</p>
@@ -172,23 +170,23 @@
 <label><span data-en="Find project skills">查找项目技能</span><input id="lab-skill-query" type="search" placeholder="技能名、简介、作者或能力"></label>
 <ul id="lab-skill-list"></ul>
 <label><span data-en="Import Markdown skill">导入 Markdown 技能</span><input type="file" id="lab-skill-file" accept=".md,.markdown,text/markdown"></label>
-<div id="lab-skill-review" hidden><p id="lab-skill-summary"></p><label><span data-en="Skill contents">技能正文</span><textarea id="lab-skill-body" rows="7" readonly></textarea></label><button type="button" id="lab-skill-install" hidden data-en="Confirm import">确认导入</button></div>
+<div id="lab-skill-review" hidden><p id="lab-skill-summary"></p><label><span data-en="Skill contents">技能正文</span><textarea id="lab-skill-body" rows="7" readonly></textarea></label><button class="button secondary small" type="button" id="lab-skill-install" hidden data-en="Confirm import">确认导入</button></div>
 <p class="hint">项目技能作为工作指引随本次工作流提交。技能需要启用和信任，文件中的工具声明不授予权限。</p></div></section>
 <section id="lab-tool-page-connectors" data-lab-tool-page="connectors" data-zh-title="科研连接（MCP）" data-en-title="Research connectors (MCP)" hidden>
 <div id="mcp" hidden><label><span data-en="Public HTTPS endpoint">公开 HTTPS 服务地址</span><input id="endpoint" type="url" placeholder="https://…/mcp" autocomplete="off"></label>
-<div id="lab-mcp-settings"><label><input type="checkbox" id="lab-mcp-enabled"><span data-en="Enable in this project">在当前项目启用</span></label><button type="button" id="lab-mcp-save" data-en="Save project service settings">保存项目服务设置</button></div>
-<div class="actions"><button type="button" id="list" data-en="List resources">列出资源</button></div><div id="resource-panel" hidden><label><span data-en="Available resources">可读资源</span><select id="resources"></select></label><button type="button" id="read" data-en="Preview source">预览原文</button></div>
+<div id="lab-mcp-settings"><label><input type="checkbox" role="switch" id="lab-mcp-enabled"><span data-en="Enable in this project">在当前项目启用</span></label><button class="button secondary small" type="button" id="lab-mcp-save" data-en="Save project service settings">保存项目服务设置</button></div>
+<div class="actions"><button class="button secondary small" type="button" id="list" data-en="List resources">列出资源</button></div><div id="resource-panel" hidden><label><span data-en="Available resources">可读资源</span><select id="resources"></select></label><button class="button secondary small" type="button" id="read" data-en="Preview source">预览原文</button></div>
 <fieldset id="lab-connections" hidden><legend data-en="Project research connectors">项目科研连接</legend>
 <label for="connector-select"><span data-en="Saved connector">已保存的连接</span><select id="connector-select"></select></label>
 <label for="connector-id"><span data-en="Connector name">连接名称</span><input id="connector-id" maxlength="64" placeholder="paper-index" autocomplete="off" aria-describedby="connector-id-help"><small id="connector-id-help" class="hint" data-en="Short unique identifier within this project.">项目内唯一的简短标识。</small></label>
 <label for="connector-transport"><span data-en="Transport">传输方式</span><select id="connector-transport" aria-describedby="connector-transport-help"><option value="https">HTTPS</option><option value="stdio" data-en="Local stdio">本机 stdio</option></select><small id="connector-transport-help" class="hint" data-en="Use HTTPS for remote endpoints or local stdio for vetted local MCP programs.">远程服务使用 HTTPS；已核对的本机 MCP 程序选择本机 stdio。</small></label>
 <div id="connector-https"><label for="connector-endpoint"><span data-en="Remote HTTPS endpoint">远程 HTTPS 服务地址</span><input id="connector-endpoint" type="url" autocomplete="off" aria-describedby="connector-endpoint-help"><small id="connector-endpoint-help" class="hint" data-en="Full https:// URL of the project MCP endpoint.">填写完整的 https:// 项目 MCP 服务地址。</small></label></div>
-<label for="connector-enabled"><input id="connector-enabled" type="checkbox"><span data-en="Enable in this project">在当前项目启用</span></label>
+<label for="connector-enabled"><input id="connector-enabled" type="checkbox" role="switch"><span data-en="Enable in this project">在当前项目启用</span></label>
 <details id="connector-advanced" class="disclosure">
   <summary data-en="Advanced">高级选项</summary>
   <div class="disclosure-body">
     <div id="connector-https-advanced">
-      <label for="connector-bearer"><input id="connector-bearer" type="checkbox" aria-describedby="connector-bearer-help"><span data-en="Bearer token required">此连接需要 Bearer 令牌</span></label>
+      <label for="connector-bearer"><input id="connector-bearer" type="checkbox" role="switch" aria-describedby="connector-bearer-help"><span data-en="Bearer token required">此连接需要 Bearer 令牌</span></label>
       <small id="connector-bearer-help" class="hint" data-en="Tokens are stored in the system credential store and are never shown in plain text.">令牌保存在系统凭据库中。</small>
     </div>
     <div id="connector-stdio" hidden>
@@ -205,63 +203,95 @@
     <label for="connector-tools"><span data-en="Allowed read-only tools (one name per line)">允许的只读工具（逐行填写服务中的工具名）</span><textarea id="connector-tools" rows="2" aria-describedby="connector-tools-help"></textarea><small id="connector-tools-help" class="hint" data-en="Leave empty to allow resource reads only. Listed tools still require per-call confirmation.">留空则仅允许读取资料；列出的工具每次调用仍需逐次确认。</small></label>
     <div id="connector-token-panel" hidden>
       <label for="connector-token"><span data-en="Bearer token (saved to the system credential store)">Bearer 令牌（存入系统凭据库）</span><input id="connector-token" type="password" autocomplete="new-password" aria-describedby="connector-token-help"><small id="connector-token-help" class="hint" data-en="Write-only input. Saved tokens stay in the system credential store and are never echoed back.">只写输入框；保存后仅保留在系统凭据库中，不回显明文。</small></label>
-      <div class="actions"><button id="connector-set-token" type="button">存入系统凭据库</button><button id="connector-clear-token" type="button" data-en="Remove token">清除令牌</button></div>
+      <div class="actions"><button class="button secondary small" id="connector-set-token" type="button">存入系统凭据库</button><button class="button ghost small" id="connector-clear-token" type="button" data-en="Remove token">清除令牌</button></div>
     </div>
   </div>
 </details>
 <p id="connector-form-error" class="field-error" role="alert" aria-live="polite" hidden></p>
-<button id="connector-save" type="button" data-en="Save configuration">保存配置</button>
+<button class="button secondary small" id="connector-save" type="button" data-en="Save configuration">保存配置</button>
 <div id="connector-stored" hidden><p id="connector-status" role="status" aria-live="polite"></p>
-<div class="actions"><button id="connector-trust" type="button">信任此版本</button><button id="connector-untrust" type="button" data-en="Revoke trust">撤销信任</button><button id="connector-remove" type="button">移除连接</button></div>
-<div class="actions"><button type="button" id="connector-list">列出项目连接资料</button><button type="button" id="connector-tool-list">列出允许的只读工具</button></div>
-<div id="connector-resources-panel" hidden><label for="connector-resources">资料<select id="connector-resources"></select></label><button type="button" id="connector-read">预览资料</button></div>
+<div class="actions"><button class="button secondary small" id="connector-trust" type="button">信任此版本</button><button class="button ghost small" id="connector-untrust" type="button" data-en="Revoke trust">撤销信任</button><button class="button ghost small" id="connector-remove" type="button">移除连接</button></div>
+<div class="actions"><button class="button secondary small" type="button" id="connector-list">列出项目连接资料</button><button class="button secondary small" type="button" id="connector-tool-list">列出允许的只读工具</button></div>
+<div id="connector-resources-panel" hidden><label for="connector-resources">资料<select id="connector-resources"></select></label><button class="button secondary small" type="button" id="connector-read">预览资料</button></div>
 <div id="connector-tools-panel" hidden><label for="connector-tool">只读工具<select id="connector-tool"></select></label><pre id="connector-schema"></pre>
 <label for="connector-args"><span data-en="Call arguments (JSON object)">本次参数（JSON 对象）</span><textarea id="connector-args" rows="3" aria-describedby="connector-args-help">{}</textarea><small id="connector-args-help" class="hint" data-en="Provide a JSON object matching the selected tool schema above.">填写符合上方工具参数的 JSON 对象。</small></label>
 <p id="connector-call-error" class="field-error" role="alert" aria-live="polite" hidden></p>
-<button type="button" id="connector-call" data-en="Review and run once">复核并调用一次</button></div></div></fieldset>
-<div id="preview-panel" hidden><label><span data-en="Source preview">原文预览</span><textarea id="resource-text" rows="5" readonly></textarea></label><p>在上框选中至多 2,000 字，再加入当前消息。</p><button type="button" id="select-excerpt" data-en="Attach excerpt">加入选段</button></div></div></section>
+<button class="button secondary small" type="button" id="connector-call" data-en="Review and run once">复核并调用一次</button></div></div></fieldset>
+<div id="preview-panel" hidden><label><span data-en="Source preview">原文预览</span><textarea id="resource-text" rows="5" readonly></textarea></label><p>在上框选中至多 2,000 字，再加入当前消息。</p><button class="button secondary small" type="button" id="select-excerpt" data-en="Attach excerpt">加入选段</button></div></div></section>
 
   <section id="lab-tool-page-templates" data-lab-tool-page="templates" data-zh-title="单人回答模板" data-en-title="Answer templates" hidden>
     <p class="hint" data-en="Apply a template to the first message in a new chat.">模板用于新对话的首条消息。</p>
     <ul id="presets" class="lab-tool-templates" aria-label="回答模板" data-en-aria-label="Answer templates"></ul>
-    <button id="new" type="button" data-en="New personal template">新建个人模板</button>
+    <button class="button secondary small" id="new" type="button" data-en="New personal template">新建个人模板</button>
   </section>
   <section id="lab-template-editor" data-lab-tool-page="template-edit" data-zh-title="编辑模板" data-en-title="Edit template" hidden>
       <label><span data-en="Template name">模板名称</span><input id="title" maxlength="72" required></label>
       <label><span data-en="Instructions">工作指引</span><textarea id="prompt" rows="5" maxlength="6500"></textarea></label>
-      <div class="actions"><button id="save" type="button">保存为个人模板</button><button id="fork" type="button" hidden data-en="Save a copy">另存副本</button><button id="delete" type="button" hidden data-en="Delete">删除模板</button></div>
+      <div class="actions"><button class="button secondary small" id="save" type="button">保存为个人模板</button><button class="button secondary small" id="fork" type="button" hidden data-en="Save a copy">另存副本</button><button class="button ghost small" id="delete" type="button" hidden data-en="Delete">删除模板</button></div>
   </section>
   </div>
-  <footer><p data-lab-status role="status"></p><button type="button" data-lab-close data-en="Done">完成</button></footer>
+  <footer class="dialog-footer">
+    <p data-lab-status role="status"></p>
+    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
+  </footer>
 </dialog>
 <dialog id="lab-model-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-model-heading">
-  <header><h2 id="lab-model-heading" data-en="Model">模型</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="lab-dialog-content">
-    <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-state" disabled></select></label>
-    <div class="actions"><button type="button" id="lab-models" data-en="Refresh model list">读取模型目录</button><span id="lab-model-state" class="hint" role="status"></span></div>
+  <header class="dialog-head"><h2 id="lab-model-heading" data-en="Model">模型</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
+  <div class="dialog-body">
+    <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-capabilities lab-model-state" disabled></select></label>
+    <div id="lab-model-capabilities" class="model-capabilities" aria-live="polite"></div>
+    <div class="actions"><button class="button secondary small" type="button" id="lab-models" data-en="Refresh model list">读取模型目录</button><span id="lab-model-state" class="hint" role="status"></span></div>
   </div>
-  <footer><p data-lab-status role="status"></p><button type="button" data-lab-close data-en="Done">完成</button></footer>
+  <footer class="dialog-footer">
+    <p data-lab-status role="status"></p>
+    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
+  </footer>
 </dialog>
 <dialog id="lab-draft-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-draft-heading">
-  <header><h2 id="lab-draft-heading" data-en="Draft">草稿</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="lab-dialog-content">
-    <div class="actions" id="lab-question-draft-actions"><button type="button" id="lab-save-question-draft" data-en="Save draft">保存草稿</button><button type="button" id="lab-discard-question-draft" data-en="Clear draft">清除草稿</button><span id="lab-question-draft-state" class="hint" role="status"></span></div>
-    <div class="actions" id="lab-reply-draft-actions" hidden><button type="button" id="lab-save-reply-draft" data-en="Save draft">保存草稿</button><button type="button" id="lab-discard-reply-draft" data-en="Clear draft">清除草稿</button><span id="lab-reply-draft-state" class="hint" role="status"></span></div>
+  <header class="dialog-head"><h2 id="lab-draft-heading" data-en="Draft">草稿</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
+  <div class="dialog-body">
+    <div class="actions" id="lab-question-draft-actions"><button class="button secondary small" type="button" id="lab-save-question-draft" data-en="Save draft">保存草稿</button><button class="button ghost small" type="button" id="lab-discard-question-draft" data-en="Clear draft">清除草稿</button><span id="lab-question-draft-state" class="hint" role="status"></span></div>
+    <div class="actions" id="lab-reply-draft-actions" hidden><button class="button secondary small" type="button" id="lab-save-reply-draft" data-en="Save draft">保存草稿</button><button class="button ghost small" type="button" id="lab-discard-reply-draft" data-en="Clear draft">清除草稿</button><span id="lab-reply-draft-state" class="hint" role="status"></span></div>
   </div>
-  <footer><p data-lab-status role="status"></p><button type="button" data-lab-close data-en="Done">完成</button></footer>
+  <footer class="dialog-footer">
+    <p data-lab-status role="status"></p>
+    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
+  </footer>
 </dialog>
-<dialog id="lab-rename-dialog" aria-labelledby="lab-rename-heading">
-<form id="lab-rename-form"><h2 id="lab-rename-heading">重命名单席会话</h2><label><span data-en="Chat name">会话名称</span><input id="lab-thread-title" maxlength="96" required></label>
-<p id="lab-rename-error" class="hint" role="status"></p><div class="actions"><button type="button" id="lab-rename-cancel" data-en="Cancel">取消</button><button type="submit" class="primary" data-en="Save name">保存名称</button></div></form>
+<dialog id="lab-rename-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-rename-heading">
+  <form id="lab-rename-form" class="dialog-shell">
+    <header class="dialog-head">
+      <h2 id="lab-rename-heading" data-en="Rename chat">重命名单席会话</h2>
+      <button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    </header>
+    <div class="dialog-body">
+      <label><span data-en="Chat name">会话名称</span><input id="lab-thread-title" maxlength="96" required autofocus></label>
+      <p id="lab-rename-error" class="hint" role="status"></p>
+    </div>
+    <footer class="dialog-footer">
+      <div class="dialog-footer-trailing">
+        <button type="button" class="button secondary" id="lab-rename-cancel" data-lab-close data-en="Cancel">取消</button>
+        <button type="submit" class="button primary" data-en="Save name">保存名称</button>
+      </div>
+    </footer>
+  </form>
 </dialog>
 <dialog id="lab-transfer-dialog" class="lab-dialog" aria-labelledby="lab-transfer-heading">
-  <header><h2 id="lab-transfer-heading"></h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="lab-dialog-content">
-    <label><span data-en="Context to carry over">将带入的上下文</span><textarea id="lab-transfer-context" rows="8" maxlength="2400"></textarea></label>
-    <a id="lab-transfer-source" target="_blank" rel="noopener" hidden data-en="Open original conversation">打开原会话</a>
+  <header class="dialog-head"><h2 id="lab-transfer-heading"></h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
+  <div class="dialog-body">
+    <label><span data-en="Context to carry over">将带入的上下文</span><textarea id="lab-transfer-context" rows="8" maxlength="2400" autofocus></textarea></label>
     <ul id="lab-transfer-materials"></ul>
     <p id="lab-transfer-limit" class="hint" hidden></p>
   </div>
-  <footer><p data-lab-status role="status"></p><button type="button" data-lab-close data-en="Cancel">取消</button><button type="button" id="lab-transfer-apply"></button></footer>
+  <footer class="dialog-footer">
+    <div class="dialog-footer-leading">
+      <a id="lab-transfer-source" class="action-link" target="_blank" rel="noopener" hidden data-en="Open original conversation">打开原会话</a>
+      <p data-lab-status role="status"></p>
+    </div>
+    <div class="dialog-footer-trailing">
+      <button class="button secondary" type="button" data-lab-close data-en="Cancel">取消</button>
+      <button class="button primary" type="button" id="lab-transfer-apply"></button>
+    </div>
+  </footer>
 </dialog>
 {{end}}

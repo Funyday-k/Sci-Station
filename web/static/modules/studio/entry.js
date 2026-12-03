@@ -1,17 +1,23 @@
 // Native ES module composition root for Roundtable studio (#45, #79).
 
+import { RoundtableAppearance as appearance } from "../shared/appearance.js";
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
+import { registerMeetingContext } from "../shell/context-rail.js";
+import { lastSession, rememberSession } from "../ai-session.js";
 import { mountComposerCommands } from "./composer.js";
 import { bindComposerEnterSubmit } from "./composer-input.js";
 import { mountContinuous } from "./continuous.js";
 import { setIcon } from "./dom.js";
 import { createFilesReviewController } from "./files-review.js";
-import { createHistoryController } from "./history.js";
-import { createIdentityService, installGlobalIdentity } from "./identity.js";
+import { createHistoryController, scopedRoundtables } from "./history.js";
+import { createIdentityService } from "./identity.js";
 import { paintInputLimit } from "./input-limit.js";
 import { createIntegrationsController } from "./integrations.js";
 import { mountMaterials } from "./materials.js";
 import { createModeTransferController } from "./mode-transfer.js";
-import { mountProjects } from "./projects.js";
+import { mountProjects, sessionProjectKey } from "./projects.js";
 import { createRecovery } from "./recovery.js";
 import { createRoomLayoutController } from "./room-layout.js";
 import { activeItem, createRoundsController } from "./rounds.js";
@@ -26,11 +32,10 @@ import {
 } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
-const { sourceMark: assetFor } = window.RoundtableIcons;
+const { sourceMark: assetFor } = RoundtableIcons;
 const state = createStudioState();
 const api = createStudioApi();
 const sessionPath = (suffix) => `/sessions/${encodeURIComponent(state.selected)}${suffix || ""}`;
-const appearance = window.RoundtableAppearance;
 
 setIcon($("dismiss-notice"), "close");
 bindComposerEnterSubmit();
@@ -38,7 +43,6 @@ bindComposerEnterSubmit();
 const recovery = createRecovery();
 const scienceMeeting = createScienceMeeting();
 const identity = createIdentityService({ state, assetFor });
-installGlobalIdentity(identity);
 
 let bootFn = () => {};
 const { showError, clearError, retryError } = createNoticeController({
@@ -70,9 +74,7 @@ layout = createRoomLayoutController({
   identity,
   getProjects: () => projects,
   getSetup: () => integrations.getSetup(),
-  getBoard: () => integrations.getBoard(),
-  getBoardPresence: () => integrations.getBoardPresence(),
-  getMeetingActions: () => integrations.getMeetingActions(),
+  getRoom: () => integrations.getRoom(),
   getRunCommands: () => runCommands,
   getSeatMention: () => seatMention,
   getRunMaterials: () => runMaterials,
@@ -84,7 +86,7 @@ layout = createRoomLayoutController({
   syncBoardPresence: () => integrations.syncBoardPresence(),
   schedulePoll: () => flow.schedulePoll(),
 });
-layout.installGlobals();
+registerMeetingContext(layout.meetingContext);
 
 rounds = createRoundsController({
   $,
@@ -93,8 +95,7 @@ rounds = createRoundsController({
   identity,
   paintTextLimit: paintInputLimit,
   getSetup: () => integrations.getSetup(),
-  getReportUI: () => integrations.getReportUI(),
-  getSeatEditor: () => integrations.getSeatEditor(),
+  getRoom: () => integrations.getRoom(),
   getContinuousUI: () => continuousUI,
   getRunMaterials: () => runMaterials,
   getCreateCommands: () => createCommands,
@@ -131,7 +132,7 @@ history = createHistoryController({
   identity,
   recovery,
   getProjects: () => projects,
-  getReportUI: () => integrations.getReportUI(),
+  getRoom: () => integrations.getRoom(),
   getPluginsUI: () => integrations.getPluginsUI(),
   openSession: (id, opts) => flow.openSession(id, opts),
   renderHeading: () => layout.renderHeading(),
@@ -146,7 +147,7 @@ modeTransfer = createModeTransferController({
   getProjects: () => projects,
   getCreateMaterials: () => createMaterials,
   getRunMaterials: () => runMaterials,
-  canLeaveFile: () => files.canLeaveFile(),
+  getSetup: () => integrations.getSetup(),
 });
 
 integrations = createIntegrationsController({
@@ -190,10 +191,8 @@ flow = createSessionFlowController({
   scrollToMessage,
   getProjects: () => projects,
   getSetup: () => integrations.getSetup(),
-  getReportUI: () => integrations.getReportUI(),
-  getBoard: () => integrations.getBoard(),
+  getRoom: () => integrations.getRoom(),
   getPluginsUI: () => integrations.getPluginsUI(),
-  getMeetingActions: () => integrations.getMeetingActions(),
   getTopicMention: () => topicMention,
   getSeatMention: () => seatMention,
   getRunMaterials: () => runMaterials,
@@ -203,6 +202,18 @@ flow = createSessionFlowController({
   prepareSetup: () => integrations.prepareSetup(),
   syncBoardPresence: () => integrations.syncBoardPresence(),
   openRoomTab: (tab, opts) => layout.openRoomTab(tab, opts),
+  getCreateMaterials: () => createMaterials,
+  retainDraft: () => modeTransfer.retainDraft(),
+  rememberSelection(id, session, missingId) {
+    const scope = state.activeProject;
+    if (!scope || scope.startsWith("legacy:") || !state.workspace || state.projectListStatus !== "ready") return;
+    const mode = session?.conversation_mode || state.sessions.find((item) => item.id === id)?.conversation_mode;
+    if (id && mode !== "roundtable") return;
+    const projectId = scope === "@global" ? "" : scope;
+    const generation = projectGeneration(projectId);
+    if (missingId && lastSession(state.workspace, projectId, generation, "roundtable") !== missingId) return;
+    rememberSession(state.workspace, projectId, generation, "roundtable", id);
+  },
   clearModeFollowup: (id) => modeTransfer.clearModeFollowup(id),
   restoreModeFollowup: (room) => modeTransfer.restoreModeFollowup(room),
 });
@@ -236,6 +247,8 @@ runMaterials = mountMaterials({
   onError: (message) => showError(new Error(message)),
 });
 continuousUI = mountContinuous("run", {
+  seatName: identity.seatName,
+  jump: (...args) => integrations.getRoom()?.reportUI.jump(...args),
   onToggle() {
     rounds.updateControls();
     seatMention.updateStatus();
@@ -250,7 +263,6 @@ function mountStudioCommands(prefix, root, materials, mention, mentionsAvailable
     mention,
     mentionsAvailable,
     otherCommands,
-    openMeetingSettings: (input) => integrations.getMeetingActions().openSettings(input),
     $,
   });
 }
@@ -262,10 +274,10 @@ createCommands = mountStudioCommands(
   topicMention,
   () => integrations.getSetup().mentionMembers().length,
   () => [{
-    label: window.SciStationI18n?.text("插件", "Plugins") ?? "插件",
-    group: window.SciStationI18n?.text("扩展", "Tools") ?? "扩展",
+    label: SciStationI18n.text("插件", "Plugins"),
+    group: SciStationI18n.text("扩展", "Tools"),
     icon: "plugins",
-    run: () => window.SciStationNav.command("plugins"),
+    run: () => SciStationNav.command("plugins"),
   }],
 );
 runCommands = mountStudioCommands(
@@ -274,19 +286,11 @@ runCommands = mountStudioCommands(
   runMaterials,
   seatMention,
   () => identity.sessionMembers().length,
-  () => [{
-    label: window.SciStationI18n?.text("讨论模式", "Discussion mode") ?? "讨论模式",
-    group: window.SciStationI18n?.text("讨论", "Discussion") ?? "讨论",
-    icon: "sliders",
-    run: () => integrations.getMeetingActions().openSettings($("run-preset")),
-  }],
 );
 
 projects = mountProjects({
   api,
-  history: $("history"),
   loadResearch: scienceMeeting.loadProjects,
-  newSession: (project) => flow.openDraft(project),
   projectsChanged: () => flow.paintDraftProject(),
   rerender: () => {
     state.historyKey = "";
@@ -294,6 +298,23 @@ projects = mountProjects({
   },
 });
 
+function translateStudioActions() {
+  for (const id of ["create-submit", "run-commands", "create-commands", "cancel-run", "meeting-actions-toggle"]) {
+    const button = $(id);
+    button.title = button.getAttribute("aria-label") || "";
+  }
+  state.historyKey = "";
+  history.renderHistory();
+  if (state.session) {
+    layout.paintChatLayout();
+    state.roundsKey = "";
+    rounds.renderSeats();
+    rounds.renderRounds();
+    rounds.updateControls();
+  }
+}
+window.addEventListener("sci:language", translateStudioActions);
+translateStudioActions();
 layout.bindLayoutListeners();
 rounds.bindRoundControlListeners();
 files.bindFileListeners();
@@ -302,23 +323,38 @@ flow.bindSessionFlowListeners();
 modeTransfer.bindModeTransferListeners();
 integrations.bindIntegrationListeners();
 
+function projectGeneration(id) {
+  return projects.available().find((item) => item.id === id)?.conversationGeneration || 0;
+}
+
 async function boot() {
+  $("studio-session-sidebar").inert = true;
+  $("new-session").disabled = true;
+  try {
+    await restoreEntry();
+  } finally {
+    $("studio-session-sidebar").inert = false;
+    $("new-session").disabled = false;
+    flow.setRestoringRoute(false);
+  }
+}
+
+async function restoreEntry() {
   clearError();
   const entry = new URL(location.href);
-  const linked = entry.searchParams.get("session");
-  try {
-    if (linked) await integrations.prepareRoom();
-    else await integrations.prepareSetup();
-  } catch (error) {
-    showError(error);
-    return;
-  }
+  const explicit = entry.searchParams.get("session");
+  flow.setRestoringRoute(true);
+  const project = entry.searchParams.get("project") || "";
+  state.activeProject = state.session ? sessionProjectKey(state.session) : project || "@global";
+  state.workspace = "";
   state.projectListStatus = "loading";
-  flow.paintDraftProject();
-  const results = await Promise.allSettled([api("/settings"), history.loadHistory(), projects.load()]);
-  state.projectListStatus = results.slice(1).every((result) => result.status === "fulfilled") ? "ready" : "failed";
-  if (results[0].status === "fulfilled") {
-    state.settings = results[0].value;
+  const [settings, sessions, catalog, workspace] = await Promise.allSettled([
+    api("/settings"), history.loadHistory(), projects.load(), modeTransfer.modeWorkspace(),
+  ]);
+  state.workspace = workspace.status === "fulfilled" ? workspace.value : "";
+  state.projectListStatus = [sessions, catalog].every((result) => result.status === "fulfilled") ? "ready" : "failed";
+  if (settings.status === "fulfilled") {
+    state.settings = settings.value;
     flow.syncAppearanceFromSettings();
     $("connection-status").classList.remove("offline");
     $("connection-status").textContent = "本机服务";
@@ -332,9 +368,18 @@ async function boot() {
   } catch {
     // Keep the requested project visible as unavailable if the catalog changed.
   }
-  if (linked) await flow.openSession(linked, { preserveHash: true });
-  else if (!state.selected) flow.openDraft();
-  if (research) {
+  const fromReader = entry.searchParams.get("fromReader") === "1";
+  const fresh = entry.searchParams.get("new") === "1" || entry.searchParams.get("fromLab") === "1" || fromReader;
+  const remembered = !explicit && !fresh && state.workspace && lastSession(state.workspace, project, projectGeneration(project), "roundtable");
+  const linked = explicit || scopedRoundtables(state.sessions, state.activeProject).find((item) => item.id === remembered)?.id;
+  try {
+    if (linked && state.session?.id !== linked) await flow.openSession(linked, { preserveHash: true, rememberedScope: explicit ? null : state.activeProject });
+    else if (!linked && !state.selected) await flow.openDraft();
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  if (research && fromReader) {
     try {
       await scienceMeeting.receive(
         research,
@@ -343,6 +388,9 @@ async function boot() {
         () => state.activeProject,
         $(linked ? "run-note" : "new-topic"),
       );
+      const url = new URL(location.href);
+      url.searchParams.delete("fromReader");
+      SciStationNav.commitURL(url, "replace");
     } catch (error) {
       showError(error);
     }
@@ -354,7 +402,8 @@ async function boot() {
   }
   if (entry.searchParams.get("view") === "files") layout.switchView("files");
   flow.setRestoringRoute(false);
-  const failure = results.find((result) => result.status === "rejected");
+  if ((!explicit && linked && state.session) || entry.searchParams.has("new")) flow.syncUrl(state.selected, true, state.session?.project_id);
+  const failure = [settings, sessions, catalog, workspace].find((result) => result.status === "rejected");
   if (failure) showError(failure.reason);
 }
 bootFn = boot;

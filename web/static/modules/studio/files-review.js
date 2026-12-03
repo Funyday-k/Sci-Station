@@ -1,5 +1,6 @@
 // Workspace file editor, patch review queue, review worker metrics, and diff panel (#79).
 
+import { loadStudioStyle } from "./styles.js";
 import { renderDiffContent } from "./diff.js";
 import { closedFileCatalog } from "./rounds.js";
 
@@ -136,7 +137,7 @@ export function createFilesReviewController(deps) {
     const id = state.selected;
     const request = ++reviewOpenRequest;
     try {
-      await window.SciShellLayout.loadViewAssets("files");
+      await loadStudioStyle("studio-diff.css");
     } catch (error) {
       if (request === reviewOpenRequest && state.selected === id) {
         showError(error, () => {
@@ -192,7 +193,7 @@ export function createFilesReviewController(deps) {
     for (const path of filtered) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `file-item${state.file?.path === path ? " selected" : ""}`;
+      button.className = `button ghost small file-item${state.file?.path === path ? " selected" : ""}`;
       button.textContent = path;
       button.addEventListener("click", () => openFile(path));
       $("file-list").append(button);
@@ -244,7 +245,7 @@ export function createFilesReviewController(deps) {
   function analyzeReview(record) {
     try {
       if (!state.metricsWorker) {
-        state.metricsWorker = new Worker("/static/review-worker.js");
+        state.metricsWorker = new Worker(new URL("./review-worker.js", import.meta.url), { type: "module" });
         state.metricsWorker.onmessage = (event) => {
           const request = state.metricRequests.get(event.data.id);
           if (!request) return;
@@ -435,7 +436,7 @@ export function createFilesReviewController(deps) {
     for (const change of [...latest.values()].reverse()) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `file-item review-file${state.diff?.path === change.path ? " selected" : ""}`;
+      button.className = `button ghost small file-item review-file${state.diff?.path === change.path ? " selected" : ""}`;
       const path = document.createElement("span");
       path.textContent = change.path;
       button.append(path);

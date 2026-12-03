@@ -70,7 +70,7 @@ func TestGatewayImageRequestFormats(t *testing.T) {
 				}
 				return imageGatewayResponse(200, "application/json", fmt.Sprintf(`{"choices":[{"finish_reason":"stop","message":{"content":%q}}]}`, "image checked "+dataURL)), nil
 			})}
-			out, err := g.GenerateWithImages(context.Background(), "vision", "auto", "review rules", "check the layout", "test-session", []InputImage{{"material-id", "image/png", encoded.Bytes()}})
+			out, err := g.GenerateWithImages(context.Background(), ExternalMagpieModelPrefix+"vision", "auto", "review rules", "check the layout", "test-session", []InputImage{{"material-id", "image/png", encoded.Bytes()}})
 			if err != nil || !strings.HasPrefix(out, "image checked") || strings.Contains(out, dataURL) {
 				t.Fatalf("visual result or protection against payload echo: %q, %v", out, err)
 			}
@@ -118,7 +118,7 @@ func TestGatewayImageFallbackIsExplicitAndSelective(t *testing.T) {
 				}
 				return imageGatewayResponse(tc.status, contentType, tc.errorBody), nil
 			})}
-			got, err := g.GenerateWithImages(context.Background(), "vision", "auto", "", "material excerpt", "test-session", []InputImage{{"material-id", "image/png", []byte("preview")}})
+			got, err := g.GenerateWithImages(context.Background(), ExternalMagpieModelPrefix+"vision", "auto", "", "material excerpt", "test-session", []InputImage{{"material-id", "image/png", []byte("preview")}})
 			if visualCalls > 1 || plainCalls > 1 || (visualCalls == 1) != tc.wantVision || (plainCalls == 1) != tc.wantPlain {
 				t.Fatalf("unexpected visual/plain calls: %d/%d", visualCalls, plainCalls)
 			}

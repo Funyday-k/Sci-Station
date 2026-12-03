@@ -42,13 +42,14 @@ func installStudioFixtureCatalog(t *testing.T, prefs *settingsStore, models ...s
 			t.Fatal(err)
 		}
 	}
-	profiles := &providerProfileStore{}
+	profiles := &providerProfileStore{config: gateway.ProviderConfig{Version: 2}}
 	for _, name := range models {
-		profiles.records = append(profiles.records, profileRecord{profile: gateway.CompatibleProfile{ID: name, Name: name}})
+		p := (gateway.CompatibleProfile{ID: name, Name: name, Model: name, BaseURL: "http://127.0.0.1:1/v1"}).ProviderProfile()
+		profiles.config.Profiles = append(profiles.config.Profiles, p)
 	}
 	prefs.gatewayOnce.Do(func() {
 		// The direct model catalog remains available without a running Magpie.
-		prefs.gateway = gateway.NewManagedGateway(func() int { return 0 }, profiles)
+		prefs.gateway = gateway.NewManagedGateway(profiles)
 	})
 	return prefs
 }

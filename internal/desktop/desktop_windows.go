@@ -19,7 +19,7 @@ func runDesktop(explicit string, port int) error {
 	h := &desktopHost{roots: roots}
 	shouldQuit := func() bool { return h.drainWindowsSession(func() { h.app.Quit() }) }
 	h.app = application.New(application.Options{Name: "Sci-Station", Description: "A local workspace for research conversations",
-		OnShutdown:        h.session.shutdown,
+		OnShutdown:        h.shutdown,
 		ShouldQuit:        shouldQuit,
 		RawMessageHandler: h.handleWindowMessage,
 		Windows:           application.WindowsOptions{AdditionalBrowserArgs: []string{"--user-agent=Mozilla/5.0 " + desktopUserAgent}},
@@ -61,7 +61,7 @@ func runDesktop(explicit string, port int) error {
 		h.installPickers(h.session.active.api)
 	}
 	h.window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
-		go h.refreshMenu()
+		go h.refreshMenuAfterNavigation()
 	})
 	// Intercept the title-bar close before Wails destroys the last window.
 	// Both this path and Quit drain the workspace and then re-enter Quit.
@@ -74,8 +74,8 @@ func runDesktop(explicit string, port int) error {
 		go h.refreshMenu()
 	})
 	configureNativeLaunch(h.app, h.window)
-	h.menu(language, h.session.active.globalAIEnabled())
-	defer h.session.shutdown()
+	h.menu(language, h.session.active.menuDestinations())
+	defer h.shutdown()
 	return h.app.Run()
 }
 
@@ -83,7 +83,7 @@ func (h *desktopHost) drainWindowsSession(quit func()) bool {
 	if h.drained.Load() {
 		return true
 	}
-	if h.closing.CompareAndSwap(false, true) {
+	if h.beginClosing() {
 		go func() {
 			h.session.shutdown()
 			h.drained.Store(true)
@@ -101,7 +101,7 @@ func installApplicationMenu(h *desktopHost, menu *application.Menu) {
 }
 
 func configureDesktopMaterials(h *desktopHost, host *apiServer) {
-	configureMaterialDesktop(host, h.app, h.window, &h.panelMu, h.confirmQuestion)
+	configureMaterialDesktop(host, h.app, h.window, &h.panelMu, h.currentLanguage, h.confirmQuestion)
 }
 
 func revealWorkspaceDirectory(dir string) error {
@@ -120,11 +120,14 @@ func resolveWindowsConfirmation(ctx context.Context, show func(onConfirm, onCanc
 	return confirmed && ctx.Err() == nil
 }
 
-func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
+func (h *desktopHost) confirmDefaultStorage(ctx context.Context, language, message string) bool {
+	return h.confirmQuestion(ctx, interfaceText(language, "storageUseDefaultQuestion"), message)
+}
+
+func (h *desktopHost) confirmQuestion(ctx context.Context, title, message string) bool {
 	confirm, cancel := wailsWindowsQuestionButtons()
 	return resolveWindowsConfirmation(ctx, func(onConfirm, onCancel func()) {
-		panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title)
-		panel.SetMessage(message + "\n\n" + confirm + " — " + confirmLabel + "\n" + cancel + " — " + cancelLabel)
+		panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title).SetMessage(message)
 		panel.AddButton(cancel).SetAsCancel().OnClick(onCancel)
 		panel.AddButton(confirm).SetAsDefault().OnClick(onConfirm)
 		panel.Show()

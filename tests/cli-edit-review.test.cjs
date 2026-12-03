@@ -3,8 +3,10 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {readFileSync} = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
-const helpers = require("../web/static/cli-edit-review.js");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
+
+const modulePath = "modules/studio/cli-edit-review.js";
+const helpers = loadESMInContext(modulePath, {});
 
 const session = {id:"m", project_id:"p", topic:"Native edits", rounds:[{number:1},{number:2},{number:3}], status:"ready"};
 const providers = [{id:"codex",label:"Codex CLI",available:true},{id:"cursor",label:"Cursor CLI",available:false,reason:"No per-file approval"}];
@@ -58,16 +60,16 @@ function mount(handler, proof="fixture-proof") {
     const envelope=await handler(options.method,payload);
     return {ok:true,json:async()=>copy(envelope)};
   };
-  vm.runInNewContext(staticFile("cli-edit-review.js"),{
+  const {mountCLIEditReview} = loadESMInContext(modulePath, {
     window,document,fetch,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
     setTimeout:()=>1,clearTimeout(){}
   });
-  return {ui:window.SciCLIEdit,get,calls,callbacks,window,getFocused:()=>focused};
+  return {ui:mountCLIEditReview(),get,calls,callbacks,window,getFocused:()=>focused};
 }
 
 test("project, round, CLI request identities and every file diff must match before acceptance", () => {
   const scope=helpers.meetingScope(session,"Project");
-  assert.deepEqual(helpers.pendingDecision(run,scope),{projectId:"p",runId:"run-1",threadId:"thread",turnId:"turn",requestId:"wire-4",itemId:"item"});
+  assert.deepEqual(structuredClone(helpers.pendingDecision(run,scope)),{projectId:"p",runId:"run-1",threadId:"thread",turnId:"turn",requestId:"wire-4",itemId:"item"});
   assert.ok(helpers.canAccept(run,scope));
   assert.ok(!helpers.canAccept(run,{...scope,round:4}));
   assert.ok(!helpers.canAccept(run,{...scope,closed:true}));
@@ -89,6 +91,8 @@ test("starting and reviewing from the meeting requires one explicit click per re
   get("open").onclick();await tick();
   assert.equal(get("dialog").open,true);
   assert.equal(getFocused().id,"cli-edit-close");
+  assert.equal(get("submit").className, "button primary");
+  assert.equal(get("accept").className, "button secondary");
   assert.match(get("scope").textContent,/Known project \(p\)/);
   assert.match(get("capabilities").children[0].textContent,/No per-file approval/);
   get("paths").value="notes.md"; get("prompt").value="Edit the fixture title";
@@ -111,6 +115,9 @@ test("starting and reviewing from the meeting requires one explicit click per re
   assert.deepEqual(diffPre.children[1].children[0].attributes, {role: "img", "aria-label": "新增行"});
   assert.equal(diffPre.children[1].children[1].textContent, "new <section>");
   assert.equal(get("decision-actions").hidden, false);
+  assert.equal(get("start-actions").hidden, true);
+  assert.equal(get("submit").className, "button secondary");
+  assert.equal(get("accept").className, "button primary");
   const obsolete=get("accept");
   current={...run,pending:{...run.pending,requestId:"next",changes:[{path:"notes.md",kind:"update",diff:"+correct"}]}};
   get("refresh").onclick();await tick();
@@ -122,11 +129,13 @@ test("starting and reviewing from the meeting requires one explicit click per re
   assert.match(get("run-title").textContent,/等待执行结果/);
   assert.equal(get("proposal").hidden,true);
   assert.equal(get("decision-actions").hidden,true);
+  assert.equal(get("submit").hidden, true);
+  assert.equal(get("accept").className, "button secondary");
 });
 
 test("diff parser distinguishes headers, additions, removals and context with +/- gutters", () => {
   const parsed = helpers.parseDiffLines("@@ -1,2 +1,2 @@\n keep\n-before\n+after <script>alert(1)</script>");
-  assert.deepEqual(parsed, [
+  assert.deepEqual(structuredClone(parsed), [
     {kind: "header", gutter: "", text: "@@ -1,2 +1,2 @@"},
     {kind: "context", gutter: " ", text: "keep"},
     {kind: "remove", gutter: "−", text: "before"},
@@ -138,7 +147,7 @@ test("hunk content resembling file headers keeps its change markers", () => {
   const source = "--- a/one\n+++ b/one\n@@ -1,2 +1,2 @@ section\n keep\n--- before\n+++ after\n" +
     "\\ No newline at end of file\n--- a/two\n+++ b/two\n@@ -0,0 +1 @@\n+++ another";
   const lines = helpers.parseDiffLines(source);
-  assert.deepEqual(lines.map(line => line.kind), [
+  assert.deepEqual(Array.from(lines, line => line.kind), [
     "header", "header", "header", "context", "remove", "add", "header", "header", "header", "header", "add"
   ]);
   assert.equal(lines[4].text, "-- before");

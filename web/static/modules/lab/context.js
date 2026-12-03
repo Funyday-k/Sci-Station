@@ -49,7 +49,7 @@ export function mount({req, tell, resetResource, settingsChanged}) {
       item.append(label);
       const button = (text, fn) => {
         const control = document.createElement("button");
-        control.type = "button"; control.textContent = text;
+        control.type = "button"; control.className = "button secondary small"; control.textContent = text;
         control.onclick = () => Promise.resolve().then(fn).catch(error => tell(error.message));
         item.append(control);
         return control;

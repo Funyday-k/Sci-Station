@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"scistation.local/desktop/internal/knowledge"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/workspace"
 	"scistation.local/desktop/web"
@@ -217,6 +219,9 @@ func routeModule(path, view, tab string) string {
 		}
 		return "recommendation"
 	case "/research":
+		if view == "knowledge" {
+			return "citation-graph"
+		}
 		if view == "meetings" {
 			return "ai-lab"
 		}
@@ -245,6 +250,11 @@ func workspaceLocation(raw string) (*url.URL, error) {
 	q := u.Query()
 	for key := range q {
 		switch key {
+		case "record":
+			if u.Path != "/research" || q.Get("view") != "knowledge" || q.Get("project") == "" ||
+				len(q[key]) != 1 || !knowledge.ValidUUID(q.Get(key)) {
+				q.Del(key)
+			}
 		case "date":
 			value := q.Get(key)
 			date, err := time.Parse(time.DateOnly, value)
@@ -266,6 +276,24 @@ func workspaceLocation(raw string) (*url.URL, error) {
 type workspaceNavigation struct {
 	mu        sync.Mutex
 	lastEvent float64 // Only compares browser events delivered during this process.
+
+	// Native menu scope follows the WebView tab. Browser tabs share the saved
+	// resume route, but their navigation should not change the window menu.
+	nativeEvent       float64
+	nativeProject     string
+	nativeMenuChanged func()
+}
+
+func (n *workspaceNavigation) onNativeMenuChanged(listener func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.nativeMenuChanged = listener
+}
+
+func (n *workspaceNavigation) currentNativeProject() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.nativeProject
 }
 
 func (a *apiServer) navigationPath() string {
@@ -301,8 +329,14 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 		reject(w, 503, "工作区不可用")
 		return
 	}
+	var nativeMenuChanged func()
 	a.navigation.mu.Lock()
-	defer a.navigation.mu.Unlock()
+	defer func() {
+		a.navigation.mu.Unlock()
+		if nativeMenuChanged != nil {
+			nativeMenuChanged()
+		}
+	}()
 	record, err := a.savedNavigation()
 	if err != nil {
 		if r.URL.Path == "/resume" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -365,6 +399,14 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		a.navigation.lastEvent = in.Event
+	}
+	if a.desktop && strings.Contains(r.UserAgent(), desktopUserAgent) && in.Event > a.navigation.nativeEvent {
+		a.navigation.nativeEvent = in.Event
+		project := link.Query().Get("project")
+		if a.navigation.nativeProject != project {
+			a.navigation.nativeProject = project
+			nativeMenuChanged = a.navigation.nativeMenuChanged
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

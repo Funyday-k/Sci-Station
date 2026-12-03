@@ -1,16 +1,15 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const metrics = require('../web/static/review-metrics.js');
+const {loadESMInContext} = require('./lib/esm-vm-loader.cjs');
+const {RoundtableReviewMetrics} = loadESMInContext('modules/studio/review-metrics.js', {});
+const analyze = (diff, filename) => structuredClone(RoundtableReviewMetrics.analyze(diff, filename));
 const patch = (before, after) => {
   const old = before === '' ? [] : before.split('\n');
   const next = after === '' ? [] : after.split('\n');
   return `--- a/paper.md\n+++ b/paper.md\n@@ -1,${old.length} +1,${next.length} @@\n` + old.map(s => '-' + s + '\n').join('') + next.map(s => '+' + s + '\n').join('');
 };
-const run = (before, after, filename = 'paper.md') => metrics.analyze(patch(before, after), filename);
+const run = (before, after, filename = 'paper.md') => analyze(patch(before, after), filename);
 
 test('one word in a long sentence counts only its changed tokens', () => {
   const r = run('The long unchanged sentence has one old word at the end.', 'The long unchanged sentence has one new word at the end.');
@@ -39,7 +38,7 @@ test('Unicode uses graphemes and Chinese-English word boundaries', () => {
 
 test('hunk counts, not header-looking source, distinguish file metadata', () => {
   const diff = 'diff --git a/paper.md b/paper.md\nindex a..b 100644\n--- a/paper.md\n+++ b/paper.md\n@@ -1,2 +1,2 @@\n---not a header\n-old\n+++not a header\n+new\n';
-  const r = metrics.analyze(diff, 'paper.md');
+  const r = analyze(diff, 'paper.md');
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.lines, { added: 2, removed: 2 });
   assert.deepEqual(r.words, { added: 1, removed: 1 });
@@ -47,7 +46,7 @@ test('hunk counts, not header-looking source, distinguish file metadata', () => 
 
 test('CRLF, omitted hunk counts, EOF markers and mixed hunks parse exactly', () => {
   const diff = '--- a/x.md\r\n+++ b/x.md\r\n@@ -1 +1 @@\r\n-old\r\n\\ No newline at end of file\r\n+new\r\n\\ No newline at end of file\r\n@@ -5,2 +5,2 @@ function\r\n stable\r\n-other\r\n+changed\r\n';
-  const r = metrics.analyze(diff, 'x.md');
+  const r = analyze(diff, 'x.md');
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.lines, { added: 2, removed: 2 });
   assert.deepEqual(r.words, { added: 2, removed: 2 });
@@ -55,7 +54,7 @@ test('CRLF, omitted hunk counts, EOF markers and mixed hunks parse exactly', () 
 
 test('context and hunk boundaries prevent unrelated fragment cancellation', () => {
   const diff = '@@ -1,3 +1,3 @@\n-alpha\n+beta\n context\n-beta\n+alpha\n@@ -7 +7 @@\n-one\n+two\n';
-  assert.deepEqual(metrics.analyze(diff, 'notes.org').words, { added: 3, removed: 3 });
+  assert.deepEqual(analyze(diff, 'notes.org').words, { added: 3, removed: 3 });
 });
 
 test('document extension gating, source syntax, empty diffs and invalid input are explicit', () => {
@@ -64,9 +63,9 @@ test('document extension gating, source syntax, empty diffs and invalid input ar
   assert.deepEqual(code.lines, { added: 1, removed: 1 });
   assert.equal(code.document, false); assert.equal(code.words, undefined);
   assert.deepEqual(run('\\section{Old}', '\\section{New}', 'x.tex').words, { added: 1, removed: 1 });
-  assert.deepEqual(metrics.analyze('', 'x.md').words, { added: 0, removed: 0 });
+  assert.deepEqual(analyze('', 'x.md').words, { added: 0, removed: 0 });
   for (const diff of [undefined, 'Binary files differ', '@@ -1,2 +1,2 @@\n-a\n+b\n', '@@@ -1,1 -1,1 +1,1 @@@\n-x\n+y']) {
-    const r = metrics.analyze(diff, 'x.md');
+    const r = analyze(diff, 'x.md');
     assert.equal(r.status, 'unavailable'); assert.equal(r.lines, null); assert.ok(r.reason);
   }
 });
@@ -100,13 +99,12 @@ test('random short comparisons agree with an independent LCS matrix', () => {
 
 test('exact-content cache separates revisions and worker preserves request ids', () => {
   const first=patch('old','new'),second=patch('old','new extra');
-  assert.strictEqual(metrics.analyze(first,'a.md'),metrics.analyze(first,'other.md'));
-  assert.deepEqual(metrics.analyze(second,'a.md').words,{added:2,removed:1});
+  assert.strictEqual(RoundtableReviewMetrics.analyze(first,'a.md'),RoundtableReviewMetrics.analyze(first,'other.md'));
+  assert.deepEqual(analyze(second,'a.md').words,{added:2,removed:1});
   const replies=[];
-  const ctx=vm.createContext({Intl,self:{postMessage:x=>replies.push(x)}});
-  ctx.importScripts = file => vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/static',file),'utf8'),ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/static/review-worker.js'),'utf8'),ctx);
-  ctx.self.onmessage({data:{id:'revision-42',diff:first,path:'a.md'}});
+  const self = {postMessage: message => replies.push(message)};
+  loadESMInContext('modules/studio/review-worker.js', {self});
+  self.onmessage({data:{id:'revision-42',diff:first,path:'a.md'}});
   assert.equal(replies[0].id,'revision-42');
   assert.equal(replies[0].metrics.status,'ok');
   assert.equal(replies[0].metrics.words.added,1);

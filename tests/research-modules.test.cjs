@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const modules = require('../web/static/research-modules.js');
-const language = require('../web/static/interface-language.js');
+let modules, language;
+test.before(async () => {
+  ({SciStationModules: modules} = await import('../web/static/modules/shared/research-modules.js'));
+  language = await import('../web/static/modules/shared/interface-language.js');
+});
 
 test('module consumer checks effective state in the selected scope', () => {
   assert.equal(modules.endpoint(null), '/api/research/modules');

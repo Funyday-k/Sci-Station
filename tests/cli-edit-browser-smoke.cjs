@@ -23,6 +23,7 @@ async function exercise(origin,project,meeting,file,phase) {
     await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
     await page.goto(origin+"/studio?"+new URLSearchParams({project,session:meeting}));
     const panel=page.locator("#cli-edit-dialog");
+    await page.locator("#studio-room-controls > summary").click();
     const open=async()=>{await page.locator("#cli-edit-open").click();await panel.waitFor();};
     await open();
     if(phase==="reopen") {

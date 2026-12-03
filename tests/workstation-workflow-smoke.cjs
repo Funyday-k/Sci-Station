@@ -23,6 +23,7 @@ const contextAfter = "Unselected context after the evidence.";
 const paperTitle = "Sci-Station smoke paper";
 const topic = "Check the selected passage";
 const models = ["fixture/first", "fixture/second"];
+const externalMagpieModel = upstreamID => "external-magpie/" + upstreamID;
 const statements = ["The first seat traced the stated relationship to the excerpt.",
   "The second seat recorded that the excerpt does not give a numerical bound."];
 const approvedTitle = "Accepted evidence note";
@@ -70,7 +71,7 @@ async function closeServer(server) {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-async function localGateway({reasoningLevels = {}} = {}) {
+async function localGateway({reasoningLevels = {}, responseFor} = {}) {
   const calls = [], errors = [];
   const server = await listen(async (req, res) => {
     const send = (status, value) => {
@@ -98,9 +99,11 @@ async function localGateway({reasoningLevels = {}} = {}) {
       const kind = prompt.startsWith("AGENDA DRAFT REQUEST") ? "agenda"
         : prompt.startsWith("TITLE REQUEST:") ? "title" : "statement";
       calls.push({model: input.model, prompt, kind});
-      const content = kind === "title" ? "Verify the cited source" : JSON.stringify(kind === "agenda"
+      const fallback = kind === "agenda"
         ? {agenda: [{title: "Verify the cited source", kind: "discussion"}]}
-        : {action: "say", text: statements[seat]});
+        : {action: "say", text: statements[seat]};
+      const content = kind === "title" ? "Verify the cited source" :
+        JSON.stringify(responseFor?.({prompt, kind, seat}) ?? fallback);
       send(200, {model: input.model, choices: [{finish_reason: "stop", message: {content}}]});
     } catch (error) {
       errors.push(String(error));
@@ -203,11 +206,20 @@ async function webkitDriver(dir) {
     return result.value;
   }
   const evaluate = (fn, arg) => send({
-    script: "(" + fn.toString() + ")(" + JSON.stringify(arg) + ")"
+    script: "return (" + fn.toString() + ")(" + JSON.stringify(arg) + ");"
   });
-  const navigate = url => evaluate(url => {
-    setTimeout(() => location.assign(url), 0);
-  }, url);
+  const navigate = async url => {
+    const navigation = await evaluate(url => {
+      const href = new URL(url, location.href).href;
+      setTimeout(() => location.assign(href), 0);
+      return {href, timeOrigin: performance.timeOrigin};
+    }, url);
+    // A reload or redirect replaces the document. A fragment jump can keep it.
+    await eventually(() => evaluate(({href, timeOrigin}) => {
+      const reachedFragment = href.includes("#") && location.href === href;
+      return document.readyState === "complete" && (performance.timeOrigin !== timeOrigin || reachedFragment);
+    }, navigation), "WKWebView navigation to " + navigation.href);
+  };
   const screenshot = async file => writeFile(file, Buffer.from(await send({capture: true}), "base64"));
   return {ui: domDriver(evaluate, navigate, screenshot),native:send, close: () => {}, quit: () => send({quit: true})};
 }
@@ -233,6 +245,14 @@ async function buildNativeFixture(bundle, base) {
   tools("codesign", ["--force", "--options", "runtime", "--sign", "-", target]);
   tools("codesign", ["--verify", "--strict", target]);
   return binary;
+}
+
+async function enableExternalMagpieFixture(dataDir, port) {
+  await mkdir(dataDir, {recursive: true});
+  await writeFile(path.join(dataDir, ".sci-station-desktop"), "sci-station desktop workspace v1\n", {flag: "wx"});
+  await writeFile(path.join(dataDir, "provider-profiles.json"), JSON.stringify({
+    version: 2, profiles: [], external_magpie: {enabled: true, port},
+  }), {flag: "wx"});
 }
 
 async function fixtureHome(base, port, connectionSpec) {
@@ -319,7 +339,7 @@ async function seed(app) {
   };
   const meeting = await app.request("/api/studio/sessions", "POST", {
     topic, projectId: project.id,
-    members: models.map(model => ({model, effort: "auto"})), preset: "work"
+    members: models.map(id => ({model: externalMagpieModel(id), effort: "auto"})), preset: "work"
   }, 201);
   assert.equal(meeting.seats.length, 2);
   const meetingPath = "/api/studio/sessions/" + meeting.id;
@@ -353,7 +373,8 @@ async function enterAndRun(app, ui, fixture, gateway) {
     layer.dispatchEvent(new KeyboardEvent("keyup", {bubbles: true, key: "Shift"}));
   }, locator);
   assert.equal((await ui.visible("#selectedText", quote)).text, quote);
-  const controlStyles = await ui.evaluate(() => {
+  const controlStyles = await ui.evaluate(async () => {
+    const {RoundtableAppearance} = await import("/static/modules/shared/appearance.js");
     const handoff = document.getElementById("handoff");
     const footerButton = document.getElementById("addHighlight");
     const comment = document.getElementById("comment");
@@ -362,7 +383,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
     document.body.append(sample);
     try {
       return ["light", "dark"].map(theme => {
-        window.RoundtableAppearance.setMode(theme);
+        RoundtableAppearance.setMode(theme);
         const primary = getComputedStyle(handoff), expected = getComputedStyle(sample);
         const footer = getComputedStyle(footerButton);
         return {
@@ -376,7 +397,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
       });
     } finally {
       sample.remove();
-      window.RoundtableAppearance.restore();
+      RoundtableAppearance.restore();
     }
   });
   for (const {theme, ...styles} of controlStyles) {
@@ -390,9 +411,6 @@ async function enterAndRun(app, ui, fixture, gateway) {
   await ui.set("#sessionSelect", meeting.id);
   await ui.click("#submitHandoff");
   await ui.visible("#chat-toolbar");
-  const collapsed = await ui.evaluate(() =>
-    document.querySelector("#room-chat-toggle[aria-expanded='false']")?.getClientRects().length > 0);
-  if (collapsed) await ui.click("#room-chat-toggle");
   await ui.visible("#run-form");
   await eventually(async () => (await ui.visible("#run-note")).value.includes("第 2 页"), "reader draft arrives in studio");
   const destination = new URL(await ui.evaluate(() => location.href));
@@ -409,6 +427,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
   assert.deepEqual(turns.map(turn => turn.text).sort(), [...statements].sort());
   assert.ok(turns.every(turn => turn.status === "done"));
   for (const text of statements) await ui.visible("#rounds .message-body", text);
+  await ui.click("#studio-room-controls > summary");
   await ui.click("#room-tab-opinions");
   await ui.visible("#meeting-opinions");
   const sourceID = "round-1-" + turns[0].seat;
@@ -557,7 +576,7 @@ async function reviewProjectSources(app, ui, fixture) {
   }
   const materials = await app.request(sourcePath + "prepare", "POST", {projectId:project.id, workflow:"gap-planning", citations});
   const room = await app.request("/api/studio/sessions", "POST", {topic:"Review Wiki and material originals",
-    projectId:project.id, members:[{model:models[0],effort:"auto"}], preset:"work",
+    projectId:project.id, members:[{model:externalMagpieModel(models[0]),effort:"auto"}], preset:"work",
     material_ids:materials.map(record => record.id)}, 201);
   const sessionPath = "/api/studio/sessions/" + room.id;
   await eventually(async () => (await app.request(sessionPath)).agenda_draft_status !== "drafting", "project evidence agenda");
@@ -658,6 +677,7 @@ async function main() {
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Registration fixture; the smoke gateway never runs a real plugin.\n");
     const environment = await fixtureHome(base, gateway.port, spec);
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const serverPort = probe.address().port;
     await closeServer(probe);
@@ -721,7 +741,7 @@ async function main() {
   if (failure) throw failure;
 }
 
-module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, launch, eventually, sourcePDF};
+module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, launch, eventually, sourcePDF, enableExternalMagpieFixture, externalMagpieModel};
 
 if (require.main === module) main().catch(error => {
   console.error(error);

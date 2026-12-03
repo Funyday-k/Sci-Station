@@ -1,9 +1,13 @@
 // Studio <-> Lab mode-transfer payload helpers and import/export controller (#79).
 
+import { SciShellLayout } from "../shell/shell-navigation.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
+import { ScienceLabHandoff } from "../shared/lab-handoff.js";
 import { modeFollowupKey, modeMaterialIDs, modeMaterialStamp } from "./setup.js";
 
 const charLength = (value) => Array.from(value).length;
-const i18nText = (zh, en) => globalThis.SciStationI18n?.text(zh, en) ?? zh;
+const i18nText = SciStationI18n.text;
 
 export const materialLimit = 12;
 
@@ -68,13 +72,12 @@ export function appendTransfer(input, materials, incoming) {
 export function createModeTransferController(deps) {
   const { $, state, api, showError } = deps;
   const conversationGeneration = (id) => deps.getProjects().available().find((project) => project.id === id)?.conversationGeneration || 0;
-  const modeText = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
   let switchingToSingle = false;
 
   async function modeWorkspace() {
     const response = await fetch("/api/health", { cache: "no-store" });
     const info = response.ok && await response.json();
-    if (!info?.workspace) throw Error(modeText("无法确认当前工作区。", "Could not identify the current workspace."));
+    if (!info?.workspace) throw Error(i18nText("无法确认当前工作区。", "Could not identify the current workspace."));
     return info.workspace;
   }
 
@@ -85,14 +88,14 @@ export function createModeTransferController(deps) {
       materialIds: modeMaterialIDs(data.materials),
     });
     if (fromSingle && data.sourceSessionId && !result.sourceIsSingle) {
-      throw Error(modeText("原会话不属于当前范围。", "The original chat is outside this scope."));
+      throw Error(i18nText("原会话不属于当前范围。", "The original chat is outside this scope."));
     }
     return result.materials;
   }
 
   function chooseModeTextOnly(count) {
     const dialog = $("studio-mode-overflow");
-    $("studio-mode-overflow-summary").textContent = modeText(
+    $("studio-mode-overflow-summary").textContent = i18nText(
       `当前共有 ${count} 份附件，切换时最多可带入 ${materialLimit} 份。选择仅带入文本，附件会留在原圆桌和草稿。`,
       `There are ${count} attachments. A mode switch can carry up to ${materialLimit}. If you continue with text only, the attachments stay in the original Roundtable and its draft.`,
     );
@@ -112,17 +115,54 @@ export function createModeTransferController(deps) {
   }
 
   function clearModeFollowup(id) {
-    try { sessionStorage.removeItem(modeFollowupKey(id)); } catch {}
+    try { sessionStorage.removeItem(modeFollowupKey(id, state.workspace)); } catch {}
+  }
+
+  function retainDraft() {
+    if (state.rebinding || state.writing || state.loadingSession) return false;
+    const room = state.session;
+    const materials = room ? deps.getRunMaterials() : deps.getCreateMaterials();
+    if (materials.busy() || materials.failed()) {
+      showError(Error(i18nText("请等附件上传完成，或移除失败的附件。", "Wait for uploads to finish or remove failed attachments.")));
+      return false;
+    }
+    if (!room) return deps.getSetup()?.retainDraft() ?? true;
+    const note = $("run-note").value;
+    const ready = materials.ready();
+    try {
+      if (note || ready.length) {
+        if (!state.workspace) throw Error("Workspace unavailable");
+        sessionStorage.setItem(modeFollowupKey(room.id, state.workspace), JSON.stringify({
+          workspace: state.workspace, projectId: room.project_id || "",
+          projectGeneration: conversationGeneration(room.project_id), note, materials: ready,
+        }));
+      } else {
+        clearModeFollowup(room.id);
+      }
+      return true;
+    } catch {
+      showError(Error(i18nText("无法保留本会话的草稿，请复制后再离开。", "Could not retain this draft. Copy it before leaving.")));
+      return false;
+    }
   }
 
   function restoreModeFollowup(room) {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(modeFollowupKey(room.id)));
+      if (!state.workspace) return;
+      const key = modeFollowupKey(room.id, state.workspace);
+      const legacyKey = modeFollowupKey(room.id);
+      const current = sessionStorage.getItem(key);
+      const raw = current || sessionStorage.getItem(legacyKey);
+      const saved = JSON.parse(raw);
       if (
-        !saved || saved.projectId !== (room.project_id || "") ||
+        !saved || (saved.workspace && saved.workspace !== state.workspace) || saved.projectId !== (room.project_id || "") ||
         (saved.projectGeneration || 0) !== conversationGeneration(saved.projectId) ||
         room.status === "closed"
       ) return;
+      if (!current) {
+        sessionStorage.setItem(key, JSON.stringify({...saved, workspace: state.workspace}));
+        sessionStorage.removeItem(legacyKey);
+      }
       $("run-note").value = saved.note;
       deps.getRunMaterials().set(saved.materials);
       $("run-note").dispatchEvent(new Event("input", { bubbles: true }));
@@ -132,89 +172,84 @@ export function createModeTransferController(deps) {
   }
 
   function bindModeTransferListeners() {
-    window.addEventListener("sci:change-ai-mode", async (event) => {
-      if (event.detail?.mode !== "single" || state.view !== "table") return;
-      event.preventDefault();
-      if (switchingToSingle || state.rebinding) return;
-      switchingToSingle = true;
-      try {
-        if (state.writing || !deps.canLeaveFile()) return;
-        const room = state.session;
-        if (state.selected && !room) return;
-        if (room?.project && !room.project_id) {
-          throw Error(modeText(
-            "先将旧会话关联到科研项目，再切换模式带入上下文。",
-            "Link this older meeting to a research project before transferring its context.",
-          ));
-        }
-        const chosenProject = room?.project_id || (room ? "" : deps.getProjects().available().find((project) => project.id === state.activeProject)?.id) || "";
-        const projectGeneration = conversationGeneration(chosenProject);
-        const next = { project: chosenProject, scope: chosenProject ? "" : "global" };
-        const materials = room ? deps.getRunMaterials() : deps.getCreateMaterials();
-        if (materials.busy() || materials.failed()) {
-          throw Error(modeText(
-            "请等附件上传完成，或移除上传失败的附件后重试。",
-            "Wait for attachments to finish uploading or remove failed uploads and try again.",
-          ));
-        }
-        const box = room ? $("run-note") : state.draftOpen ? $("new-topic") : null;
-        const draft = box?.value || "";
-        const ready = materials.ready();
-        const pendingStamp = modeMaterialStamp(ready);
-        const boundStamp = modeMaterialStamp(room?.materials || []);
-        const owner = state.activeProject;
-        const sameSource = () => !state.rebinding &&
-          conversationGeneration(chosenProject) === projectGeneration &&
-          state.activeProject === owner &&
-          state.session?.id === room?.id &&
-          !state.writing &&
-          state.view === "table";
-        const draftChanged = () => materials.busy() || materials.failed() || (box?.value || "") !== draft ||
-          modeMaterialStamp(materials.ready()) !== pendingStamp ||
-          modeMaterialStamp(state.session?.materials || []) !== boundStamp;
-        const changedError = () => Error(modeText("草稿已更改，请重新切换模式。", "The draft changed. Try the mode switch again."));
-        const count = roundtableMaterials(room, ready).length;
-        const textOnly = count > materialLimit;
-        if (textOnly && !(await chooseModeTextOnly(count))) return;
+    window.addEventListener("sci:change-ai-mode", (event) => {
+      if (event.detail?.mode !== "single") return;
+      if (!retainDraft()) event.preventDefault();
+    });
+    document.querySelectorAll("[data-studio-transfer-to-chat]").forEach((button) => button.addEventListener("click", transferToChat));
+  }
+
+  async function transferToChat() {
+    if (switchingToSingle || state.rebinding) return;
+    switchingToSingle = true;
+    try {
+      if (state.writing || state.loadingSession) return;
+      const room = state.session;
+      if (state.selected && !room) return;
+      if (room?.project && !room.project_id) {
+        throw Error(i18nText(
+          "先将旧会话关联到科研项目，再切换模式带入上下文。",
+          "Link this older meeting to a research project before transferring its context.",
+        ));
+      }
+      const chosenProject = room?.project_id || (room ? "" : deps.getProjects().available().find((project) => project.id === state.activeProject)?.id) || "";
+      const projectGeneration = conversationGeneration(chosenProject);
+      const next = { project: chosenProject, scope: chosenProject ? "" : "global" };
+      const materials = room ? deps.getRunMaterials() : deps.getCreateMaterials();
+      if (materials.busy() || materials.failed()) {
+        throw Error(i18nText(
+          "请等附件上传完成，或移除上传失败的附件后重试。",
+          "Wait for attachments to finish uploading or remove failed uploads and try again.",
+        ));
+      }
+      const box = room ? $("run-note") : state.draftOpen ? $("new-topic") : null;
+      const draft = box?.value || "";
+      const ready = materials.ready();
+      const pendingStamp = modeMaterialStamp(ready);
+      const boundStamp = modeMaterialStamp(room?.materials || []);
+      const owner = state.activeProject;
+      const sameSource = () => !state.rebinding &&
+        conversationGeneration(chosenProject) === projectGeneration &&
+        state.activeProject === owner &&
+        state.session?.id === room?.id &&
+        !state.writing &&
+        state.view === "table";
+      const draftChanged = () => materials.busy() || materials.failed() || (box?.value || "") !== draft ||
+        modeMaterialStamp(materials.ready()) !== pendingStamp ||
+        modeMaterialStamp(state.session?.materials || []) !== boundStamp;
+      const changedError = () => Error(i18nText("草稿已更改，请重新切换模式。", "The draft changed. Try the mode switch again."));
+      const count = roundtableMaterials(room, ready).length;
+      const textOnly = count > materialLimit;
+      if (textOnly && !(await chooseModeTextOnly(count))) return;
+      if (!sameSource()) return;
+      if (draftChanged()) throw changedError();
+      const data = roundtableTransfer({ room, projectId: chosenProject, draft, materials: ready, textOnly });
+      if (data.context) {
+        const [workspace, verified] = await Promise.all([modeWorkspace(), checkModeMaterials(data)]);
         if (!sameSource()) return;
         if (draftChanged()) throw changedError();
-        const data = roundtableTransfer({ room, projectId: chosenProject, draft, materials: ready, textOnly });
-        if (data.context) {
-          const [workspace, verified] = await Promise.all([modeWorkspace(), checkModeMaterials(data)]);
-          if (!sameSource()) return;
-          if (draftChanged()) throw changedError();
-          if (room && (draft || ready.length)) {
-            sessionStorage.setItem(modeFollowupKey(room.id), JSON.stringify({
-              projectId: chosenProject,
-              projectGeneration,
-              note: draft,
-              materials: ready,
-            }));
-          } else if (room) {
-            clearModeFollowup(room.id);
-          }
-          window.ScienceLabHandoff.writeModeTransfer("single", { ...data, workspace, projectGeneration, materials: verified });
-          next.fromRoundtable = "1";
-        }
-        location.assign(window.SciStationNav.route("/lab", next));
-      } catch (error) {
-        showError(error);
-      } finally {
-        switchingToSingle = false;
+        if (!retainDraft()) return;
+        ScienceLabHandoff.writeModeTransfer("single", { ...data, workspace, projectGeneration, materials: verified });
+        next.fromRoundtable = "1";
       }
-    });
+      await SciShellLayout.flushSessionSidebar();
+      location.assign(SciStationNav.route("/lab", next));
+    } catch (error) {
+      showError(error);
+    } finally {
+      switchingToSingle = false;
+    }
   }
 
   async function showLabModeImport(entry) {
     const panel = $("studio-mode-import");
     panel.hidden = true;
     if (entry.searchParams.get("fromLab") !== "1" || state.selected || !state.draftOpen || $("create-form").hidden) return;
-    const handoff = window.ScienceLabHandoff;
     const owner = state.activeProject;
     const projectId = owner === "@global" ? "" : owner;
     const projectGeneration = conversationGeneration(projectId);
     const scope = { workspace: await modeWorkspace(), projectId, projectGeneration };
-    const received = handoff.readModeTransfer("roundtable", scope);
+    const received = ScienceLabHandoff.readModeTransfer("roundtable", scope);
     if (!received) return;
     const stamp = JSON.stringify(received);
     const current = () => !state.rebinding &&
@@ -223,15 +258,15 @@ export function createModeTransferController(deps) {
       state.draftOpen &&
       !state.selected &&
       !state.writing &&
-      JSON.stringify(handoff.readModeTransfer("roundtable", scope)) === stamp;
+      JSON.stringify(ScienceLabHandoff.readModeTransfer("roundtable", scope)) === stamp;
     const data = { ...received, materials: await checkModeMaterials(received, true) };
     if (!current()) return;
     const link = $("studio-mode-source");
     link.hidden = !data.sourceSessionId;
     if (data.sourceSessionId) {
-      const route = window.SciStationNav.route("/lab", { project: projectId, scope: projectId ? "" : "global", run: data.sourceSessionId });
+      const route = SciStationNav.route("/lab", { project: projectId, scope: projectId ? "" : "global", run: data.sourceSessionId });
       link.href = route;
-      data.context += "\n\n" + modeText("原单人会话", "Original single chat") + " " + route;
+      data.context += "\n\n" + i18nText("原单人会话", "Original single chat") + " " + route;
     }
     $("studio-mode-context").textContent = data.context;
     $("studio-mode-attachments").replaceChildren(...data.materials.map((item) => {
@@ -240,12 +275,12 @@ export function createModeTransferController(deps) {
       return li;
     }));
     function finish() {
-      handoff.clearModeTransfer("roundtable");
+      ScienceLabHandoff.clearModeTransfer("roundtable");
       panel.hidden = true;
       const url = new URL(location.href);
       url.searchParams.delete("fromLab");
       url.searchParams.delete("scope");
-      window.SciStationNav.commitURL(url, "replace");
+      SciStationNav.commitURL(url, "replace");
     }
     $("studio-mode-dismiss").onclick = () => { if (current()) finish(); };
     const apply = $("studio-mode-apply");
@@ -257,10 +292,10 @@ export function createModeTransferController(deps) {
         const verified = await checkModeMaterials(received, true);
         if (!current()) return;
         if (JSON.stringify(verified) !== JSON.stringify(data.materials)) {
-          throw Error(modeText("附件已更改，请重新打开转换预览。", "The attachments changed. Open the transfer preview again."));
+          throw Error(i18nText("附件已更改，请重新打开转换预览。", "The attachments changed. Open the transfer preview again."));
         }
         if (createMaterials.busy() || createMaterials.failed()) {
-          throw Error(modeText("请等附件处理完成后重试。", "Wait for attachments to finish and try again."));
+          throw Error(i18nText("请等附件处理完成后重试。", "Wait for attachments to finish and try again."));
         }
         const box = $("new-topic");
         const topic = box.value;
@@ -281,6 +316,8 @@ export function createModeTransferController(deps) {
   }
 
   return {
+    modeWorkspace,
+    retainDraft,
     clearModeFollowup,
     restoreModeFollowup,
     showLabModeImport,

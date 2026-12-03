@@ -214,7 +214,8 @@ func (e *Engine) summarizeContinuous(ctx context.Context, s *Session, through in
 			session += "-fix"
 		}
 		callCtx := deliberation.WithInstructions(context.WithValue(ctx, sessionKey{}, session), instructions)
-		raw, err := e.invoke(callCtx, seat, model, prompt, settings)
+		target := usageTarget{sessionID: s.ID, purpose: callContinuousSummary, round: s.Rounds[len(s.Rounds)-1].Number}
+		raw, err := e.invoke(callCtx, seat, model, prompt, settings, target)
 		if err != nil { // Transport errors and cancellation are never retried.
 			return nil, err
 		}

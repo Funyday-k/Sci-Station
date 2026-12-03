@@ -22,11 +22,15 @@ const {
   listen,
   closeServer,
   localGateway,
+  enableExternalMagpieFixture,
   fixtureHome,
   launch,
   eventually,
   sourcePDF,
 } = require("./workstation-workflow-smoke.cjs");
+const {
+  CONTENT_SCREENS, contentModelResponses, seedContentFixtures, contentRoute, waitForContent, checkContentLayout,
+} = require("./workbench-content-baselines.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 
@@ -85,7 +89,7 @@ function buildCapturePlan() {
   for (const viewport of VIEWPORTS) {
     for (const locale of LOCALES) {
       for (const theme of THEMES) {
-        for (const screen of SCREENS) {
+        const add = (screen, colorTheme, content = false) => {
           plan.push({
             screen: screen.id,
             label: screen.label,
@@ -95,24 +99,15 @@ function buildCapturePlan() {
             locale: locale.name,
             apiLocale: locale.apiValue,
             theme,
-            colorTheme: DEFAULT_COLOR_THEME,
-            file: `${screen.id}__${viewport.name}__${locale.name}__${theme}__${DEFAULT_COLOR_THEME}.png`,
-          });
-        }
-        for (const colorTheme of COLOR_THEMES) {
-          if (colorTheme === DEFAULT_COLOR_THEME) continue;
-          plan.push({
-            screen: "home",
-            label: "Home",
-            viewport: viewport.name,
-            width: viewport.width,
-            height: viewport.height,
-            locale: locale.name,
-            apiLocale: locale.apiValue,
-            theme,
             colorTheme,
-            file: `home__${viewport.name}__${locale.name}__${theme}__${colorTheme}.png`,
+            content,
+            file: `${screen.id}__${viewport.name}__${locale.name}__${theme}__${colorTheme}.png`,
           });
+        };
+        for (const screen of SCREENS) add(screen, DEFAULT_COLOR_THEME);
+        for (const colorTheme of COLOR_THEMES) {
+          if (colorTheme !== DEFAULT_COLOR_THEME) add(SCREENS[0], colorTheme);
+          for (const screen of CONTENT_SCREENS) add(screen, colorTheme, true);
         }
       }
     }
@@ -367,7 +362,7 @@ async function openPlaywrightSession(playwright, origin) {
   };
 }
 
-async function seedSyntheticFixtures(host) {
+async function seedSyntheticFixtures(host, plan) {
   const api = host.request;
   const project = await api("/api/research/projects", "POST", {
     name: "Synthetic Visual Baseline Project",
@@ -412,10 +407,12 @@ async function seedSyntheticFixtures(host) {
     tags: ["project_brief"],
   }, 201);
 
+  if (!plan.some(step => step.screen === "roundtable-room")) return {project, paper};
+
   const meeting = await api("/api/studio/sessions", "POST", {
     topic: "Synthetic roundtable baseline review",
     projectId: project.id,
-    members: [{model: "fixture/first"}, {model: "fixture/second"}],
+    members: [{model: "external-magpie/fixture/first"}, {model: "external-magpie/fixture/second"}],
     preset: "work",
     start_agenda_draft: true,
   }, 201);
@@ -448,32 +445,27 @@ function screenRoute(screenId, fixtures) {
   }
 }
 
-async function expectMeetingPanes(session, mode) {
+async function expectMeetingPane(session, mode) {
   await eventually(() => session.evaluate(mode => {
-    const workspace = document.querySelector(".workspace-region").getBoundingClientRect();
     const grid = document.getElementById("board-workspace").getBoundingClientRect();
     const board = document.getElementById("meeting-board").getBoundingClientRect();
     const chat = document.getElementById("room-chat").getBoundingClientRect();
-    if (window.innerWidth !== 1380 || grid.height <= 0) return false;
-    if (mode === "split") {
-      return workspace.width > 900 && board.width > 0 && board.height > 0 &&
-        chat.width > 0 && chat.height > 0 && Math.abs(board.right - chat.left) <= 1;
-    }
     const [visible, hidden] = mode === "board" ? [board, chat] : [chat, board];
-    return workspace.width <= 900 && hidden.width === 0 && visible.height > 0 &&
-      Math.abs(visible.left - grid.left) <= 1 && Math.abs(visible.right - grid.right) <= 1;
-  }, mode), `meeting panes in ${mode} layout with a fixed 1380px viewport`, 5000);
+    return innerWidth === 1380 && grid.height > 0 && hidden.width === 0 &&
+      visible.height > 0 && Math.abs(visible.left - grid.left) <= 1 && Math.abs(visible.right - grid.right) <= 1;
+  }, mode), `full-width ${mode} at a fixed 1380px viewport`, 5000);
 }
 
 async function waitForScreenReady(session, step, fixtures) {
   await eventually(
     () =>
       session.evaluate(
-        ({screen, apiLocale, theme, colorTheme, paperTitle}) => {
+        ({screen, apiLocale, theme, colorTheme, paperTitle, content}) => {
           const root = document.documentElement;
           if (root.lang !== apiLocale) return false;
           if (root.dataset.theme !== theme) return false;
           if (root.dataset.colorTheme !== colorTheme) return false;
+          if (content) return true;
           if (screen === "home" || screen === "project-overview") {
             const main = document.querySelector("#main");
             return Boolean(main && main.getAttribute("aria-busy") === "false" && main.textContent.trim().length > 0);
@@ -505,6 +497,7 @@ async function waitForScreenReady(session, step, fixtures) {
         },
         {
           screen: step.screen,
+          content: step.content,
           apiLocale: step.apiLocale,
           theme: step.theme,
           colorTheme: step.colorTheme,
@@ -525,6 +518,9 @@ async function checkRoomMotion(session, theme) {
   // The fixture has two idle seats and an empty transcript. Sample the running
   // state on a rendered participant and a timestamp without starting a round.
   function readMotion() {
+    const controls = document.getElementById("studio-room-controls");
+    const wasCollapsed = !controls.open;
+    controls.open = true;
     const toggle = document.getElementById("participants-toggle");
     const wasClosed = document.getElementById("participants-panel").hidden;
     if (wasClosed) toggle.click();
@@ -538,22 +534,24 @@ async function checkRoomMotion(session, theme) {
       return {
         reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         pulse: getComputedStyle(seat.querySelector(".seat-indicator")).animationName,
-        scroll: getComputedStyle(document.getElementById("setup-scroll")).scrollBehavior,
+        draftScroll: getComputedStyle(document.getElementById("setup-scroll")).scrollBehavior,
+        transcriptScroll: getComputedStyle(document.getElementById("table-scroll")).scrollBehavior,
         fade: parseFloat(getComputedStyle(timestamp).transitionDuration) > 0,
       };
     } finally {
       seat.classList.toggle("active", wasActive);
       timestamp.remove();
       if (wasClosed) toggle.click();
+      if (wasCollapsed) controls.open = false;
     }
   }
   assert.deepEqual(await session.evaluate(readMotion), {
-    reduced: false, pulse: "breathe", scroll: "smooth", fade: true,
+    reduced: false, pulse: "breathe", draftScroll: "smooth", transcriptScroll: "auto", fade: true,
   });
   await session.emulateMedia(theme, "reduce");
   try {
     assert.deepEqual(await session.evaluate(readMotion), {
-      reduced: true, pulse: "none", scroll: "auto", fade: false,
+      reduced: true, pulse: "none", draftScroll: "auto", transcriptScroll: "auto", fade: false,
     });
   } finally {
     await session.emulateMedia(theme);
@@ -676,11 +674,93 @@ function assertReaderHeightGain(before, after) {
     `Reader gained ${gain}px (${before.visibleViewportHeight} → ${after.visibleViewportHeight}px); expected at least one historical header row (${before.headerRowHeight}px)`);
 }
 
+async function assertRenderedControlContracts(session, rootSelector, expected, checkboxContract = "switch or selection") {
+  const issues = await session.evaluate(({rootSelector, expected, checkboxContract}) => {
+    const root = document.querySelector(rootSelector);
+    if (!root) return [`Missing ${rootSelector}`];
+    const issues = expected.filter(selector => !root.querySelector(selector)).map(selector => `Missing ${selector}`);
+    const describe = control => control.id ? `#${control.id}` : control.outerHTML.split(">")[0] + ">";
+    const variants = ["primary", "secondary", "ghost", "danger"];
+    const components = ["btn-icon", "icon-button", "workspace-icon", "action-link", "menu-item"];
+    const roles = ["tab", "switch", "option", "menuitem"];
+    for (const button of root.querySelectorAll("button")) {
+      const hasClass = name => button.classList.contains(name);
+      const role = (button.getAttribute("role") || "").trim().split(/\s+/);
+      if (variants.some(hasClass) && !hasClass("button")) {
+        issues.push(`${describe(button)} has a variant without .button`);
+      } else if (!variants.some(hasClass) && !components.some(hasClass) && !roles.some(name => role.includes(name))) {
+        issues.push(`${describe(button)} has no button component`);
+      }
+    }
+    for (const checkbox of root.querySelectorAll('input[type="checkbox"]')) {
+      const isSwitch = checkbox.getAttribute("role")?.trim().toLowerCase() === "switch";
+      const isSelection = checkbox.dataset.checkboxRole?.trim().toLowerCase() === "selection";
+      const matches = {switch: isSwitch, selection: isSelection && !isSwitch, "switch or selection": isSwitch || isSelection};
+      if (!matches[checkboxContract]) {
+        issues.push(`${describe(checkbox)} must declare ${checkboxContract} semantics`);
+      }
+    }
+    const dialogs = root.matches("dialog") ? [root] : [...root.querySelectorAll("dialog")];
+    for (const dialog of dialogs) {
+      const own = selector => [...dialog.querySelectorAll(selector)].filter(node => node.closest("dialog") === dialog);
+      for (const selector of ["header, .dialog-head", ".dialog-body", "footer.dialog-footer"]) {
+        if (!own(selector).length) issues.push(`${describe(dialog)} is missing ${selector}`);
+      }
+      // Match the source audit: a hidden second primary still breaks the contract.
+      const primaryButtons = own("button.button.primary");
+      if (primaryButtons.length > 1) issues.push(`${describe(dialog)} has ${primaryButtons.length} primary buttons`);
+    }
+    return issues;
+  }, {rootSelector, expected, checkboxContract});
+  assert.deepEqual(issues, [], `Rendered controls in ${rootSelector}:\n${issues.join("\n")}`);
+}
+
+async function checkGeneratedControlContracts(session, origin, fixtures) {
+  const waitFor = selector => eventually(() => session.evaluate(selector => Boolean(document.querySelector(selector)), selector),
+    `rendered control ${selector}`, 15000);
+  const click = selector => session.evaluate(selector => document.querySelector(selector).click(), selector);
+
+  await session.goto(origin + "/research");
+  const editHome = '#dashboard-view [data-dashboard-control="edit"]';
+  await waitFor(editHome);
+  await click(editHome);
+  await waitFor('#dashboard-layout [data-dashboard-control="visible"]');
+  await assertRenderedControlContracts(session, "#dashboard-layout", ['input[type="checkbox"][data-dashboard-control="visible"]',
+    'button[data-dashboard-control="up"]'], "switch");
+
+  await session.goto(origin + "/research?view=papers");
+  const selectPaper = `[data-library-selection="${fixtures.paper.id}"]`;
+  const importPaper = '#main [data-action="new-paper"]';
+  await waitFor(selectPaper);
+  await assertRenderedControlContracts(session, "#paper-results", [`input[type="checkbox"]${selectPaper}`, 'button[data-inspect-object="paper"]'],
+    "selection");
+  await click(importPaper);
+  await waitFor("#modal[open] [data-paper-intake]");
+  await assertRenderedControlContracts(session, "#modal[open]", ["button[data-import-preview-button]",
+    'input[type="checkbox"][name="lookup_metadata"][role="switch"]']);
+
+  await session.goto(origin + screenRoute("roundtable-room", fixtures));
+  await waitFor("#run-materials dialog");
+  await assertRenderedControlContracts(session, "#run-materials", ["dialog"]);
+}
+
+async function setCaptureAppearance(host, session, {theme, colorTheme}) {
+  const settings = {appearance: theme, color_theme: colorTheme, text_size: "standard"};
+  // Studio restores server preferences after the page has applied its localStorage cache.
+  await host.request("/api/studio/settings", "POST", settings, 200);
+  await session.evaluate(({appearance, color_theme, text_size}) => {
+    localStorage.setItem("studio.appearance", appearance);
+    localStorage.setItem("studio.color-theme", color_theme);
+    localStorage.setItem("studio.text-size", text_size);
+  }, settings);
+}
+
 async function captureVisualBaselines(binary, outputDir, plan, readerComparison) {
   await mkdir(outputDir, {recursive: true});
 
   const base = await mkdtemp(path.join(await realpath(tmpdir()), "sci-visual-baselines-"));
-  const gateway = await localGateway();
+  const contentBaseline = plan.some(step => step.content);
+  const gateway = await localGateway(contentBaseline ? {responseFor: contentModelResponses()} : undefined);
   let host;
   let session;
   try {
@@ -688,12 +768,16 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Offline synthetic model catalog fixture.\n");
     const env = await fixtureHome(base, gateway.port, spec);
+    const dataDir = path.join(base, "root");
+    // The historical Reader predates the v2 provider profile and namespaced model IDs.
+    if (readerComparison !== "historical") await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const {port} = probe.address();
     await closeServer(probe);
 
-    host = await launch(binary, port, path.join(base, "root"), env, "serve");
-    const fixtures = await seedSyntheticFixtures(host);
+    host = await launch(binary, port, dataDir, env, "serve");
+    const fixtures = await seedSyntheticFixtures(host, plan);
+    if (contentBaseline) fixtures.content = await seedContentFixtures(host, fixtures);
     const playwright = tryLoadPlaywright();
     session = playwright
       ? await openPlaywrightSession(playwright, host.origin)
@@ -720,26 +804,18 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       }
       if (currentTheme !== step.theme || currentColorTheme !== step.colorTheme) {
         await session.emulateMedia(step.theme);
-        await session.evaluate(
-          ({theme, colorTheme}) => {
-            localStorage.setItem("studio.appearance", theme);
-            localStorage.setItem("studio.color-theme", colorTheme);
-            localStorage.setItem("studio.text-size", "standard");
-            if (window.RoundtableAppearance) {
-              window.RoundtableAppearance.setMode(theme, true);
-              window.RoundtableAppearance.setColorTheme(colorTheme, true);
-              window.RoundtableAppearance.setTextSize("standard", true);
-            }
-          },
-          {theme: step.theme, colorTheme: step.colorTheme}
-        );
+        await setCaptureAppearance(host, session, step);
         currentTheme = step.theme;
         currentColorTheme = step.colorTheme;
       }
 
-      const route = screenRoute(step.screen, fixtures);
+      const route = step.content ? contentRoute(step.screen, fixtures) : screenRoute(step.screen, fixtures);
       await session.goto(host.origin + route);
       await waitForScreenReady(session, step, fixtures);
+      if (step.content) {
+        await waitForContent(session, step);
+        await checkContentLayout(session, step);
+      }
       if (step.screen === "reader" && readerComparison !== "historical") await checkReaderRows(session, step);
       if (step.screen === "roundtable-room" && step.width === 1380 && step.theme === "light" && step.locale === "zh") {
         await checkRoomMotion(session, step.theme);
@@ -812,6 +888,13 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       if (readerComparison && isReaderComparisonView(step)) readerGeometry = await measureReader(session);
 
       const dest = path.join(outputDir, step.file);
+      const appearance = await session.evaluate(() => {
+        const {lang, dataset: {theme, colorTheme, textSize}} = document.documentElement;
+        return {lang, theme, colorTheme, textSize};
+      });
+      assert.deepEqual(appearance, {
+        lang: step.apiLocale, theme: step.theme, colorTheme: step.colorTheme, textSize: "standard",
+      }, `Rendered appearance before capture: ${step.file}`);
       await session.screenshot(dest);
       if (step.screen === "reader" && readerComparison !== "historical") await checkReaderMenuFocus(session, step);
       manifestEntries.push({
@@ -895,7 +978,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
 
         const wideMeeting = step.screen === "roundtable-room" && step.viewport === "1380x900";
         if (wideMeeting) {
-          await expectMeetingPanes(session, "split");
+          await expectMeetingPane(session, "chat");
           await eventually(() => session.evaluate(() => !document.getElementById("shell-assist").disabled),
             "meeting context rail available");
         }
@@ -921,30 +1004,24 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
           assert.ok(openState.overflowX <= 1, `${step.screen}@${step.viewport} rail-open horizontal overflow: ${openState.overflowX}px`);
           assert.deepEqual(openState.issues, [], `${step.screen}@${step.viewport} rail-open control overlap/clipping`);
           if (wideMeeting) {
-            await expectMeetingPanes(session, "board");
-            await session.evaluate(() => document.getElementById("room-chat-toggle").click());
-            await expectMeetingPanes(session, "chat");
-            await session.evaluate(() => document.getElementById("rail-to-board").click());
-            await expectMeetingPanes(session, "board");
-            await session.evaluate(() => document.getElementById("workspace-nav-toggle").click());
-            await expectMeetingPanes(session, "split");
+            await expectMeetingPane(session, "chat");
             await session.evaluate(() => {
               const note = document.getElementById("run-note");
               note.value = "Synthetic meeting draft";
               note.dispatchEvent(new Event("input", {bubbles: true}));
-              document.getElementById("workspace-nav-toggle").click();
+              document.getElementById("room-chat-toggle").click();
             });
-            await expectMeetingPanes(session, "chat");
+            await expectMeetingPane(session, "board");
+            await session.evaluate(() => document.getElementById("room-chat-toggle").click());
+            await expectMeetingPane(session, "chat");
             const retainedDraft = await session.evaluate(() => {
               const note = document.getElementById("run-note");
               const draft = note.value;
               note.value = "";
               note.dispatchEvent(new Event("input", {bubbles: true}));
-              document.getElementById("rail-to-board").click();
               return draft;
             });
             assert.equal(retainedDraft, "Synthetic meeting draft");
-            await expectMeetingPanes(session, "board");
           }
           await session.screenshot(path.join(outputDir, `${step.screen}__${step.viewport}__rail-open.png`));
           await session.evaluate(() => {
@@ -959,11 +1036,12 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
             `context rail closed on ${step.screen}@${step.viewport}`,
             5000
           );
-          if (wideMeeting) await expectMeetingPanes(session, "split");
+          if (wideMeeting) await expectMeetingPane(session, "chat");
         }
       }
     }
 
+    if (readerComparison !== "historical") await checkGeneratedControlContracts(session, host.origin, fixtures);
     assert.deepEqual(session.errors, [], "Unexpected page errors during visual baseline capture");
     const manifestPath = path.join(outputDir, "manifest.json");
     await writeFile(
@@ -973,7 +1051,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
           generatedAt: new Date().toISOString(),
           count: manifestEntries.length,
           viewports: VIEWPORTS,
-          screens: SCREENS,
+          screens: contentBaseline ? [...SCREENS, ...CONTENT_SCREENS.map(({id, label}) => ({id, label}))] : SCREENS,
           entries: manifestEntries,
           readerGeometry,
         },
@@ -1037,9 +1115,12 @@ module.exports = {
   THEMES,
   COLOR_THEMES,
   SCREENS,
+  CONTENT_SCREENS,
   buildCapturePlan,
   resolveOutputDir,
   resolveChromeBinary,
+  seedSyntheticFixtures,
+  setCaptureAppearance,
   runVisualBaselines,
 };
 

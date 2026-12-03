@@ -75,6 +75,15 @@ func reject(w http.ResponseWriter, code int, msg string) {
 	reply(w, code, map[string]string{"error": msg})
 }
 
+func trustedRoundtableRequest(r *http.Request) bool {
+	return r.Header.Get("X-Roundtable") == "1" && localRoundtableOrigin(r)
+}
+
+func localRoundtableOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return (origin == "" || origin == "http://"+r.Host) && r.Header.Get("Sec-Fetch-Site") != "cross-site"
+}
+
 func jsonBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	dec.DisallowUnknownFields()
@@ -123,6 +132,7 @@ func replyUnreadableSession(w http.ResponseWriter, err error) bool {
 }
 
 func (a *apiServer) serve(port int) http.Handler {
+	knowledgeRoutes := a.knowledgeRoutes()
 	if a.meetings != nil && a.research != nil {
 		a.projectAccess.Do(func() {
 			a.meetings.SetProjectAccess(a.research.WithProjectDirectory)
@@ -161,14 +171,12 @@ func (a *apiServer) serve(port int) http.Handler {
 				reject(w, 405, "不支持这个操作")
 				return
 			}
-			origin := r.Header.Get("Origin")
 			contentType := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
 			expectedType := "application/json"
-			if r.URL.Path == materialUploadPath || (isResearch && contentType == "multipart/form-data") {
+			if r.URL.Path == materialUploadPath || (isResearch && !strings.HasPrefix(r.URL.Path, knowledgeAPIPath) && contentType == "multipart/form-data") {
 				expectedType = "multipart/form-data"
 			}
-			if r.Header.Get("X-Roundtable") != "1" || (origin != "" && origin != "http://"+host) ||
-				r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+			if !trustedRoundtableRequest(r) ||
 				(contentType != expectedType && !(isResearch && r.Method == "DELETE" && r.ContentLength == 0)) {
 				reject(w, 403, "请从本机圆桌发起操作")
 				return
@@ -186,6 +194,8 @@ func (a *apiServer) serve(port int) http.Handler {
 			a.workspaceAPI(w, r)
 		case strings.HasPrefix(path, "/api/research/lab/"):
 			a.serveAILab(w, r)
+		case strings.HasPrefix(path, knowledgeAPIPath):
+			knowledgeRoutes.ServeHTTP(w, r)
 		case path == projectMaterialActionPath:
 			a.serveProjectMaterial(w, r)
 		case strings.HasPrefix(path, "/api/research/tools/"):
@@ -196,8 +206,12 @@ func (a *apiServer) serve(port int) http.Handler {
 			a.openLibraryPDF(w, r)
 		case path == "/api/research/dashboard/projects" && (r.Method == http.MethodGet || r.Method == http.MethodHead) && a.research != nil:
 			a.serveResearchDashboard(w, r)
+		case isProjectGraphRoute(path) && !localRoundtableOrigin(r):
+			reject(w, http.StatusForbidden, "请从本机工作区发起操作 / Use the local workspace")
 		case strings.HasPrefix(path, "/api/research/") && a.research != nil:
 			a.research.ServeHTTP(w, r)
+		case path == "/api/settings/provider-profiles":
+			a.manageProviderProfiles(w, r)
 		case strings.HasPrefix(path, "/api/studio/"):
 			a.studio(w, r)
 		case strings.HasPrefix(path, "/api/"):
@@ -249,6 +263,15 @@ func (a *apiServer) serve(port int) http.Handler {
 	})
 }
 
+func isProjectGraphRoute(path string) bool {
+	project, ok := strings.CutPrefix(path, "/api/research/projects/")
+	if !ok {
+		return false
+	}
+	_, resource, _ := strings.Cut(project, "/")
+	return resource == "graph" || strings.HasPrefix(resource, "graph/")
+}
+
 func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/studio/")
 	if path == "materials/transfer-check" {
@@ -265,6 +288,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
+	case "usage":
+		a.workspaceUsage(w, r)
+		return
 	case "materials":
 		a.uploadMaterial(w, r)
 		return
@@ -382,11 +408,8 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				reject(w, http.StatusInternalServerError, "无法访问圆桌存档目录，请检查目录和本机权限后重试。")
 				return
 			}
-			if a.research != nil {
-				allowed, err := a.research.ModuleEnabled("", "ai-lab")
-				if err != nil || !allowed {
-					list = slices.DeleteFunc(list, func(s meeting.Summary) bool { return s.ProjectID == "" && s.Project != "" })
-				}
+			if !a.pathOnlySessionsVisible() {
+				list = slices.DeleteFunc(list, func(s meeting.Summary) bool { return s.ProjectID == "" && s.Project != "" })
 			}
 			reply(w, 200, map[string]any{"sessions": list, "unreadable_sessions": unreadable})
 			return
@@ -403,6 +426,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				Continuous             *meeting.ContinuousConfig `json:"continuous"`
 				MaterialIDs            []string                  `json:"material_ids"`
 				StartAgenda            *bool                     `json:"start_agenda_draft"`
+				ConversationMode       json.RawMessage           `json:"conversation_mode"`
 			}
 			if !jsonBody(w, r, &b) {
 				return
@@ -421,6 +445,17 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			scope.ConversationGeneration = b.ConversationGeneration
+			var mode meeting.ConversationMode
+			if b.ConversationMode == nil {
+				mode = meeting.ConversationRoundtable
+			} else if err := json.Unmarshal(b.ConversationMode, &mode); err != nil {
+				reject(w, 400, "未知对话模式")
+				return
+			}
+			if err := mode.Validate(len(b.Members)); err != nil {
+				fail(w, err)
+				return
+			}
 			members, err := a.validateMembers(r.Context(), b.Members)
 			if err != nil {
 				fail(w, err)
@@ -437,7 +472,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 				}
 				items = append(items, item)
 			}
-			s, e := a.meetings.CreateScopedConfiguredWithMaterials(b.Topic, scope, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
+			s, e := a.meetings.CreateConversation(b.Topic, scope, mode, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
 			if e != nil {
 				fail(w, e)
 				return

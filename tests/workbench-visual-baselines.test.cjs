@@ -3,10 +3,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const baselines = require("./workbench-visual-baselines-smoke.cjs");
 
-test("visual baseline plan covers all 6 screens, both window sizes, zh/en, light/dark, and Home color themes", () => {
-  const plan = baselines.buildCapturePlan();
+test("visual baseline plan preserves the existing six workbench screens and Home accents", () => {
+  const plan = baselines.buildCapturePlan().filter(entry => !entry.content);
   const screens = new Set(plan.map(entry => entry.screen));
   assert.deepEqual(
     [...screens].sort(),
@@ -38,6 +40,49 @@ test("visual baseline plan covers all 6 screens, both window sizes, zh/en, light
 
   // Every filename in the plan is unique.
   assert.equal(new Set(plan.map(entry => entry.file)).size, plan.length);
+});
+
+test("each populated content screen covers both window sizes and all appearance and locale combinations", () => {
+  const plan = baselines.buildCapturePlan();
+  const content = plan.filter(entry => entry.content);
+  assert.deepEqual([...new Set(content.map(entry => entry.screen))].sort(), [
+    "lab-thread", "library-content", "paper-body", "project-content",
+    "roundtable-discussion", "roundtable-report", "roundtable-viewpoint", "wiki-reading",
+  ]);
+  for (const screen of baselines.CONTENT_SCREENS) {
+    for (const viewport of baselines.VIEWPORTS) {
+      const entries = content.filter(entry => entry.screen === screen.id && entry.viewport === viewport.name);
+      assert.equal(entries.length, 16);
+      assert.equal(new Set(entries.map(entry => `${entry.locale}:${entry.theme}:${entry.colorTheme}`)).size, 16);
+    }
+  }
+  assert.equal(new Set(plan.map(entry => entry.file)).size, plan.length);
+});
+
+test("Roundtable keeps the capture appearance when it restores Studio settings after page bootstrap", async () => {
+  const saved = {appearance: "system", color_theme: "iris", text_size: "standard"};
+  const host = {request: async (route, method, patch) => {
+    assert.equal(route, "/api/studio/settings");
+    assert.equal(method, "POST");
+    return Object.assign(saved, patch);
+  }};
+  const storage = new Map();
+  const root = {dataset: {}, style: {}};
+  const browser = vm.createContext({
+    localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+    document: {documentElement: root},
+    matchMedia: () => ({matches: false}),
+  });
+  const session = {evaluate: (fn, arg) => vm.runInContext(`(${fn})(${JSON.stringify(arg)})`, browser)};
+  const {RoundtableAppearance} = loadESMInContext("modules/shared/appearance.js", browser);
+  const {syncAppearanceFromSettings} = loadESMInContext("modules/studio/settings-bridge.js", browser);
+
+  await baselines.setCaptureAppearance(host, session, {theme: "dark", colorTheme: "teal"});
+  const expected = {theme: "dark", colorTheme: "teal", textSize: "standard"};
+  RoundtableAppearance.restore();
+  assert.deepEqual(root.dataset, expected);
+  syncAppearanceFromSettings(RoundtableAppearance, saved);
+  assert.deepEqual(root.dataset, expected);
 });
 
 test("visual baseline output directory defaults to .tmp/visual-baselines and honors SCI_STATION_*_SCREENSHOT hooks", () => {
@@ -82,4 +127,36 @@ test("only current capture plans exercise the post-redesign workspace containers
   assert.equal(baselines.checksWorkspaceLayout(reader, "current"), true);
   assert.equal(baselines.checksWorkspaceLayout(reader), true);
   assert.equal(plan.filter(step => baselines.checksWorkspaceLayout(step, "current")).length, 8);
+});
+
+test("the Reader reference can be seeded without a model catalog", async () => {
+  const host = {request: async route => {
+    assert.ok(route.startsWith("/api/research/"), `unexpected Reader fixture request: ${route}`);
+    return {id: route};
+  }};
+
+  const {project, paper} = await baselines.seedSyntheticFixtures(host, [{screen: "reader"}]);
+  assert.equal(project.id, "/api/research/projects");
+  assert.equal(paper.id, "/api/research/papers");
+});
+
+test("the full capture seeds both external seats and reads the published board", async () => {
+  const studioRequests = [];
+  const host = {request: async (route, method = "GET", body) => {
+    if (route.startsWith("/api/research/")) return {id: "research-fixture"};
+    studioRequests.push({route, method});
+    if (method === "POST") {
+      assert.deepEqual(body.members.map(member => member.model),
+        ["external-magpie/fixture/first", "external-magpie/fixture/second"]);
+      return {id: "meeting"};
+    }
+    return {board: {state: "published"}};
+  }};
+
+  const {meeting} = await baselines.seedSyntheticFixtures(host, baselines.buildCapturePlan());
+  assert.equal(meeting.id, "meeting");
+  assert.deepEqual(studioRequests, [
+    {route: "/api/studio/sessions", method: "POST"},
+    {route: "/api/studio/sessions/meeting", method: "GET"},
+  ]);
 });

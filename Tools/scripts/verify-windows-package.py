@@ -35,6 +35,7 @@ STUB_MARKER = b"native desktop is unavailable"
 GUI_SUBSYSTEM = 2
 NOTICES_SOURCE = Path("packaging/windows/THIRD-PARTY-NOTICES.txt")
 NOTICES_ENTRY = f"Sci-Station/{NOTICES_SOURCE.name}"
+MAGPIE_LICENSE_SOURCE = Path("packaging/magpie/LICENSE")
 ZIP_ENTRIES = {
     "Sci-Station/Sci-Station.exe",
     "Sci-Station/release-metadata.json",
@@ -166,8 +167,16 @@ def read_notices(root: Path) -> bytes:
     notices = (root / NOTICES_SOURCE).read_bytes()
     normalized = notices.replace(b"\r\n", b"\n")
     license_text = (root / "LICENSE").read_bytes().replace(b"\r\n", b"\n").strip()
-    if not license_text or license_text not in normalized or b"Go standard library / LICENSE\n" not in normalized:
-        raise PackageRejected("Windows notices must contain the Sci-Station and Go licenses")
+    magpie_license = (root / MAGPIE_LICENSE_SOURCE).read_bytes().replace(b"\r\n", b"\n").strip()
+    if (
+        not license_text
+        or license_text not in normalized
+        or not magpie_license
+        or magpie_license not in license_text
+        or magpie_license not in normalized
+        or b"Go standard library / LICENSE\n" not in normalized
+    ):
+        raise PackageRejected("Windows notices must contain the Sci-Station, Magpie and Go licenses")
     return notices
 
 
@@ -296,6 +305,9 @@ def extract(archive_path: Path, root: Path, dest: Path) -> Path:
     executable = dest / "Sci-Station" / "Sci-Station.exe"
     if not executable.is_file():
         raise PackageRejected("Extracted package has no Sci-Station.exe")
+    extracted_notices = dest / "Sci-Station" / NOTICES_SOURCE.name
+    if not extracted_notices.is_file() or extracted_notices.read_bytes() != read_notices(root):
+        raise PackageRejected("Extracted Windows notices do not match the pinned license text")
     return executable
 
 

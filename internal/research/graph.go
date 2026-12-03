@@ -13,9 +13,10 @@ import (
 )
 
 type graphNode struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	ID        string               `json:"id"`
+	Label     string               `json:"label"`
+	Kind      string               `json:"kind"`
+	Knowledge *graphKnowledgeClaim `json:"knowledge,omitempty"`
 }
 
 type graphOccurrence struct {
@@ -41,13 +42,14 @@ type graphOccurrence struct {
 }
 
 type graphEdge struct {
-	ID          string            `json:"id,omitempty"`
-	Revision    int               `json:"revision,omitempty"`
-	Label       string            `json:"label,omitempty"`
-	Source      string            `json:"source"`
-	Target      string            `json:"target"`
-	Kind        string            `json:"kind"`
-	Occurrences []graphOccurrence `json:"occurrences,omitempty"`
+	ID          string                  `json:"id,omitempty"`
+	Revision    int                     `json:"revision,omitempty"`
+	Label       string                  `json:"label,omitempty"`
+	Source      string                  `json:"source"`
+	Target      string                  `json:"target"`
+	Kind        string                  `json:"kind"`
+	Occurrences []graphOccurrence       `json:"occurrences,omitempty"`
+	Knowledge   *graphKnowledgeRelation `json:"knowledge,omitempty"`
 }
 
 type graphResult struct {
@@ -57,11 +59,11 @@ type graphResult struct {
 	Path  *graphPath     `json:"path,omitempty"`
 }
 
-type graphEdgeKey struct{ source, target, kind string }
+type graphEdgeKey struct{ source, target, kind, id string }
 type graphEdges map[graphEdgeKey]*graphEdge
 
 func (edges graphEdges) link(from, to, kind string) *graphEdge {
-	key := graphEdgeKey{from, to, kind}
+	key := graphEdgeKey{source: from, target: to, kind: kind}
 	if edge := edges[key]; edge != nil {
 		return edge
 	}
@@ -99,15 +101,23 @@ func (s *Service) graph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes, edges := s.projectGraph(r.Context(), d, tasks)
-	result, err := query.run(r.Context(), nodes, sortedGraphEdges(edges))
+	var result graphResult
+	var queryErr error
+	err = s.withGraphKnowledge(r.Context(), d.Project.ID, nodes, edges, func() {
+		result, queryErr = query.run(r.Context(), nodes, sortedGraphEdges(edges))
+	})
 	if r.Context().Err() != nil {
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
-		jsonFail(w, http.StatusNotFound, err.Error())
+		jsonFail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	if queryErr != nil {
+		jsonFail(w, http.StatusNotFound, queryErr.Error())
+		return
+	}
 	jsonReply(w, http.StatusOK, result)
 }
 
@@ -132,7 +142,7 @@ func (s *Service) projectGraphWithPapers(ctx context.Context, d projectData, tas
 	for _, rel := range d.Relations {
 		for _, id := range []string{rel.Source, rel.Target} {
 			if _, ok := nodes[id]; !ok {
-				nodes[id] = graphNode{id, id, "missing"}
+				nodes[id] = graphNode{ID: id, Label: id, Kind: "missing"}
 			}
 		}
 		edge := edges.link(rel.Source, rel.Target, rel.Kind)
@@ -154,9 +164,19 @@ func sortedGraphEdges(edges graphEdges) []graphEdge {
 		if a.Target != b.Target {
 			return a.Target < b.Target
 		}
-		return a.Kind < b.Kind
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.identity() < b.identity()
 	})
 	return out
+}
+
+func (e graphEdge) identity() string {
+	if e.Knowledge != nil {
+		return e.Knowledge.ID
+	}
+	return e.ID
 }
 
 // This projection is rebuilt from one published project snapshot and one
@@ -170,7 +190,7 @@ func (s *Service) derivedGraph(ctx context.Context, d projectData, tasks map[str
 	}
 	library := buildPaperGraph(ctx, filterPapers(allPapers, d.Project.ID, "", ""))
 	for _, p := range library.Nodes {
-		nodes[p.ID] = graphNode{p.ID, p.Title, p.Kind}
+		nodes[p.ID] = graphNode{ID: p.ID, Label: p.Title, Kind: p.Kind}
 	}
 	for _, e := range library.Edges {
 		edges.link(e.Source, e.Target, e.Kind).Occurrences = e.Occurrences
@@ -181,9 +201,9 @@ func (s *Service) derivedGraph(ctx context.Context, d projectData, tasks map[str
 	// project. Its own outgoing edges remain outside this project.
 	addPaper := func(from, id, kind string) *graphEdge {
 		if paper, known := papers[id]; known {
-			nodes[id] = graphNode{id, paper.Title, "paper"}
+			nodes[id] = graphNode{ID: id, Label: paper.Title, Kind: "paper"}
 		} else {
-			nodes[id] = graphNode{id, id, "missing"}
+			nodes[id] = graphNode{ID: id, Label: id, Kind: "missing"}
 		}
 		return edges.link(from, id, kind)
 	}
@@ -198,7 +218,7 @@ func (s *Service) derivedGraph(ctx context.Context, d projectData, tasks map[str
 				if evidence.MeetingID != "" {
 					occurrence.Source = "meeting"
 					meetingID := "meeting:" + evidence.MeetingID
-					nodes[meetingID] = graphNode{meetingID, evidence.MeetingID, "meeting"}
+					nodes[meetingID] = graphNode{ID: meetingID, Label: evidence.MeetingID, Kind: "meeting"}
 					edges.link(id, meetingID, "evidence").record(occurrence)
 				}
 				continue
@@ -236,7 +256,7 @@ func (s *Service) derivedGraph(ctx context.Context, d projectData, tasks map[str
 		recordEvidence(note.ID, note.Revision, note.Evidence)
 	}
 	for _, task := range tasks {
-		nodes[task.ID] = graphNode{task.ID, task.Title, "task"}
+		nodes[task.ID] = graphNode{ID: task.ID, Label: task.Title, Kind: "task"}
 		for _, id := range task.RelatedPaperIDs {
 			addPaper(task.ID, id, "reading")
 		}
@@ -254,7 +274,7 @@ func addWikiGraph(ctx context.Context, d projectData, nodes map[string]graphNode
 			if namespace == "method" || namespace == "methods" {
 				kind = "method"
 			}
-			nodes[note.ID] = graphNode{note.ID, wikiPath(note), kind}
+			nodes[note.ID] = graphNode{ID: note.ID, Label: wikiPath(note), Kind: kind}
 		}
 	}
 	for _, note := range d.Notes {

@@ -115,6 +115,34 @@ static BOOL menuKey(NSWindow *window, NSString *key, unsigned short code) {
         timestamp:0 windowNumber:window.windowNumber context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code];
     return [NSApp.mainMenu performKeyEquivalent:event];
 }
+static NSMenu *workspaceMenu(void) {
+    for (NSMenuItem *item in NSApp.mainMenu.itemArray) {
+        if ([item.title isEqualToString:@"Workspace"] || [item.title isEqualToString:@"工作区"]) {
+            return item.submenu;
+        }
+    }
+    return nil;
+}
+static NSArray *menuEntries(NSMenu *menu) {
+    NSMutableArray *entries = [NSMutableArray array];
+    for (NSMenuItem *item in menu.itemArray) {
+        if (!item.isSeparatorItem) {
+            [entries addObject:@{@"title": item.title, @"enabled": @(item.isEnabled),
+                @"children": menuEntries(item.submenu)}];
+        }
+    }
+    return entries;
+}
+static BOOL invokeWorkspaceMenuItem(NSArray *path) {
+    NSMenu *menu = workspaceMenu();
+    NSMenuItem *item = nil;
+    for (NSString *title in path) {
+        if (![title isKindOfClass:NSString.class]) return NO;
+        item = [menu itemWithTitle:title];
+        menu = item.submenu;
+    }
+    return item.isEnabled && item.action && [NSApp sendAction:item.action to:item.target from:item];
+}
 static void pollRequest(NSString *mailbox) {
     NSString *requestFile = [mailbox stringByAppendingPathComponent:@"request.json"];
     NSString *responseFile = [mailbox stringByAppendingPathComponent:@"response.json"];
@@ -152,7 +180,8 @@ static void pollRequest(NSString *mailbox) {
         lastID = requestID;
         if ([script isKindOfClass:NSString.class]) {
             working = YES;
-            [webView evaluateJavaScript:script completionHandler:^(id value, NSError *error) {
+            [webView callAsyncJavaScript:script arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld
+                       completionHandler:^(id value, NSError *error) {
                 respond(responseFile, requestID, value, error.localizedDescription);
                 working = NO;
             }];
@@ -172,6 +201,10 @@ static void pollRequest(NSString *mailbox) {
                 respond(responseFile, requestID, nil, @"No display is available for the WKWebView fixture");
                 return;
             }
+            // Exercise the web drawer below the desktop window's normal minimum.
+            NSSize minimum = window.contentMinSize;
+            window.contentMinSize = NSMakeSize(MIN(minimum.width, [width doubleValue]),
+                                                MIN(minimum.height, [height doubleValue]));
             NSRect frame = window.frame;
             frame.size.width += [width doubleValue] - NSWidth(webView.bounds);
             frame.size.height += [height doubleValue] - NSHeight(webView.bounds);
@@ -192,6 +225,14 @@ static void pollRequest(NSString *mailbox) {
             }];
         } else if ([request[@"homeMenu"] isEqual:@YES]) {
             respond(responseFile, requestID, @(menuKey(webView.window,@"1",18)), nil);
+        } else if ([request[@"chatMenu"] isEqual:@YES]) {
+            respond(responseFile, requestID, @(menuKey(webView.window,@"2",19)), nil);
+        } else if ([request[@"settingsMenu"] isEqual:@YES]) {
+            respond(responseFile, requestID, @(menuKey(webView.window,@",",43)), nil);
+        } else if ([request[@"workspaceMenu"] isEqual:@YES]) {
+            respond(responseFile, requestID, menuEntries(workspaceMenu()), nil);
+        } else if ([request[@"workspaceMenuItem"] isKindOfClass:NSArray.class]) {
+            respond(responseFile, requestID, @(invokeWorkspaceMenuItem(request[@"workspaceMenuItem"])), nil);
         } else if ([request[@"openSecondRoot"] isEqual:@YES] || [request[@"armSecondRoot"] isEqual:@YES]) {
             const char *folder=getenv("SCI_STATION_WORKFLOW_SECOND_ROOT");
             if (!folder) { respond(responseFile,requestID,nil,@"Missing fixture root"); return; }
@@ -229,7 +270,7 @@ static void pollRequest(NSString *mailbox) {
                 [NSApp terminate:nil];
             });
         } else {
-            respond(responseFile, requestID, nil, @"Expected a JavaScript expression, capture:true, or quit:true");
+            respond(responseFile, requestID, nil, @"Expected a JavaScript function body or a native smoke command");
         }
     }];
 }

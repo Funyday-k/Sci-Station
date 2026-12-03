@@ -1,3 +1,9 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {ScienceLabHandoff as handoff} from "../shared/lab-handoff.js";
+import {loadMarkdown} from "../shared/scientific-markdown.js";
+import {SciShellLayout} from "../shell/shell-navigation.js";
+import {SciStationNav} from "../shell/workspace-nav.js";
+import {messageText} from "./lab-run.js";
 import {mount as mountTools} from "./tools.js";
 import {mount as mountContext} from "./context.js";
 import {mount as mountConnectors} from "./connectors.js";
@@ -6,14 +12,13 @@ import {createTemplateController} from "./templates.js";
 import {createGraphController} from "./graph.js";
 
 const $ = id => document.getElementById(id);
-const handoff = window.ScienceLabHandoff;
 const api = "/api/research/lab/";
-const text = (zh, en) => window.SciStationI18n?.text(zh, en) || zh;
+const {text} = SciStationI18n;
 
 let projects = [], sessions = [], preview = null, source = null;
 let draftWorkspace = "", workspaceLookup = null;
 let handingOff = false, previousScope = null;
-let pendingTransfer = null, transferReview = null, transferSequence = 0, leavingForDiscovery = false, openingTransfer = false;
+let pendingTransfer = null, transferReview = null, transferSequence = 0, leavingForDiscovery = false, openingTransfer = false, changingMode = false;
 
 function tell(message) {
   const activeStatus = document.querySelector(".lab-dialog[open] [data-lab-status]");
@@ -98,7 +103,9 @@ const runs = mountRunController({
   req, tell, scopeAvailable, rememberDraft, restoreModeDraft,
   restoreTemplate: templates.restoreTemplate,
   resetTemplate: templates.resetTemplate,
-  checkedMaterials,
+  checkedMaterials, canLeaveTemplate: templates.canLeave,
+  workspace: () => draftWorkspace,
+  scopeLabel: () => $("project").selectedOptions[0]?.textContent || text("正在加载…", "Loading…"),
   skillForRun: projectContext.resolve,
   currentResource: () => source,
   consumeResource: used => { if (source === used) markSource(null); },
@@ -118,7 +125,7 @@ window.addEventListener("beforeunload", event => {
 });
 window.addEventListener("pageshow", () => { handingOff = false; });
 
-function projectSelection(commit = false) {
+function projectSelection({commit = false, restoreRemembered = true} = {}) {
   const id = $("project").value, p = projects.find(v => v.id === id);
   $("graph-nodes").disabled = !p;
   for (const note of document.querySelectorAll("[data-lab-project-tool-note]")) note.hidden = Boolean(p);
@@ -126,13 +133,14 @@ function projectSelection(commit = false) {
   previousScope = id;
   graph.resetForScope(id);
   const url = new URL(location.href);
+  if (commit && (url.searchParams.get("project") || "@global") !== id) url.searchParams.delete("run");
   if (p) url.searchParams.set("project", id); else url.searchParams.delete("project");
   if (id === "@global") url.searchParams.set("scope", "global"); else url.searchParams.delete("scope");
   const available = scopeAvailable();
-  if (commit && available) window.SciStationNav.commitURL(url, "push");
+  if (commit && available) SciStationNav.commitURL(url, "push");
   connections.select(available ? id : "", p?.name || "");
   projectContext.select(available ? id : "", p?.name || "").catch(e => tell(e.message));
-  runs.selectProject(id === "@global" ? {id: "", global: true} : p, sessions).catch(e => tell(e.message));
+  runs.selectProject(id === "@global" ? {id: "", global: true} : p, sessions, {restoreRemembered}).catch(e => tell(e.message));
   showScopeStatus();
   void showPendingTransfer();
 }
@@ -140,7 +148,7 @@ window.addEventListener("popstate", () => {
   const route = new URL(location.href).searchParams;
   const project = route.get("project") || "@global";
   scopeOptions(project);
-  projectSelection();
+  projectSelection({restoreRemembered: false});
 });
 
 const draftPrefix = (owner, thread) => "sci-station.lab-mode-draft.v1:" + encodeURIComponent(owner) + ":" + encodeURIComponent(thread) + ":";
@@ -242,11 +250,7 @@ async function openDiscoveryTool() {
     const from = new URL(location.href);
     from.searchParams.set("tools", "discovery");
     handingOff = true;
-    if (window.SciShellLayout?.navigate) window.SciShellLayout.navigate(destination, {from});
-    else {
-      window.SciStationNav.commitURL(from, "replace");
-      location.assign(destination);
-    }
+    SciShellLayout.navigate(destination, {from});
   } catch (error) { if (onCatalog()) tell(error.message); }
   finally { leavingForDiscovery = false; }
 }
@@ -254,7 +258,7 @@ function restoreDiscoveryPanel() {
   const from = new URL(location.href);
   if (from.searchParams.get("tools") !== "discovery") return;
   from.searchParams.delete("tools");
-  window.SciStationNav.commitURL(from, "replace");
+  SciStationNav.commitURL(from, "replace");
   toolPanel.open("discovery");
 }
 window.addEventListener("popstate", restoreDiscoveryPanel);
@@ -293,12 +297,14 @@ function showTransfer(direction, input, limit = "", retainedMaterials) {
   $("lab-transfer-materials").replaceChildren(...input.materials.map(item => {
     const row = document.createElement("li"); row.textContent = item.name; return row;
   }));
-  $("lab-transfer-dialog").querySelector("[data-lab-status]").textContent = "";
-  $("lab-transfer-dialog").showModal();
+  const dialog = $("lab-transfer-dialog");
+  dialog.querySelector("[data-lab-status]").textContent = "";
+  dialog.returnValue = "";
+  dialog.showModal();
 }
 function finishPendingTransfer() {
   handoff.clearModeTransfer("single"); pendingTransfer = null; $("lab-transfer-notice").hidden = true;
-  const url = new URL(location.href); url.searchParams.delete("fromRoundtable"); window.SciStationNav.commitURL(url, "replace");
+  const url = new URL(location.href); url.searchParams.delete("fromRoundtable"); SciStationNav.commitURL(url, "replace");
 }
 function reviewIsCurrent(review) {
   return transferReview === review && $("lab-transfer-dialog").open && review.epoch === transferSequence &&
@@ -326,7 +332,7 @@ action("lab-transfer-apply", async () => {
   if (direction === "in") {
     const provenance = input.sourceSessionId ? "\n\nSource Roundtable: " + sourceUrl("/studio", "session", input.projectId, input.sourceSessionId) : "";
     await runs.importTransfer({...input, materials}, context + provenance);
-    finishPendingTransfer(); $("lab-transfer-dialog").close(); $("question").focus();
+    finishPendingTransfer(); $("lab-transfer-dialog").close("imported"); $("question").focus();
     return;
   }
   if (!templates.canLeave()) return;
@@ -343,46 +349,67 @@ action("lab-transfer-apply", async () => {
   handingOff = true; location.assign("/studio?" + query);
 });
 
-window.addEventListener("sci:change-ai-mode", event => {
-  if (event.detail?.mode !== "roundtable") return;
+action("lab-transfer-out", async () => {
   const room = runs.activeRoom(), owner = projectId(), draft = $(room ? "lab-reply" : "question").value.trim();
-  if (!room && !draft && !runs.hasDraft() && !source) return;
-  event.preventDefault();
+  if (!room && !draft && !runs.hasDraft() && !source) {
+    tell(text("请输入消息或打开一段对话。", "Write a message or open a conversation."));
+    return;
+  }
   if ($("lab-transfer-dialog").open || openingTransfer) return;
   openingTransfer = true;
   const epoch = transferSequence, thread = runs.activeThread(), sourceStamp = runs.restoringDraft() ? null : runs.handoffDraftStamp();
   const current = () => epoch === transferSequence && scopeAvailable() && owner === projectId() && thread === runs.activeThread();
+  try {
+    const {workspace} = await req("/api/health");
+    if (room && !handoff.scopeOwnsModeSource(room, owner)) return;
+    const pending = await runs.prepareHandoff(owner);
+    if (!current() || room?.id !== runs.activeRoom()?.id) return;
+    const materials = [...new Map([...pending, ...(room?.materials || [])].map(item => [item.id, item])).values()];
+    const parts = [];
+    if (room?.topic) parts.push(messageText(room.topic, true));
+    const done = room?.rounds?.flatMap(round => round.turns || []).filter(turn => turn.status === "done" && turn.text).at(-1);
+    if (done) parts.push(text("最近的回答", "Latest answer") + "\n" + done.text);
+    if (draft) parts.push(room ? text("当前草稿", "Current draft") + "\n" + draft : draft);
+    if (source) parts.push(source.excerpt);
+    const raw = parts.filter(Boolean).join("\n\n") || text("请讨论这些研究材料。", "Discuss these research sources.");
+    const context = Array.from(raw).slice(0, handoff.modeContextLimit).join("");
+    const overflow = materials.length > 12;
+    const limit = [raw === context ? "" : text("预览包含上下文的前 2,400 字。原对话保留完整记录。",
+      "The preview contains the first 2,400 characters. The original chat keeps the full record."),
+      overflow ? text("原对话和草稿的附件超过 12 份。本次只带入文字，附件留在原处。",
+        "The original chat and draft have more than 12 attachments. This transfer carries text only and leaves all attachments in place.") : ""].filter(Boolean).join(" ");
+    const input = {workspace, projectId: owner, projectGeneration: scopeGeneration(owner), sourceSessionId: room?.id || "", context, materials: overflow ? [] : materials};
+    input.materials = await checkedMaterials(input);
+    const ids = new Set(pending.map(item => item.id));
+    const retained = overflow && pending.length ? await checkedMaterials({...input, materials: pending}) :
+      input.materials.filter(item => ids.has(item.id));
+    if (!current() || room?.id !== runs.activeRoom()?.id) return;
+    if (sourceStamp !== null && sourceStamp !== runs.handoffDraftStamp()) throw Error(text("草稿附件有变化，请重新打开转换预览。",
+      "The draft attachments changed. Open the transfer preview again."));
+    showTransfer("out", input, limit, retained);
+  } catch (error) { if (current()) tell(error.message); }
+  finally { openingTransfer = false; }
+});
+
+window.addEventListener("sci:change-ai-mode", event => {
+  if (event.detail?.mode !== "roundtable") return;
+  event.preventDefault();
+  if (changingMode || !scopeAvailable()) return;
+  const owner = projectId(), generation = scopeGeneration(owner), selection = runs.selectionEpoch();
+  const current = () => scopeAvailable() && owner === projectId() &&
+    generation === scopeGeneration(owner) && selection === runs.selectionEpoch();
+  changingMode = true;
   void (async () => {
     try {
-      const {workspace} = await req("/api/health");
-      if (room && !handoff.scopeOwnsModeSource(room, owner)) return;
-      const pending = await runs.prepareHandoff(owner);
-      if (!current() || room?.id !== runs.activeRoom()?.id) return;
-      const materials = [...new Map([...pending, ...(room?.materials || [])].map(item => [item.id, item])).values()];
-      const parts = [];
-      if (room?.topic) parts.push(window.SciLabRun.messageText(room.topic, true));
-      const done = room?.rounds?.flatMap(round => round.turns || []).filter(turn => turn.status === "done" && turn.text).at(-1);
-      if (done) parts.push(text("最近的回答", "Latest answer") + "\n" + done.text);
-      if (draft) parts.push(room ? text("当前草稿", "Current draft") + "\n" + draft : draft);
-      if (source) parts.push(source.excerpt);
-      const raw = parts.filter(Boolean).join("\n\n") || text("请讨论这些研究材料。", "Discuss these research sources.");
-      const context = Array.from(raw).slice(0, handoff.modeContextLimit).join("");
-      const overflow = materials.length > 12;
-      const limit = [raw === context ? "" : text("预览包含上下文的前 2,400 字。原对话保留完整记录。",
-        "The preview contains the first 2,400 characters. The original chat keeps the full record."),
-        overflow ? text("原对话和草稿的附件超过 12 份。本次只带入文字，附件留在原处。",
-          "The original chat and draft have more than 12 attachments. This transfer carries text only and leaves all attachments in place.") : ""].filter(Boolean).join(" ");
-      const input = {workspace, projectId: owner, projectGeneration: scopeGeneration(owner), sourceSessionId: room?.id || "", context, materials: overflow ? [] : materials};
-      input.materials = await checkedMaterials(input);
-      const ids = new Set(pending.map(item => item.id));
-      const retained = overflow && pending.length ? await checkedMaterials({...input, materials: pending}) :
-        input.materials.filter(item => ids.has(item.id));
-      if (!current() || room?.id !== runs.activeRoom()?.id) return;
-      if (sourceStamp !== null && sourceStamp !== runs.handoffDraftStamp()) throw Error(text("草稿附件有变化，请重新切换模式。",
-        "The draft attachments changed. Switch modes again."));
-      showTransfer("out", input, limit, retained);
-    } catch (error) { if (current()) tell(error.message); }
-    finally { openingTransfer = false; }
+      await runs.saveDraft();
+      if (!current()) return;
+      await SciShellLayout.flushSessionSidebar();
+      if (current()) location.assign(event.detail.href);
+    } catch (error) {
+      if (current()) tell(error.message);
+    } finally {
+      changingMode = false;
+    }
   })();
 });
 
@@ -406,14 +433,30 @@ action("select-excerpt", () => {
   tell(text("选段已加入当前消息。", "Excerpt attached to this message."));
 });
 action("remove", () => markSource(null));
-$("project").onchange = () => projectSelection(true);
-for (const [trigger, dialog] of [["lab-attach", "lab-materials-dialog"],
-  ["lab-model-trigger", "lab-model-dialog"], ["lab-draft-trigger", "lab-draft-dialog"]]) {
+$("project").onchange = () => {
+  if (previousScope !== null && !runs.canChangeSelection()) {
+    scopeOptions(previousScope);
+    return;
+  }
+  projectSelection({commit: true});
+};
+for (const [trigger, dialog] of [
+  ["lab-attach", "lab-materials-dialog"],
+  ["lab-model-trigger", "lab-model-dialog"],
+  ["lab-draft-trigger", "lab-draft-dialog"],
+]) {
   $(trigger).addEventListener("click", () => {
     $("status").textContent = ""; $(dialog).showModal();
     if (trigger === "lab-model-trigger") runs.ensureModels();
   });
+  $(dialog).addEventListener("close", () => {
+    if (!document.querySelector("dialog[open]")) $(trigger).focus({preventScroll: true});
+  });
 }
+$("lab-transfer-dialog").addEventListener("close", ({currentTarget: dialog}) => {
+  if (dialog.returnValue === "imported" || document.querySelector("dialog[open]")) return;
+  $(transferReview?.direction === "in" ? "lab-transfer-preview" : "lab-transfer-out").focus({preventScroll: true});
+});
 for (const close of document.querySelectorAll("[data-lab-close]")) close.addEventListener("click", () => close.closest("dialog").close());
 
 function scopeOptions(id = $("project").value || "@global") {
@@ -427,12 +470,18 @@ function scopeOptions(id = $("project").value || "@global") {
   scope.value = id;
 }
 
-window.addEventListener("sci:language", () => { scopeOptions(); showScopeStatus(); templates.renderPresets(); });
+window.addEventListener("sci:language", () => { scopeOptions(); showScopeStatus(); templates.renderPresets(); runs.updateComposer(); });
 $("endpoint").oninput = projectContext.clearResource;
 $("resources").onchange = resetResource;
 
 const initialScope = (async () => {
-  const [list, rooms] = await Promise.all([req("/api/research/projects"), req("/api/studio/sessions"), templates.refresh(), workspaceForDraft().catch(() => {})]);
+  const [list, rooms] = await Promise.all([
+    req("/api/research/projects"),
+    req("/api/studio/sessions"),
+    templates.refresh(),
+    workspaceForDraft().catch(() => {}),
+    loadMarkdown().catch(() => {}),
+  ]);
   projects = list; sessions = Array.isArray(rooms) ? rooms : rooms.sessions || [];
   scopeOptions(new URLSearchParams(location.search).get("project") || "@global");
   projectSelection();

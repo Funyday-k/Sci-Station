@@ -1,7 +1,10 @@
 // Pure DOM rendering helpers for Roundtable studio (#45). Zero innerHTML sinks.
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 export function iconNode(name) {
-  return window.RoundtableIcons?.iconNode?.(name) || null;
+  return RoundtableIcons.iconNode(name) || null;
 }
 
 export function setIcon(node, name) {
@@ -35,8 +38,8 @@ export function messageTimeNode(value) {
   const time = document.createElement("time");
   time.className = "message-time";
   time.setAttribute("datetime", String(value));
-  time.title = date.toLocaleString("zh-CN");
-  time.textContent = date.toLocaleTimeString("zh-CN", {
+  time.title = date.toLocaleString(SciStationI18n.language);
+  time.textContent = date.toLocaleTimeString(SciStationI18n.language, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -45,7 +48,7 @@ export function messageTimeNode(value) {
 
 export function buildHostMessageArticle({ label, at, automatic }) {
   const article = document.createElement("article");
-  article.className = "message host-message";
+  article.className = "message host-message ai-message";
 
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
@@ -58,11 +61,9 @@ export function buildHostMessageArticle({ label, at, automatic }) {
 
   const header = document.createElement("header");
   header.className = "message-header";
-  if (label) {
-    const strong = document.createElement("strong");
-    strong.textContent = label;
-    header.append(strong);
-  }
+  const strong = document.createElement("strong");
+  strong.textContent = label || SciStationI18n.text("你", "You");
+  header.append(strong);
   const time = messageTimeNode(at);
   if (time) header.append(time);
 
@@ -74,7 +75,7 @@ export function buildHostMessageArticle({ label, at, automatic }) {
   return article;
 }
 
-export function buildTurnMessageArticle({ speaker, showModel, turn, progress }) {
+export function buildTurnMessageArticle({ speaker, showModel, turn, progress, roundLabel }) {
   const article = document.createElement("article");
   const content = document.createElement("div");
   content.className = "message-content";
@@ -82,8 +83,12 @@ export function buildTurnMessageArticle({ speaker, showModel, turn, progress }) 
   const header = document.createElement("header");
   header.className = "message-header";
   const strong = document.createElement("strong");
-  strong.textContent = `${speaker.label}${showModel ? ` · ${speaker.model}` : ""}`;
+  strong.textContent = speaker.label;
   header.append(strong);
+  const meta = document.createElement("span");
+  meta.className = "message-meta";
+  meta.textContent = [showModel && speaker.model, roundLabel].filter(Boolean).join(" · ");
+  header.append(meta);
 
   const time = messageTimeNode(turn.finished_at || turn.started_at);
   if (time) header.append(time);
@@ -125,7 +130,7 @@ export function setSeatChildrenButtonContent(button, count) {
   const svg = iconNode("subagent");
   if (svg) nodes.push(svg);
   const label = document.createElement("span");
-  label.textContent = `子代理${count ? ` ${count}` : ""}`;
+  label.textContent = SciStationI18n.text("子代理", "Child agents") + (count ? ` · ${count}` : "");
   nodes.push(label);
   button.replaceChildren(...nodes);
 }
@@ -134,7 +139,7 @@ export function setTurnChildrenButtonContent(button, count) {
   const nodes = [];
   const svg = iconNode("subagent");
   if (svg) nodes.push(svg);
-  nodes.push(document.createTextNode(`子代理 ${count}`));
+  nodes.push(document.createTextNode(SciStationI18n.text(`子代理 · ${count}`, `Child agents · ${count}`)));
   button.replaceChildren(...nodes);
 }
 

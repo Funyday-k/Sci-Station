@@ -19,17 +19,20 @@ func TestContinuousPauseDuringReviewCanResumeWithoutRepeatingRound(t *testing.T)
 			if calls.Add(1) == 1 {
 				close(entered)
 				<-ctx.Done()
+				recordBudgetTestUsage(ctx, 5, "cancelled")
 				return "", ctx.Err()
 			}
+			recordBudgetTestUsage(ctx, 10, "completed")
 			return `{"decision":"complete","reason":"第二项已交付","progress":true,"evidence":[{"id":"R2-T1","quote":"已核对"}]}`, nil
 		}
+		recordBudgetTestUsage(ctx, 20, "completed")
 		return say("已核对"), nil
 	})
 	s, err := createTestMeeting(e, "task", project, "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := RoundOptions{Preset: "work", Continuous: &ContinuousConfig{MaxRounds: 3}}
+	opts := RoundOptions{Preset: "work", Continuous: &ContinuousConfig{MaxRounds: 3, MaxTokensBudget: 40}}
 	if _, err = e.StartRound(s.ID, "", "", 0, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +54,9 @@ func TestContinuousPauseDuringReviewCanResumeWithoutRepeatingRound(t *testing.T)
 	stopped := settled(t, e, s.ID)
 	if stopped.Continuous.Status != "paused" || len(stopped.Rounds) != 1 || !stopped.CancelRequested {
 		t.Fatalf("bad pause %+v", stopped.Continuous)
+	}
+	if usage := stopped.Rounds[0].UsageSummary(); usage.TotalTokens != 25 || !usage.TokenCoverageComplete() {
+		t.Fatalf("cancelled review usage was lost: %+v", usage)
 	}
 	if err = e.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)

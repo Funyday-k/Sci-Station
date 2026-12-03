@@ -1,3 +1,4 @@
+import {SciMarkdown} from "../shared/scientific-markdown.js";
 const actionPath = "/api/research/tools/project-material";
 const groups = new Map([["code", "代码"], ["data", "数据"], ["figures", "图表"], ["outputs", "输出"]]);
 const nativeActions = new Map([
@@ -67,7 +68,7 @@ export function mountMaterials(E) {
         const files = next.files.filter(file => file.path.startsWith(folder + "/"));
         if (!files.length) continue;
         sections.push(el("h3", {}, label), el("div", {class: "list"}, files.map(file =>
-          button(file.path, "preview-linked-material", {id: file.path, kind: "search-result"}))));
+          button(file.path, "preview-linked-material", {id: file.path, kind: "menu-item search-result"}))));
       }
       box.replaceWith(el("div", {class: "actions"}, controls(null),
         button("浏览及编辑项目文本", "project-files"), button("刷新目录", "linked-materials")),
@@ -82,7 +83,7 @@ export function mountMaterials(E) {
   function markdownPreview(host, item, text) {
     const base = "https://project-material.invalid/" + item.path.split("/").map(enc).join("/");
     host.className = "markdown-body";
-    window.SciMarkdown.render(host, text, {
+    SciMarkdown.render(host, text, {
       breaks: false,
       allowHTML: true,
       resolveImage(raw) {

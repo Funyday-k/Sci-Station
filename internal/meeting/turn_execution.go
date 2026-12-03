@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"scistation.local/desktop/internal/deliberation"
+	"scistation.local/desktop/internal/usage"
 	"scistation.local/desktop/internal/workspace"
 )
 
-func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, settings Settings) (string, error) {
+func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, settings Settings, target usageTarget) (string, error) {
 	stepCtx, cancel := context.WithTimeout(ctx, time.Duration(settings.Timeout)*time.Second)
 	defer cancel()
 	stepCtx = context.WithValue(stepCtx, codexRouteKey{}, codexRoute{mode: settings.CodexTransport, port: settings.MagpiePort})
@@ -23,7 +24,28 @@ func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, setting
 			stepCtx = context.WithValue(stepCtx, sessionKey{}, fmt.Sprintf("%s-model-%d", key, epoch))
 		}
 	}
+	call := ModelCall{ID: newID(), Seat: seat, Purpose: target.purpose, ReportAttempt: target.reportAttempt, Status: "pending"}
+	capture := &modelUsageCapture{prepare: func() error { return e.saveModelCall(stepCtx, target, call) }}
+	stepCtx = context.WithValue(stepCtx, modelUsageKey{}, capture)
 	output, err := e.call(stepCtx, seat, model, prompt, settings.CLIPaths[seat])
+	if result := capture.evidence; result != nil {
+		call.Status = measuredCallStatus(*result)
+		call.Attempts = usage.MergeAttempts(nil, usage.NormalizeInvocation(*result))
+		if result.InvocationID == "" || (len(result.Attempts) > 0 && len(call.Attempts) == 0) {
+			call.Status = "unknown"
+		}
+		// Save after the transport settles even when the call was cancelled.
+		// Retry just the local write with the same call and attempt IDs.
+		deadline, _ := stepCtx.Deadline()
+		saveCtx, cancelSave := context.WithDeadline(context.WithoutCancel(stepCtx), deadline)
+		defer cancelSave()
+		if saveErr := e.saveModelCall(saveCtx, target, call); saveErr != nil {
+			if retryErr := e.saveModelCall(saveCtx, target, call); retryErr != nil {
+				e.usageRetries.retain(target, call)
+				return "", errors.Join(retryErr, stepCtx.Err())
+			}
+		}
+	}
 	if stepCtx.Err() != nil {
 		return "", stepCtx.Err()
 	}
@@ -244,7 +266,9 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 		if mustDelegate && privateReviewHistory == nil {
 			privateReviewHistory = make(map[int]bool)
 		}
-		raw, err := e.invoke(callCtx, turn.Seat, turn.Model, prompt, settings)
+		raw, err := e.invoke(callCtx, turn.Seat, turn.Model, prompt, settings, usageTarget{
+			sessionID: id, purpose: callTurn, round: r.Number, turn: index,
+		})
 		finishPreview()
 		if err != nil {
 			return err
@@ -347,7 +371,7 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 				err = errors.New("unknown action: " + a.Action)
 			}
 		}
-		if errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.Canceled) || errors.Is(err, errSaveModelUsage) {
 			return err
 		}
 		feedback := map[string]any{"action": a, "ok": err == nil}
@@ -417,7 +441,7 @@ func (e *Engine) delegate(ctx context.Context, room *Session, index int, task st
 		return nil
 	})
 	if saveErr != nil {
-		return nil, saveErr
+		return nil, errors.Join(err, saveErr)
 	}
 	if err != nil {
 		return nil, err
@@ -467,7 +491,9 @@ func (e *Engine) child(ctx context.Context, room *Session, index int, childID, s
 		if err := budget.checkContext(ctx, prompt); err != nil {
 			return "", err
 		}
-		raw, err := e.invoke(ctx, seat, settings.ChildModels[seat], prompt, settings)
+		raw, err := e.invoke(ctx, seat, settings.ChildModels[seat], prompt, settings, usageTarget{
+			sessionID: id, purpose: callChild, round: room.Rounds[len(room.Rounds)-1].Number, turn: index, childID: childID,
+		})
 		if err != nil {
 			return "", err
 		}

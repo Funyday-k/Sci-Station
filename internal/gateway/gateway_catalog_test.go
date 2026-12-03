@@ -7,11 +7,24 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"scistation.local/desktop/internal/magpieconfig"
 )
 
 type gatewayTransport func(*http.Request) (*http.Response, error)
 
 func (f gatewayTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type catalogFixture struct{ config ProviderConfig }
+
+func (f *catalogFixture) ProviderConfig() ProviderConfig                    { return f.config }
+func (*catalogFixture) ResolveSlot(ProviderProfile, string) (string, error) { return "", nil }
+
+func newGateway(port func() int) *Gateway {
+	g := NewManagedGateway(&catalogFixture{ProviderConfig{ExternalMagpie: ExternalMagpie{Enabled: true, Port: port()}}})
+	g.bridgeConfig = func(port int) (magpieconfig.Config, error) { return magpieconfig.Config{Port: port}, nil }
+	return g
+}
 
 func TestRouteGroupPreferredResponsesAndPublicAlias(t *testing.T) {
 	g := newGateway(func() int { return 9999 })
@@ -52,8 +65,56 @@ func TestRouteGroupPreferredResponsesAndPublicAlias(t *testing.T) {
 		t.Fatalf("public catalog missing alias: %v %v", catalog, err)
 	}
 	for _, tc := range []struct{ id, effort string }{{"committee", "max"}, {"alias", "auto"}} {
-		if text, err := g.Generate(context.Background(), tc.id, tc.effort, "", "input", "session"); err != nil || text != "ok" {
+		if text, err := g.Generate(context.Background(), ExternalMagpieModelPrefix+tc.id, tc.effort, "", "input", "session"); err != nil || text != "ok" {
 			t.Fatalf("%s: %q %v", tc.id, text, err)
 		}
+	}
+}
+
+func TestBridgeOptInAndSourceQualifiedAlias(t *testing.T) {
+	config := providerCatalogFixture()
+	config.Profiles[0].Models[0].ID = "shared"
+	cfg, err := NormalizeProviderConfig(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := &catalogFixture{cfg}
+	g := NewManagedGateway(profiles)
+	loads, gets, posts := 0, 0, 0
+	g.bridgeConfig = func(port int) (magpieconfig.Config, error) { loads++; return magpieconfig.Config{Port: port}, nil }
+	disableOnRead := false
+	g.client = &http.Client{Transport: gatewayTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method == "GET" {
+			gets++
+			if disableOnRead {
+				profiles.config.ExternalMagpie.Enabled = false
+			}
+			return imageGatewayResponse(200, "application/json", `{"data":[{"id":"shared"}]}`), nil
+		}
+		posts++
+		return imageGatewayResponse(200, "application/json", routeSuccess), nil
+	})}
+	external := ExternalMagpieModelPrefix + "shared"
+	ctx := context.Background()
+	initial, err := g.Catalog(ctx)
+	if err != nil || len(initial.Models) != 2 {
+		t.Fatalf("embedded catalog: %+v %v", initial, err)
+	}
+	if _, err := g.Generate(ctx, external, "auto", "", "prompt", ""); err == nil || loads+gets+posts != 0 {
+		t.Fatal("disabled bridge used")
+	}
+	profiles.config.ExternalMagpie = ExternalMagpie{Enabled: true, Port: 9100}
+	c, err := g.Catalog(ctx)
+	if err != nil || len(c.Models) != 3 || c.Models[0].ID != "shared" || c.Models[2].ID != external {
+		t.Fatalf("alias collision: %+v %v", c, err)
+	}
+	result, err := g.GenerateWithEvidence(ctx, external, "auto", "", "hello", "session", nil)
+	if err != nil || result.Status != "completed" || result.Text != "done" || len(result.Attempts) != 1 || result.Attempts[0].RequestedModel != "shared" || result.Attempts[0].AttemptID == "" || posts != 1 {
+		t.Fatalf("enabled bridge: %+v %v", result, err)
+	}
+	disableOnRead = true
+	result, err = g.GenerateWithEvidence(ctx, external, "auto", "", "private text", "session", nil)
+	if err == nil || result.Status != "failed" || len(result.Attempts) != 0 || posts != 1 {
+		t.Fatal("bridge received a prompt after opt-out")
 	}
 }

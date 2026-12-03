@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color-theme="iris">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Content typography · Sci-Station</title>
+  <link rel="stylesheet" href="../../web/static/tokens.css">
+  <link rel="stylesheet" href="../../web/static/components.css">
+  <link rel="stylesheet" href="../../web/static/research-vendor/katex.min.css">
+  <script defer src="../../web/static/research-vendor/katex.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none; }
+    body { margin: 0; background: var(--bg-canvas); color: var(--ink-primary); font: var(--text-md)/1.55 var(--workspace-font); }
+    h1,h2,h3,p,figure,blockquote,ul,ol { margin: 0; }
+    h1,h2,h3,strong { color: var(--ink-strong); }
+    h1 { font-size: var(--text-2xl); line-height: 1.25; }
+    h2 { font-size: var(--text-xl); line-height: 1.35; }
+    h3 { font-size: var(--text-lg); }
+    .tools,.mast,.identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+    .tools,.mast { padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line); background: var(--bg-surface); }
+    .tools h1 { font-size: var(--text-lg); margin-inline-end: auto; }
+    .tools label { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-muted); }
+    select { min-height: 30px; padding-inline: var(--space-2); }
+    #gallery { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,420px),1fr)); gap: var(--space-4); padding: var(--space-4); }
+    .frame { position: relative; width: 100%; min-width: 0; overflow: hidden; }
+    iframe { position: absolute; inset: 0 auto auto 50%; border: 0; outline: 1px solid var(--line); outline-offset: -1px; transform-origin: top center; background: var(--bg-surface); }
+    .mast { justify-content: space-between; min-height: 50px; }
+    .meta,figcaption,small,time { color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.5; }
+    .desk { display: grid; grid-template-columns: 192px minmax(0,1fr); min-height: calc(100vh - 50px); }
+    nav { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); padding: var(--space-6) var(--space-3); border-inline-end: 1px solid var(--line); }
+    nav .meta { padding-inline: var(--space-3); margin-block-end: var(--space-2); }
+    nav button { justify-content: start; text-align: start; }
+    nav .button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+    main.content { min-width: 0; padding: var(--space-8); background: var(--bg-surface); }
+    .pane { width: min(100%,72ch); margin-inline: auto; font-size: var(--text-lg); line-height: 1.65; overflow-wrap: anywhere; }
+    .pane > * + * { margin-block-start: var(--space-4); }
+    .pane h2,.pane h3 { margin-block-start: var(--space-6); }
+    .pane :is(h1,h2,h3) + p { margin-block-start: var(--space-2); }
+    .pane .meta + h1 { margin-block-start: var(--space-1); }
+    .pane ul,.pane ol { padding-inline-start: var(--space-6); }
+    .pane li + li { margin-block-start: var(--space-1); }
+    blockquote,.rail { border-inline-start: 2px solid var(--line); padding-inline-start: var(--space-4); }
+    .math,.table-wrap,pre { max-inline-size: 100%; overflow-x: auto; }
+    .math { padding-block: var(--space-2); }
+    .math .katex-display { margin: 0; }
+    table { border-collapse: collapse; width: 100%; text-align: start; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+    th,td { text-align: start; padding: var(--space-2); border-block-end: 1px solid var(--line); }
+    thead { background: var(--bg-subtle); }
+    pre { padding: var(--space-3); background: var(--bg-subtle); font: var(--text-sm)/1.55 var(--workspace-mono); }
+    figure canvas { display: block; width: 100%; height: 128px; }
+    figcaption { margin-block-start: var(--space-2); }
+    .turn { padding-block: var(--space-3); }
+    .child-log { margin-block: var(--space-3); padding: var(--space-3) var(--space-4); border-inline-start: 2px solid var(--line); }
+    .child-log header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    .turn + .turn,.record + .record { border-block-start: 1px solid var(--line); }
+    .identity { margin-block-end: var(--space-1); font-size: var(--text-md); }
+    .identity time { margin-inline-start: auto; }
+    .chip { color: var(--accent); font: var(--text-sm)/1.5 var(--workspace-mono); text-underline-offset: .2em; }
+    details.disclosure { border: 0; border-radius: 0; padding: var(--space-2) 0; background: transparent; }
+    details.disclosure > summary { justify-content: start; color: var(--ink-muted); }
+    details > :nth-child(2) { margin-block-start: var(--space-2); }
+    .rail:target, .rail:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .record { padding-block: var(--space-3); }
+    .record strong,.record small { display: block; }
+    .pane .record + .record { margin: 0; }
+    @media (max-width: 999px) {
+      #gallery { grid-template-columns: minmax(0,1fr); }
+      .desk { grid-template-columns: 150px minmax(0,1fr); }
+      main.content { padding: var(--space-5); }
+    }
+  </style>
+</head>
+<body>
+  <div id="controls" hidden>
+    <header class="tools">
+      <h1 data-zh="内容排版">Content typography</h1>
+      <label><span data-zh="场景">View</span><select id="view">
+        <option value="reading" data-zh="Wiki 与论文正文">Wiki &amp; paper body</option>
+        <option value="thread" data-zh="AI 对话">AI Lab thread</option>
+        <option value="meeting" data-zh="圆桌与报告">Roundtable &amp; report</option>
+        <option value="library" data-zh="文库与项目">Library &amp; project</option>
+      </select></label>
+      <label><span data-zh="语言">Language</span><select id="locale"><option value="en">English</option><option value="zh-CN">简体中文</option></select></label>
+      <label><span data-zh="外观">Appearance</span><select id="theme"><option value="light" data-zh="浅色">Light</option><option value="dark" data-zh="深色">Dark</option><option value="both" data-zh="浅色与深色并排">Light and dark side by side</option></select></label>
+      <label><span data-zh="强调色">Accent</span><select id="accent"><option value="iris" data-zh="鸢尾紫">Iris</option><option value="teal" data-zh="青绿">Teal</option><option value="amber" data-zh="琥珀">Amber</option><option value="blue" data-zh="蓝色">Blue</option></select></label>
+      <label><span data-zh="窗口">Window</span><select id="size"><option value="900">900 × 620</option><option value="1380">1380 × 900</option></select></label>
+    </header>
+    <div id="gallery"></div>
+  </div>
+  <div id="specimen" hidden>
+    <header class="mast"><strong>Sci-Station</strong><span class="meta" data-zh="光谱标定项目">Spectral calibration project</span></header>
+    <div class="desk">
+      <nav aria-label="Workspace"><span class="meta" data-zh="工作区">Workspace</span>
+        <button class="button ghost" data-pane="reading" data-zh="Wiki 与论文">Wiki &amp; papers</button>
+        <button class="button ghost" data-pane="thread" data-zh="AI 对话">AI Lab</button>
+        <button class="button ghost" data-pane="meeting" data-zh="圆桌讨论">Roundtable</button>
+        <button class="button ghost" data-pane="library" data-zh="文库与项目">Library &amp; project</button>
+      </nav>
+      <main class="content">
+        <article class="pane" id="reading" hidden>
+          <p class="meta" data-zh="项目 Wiki · 方法笔记">Project Wiki · Methods note</p>
+          <h1 data-zh="用重复曝光估计噪声">Estimating noise from repeated exposures</h1>
+          <p data-zh="在弱光谱中，单次曝光很难区分真实谱线与探测器噪声。对同一天区重复曝光，可以分别估计信号和测量误差。">In a faint spectrum, a single exposure can leave a real line indistinguishable from detector noise. Repeated exposures of the same field allow us to estimate the signal and its measurement error separately.</p>
+          <h2 data-zh="配对差分">Paired differences</h2>
+          <p data-zh="先扣除每次曝光的背景，再对齐波长网格。对于独立、等方差的曝光，两次测量的差值可给出单次曝光的噪声方差。">Subtract the background in each exposure and align the wavelength grids. For independent exposures with equal variance, the difference between two measurements gives an estimate of the noise variance in one exposure.</p>
+          <div class="math">$$\sigma^2 = \tfrac{1}{2}\operatorname{Var}(F_1 - F_2)$$</div>
+          <blockquote data-zh="两次曝光必须使用相同的通量单位。">Both exposures must use the same flux units.</blockquote>
+          <h3 data-zh="曝光筛选">Exposure selection</h3>
+          <ul><li data-zh="掩蔽饱和像素和宇宙线。">Mask saturated pixels and cosmic rays.</li><li data-zh="仅保留两次曝光共有的波段。">Keep the wavelength range shared by both exposures.</li></ul>
+          <div class="table-wrap" tabindex="0"><table><thead><tr><th data-zh="曝光对">Pair</th><th data-zh="波长范围">Wavelength range</th><th data-zh="曝光时间">Exposure</th></tr></thead><tbody><tr><td>A1 / A2</td><td>480–510 nm</td><td>120 s</td></tr><tr><td>B1 / B2</td><td>510–540 nm</td><td>180 s</td></tr></tbody></table></div>
+          <pre><code>variance = 0.5 * difference.var(ddof=1)</code></pre>
+          <figure><canvas width="720" height="128" role="img" aria-label="Line profile"></canvas><figcaption data-zh="图 1. 谱线轮廓示意图，横轴为波长偏移。">Figure 1. Schematic line profile as a function of wavelength offset.</figcaption></figure>
+        </article>
+        <article class="pane" id="thread" hidden>
+          <p class="meta" data-zh="AI 对话 · 标定笔记">AI Lab · Calibration notes</p><h1 data-zh="核对噪声估计">Checking the noise estimate</h1>
+          <div class="turn"><div class="identity"><strong data-zh="我">You</strong><time>09:42</time></div><p data-zh="差分之后为什么要除以二？">Why divide by two after differencing the exposures?</p></div>
+          <div class="turn"><div class="identity"><strong data-zh="研究助手">Research assistant</strong><time>09:43</time></div>
+            <p><span data-zh="独立曝光的方差相加。如果每次曝光的噪声方差相同，差分的方差就是单次曝光的两倍。">Independent exposures contribute their variances additively. If each exposure has the same noise variance, their difference has twice the variance of a single exposure.</span> <a class="chip" href="#source">[S1]</a></p>
+            <details class="disclosure"><summary data-zh="工具记录 · 2 个事件">Tool timeline · 2 events</summary><ol class="meta"><li data-zh="在项目文献中搜索「差分方差」">Searched project papers for “difference variance”</li><li data-zh="读取标定笔记第 4 页">Read page 4 of the calibration note</li></ol></details>
+          </div>
+          <details class="disclosure" id="evidence"><summary data-zh="引用来源 · 1">Sources · 1</summary><div class="rail" id="source" tabindex="-1"><small data-zh="[S1] 标定笔记 · PDF 第 4 页 · 第 12–15 行">[S1] Calibration note · PDF p. 4 · lines 12–15</small><p data-zh="独立曝光配对后，方差相加。">For independent paired exposures the variances add.</p></div></details>
+        </article>
+        <article class="pane" id="meeting" hidden>
+          <p class="meta" data-zh="圆桌 · 方法审阅">Roundtable · Methods review</p><h1 data-zh="曝光配对审阅">Exposure pairing review</h1>
+          <div class="turn"><div class="identity"><strong data-zh="仪器专家">Instrument specialist</strong><time>10:15</time></div><p data-zh="两次曝光依赖同一张平场。如果平场误差不可忽略，两个噪声项就可能相关。">Both exposures use the same flat field. If uncertainty in the flat is appreciable, the two noise terms may be correlated.</p>
+            <button id="child-open" class="button ghost small" aria-expanded="false" aria-controls="child-log" data-zh="子代理 · 1">Child agents · 1</button>
+            <aside class="child-log" id="child-log" role="dialog" aria-labelledby="child-title" hidden>
+              <header><strong id="child-title" data-zh="独立性检查">Independence check</strong><button class="button ghost small" id="child-close" data-zh="关闭">Close</button></header>
+              <p class="meta" data-zh="查阅标定记录，确认 A1 和 A2 使用了同一张平场。">Checked the calibration log. A1 and A2 used the same flat field.</p>
+            </aside></div>
+          <div class="turn"><div class="identity"><strong data-zh="统计审阅员">Statistical reviewer</strong><time>10:17</time></div><p data-zh="可按平场分组比较曝光对，检查这一相关项的大小。">Compare pairs grouped by flat field to estimate the size of that correlation.</p></div>
+          <details class="disclosure"><summary data-zh="讨论观点 · 共用平场">Viewpoint · Shared flat field</summary><p class="rail" data-zh="仪器专家指出，两次曝光共用平场，噪声可能相关。统计审阅员建议按平场分组检查。">The instrument specialist identified a shared source of error. The statistical reviewer suggested testing it by grouping exposure pairs by flat field.</p></details>
+          <h2 data-zh="会后报告">Meeting report</h2><h3 data-zh="共同结论">Agreed finding</h3><p data-zh="独立性是假设。报告噪声估计时，应说明平场是否共用，并列出分组结果。">Independence is an assumption. The noise estimate should identify shared flat fields and include the grouped results.</p>
+        </article>
+        <article class="pane" id="library" hidden>
+          <p class="meta" data-zh="项目概览">Project overview</p><h1 data-zh="光谱标定">Spectral calibration</h1>
+          <p data-zh="比较三组曝光中的背景扣除和噪声估计。">Compare background subtraction and noise estimates across three exposure pairs.</p>
+          <h2 data-zh="项目文献">Project library</h2>
+          <div class="record"><strong data-zh="重复曝光中的噪声估计">Noise estimates from repeated exposures</strong><small data-zh="方法笔记 · PDF · 6 页">Methods note · PDF · 6 pages</small></div>
+          <div class="record"><strong data-zh="共用平场的协方差">Covariance from shared flat fields</strong><small data-zh="技术备忘录 · Markdown">Technical memo · Markdown</small></div>
+          <h2 data-zh="近期工作">Recent work</h2><div class="record"><strong data-zh="曝光配对审阅">Exposure pairing review</strong><small data-zh="圆桌报告 · 今天 10:23">Roundtable report · Today, 10:23</small></div>
+        </article>
+      </main>
+    </div>
+  </div>
+  <script>
+    const byId = id => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const names = ['view', 'locale', 'theme', 'accent', 'size'];
+    function localize(locale) {
+      document.documentElement.lang = locale;
+      document.querySelectorAll('[data-zh]').forEach(node => {
+        node.dataset.en ??= node.textContent;
+        node.textContent = locale === 'zh-CN' ? node.dataset.zh : node.dataset.en;
+      });
+    }
+    function appearance(theme, accent) {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.colorTheme = accent;
+    }
+    function showPane(view) {
+      document.querySelectorAll('.pane').forEach(pane => { pane.hidden = pane.id !== view; });
+      document.querySelectorAll('[data-pane]').forEach(button => {
+        if (button.dataset.pane === view) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+    }
+    if (params.has('specimen')) {
+      byId('specimen').hidden = false;
+      localize(params.get('locale'));
+      appearance(params.get('theme'), params.get('accent'));
+      showPane(params.get('view'));
+      document.querySelector('nav').onclick = event => {
+        if (event.target.dataset.pane) {
+          showPane(event.target.dataset.pane);
+          if (window.parent !== window) window.parent.postMessage({pane: event.target.dataset.pane}, '*');
+        }
+      };
+      function toggleChild(open) {
+        byId('child-log').hidden = !open;
+        byId('child-open').setAttribute('aria-expanded', String(open));
+        byId(open ? 'child-close' : 'child-open').focus();
+      }
+      byId('child-open').onclick = () => toggleChild(byId('child-log').hidden);
+      byId('child-close').onclick = () => toggleChild(false);
+      byId('child-log').onkeydown = event => { if (event.key === 'Escape') toggleChild(false); };
+      document.querySelector('.chip').onclick = event => {
+        event.preventDefault(); byId('evidence').open = true; byId('source').focus();
+      };
+      addEventListener('DOMContentLoaded', () => {
+        const math = document.querySelector('.math');
+        if (window.katex) katex.render(math.textContent.slice(2, -2), math, {displayMode: true});
+        const ctx = document.querySelector('canvas').getContext('2d');
+        ctx.strokeStyle = getComputedStyle(document.body).color;
+        ctx.beginPath(); ctx.moveTo(12,8); ctx.lineTo(12,111); ctx.lineTo(708,111); ctx.stroke();
+        ctx.beginPath();
+        for (let x = 13; x < 708; x++) {
+          const y = 100 - 83 * Math.exp(-Math.pow((x - 359) / 62, 2));
+          if (x === 13) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.lineWidth = 2; ctx.stroke();
+      });
+    } else {
+      byId('controls').hidden = false;
+      function display() {
+        const options = new URLSearchParams(names.map(name => [name, byId(name).value]));
+        const theme = options.get('theme');
+        localize(options.get('locale'));
+        appearance(theme === 'dark' ? 'dark' : 'light', options.get('accent'));
+        const width = Number(options.get('size')), height = width === 900 ? 620 : 900;
+        const gallery = byId('gallery');
+        gallery.replaceChildren();
+        for (const scheme of theme === 'both' ? ['light','dark'] : [theme]) {
+          const box = document.createElement('div'), frame = document.createElement('iframe');
+          box.className = 'frame';
+          frame.title = byId('view').selectedOptions[0].textContent + ' · ' + byId('theme').querySelector('[value="' + scheme + '"]').textContent;
+          frame.width = width; frame.height = height;
+          options.set('specimen','1'); options.set('theme',scheme);
+          frame.src = '?' + options;
+          box.append(frame); gallery.append(box);
+        }
+        fit();
+      }
+      function fit() {
+        for (const box of byId('gallery').children) {
+          const frame = box.firstChild, scale = Math.min(1, box.clientWidth / Number(frame.width));
+          box.style.height = (Number(frame.height) * scale) + 'px';
+          frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
+        }
+      }
+      byId('controls').addEventListener('change', display);
+      addEventListener('resize', fit);
+      addEventListener('message', event => {
+        const frame = [...document.querySelectorAll('iframe')].find(frame => frame.contentWindow === event.source);
+        if (frame && [...byId('view').options].some(option => option.value === event.data?.pane)) {
+          byId('view').value = event.data.pane;
+          if (byId('theme').value === 'both') display();
+          else frame.title = byId('view').selectedOptions[0].textContent + ' · ' + byId('theme').selectedOptions[0].textContent;
+        }
+      });
+      display();
+    }
+  </script>
+</body>
+</html>

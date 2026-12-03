@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,26 +21,35 @@ import (
 )
 
 type desktopHost struct {
-	closing, drained atomic.Bool
+	desktopLifecycle
+	drained          atomic.Bool
 	windowDocument   webViewDocument // Windows main thread only
 	panelMu          sync.Mutex
 	app              *application.App
 	window           *application.WebviewWindow
 	roots            desktopRoots
 	session          rootSession
-	languageUpdate   atomic.Uint64
 	menuLanguage     atomic.Value
-	menuAIEnabled    bool // accessed on the main thread
+	menuAvailability workspaceMenuAvailability // accessed on the main thread
 }
 
 func (h *desktopHost) onNavigated() {
 	h.session.mu.Lock()
 	current := h.session.active
 	h.session.mu.Unlock()
-	go h.refreshMenu()
+	go h.refreshMenuAfterNavigation()
 	current.deliverWindowCapabilities(func(script string) {
 		h.evaluateWorkstationScript(current, script)
 	})
+}
+
+func (h *desktopHost) shutdown() {
+	h.beginClosing()
+	h.session.shutdown()
+}
+
+func (h *desktopHost) refreshMenuAfterNavigation() {
+	h.menuWindowNavigated(application.InvokeAsync, h.readMenu)
 }
 
 func (h *desktopHost) start(choice rootChoice, port int, setup ...rootSetup) (*workspaceInstance, error) {
@@ -115,7 +126,7 @@ func (h *desktopHost) changeDataLocation(ctx context.Context, host *apiServer, u
 		return false, nil
 	}
 	if useDefault {
-		confirmed := h.confirmQuestion(ctx, copy("storageUseDefault"), h.roots.defaultDataDir()+"\n\n"+copy("storageSwitchHint"), copy("storageUseDefault"), copy("storageCancel"))
+		confirmed := h.confirmDefaultStorage(ctx, lang, h.roots.defaultDataDir()+"\n\n"+copy("storageSwitchHint"))
 		h.panelMu.Unlock()
 		if !confirmed || h.closing.Load() {
 			return false, nil
@@ -191,6 +202,7 @@ func (h *desktopHost) installPickers(host *apiServer) {
 		return
 	}
 	app, window := h.app, h.window
+	host.navigation.onNativeMenuChanged(func() { go h.refreshMenu() })
 	if service := host.research; service != nil {
 		service.OnWorkspaceMenuChanged(func() { go h.refreshMenu() })
 	}
@@ -250,8 +262,8 @@ func (h *desktopHost) installPickers(host *apiServer) {
 			PromptForSingleSelection()
 	})
 }
-func (h *desktopHost) menu(language string, aiEnabled bool) {
-	if h.menuLanguage.Load() == language && h.menuAIEnabled == aiEnabled {
+func (h *desktopHost) menu(language string, available workspaceMenuAvailability) {
+	if h.menuLanguage.Load() == language && h.menuAvailability == available {
 		return
 	}
 	copy := func(key string) string { return interfaceText(language, key) }
@@ -284,22 +296,40 @@ func (h *desktopHost) menu(language string, aiEnabled bool) {
 	ws.Add(rename).OnClick(func(*application.Context) { h.menuCommand("renameWorkspace") })
 	ws.Add(forget).OnClick(func(*application.Context) { h.menuCommand("forgetWorkspace") })
 	type entry struct{ label, command, key string }
+	addItem := func(submenu *application.Menu, row entry) *application.MenuItem {
+		label := row.label
+		if runtime.GOOS == "windows" {
+			// Win32 uses a single ampersand for a menu mnemonic.
+			label = strings.ReplaceAll(label, "&", "&&")
+		}
+		item := submenu.Add(label)
+		if row.key != "" {
+			item.SetAccelerator(row.key)
+		}
+		item.OnClick(func(*application.Context) {
+			h.menuCommand(row.command)
+			h.window.Show().Focus()
+		})
+		return item
+	}
 	add := func(submenu *application.Menu, rows []entry) {
 		for _, row := range rows {
-			item := submenu.Add(row.label)
-			if row.command == "lab" {
-				item.SetEnabled(aiEnabled)
-			}
-			if row.key != "" {
-				item.SetAccelerator(row.key)
-			}
-			item.OnClick(func(*application.Context) {
-				h.menuCommand(row.command)
-				h.window.Show().Focus()
-			})
+			addItem(submenu, row)
 		}
 	}
-	add(ws, []entry{{copy("toolbarNewProject") + "…", "newProject", "CmdOrCtrl+N"}, {copy("revealWorkspace"), "revealWorkspace", ""}, {copy("sidebarResearchShell"), "home", "CmdOrCtrl+1"}, {copy("openAIWorkspace"), "lab", "CmdOrCtrl+2"}, {copy("pluginMarketplace"), "plugins", ""}, {copy("routeSettings") + "…", "settings", "CmdOrCtrl+,"}})
+	addItem(ws, entry{copy("toolbarNewProject") + "…", "newProject", "CmdOrCtrl+N"})
+	addItem(ws, entry{copy("revealWorkspace"), "revealWorkspace", ""})
+	ws.AddSeparator()
+	addItem(ws, entry{copy("routeHome"), "home", "CmdOrCtrl+1"})
+	addItem(ws, entry{copy("routeLibrary"), "library", ""}).SetEnabled(available.library)
+	addItem(ws, entry{copy("routeCalendar"), "calendar", ""}).SetEnabled(available.calendar)
+	addItem(ws, entry{copy("routeAllProjects"), "projects", ""}).SetEnabled(available.projects)
+	ai := ws.AddSubmenu(copy("routeAI"))
+	addItem(ai, entry{copy("chat"), "lab", "CmdOrCtrl+2"}).SetEnabled(available.ai)
+	addItem(ai, entry{copy("roundtable"), "roundtable", ""}).SetEnabled(available.ai)
+	addItem(ws, entry{copy("routeSettings") + "…", "settings", "CmdOrCtrl+,"})
+	ws.AddSeparator()
+	addItem(ws, entry{copy("pluginMarketplace"), "plugins", ""})
 	add(menu.AddSubmenu(copy("libraryMenu")), []entry{{copy("toolbarImportPDF") + "…", "importPDF", ""}, {copy("toolbarAddByIdentifier") + "…", "importIdentifier", ""}, {copy("menuOpenInReader"), "reader", ""}, {copy("menuOpenExternalPDF"), "externalPDF", ""}, {copy("menuPreviewSelectedPDF"), "preview", ""}, {copy("menuRevealPaperInFinder"), "reveal", ""}, {copy("menuCopyCitation"), "copyCitation", ""}, {copy("menuCopyBibTeX"), "copyBibtex", ""}, {copy("menuExportBibTeX") + "…", "bibtex", ""}, {copy("menuDeleteSelectedPaper"), "deletePaper", "CmdOrCtrl+Backspace"}})
 	add(menu.AddSubmenu(copy("menuView")), []entry{{copy("back"), "back", "CmdOrCtrl+["}, {copy("forward"), "forward", "CmdOrCtrl+]"}, {copy("find"), "find", "CmdOrCtrl+F"}, {copy("findNext"), "findNext", "CmdOrCtrl+G"}, {copy("findPrevious"), "findPrevious", "CmdOrCtrl+Shift+G"}, {copy("toolbarInspector"), "inspector", "CmdOrCtrl+I"}})
 	add(menu.AddSubmenu("Wiki"), []entry{{copy("toolbarSave"), "save", "CmdOrCtrl+S"}})
@@ -307,7 +337,7 @@ func (h *desktopHost) menu(language string, aiEnabled bool) {
 	menu.AddRole(application.WindowMenu)
 	installApplicationMenu(h, menu)
 	h.menuLanguage.Store(language)
-	h.menuAIEnabled = aiEnabled
+	h.menuAvailability = available
 }
 
 func (h *desktopHost) menuCommand(command string) {
@@ -440,17 +470,37 @@ func (instance *workspaceInstance) interfaceChoice() string {
 	return "system"
 }
 
-func (instance *workspaceInstance) globalAIEnabled() bool {
+type workspaceMenuAvailability struct {
+	library, calendar, projects, ai bool
+}
+
+func (instance *workspaceInstance) menuDestinations() workspaceMenuAvailability {
 	if instance == nil || instance.dir == "" {
-		return false
+		return workspaceMenuAvailability{}
 	}
+	ai := url.URL{Path: "/lab"}
 	if instance.api != nil {
-		route, err := instance.api.resolveWorkspaceRoute(&url.URL{Path: "/lab"})
-		return err == nil && route == "/lab"
+		if project := instance.api.navigation.currentNativeProject(); project != "" {
+			ai.RawQuery = url.Values{"project": {project}}.Encode()
+		}
+	}
+	return workspaceMenuAvailability{
+		library:  instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=papers"}),
+		calendar: instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=tasks&tab=calendar"}),
+		projects: instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=projects"}),
+		ai:       instance.routeAvailable(ai),
+	}
+}
+
+func (instance *workspaceInstance) routeAvailable(target url.URL) bool {
+	destination := target.RequestURI()
+	if instance.api != nil {
+		route, err := instance.api.resolveWorkspaceRoute(&target)
+		return err == nil && route == destination
 	}
 	// A window attached to an existing service uses its ordinary route
 	// decision, with redirects disabled on this bounded local client.
-	response, err := desktopLanguageClient.Head(instance.address + "/lab")
+	response, err := desktopLanguageClient.Head(instance.address + destination)
 	if err != nil {
 		return false
 	}
@@ -459,20 +509,23 @@ func (instance *workspaceInstance) globalAIEnabled() bool {
 }
 
 func (h *desktopHost) refreshMenu() {
-	ticket := h.languageUpdate.Add(1)
+	h.updateMenu(h.readMenu)
+}
+
+func (h *desktopHost) readMenu() func() {
 	h.session.mu.Lock()
 	current := h.session.active
 	h.session.mu.Unlock()
 	language := resolveInterfaceLanguage(current.interfaceChoice(), preferredSystemLanguage())
-	aiEnabled := current.globalAIEnabled()
-	application.InvokeAsync(func() {
+	available := current.menuDestinations()
+	return func() {
 		h.session.mu.Lock()
 		active := h.session.active == current
 		h.session.mu.Unlock()
-		if !h.closing.Load() && active && h.languageUpdate.Load() == ticket {
-			h.menu(language, aiEnabled)
+		if active {
+			h.menu(language, available)
 		}
-	})
+	}
 }
 
 func (h *desktopHost) currentLanguage() string {

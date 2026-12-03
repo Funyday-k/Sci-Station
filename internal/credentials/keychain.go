@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // Store represents the MinerU credential for one workstation data directory.
@@ -81,4 +82,20 @@ func WorkspaceStores(identity string) (Store, func(string, string) Store, error)
 	account := "mineru:" + identity
 	profiles, err := providers(account)
 	return newKeychain(account), profiles, err
+}
+
+// DefaultProviderSlot preserves the original profile's account even when its
+// position changes. Named slots use a separate identity inside the same vault.
+const DefaultProviderSlot = "default"
+
+func ProviderSlotStore(open func(string, string) Store, profileID, endpoint, slot string) Store {
+	if open == nil || profileID == "" || endpoint == "" || slot == "" ||
+		strings.ContainsRune(profileID, 0) || strings.ContainsRune(endpoint, 0) || strings.ContainsRune(slot, 0) {
+		return nil
+	}
+	if slot != DefaultProviderSlot {
+		// Profile and slot IDs are validated metadata and cannot contain NUL.
+		profileID += "\x00slot:" + slot
+	}
+	return open(profileID, endpoint)
 }

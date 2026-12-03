@@ -12,15 +12,14 @@ import (
 	"scistation.local/desktop/internal/meeting"
 )
 
-// Each operation reads the Magpie-managed connection again; the HTTP transport
-// reuses loopback connections across all classic and Studio callers.
+// Both model pickers and generation paths share the workspace router.
 func studioGateway(prefs *settingsStore) *gateway.Gateway {
 	prefs.gatewayOnce.Do(func() {
-		var profiles gateway.CompatibleProfiles
+		var profiles gateway.EmbeddedProfiles
 		if prefs.providerProfiles != nil {
 			profiles = prefs.providerProfiles
 		}
-		prefs.gateway = gateway.NewManagedGateway(func() int { return prefs.get().MagpiePort }, profiles)
+		prefs.gateway = gateway.NewManagedGateway(profiles)
 	})
 	return prefs.gateway
 }
@@ -82,6 +81,8 @@ func gatewayCall(g *gateway.Gateway) func(context.Context, string, string, strin
 		for _, m := range meeting.ModelVisualMaterials(ctx) {
 			images = append(images, gateway.InputImage{MaterialID: m.ID, MIME: m.MIME, Data: m.Data})
 		}
-		return g.GenerateWithImages(ctx, model, effort, deliberation.InstructionsFrom(ctx), prompt, session, images, meeting.TextDeltaFromContext(ctx))
+		return meeting.TrackModelUsage(ctx, func() (gateway.InvocationResult, error) {
+			return g.GenerateWithEvidence(ctx, model, effort, deliberation.InstructionsFrom(ctx), prompt, session, images, meeting.TextDeltaFromContext(ctx))
+		})
 	}
 }

@@ -6,25 +6,15 @@
   <meta name="color-scheme" content="light dark">
   <title>{{.Title}} · Sci-Station</title>
   <link rel="icon" href="/static/roundtable-mark.png">
-  <script src="/static/appearance.js"></script>
+  <script src="/static/theme-bootstrap.js"></script>
   <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/components.css">
-  <script defer src="/static/interface-language.js"></script>
-  <script defer src="/static/research-modules.js"></script>
-  <script defer src="/static/workspace-setup.js"></script>
-  <script defer src="/static/ui-icons.js"></script>
-  <script defer src="/static/workspace-nav.js"></script>
-  <script defer src="/static/research-evidence.js"></script>
-  <script defer src="/static/shell-navigation.js"></script>
-  <script defer src="/static/project-sidebar.js"></script>
-  <script defer src="/static/project-editor.js"></script>
-  {{if not .Archive}}<script defer src="/static/context-rail.js"></script>{{end}}
+  <script type="module" src="/static/modules/shell/entry.js"></script>
   {{template "head" .}}
   <link rel="stylesheet" href="/static/workspace-nav.css">
-  <link rel="stylesheet" href="/static/context-rail.css">
-  <link rel="stylesheet" href="/static/project-sidebar.css">
 </head>
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
+  <button id="workspace-nav-scrim" class="button ghost" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航" data-l10n-aria-label="workspaceNavigation">
     <div class="workspace-sidebar-heading workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <a class="workspace-brand" href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
@@ -33,15 +23,16 @@
     <div class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <nav data-workspace-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
       <div id="workspace-context" class="workspace-context">
-        {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
         <section id="workspace-projects" aria-label="科研项目" data-l10n-aria-label="projectNavigation">
           <div class="project-heading">
             <strong data-l10n-text="myProjects">我的项目</strong>
-            <button type="button" id="new-project" class="icon" aria-label="新建项目" title="新建项目"
+            <button type="button" id="new-project" class="icon-button" aria-label="新建项目" title="新建项目"
               data-l10n-title="toolbarNewProject" data-l10n-aria-label="toolbarNewProject"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
           </div>
+          <a id="workspace-all-projects" href="/research?view=projects" data-section="projects"><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span class="workspace-nav-label" data-l10n-text="routeAllProjects">所有项目</span></a>
           <nav id="projectnav" aria-label="科研项目" data-l10n-aria-label="projectNavigation"></nav>
         </section>
+        {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
       </div>
     </div>
     <div class="workspace-sidebar-footer workspace-main-nav"{{if .Settings}} hidden{{end}}>
@@ -55,18 +46,21 @@
     {{end}}
   </aside>
   {{if .AI}}
-  <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-label="会话管理" data-en-aria-label="Conversations" hidden inert>
-    <button id="workspace-session-close" class="workspace-icon" type="button" aria-label="关闭会话栏" data-en-aria-label="Close conversations"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+  <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-labelledby="ai-conversations-title" hidden inert>
+    <div class="workspace-session-heading">
+      <h2 id="ai-conversations-title" data-l10n-text="conversations">对话管理</h2>
+      <button id="{{if eq .Surface "lab"}}lab-new-thread{{else}}new-session{{end}}" class="icon-button workspace-icon" type="button" aria-label="新建对话" title="新建对话" data-l10n-aria-label="newConversation" data-l10n-title="newConversation"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
+      <button id="workspace-session-close" class="icon-button workspace-icon" type="button" aria-label="收起对话管理" title="收起对话管理" data-l10n-aria-label="closeConversations" data-l10n-title="closeConversations"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    </div>
     <div class="workspace-sidebar-scroll">
       {{template "sidebar" .}}
     </div>
   </aside>
   {{end}}
-  <button id="workspace-nav-scrim" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <header class="workspace-bar">
     <div class="workspace-bar-start">
       <button id="workspace-nav-toggle" class="workspace-icon" type="button" aria-controls="workspace-sidebar" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
-      {{if .AI}}<button id="workspace-session-toggle" class="workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="切换会话栏" data-en-aria-label="Toggle conversations"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg></button>{{end}}
+      {{if .AI}}<button id="workspace-session-toggle" class="icon-button workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="对话管理" title="对话管理" data-l10n-aria-label="toggleConversations" data-l10n-title="toggleConversations" hidden><svg class="ui-icon" data-ui-icon="history" aria-hidden="true"></svg></button>{{end}}
       <div class="workspace-history">
         <button type="button" class="workspace-icon" data-command="back" aria-label="后退" title="后退" data-l10n-aria-label="back" data-l10n-title="back"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg></button>
         <button type="button" class="workspace-icon" data-command="forward" aria-label="前进" title="前进" data-l10n-aria-label="forward" data-l10n-title="forward"><svg class="ui-icon" data-ui-icon="chevronRight" aria-hidden="true"></svg></button>
@@ -74,8 +68,8 @@
     </div>
     <div id="workspace-breadcrumb">{{block "breadcrumb" .}}<span data-workspace-location>{{.Title}}</span>{{end}}</div>
     {{if .AI}}<nav id="workspace-ai-modes" aria-label="AI 模式" data-en-aria-label="AI mode" hidden>
-      <a data-ai-mode="single" aria-disabled="true" data-en="Chat">单人对话</a>
-      <a data-ai-mode="roundtable" aria-disabled="true" data-en="Roundtable">圆桌讨论</a>
+      <a class="button ghost" data-ai-mode="single" aria-disabled="true"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="chat">Chat</span></a>
+      <a class="button ghost" data-ai-mode="roundtable" aria-disabled="true"><svg class="ui-icon" data-ui-icon="roundtable" aria-hidden="true"></svg><span data-l10n-text="roundtable">圆桌</span></a>
     </nav>{{end}}
     <div class="workspace-bar-end">
       <div id="workspace-tools">{{block "tools" .}}{{end}}</div>
@@ -85,11 +79,14 @@
     </div>
   </header>
   <div class="workspace-region"{{if and .AI (not .Settings)}} inert{{end}}>{{template "content" .}}</div>
-  <div id="project-row-menu" class="project-row-menu" role="menu" popover="manual"></div>
+  <div id="project-row-menu" class="menu project-row-menu" role="menu" popover="manual"></div>
   <dialog id="project-editor" aria-labelledby="project-editor-title">
     <form>
-      <h2 id="project-editor-title"></h2>
-      <div class="project-editor-fields">
+      <header class="dialog-head">
+        <h2 id="project-editor-title"></h2>
+        <button type="button" class="btn-icon" data-close aria-label="关闭对话框" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" width="20" height="20" aria-hidden="true"></svg></button>
+      </header>
+      <div class="dialog-body project-editor-fields">
         <label><span data-en="Project name">项目名称</span><input name="name" maxlength="160" required autofocus></label>
         <label><span data-en="Project description">项目简介</span><textarea name="description" maxlength="12000" rows="3"></textarea></label>
         <label><span data-en="Project color">项目颜色</span><input name="colorHex" pattern="#[0-9a-fA-F]{6}" maxlength="7" required></label>
@@ -101,28 +98,38 @@
           <p data-path></p>
           <p data-reset-pending role="status" hidden data-en="The folder was changed. Retry to finish clearing this project’s old conversations and drafts.">文件夹已切换。请重试，完成清理此项目的旧会话和草稿。</p>
           <div class="project-editor-actions">
-            <button type="button" data-folder></button>
-            <button type="button" data-retry-reset hidden data-en="Retry cleanup">重试清理</button>
-            <button type="button" data-revoke data-en="Revoke folder access">撤销文件夹授权</button>
-            <button type="button" data-archive data-en="Archive project">归档项目</button>
-            <button type="button" data-archived data-en="Archived projects">已归档项目</button>
+            <button type="button" class="button secondary small" data-folder></button>
+            <button type="button" class="button secondary small" data-retry-reset hidden data-en="Retry cleanup">重试清理</button>
+            <button type="button" class="button secondary small" data-revoke data-en="Revoke folder access">撤销文件夹授权</button>
+            <button type="button" class="button danger small" data-archive data-en="Archive project">归档项目</button>
+            <button type="button" class="button ghost small" data-archived data-en="Archived projects">已归档项目</button>
           </div>
         </details>
         <p data-error role="alert"></p>
       </div>
-      <footer>
-        <button type="button" data-cancel data-en="Cancel">取消</button><button type="submit" data-submit></button>
+      <footer class="dialog-footer">
+        <div class="dialog-footer-trailing">
+          <button type="button" class="button secondary" data-cancel data-en="Cancel">取消</button>
+          <button type="submit" class="button primary" data-submit></button>
+        </div>
       </footer>
     </form>
   </dialog>
   <dialog id="project-directory-reset" aria-labelledby="project-directory-reset-title" aria-describedby="project-directory-reset-info project-directory-reset-path">
     <form method="dialog">
-      <h2 id="project-directory-reset-title"></h2>
-      <p id="project-directory-reset-info" data-en="This permanently deletes this project’s old single chats, Roundtables, and unsent drafts. The new folder starts with an empty conversation history. Files in the old folder, shared papers, and other projects are kept.">将删除此项目的旧单人对话、圆桌会话和所有待发送草稿。新文件夹从空白对话开始。原文件夹的文件、共享论文及其他项目将保留。此清理无法撤销。</p>
-      <p id="project-directory-reset-path"></p>
-      <footer>
-        <button value="cancel" autofocus data-en="Cancel">取消</button>
-        <button value="reset" data-en="Switch folder and clear conversations">切换文件夹并清除会话</button>
+      <header class="dialog-head">
+        <h2 id="project-directory-reset-title"></h2>
+        <button type="submit" class="btn-icon" value="cancel" aria-label="关闭对话框" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" width="20" height="20" aria-hidden="true"></svg></button>
+      </header>
+      <div class="dialog-body">
+        <p id="project-directory-reset-info" data-en="This permanently deletes this project’s old single chats, Roundtables, and unsent drafts. The new folder starts with an empty conversation history. Files in the old folder, shared papers, and other projects are kept.">将删除此项目的旧单人对话、圆桌会话和所有待发送草稿。新文件夹从空白对话开始。原文件夹的文件、共享论文及其他项目将保留。此清理无法撤销。</p>
+        <p id="project-directory-reset-path"></p>
+      </div>
+      <footer class="dialog-footer">
+        <div class="dialog-footer-trailing">
+          <button type="submit" class="button secondary" value="cancel" autofocus data-en="Cancel">取消</button>
+          <button type="submit" class="button danger" value="reset" data-en="Switch folder and clear conversations">切换文件夹并清除会话</button>
+        </div>
       </footer>
     </form>
   </dialog>
@@ -143,14 +150,14 @@
       <div class="rail-tools">
         <select id="rail-model" aria-label="模型"></select>
         <select id="rail-effort" aria-label="思考强度"></select>
-        <button id="rail-send" type="button" data-en="Send">发送</button>
+        <button id="rail-send" type="button" class="button primary small" data-en="Send">发送</button>
       </div>
       <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
       <div id="rail-transcript"></div>
       <div class="rail-tools">
-        <button id="rail-retry" type="button" hidden data-en="Reconnect">重新连接</button>
-        <button id="rail-stop" type="button" hidden data-en="Stop">停止</button>
-        <button id="rail-new" type="button" hidden data-en="New conversation">新会话</button>
+        <button id="rail-retry" type="button" class="button secondary small" hidden data-en="Reconnect">重新连接</button>
+        <button id="rail-stop" type="button" class="button secondary small" hidden data-en="Stop">停止</button>
+        <button id="rail-new" type="button" class="button secondary small" hidden data-en="New conversation">新会话</button>
         <a id="rail-lab" href="/lab" data-en="Open in AI Lab">在 AI 实验室中打开</a>
       </div>
     </div>
@@ -158,3 +165,9 @@
   </section>
 </body>
 </html>
+{{define "aiConversationHeading"}}
+<header class="ai-conversation-heading">
+  <h1 id="ai-session-title" tabindex="-1"></h1>
+  <p id="ai-session-scope"></p>
+</header>
+{{end}}

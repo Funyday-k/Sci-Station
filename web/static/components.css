@@ -72,6 +72,8 @@ textarea::placeholder {
 /* Switch control */
 input[role="switch"] {
   appearance: none;
+  box-sizing: border-box;
+  flex: none;
   width: 35px;
   height: 20px;
   padding: 0;
@@ -105,11 +107,7 @@ input[role="switch"]:checked::before {
 }
 
 /* ── 2. Button variants: primary, secondary, ghost, danger, icon ── */
-.button,
-.btn-primary,
-.btn-secondary,
-.btn-ghost,
-.btn-danger {
+.button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -129,58 +127,66 @@ input[role="switch"]:checked::before {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.button:hover:not(:disabled),
-.btn-secondary:hover:not(:disabled) {
+.button:hover:not(:disabled) {
   background: var(--bg-subtle);
   border-color: var(--border-control);
 }
 
-.button.primary,
-.btn-primary {
+.button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
 
-.button.primary:hover:not(:disabled),
-.btn-primary:hover:not(:disabled) {
+.button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 
-.button.secondary,
-.btn-secondary {
+.button.secondary {
   background: var(--bg-surface);
   border-color: var(--border-button);
   color: var(--ink-primary);
 }
 
-.button.ghost,
-.btn-ghost,
-.text-button {
+.button.ghost {
   background: transparent;
   border-color: transparent;
   color: var(--ink-muted);
 }
 
-.button.ghost:hover:not(:disabled),
-.btn-ghost:hover:not(:disabled),
-.text-button:hover:not(:disabled) {
+.button.ghost:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--ink-primary);
 }
 
-.button.danger,
-.btn-danger {
+.button.danger {
   background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--danger);
 }
 
-.button.danger:hover:not(:disabled),
-.btn-danger:hover:not(:disabled) {
+.button.danger:hover:not(:disabled) {
   background: var(--danger);
   color: var(--accent-ink);
+}
+
+.button.small {
+  min-height: 26px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+button:where([role="tab"]) {
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  border-bottom: 2px solid transparent;
+}
+
+button:where([role="tab"][aria-selected="true"]) {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 .btn-icon,
@@ -213,6 +219,7 @@ dialog {
   max-width: calc(100vw - 32px);
   container-type: inline-size;
   container-name: dialog;
+  font: var(--text-md)/1.5 var(--workspace-font);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -221,27 +228,86 @@ dialog {
   box-shadow: var(--shadow-lg);
 }
 
+dialog[open],
+dialog > form,
+.dialog-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+dialog[open] {
+  max-height: calc(100dvh - var(--space-8));
+  overflow: hidden;
+}
+
+dialog > form,
+.dialog-shell {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.dialog-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.dialog-head :is(h1, h2, h3) {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: var(--text-lg);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog-body > :first-child { margin-block-start: 0; }
+.dialog-body > :last-child { margin-block-end: 0; }
+.dialog-body blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 dialog::backdrop {
   background: var(--scrim);
 }
 
 .dialog-footer {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
 }
 
-.dialog-footer__actions {
-  display: inline-flex;
+.dialog-footer .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dialog-footer-leading,
+.dialog-footer-trailing {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-inline-start: auto;
 }
+
+.dialog-footer-leading { margin-inline-end: auto; }
+.dialog-footer-trailing { margin-inline-start: auto; }
 
 /* ── 4. Card variants: primary, secondary, compact, empty ── */
 .card {
@@ -379,6 +445,21 @@ dialog::backdrop {
   white-space: nowrap;
 }
 
+.model-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.model-capabilities:empty {
+  display: none;
+}
+
+.model-capabilities .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .status-badge--accent {
   background: var(--accent-soft);
   color: var(--accent);
@@ -399,6 +480,54 @@ dialog::backdrop {
   color: var(--danger);
 }
 
+.usage-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.usage-summary--compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.usage-summary-metric {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.usage-summary-value {
+  display: block;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-summary--compact .usage-summary-value {
+  display: inline;
+}
+
+.usage-summary-status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.usage-summary-status .status-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* ── 9. Menu, drawer, disclosure ── */
 .menu {
   display: grid;
@@ -411,7 +540,8 @@ dialog::backdrop {
   z-index: var(--z-modal);
 }
 
-.menu-item {
+.menu-item,
+button:where([role="menuitem"], [role="option"]) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -426,7 +556,8 @@ dialog::backdrop {
   cursor: pointer;
 }
 
-.menu-item:hover:not(:disabled) {
+.menu-item:hover:not(:disabled),
+button:where([role="menuitem"], [role="option"]):hover:not(:disabled) {
   background: var(--bg-subtle);
 }
 
@@ -477,6 +608,48 @@ dialog::backdrop {
 
 .disclosure[open] > summary {
   margin-bottom: var(--space-3);
+}
+
+/* In a reading column the disclosure belongs to the turn or source it describes. */
+.disclosure.disclosure--quiet {
+  min-inline-size: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+}
+.disclosure--quiet > summary {
+  justify-content: flex-start;
+  color: var(--ink-muted);
+}
+.disclosure--quiet[open] > summary { margin-bottom: var(--space-2); }
+
+.provenance-rail {
+  min-inline-size: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.provenance-link, .button.provenance-link {
+  display: inline;
+  max-inline-size: 100%;
+  min-height: 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: var(--text-sm)/1.5 var(--workspace-font);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.provenance-link:focus-visible, .disclosure--quiet > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* ── 10. Diff view ── */
@@ -566,18 +739,6 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.dialog-footer-leading,
-.dialog-footer-trailing {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.dialog-footer-trailing {
-  margin-inline-start: auto;
-}
-
 /* ── 11. Page header, toolbar, and model-effort slider ── */
 .page-header {
   display: flex;
@@ -610,6 +771,72 @@ dialog::backdrop {
   min-height: 41px;
 }
 
+/* Both AI modes use the same measure and gutters for messages and input. */
+.ai-reading-column {
+  width: min(100%, calc(var(--reading-measure) + 2 * clamp(var(--space-3), 3vw, var(--space-8))));
+  font-size: var(--text-lg);
+  min-width: 0;
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding-inline: clamp(var(--space-3), 3vw, var(--space-8));
+}
+
+.ai-conversation-heading { margin-block: 0 var(--space-3); }
+.ai-conversation-heading h1 {
+  margin: 0;
+  color: var(--ink-strong);
+  font: 600 var(--text-xl)/1.3 var(--workspace-font);
+  overflow-wrap: anywhere;
+}
+.ai-conversation-heading p {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-muted);
+  font: var(--text-sm)/1.45 var(--workspace-font);
+  overflow-wrap: anywhere;
+}
+.ai-message {
+  min-width: 0;
+  color: var(--ink-primary);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ai-source {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ai-source a { color: var(--accent); }
+
+.source-consent .ai-source {
+  margin-top: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--bg-subtle);
+}
+.source-consent .ai-source h3 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: var(--text-md);
+}
+.source-consent .ai-source p {
+  margin: 0;
+  font: var(--text-xs)/1.5 var(--workspace-mono);
+}
+.source-consent .ai-source blockquote {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-primary);
+  font-size: var(--text-md);
+}
+.ai-composer-surface {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-button);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.ai-composer-surface:focus-within { border-color: var(--border-control); }
+
 .model-effort-control {
   display: inline-flex;
   align-items: center;
@@ -633,10 +860,6 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .button,
-  .btn-primary,
-  .btn-secondary,
-  .btn-ghost,
-  .btn-danger,
   .btn-icon,
   .icon-button,
   .workspace-icon,

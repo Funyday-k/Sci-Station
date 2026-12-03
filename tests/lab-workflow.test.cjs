@@ -1,35 +1,52 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
-const {compose} = require("../web/static/lab-handoff.js");
+const handoffPath = "modules/shared/lab-handoff.js";
+const {ScienceLabHandoff: {compose, retainExcerpt}} = loadESMInContext(handoffPath, {});
+const {selectedCitation, ownsRun} = loadESMInContext("modules/lab/lab-run.js", {});
+
+test("saved PDF and Markdown excerpts retain their addressable page and line labels", () => {
+  const {recordedSource} = loadESMInContext("modules/lab/lab-run.js", {URLSearchParams});
+  const saved = (ref, index) => recordedSource({
+    excerpt: "Sci-Station · 项目原文摘录 v1\n" + JSON.stringify({projectId: "p1", ...ref}) + "\n\nSample text"
+  }, "p1", index);
+  const page = saved({paperId: "paper", page: 4, selectionStart: 12, selectionEnd: 23}, 0);
+  assert.equal(page.id, "S1");
+  assert.match(page.label, /4/);
+  assert.match(page.href, /^\/reader\?.*page=4.*start=12&end=23/);
+  const line = saved({kind: "paper-markdown", id: "paper", sha256: "saved", lineStart: 3, offset: 2}, 1);
+  assert.equal(line.id, "S2");
+  assert.match(line.label, /L3$/);
+  assert.match(line.href, /^\/tools\?.*fingerprint=saved&offset=2&end=13/);
+});
 
 test("mode transfers are isolated by destination, workspace, project and folder generation",()=>{
-  const {writeModeTransfer,readModeTransfer,clearModeTransfer,scopeOwnsModeSource}=require("../web/static/lab-handoff.js");
-  const cache=new Map(), previous=global.sessionStorage;
-  global.sessionStorage={getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value),removeItem:key=>cache.delete(key)};
-  try {
-    const draft={workspace:"isolated-root",projectId:"physics",sourceSessionId:"a".repeat(32),context:"Review the existing calibration.",
-      materials:[{id:"b".repeat(32),name:"Original excerpt"}]};
-    writeModeTransfer("single",draft);
-    assert.deepEqual(readModeTransfer("single",draft),draft);
-    assert.equal(readModeTransfer("roundtable",draft),null);
-    assert.equal(readModeTransfer("single",{...draft,projectId:""}),null);
-    assert.equal(readModeTransfer("single",{...draft,workspace:"other-root"}),null);
-    assert.equal(readModeTransfer("single",{...draft,projectGeneration:1}),null);
-    const rebound={...draft,sourceSessionId:"",projectGeneration:1,context:"Question from the newly bound folder."};
-    writeModeTransfer("single",rebound);
-    assert.equal(readModeTransfer("single",draft),null);
-    assert.deepEqual(readModeTransfer("single",rebound),rebound);
-    assert.throws(()=>writeModeTransfer("single",{...draft,materials:[{id:"../file",name:"Other file"}]}));
-    const shortDraft = {...draft, sourceSessionId:"", context:"Review before sending."};
-    writeModeTransfer("roundtable", shortDraft);
-    assert.deepEqual(readModeTransfer("roundtable", shortDraft), shortDraft);
-    assert.throws(() => writeModeTransfer("roundtable", {...shortDraft, context:"α".repeat(2401)}));
-    assert.ok(scopeOwnsModeSource({project_id:"physics",project:"/fixture/physics"},"physics"));
-    assert.ok(!scopeOwnsModeSource({project:"/fixture/other"},""));
-    clearModeTransfer("single");
-    assert.equal(readModeTransfer("single",draft),null);
-  } finally {global.sessionStorage=previous;}
+  const cache = new Map();
+  const {ScienceLabHandoff: {writeModeTransfer, readModeTransfer, clearModeTransfer, scopeOwnsModeSource}} =
+    loadESMInContext(handoffPath, {
+      sessionStorage: {getItem: key => cache.get(key), setItem: (key, value) => cache.set(key, value), removeItem: key => cache.delete(key)},
+    });
+  const draft={workspace:"isolated-root",projectId:"physics",sourceSessionId:"a".repeat(32),context:"Review the existing calibration.",
+    materials:[{id:"b".repeat(32),name:"Original excerpt"}]};
+  writeModeTransfer("single",draft);
+  assert.deepEqual(structuredClone(readModeTransfer("single",draft)),draft);
+  assert.equal(readModeTransfer("roundtable",draft),null);
+  assert.equal(readModeTransfer("single",{...draft,projectId:""}),null);
+  assert.equal(readModeTransfer("single",{...draft,workspace:"other-root"}),null);
+  assert.equal(readModeTransfer("single",{...draft,projectGeneration:1}),null);
+  const rebound={...draft,sourceSessionId:"",projectGeneration:1,context:"Question from the newly bound folder."};
+  writeModeTransfer("single",rebound);
+  assert.equal(readModeTransfer("single",draft),null);
+  assert.deepEqual(structuredClone(readModeTransfer("single",rebound)),rebound);
+  assert.throws(()=>writeModeTransfer("single",{...draft,materials:[{id:"../file",name:"Other file"}]}));
+  const shortDraft = {...draft, sourceSessionId:"", context:"Review before sending."};
+  writeModeTransfer("roundtable", shortDraft);
+  assert.deepEqual(structuredClone(readModeTransfer("roundtable", shortDraft)), shortDraft);
+  assert.throws(() => writeModeTransfer("roundtable", {...shortDraft, context:"α".repeat(2401)}));
+  assert.ok(scopeOwnsModeSource({project_id:"physics",project:"/fixture/physics"},"physics"));
+  assert.ok(!scopeOwnsModeSource({project:"/fixture/other"},""));
+  clearModeTransfer("single");
+  assert.equal(readModeTransfer("single",draft),null);
 });
 const setup = {projectId:"p1",sessionId:"",title:"复核",prompt:"检查近似。",mode:"review",seats:1,question:"验证边界条件。"};
 test("workflows preserve source provenance and Unicode limits",()=>{
@@ -37,16 +54,14 @@ test("workflows preserve source provenance and Unicode limits",()=>{
  assert.match(text,/urn:paper:one/);assert.match(text,/验证边界/);assert.throws(()=>compose({...setup,prompt:"a".repeat(6600)}));
 });
 test("project text selections retain the PDF page, digest and Unicode location",()=>{
- const {selectedCitation,ownsRun}=require("../web/static/lab-run.js");
  const input={kind:"paper",id:"paper-original",text:"😀  选段 α. ",page:4,offset:8,hash:"e".repeat(64)};
  const c=selectedCitation(input,2,10);
- assert.deepEqual(c,{kind:"paper",id:input.id,page:4,hash:input.hash,quote:"选段 α.",offset:11});
+ assert.deepEqual(structuredClone(c),{kind:"paper",id:input.id,page:4,hash:input.hash,quote:"选段 α.",offset:11});
  assert.throws(()=>selectedCitation(input,2,4));
  assert.ok(ownsRun({project_id:"p1",seats:["seat-1"]},{id:"p1"}));
  assert.ok(!ownsRun({project_id:"p2",seats:["seat-1"]},{id:"p1"}));
 });
 test("global runs use an explicit scope and never match a legacy directory session",()=>{
- const {ownsRun}=require("../web/static/lab-run.js");
  assert.doesNotThrow(()=>compose({...setup,projectId:"",scope:"global"}));
  assert.throws(()=>compose({...setup,projectId:""}));
  assert.ok(ownsRun({project:"",seats:["seat-1"]},{id:"",global:true}));
@@ -135,7 +150,6 @@ test("formal workflows identify structured scientific artifacts with turn-visibl
 });
 
 test("a selected MCP excerpt carries the exact one-time consent into its project run",()=>{
-  const {retainExcerpt}=require("../web/static/lab-handoff.js");
   const receipt={projectId:setup.projectId,connection:"papers",operation:"tools/call",id:"1".repeat(64),
     configHash:"2".repeat(64),argumentsHash:"3".repeat(64),time:"2026-10-25T08:30:00Z"};
   const resource={kind:"mcp-resource",projectId:setup.projectId,server:"MCP · papers",uri:"mcp-tool:papers/find",
@@ -144,7 +158,7 @@ test("a selected MCP excerpt carries the exact one-time consent into its project
   for(const value of [receipt.id,receipt.configHash,receipt.argumentsHash,receipt.operation,resource.excerpt])assert.ok(topic.includes(value));
   assert.throws(()=>compose({...setup,resource:{...resource,receipt:{...receipt,projectId:"another"}}}),/同意记录/);
   const retained=retainExcerpt({...resource,token:"connector fixture token",receipt:{...receipt,arguments:{private:true}}},setup.projectId);
-  assert.deepEqual(retained,resource);
+  assert.deepEqual(structuredClone(retained),resource);
   assert.throws(()=>retainExcerpt(resource,"another"));
 });
 
@@ -186,7 +200,7 @@ test("plugin catalog navigates directly for route-only entries and keeps inline 
   dialog.querySelector = sel => ({
     "#lab-tools-title": heading,
     "#lab-tool-back": back,
-    ".lab-dialog-content": body,
+    ".dialog-body": body,
     "[data-lab-status]": status,
   }[sel]);
   dialog.querySelectorAll = sel => ({
@@ -218,4 +232,65 @@ test("plugin catalog navigates directly for route-only entries and keeps inline 
   panel.open("discovery");
   assert.equal(panel.active(), "directory");
   assert.equal(focused, discoveryCard);
+});
+
+
+test("a settled Lab turn lazily displays only its recorded tool events", async () => {
+  function node() {
+    return {
+      open: false, children: [], options: [], events: new Map(), dataset: {},
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      setAttribute() {},
+      addEventListener(type, listener) { this.events.set(type, listener); }
+    };
+  }
+  const controls = new Map();
+  const {mount} = loadESMInContext("modules/lab/run-audit.js", {
+    URLSearchParams, window: new EventTarget(),
+    document: {
+      createElement: node,
+      getElementById(id) {
+        if (!controls.has(id)) controls.set(id, node());
+        return controls.get(id);
+      }
+    }
+  });
+  const calls = [];
+  const panel = mount({
+    scopeQuery: project => new URLSearchParams({project: project.id}),
+    req: async url => {
+      calls.push(url);
+      return {timeline: [
+        {kind: "seat_started"},
+        {kind: "read", at: "2026-12-03T02:00:00Z", detail: "calibration.md"}
+      ]};
+    }
+  });
+  const project = {id: "p1"};
+  const room = {id: "r1", events: [{type: "read", round: 2}]};
+  assert.equal(panel.timeline(room, project, {number: 1, turns: [{status: "done"}]}), null);
+  assert.equal(panel.timeline(room, project, {number: 2, turns: [{status: "running"}]}), null);
+  const round = {number: 2, turns: [{status: "done"}]};
+  const disclosure = panel.timeline(room, project, round);
+  assert.equal(disclosure.open, false);
+  assert.equal(disclosure.children[0].dataset.labFocusKey, "timeline-2");
+  assert.equal(panel.timeline(room, project, round), disclosure);
+  await disclosure.events.get("toggle")();
+  assert.deepEqual(calls, []);
+  disclosure.open = true;
+  await disclosure.events.get("toggle")();
+  assert.deepEqual(calls, ["/api/research/lab/runs/r1?project=p1&round=2"]);
+  assert.equal(disclosure.children[2].children.length, 1);
+  const [entry] = disclosure.children[2].children;
+  assert.equal(entry.dataset.eventKind, "read");
+  assert.equal(entry.children[0].dateTime, "2026-12-03T02:00:00Z");
+  assert.match(entry.children[1].textContent, /calibration[.]md/);
+  await disclosure.events.get("toggle")();
+  assert.equal(calls.length, 1);
+  panel.show(null, null);
+  const reopened = panel.timeline(room, project, round);
+  assert.notEqual(reopened, disclosure);
+  assert.equal(reopened.open, false);
+  assert.equal(calls.length, 1);
 });
