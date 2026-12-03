@@ -1620,11 +1620,6 @@ h1 > .project-badge {
   padding: var(--space-4);
 }
 
-.dashboard-widget > .card--primary {
-  border-color: var(--line);
-  box-shadow: none;
-}
-
 .dashboard-load-warning {
   margin-bottom: var(--space-4);
 }
