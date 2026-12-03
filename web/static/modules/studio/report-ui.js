@@ -1,4 +1,5 @@
 import { SciMarkdown } from "../shared/scientific-markdown.js";
+import { SciStationI18n } from "../shared/interface-language.js";
 
 const $ = id => document.getElementById(id);
 const activeReportStatuses = new Set(["drafting", "reviewing", "revising"]);
@@ -109,7 +110,7 @@ function linkSources(root, session, identity, navigate, changes = null) {
       if (!source || source.boardNote?.contains(node)) continue;
       fragment ||= document.createDocumentFragment();
       fragment.append(value.slice(start, match.index));
-      const button = element("button", "meeting-citation", match[0]);
+      const button = element("button", "button ghost small meeting-citation", match[0]);
       button.type = "button";
       button.setAttribute("aria-label", `${match[0]} · 查看${source.label}`);
       button.addEventListener("click", () => {
@@ -177,7 +178,7 @@ function renderPoint(point, session, identity, jump, isExpanded) {
   const sourceButton = source => {
     const { round, turn } = source;
     const author = historicalName(identity, turn, round, session);
-    const button = element("button", "meeting-citation", `${author} · 第 ${round} 轮 ↗`);
+    const button = element("button", "button ghost small meeting-citation", `${author} · 第 ${round} 轮 ↗`);
     button.type = "button";
     button.dataset.citation = `${round}:${turn.seat}:${turn.model || ""}`;
     button.setAttribute("aria-label", `查看 ${author} 第 ${round} 轮发言`);
@@ -236,6 +237,7 @@ function mount({ identity, layout, fileChanges, openRevision, write, reveal, has
   const title = $("meeting-report-title");
   const status = $("meeting-report-status");
   const confirm = $("meeting-report-confirm");
+  const cancel = $("meeting-report-cancel");
   const confirmation = $("meeting-report-confirmation");
   const note = $("meeting-report-unsent");
   const retry = $("meeting-report-retry");
@@ -355,6 +357,10 @@ function mount({ identity, layout, fileChanges, openRevision, write, reveal, has
     }));
   }
 
+  function labelDismiss() {
+    cancel.textContent = session?.status === "closed" ? SciStationI18n.text("关闭", "Close") : SciStationI18n.text("取消", "Cancel");
+  }
+
   function draw() {
     const closed = session?.status === "closed";
     const report = session?.report;
@@ -371,11 +377,14 @@ function mount({ identity, layout, fileChanges, openRevision, write, reveal, has
     title.textContent = closed ? "会议报告" : label;
     confirmation.hidden = closed;
     note.hidden = !hasUnsentNote();
-    confirm.hidden = closed;
-    confirm.disabled = busy || !eligible;
     const previous = document.activeElement;
-    retry.hidden = report?.status !== "failed";
+    confirm.hidden = closed;
+    confirm.className = closed ? "button secondary" : "button primary";
+    confirm.disabled = busy || !eligible;
+    retry.hidden = !closed || report?.status !== "failed";
+    retry.className = retry.hidden ? "button secondary" : "button primary";
     retry.disabled = busy;
+    labelDismiss();
     const available = Boolean(report?.markdown && !activeReportStatuses.has(report.status));
     download.hidden = !available;
     const copy = $("meeting-report-copy");
@@ -508,9 +517,11 @@ function mount({ identity, layout, fileChanges, openRevision, write, reveal, has
     requestError = "";
     dialog.showModal();
     draw();
-    $("meeting-report-close").focus({ preventScroll: true });
+    cancel.focus({ preventScroll: true });
   });
   $("meeting-report-close").addEventListener("click", () => dialog.close());
+  cancel.addEventListener("click", () => dialog.close());
+  window.addEventListener("sci:language", labelDismiss);
   confirm.addEventListener("click", () => request("finish"));
   retry.addEventListener("click", () => request("retry"));
   return {

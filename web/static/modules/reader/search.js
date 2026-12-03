@@ -11,6 +11,7 @@ export function showFind(open) {
     ++state.searchNumber;
     state.found = null;
     paintMarks();
+    by('findButton').focus();
   }
 }
 
@@ -61,7 +62,7 @@ export async function findText(e, direction = 1) {
                             '未找到匹配文字',
         'muted'));
     data.items.forEach((hit, i) => host.append(button('第 ' + hit.page + ' 页 · ' + hit.text,
-        () => focusResult(i))));
+        () => focusResult(i), 'menu-item reader-find-result')));
     if (data.items.length)
       await focusResult(direction === 1 ? 0 : data.items.length - 1);
     else {

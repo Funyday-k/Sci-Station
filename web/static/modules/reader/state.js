@@ -107,11 +107,11 @@ export function node(tag, content, cls) {
   return el;
 }
 
-export function button(label, callback, cls) {
+export function button(label, callback, cls = "button secondary small") {
   const el = node('button', label, cls);
   el.type = 'button';
-  el.addEventListener('click', () => {
-    Promise.resolve(callback()).catch(e => message(errorText(e)));
+  el.addEventListener('click', event => {
+    Promise.resolve(callback(event)).catch(e => message(errorText(e)));
   });
   return el;
 }

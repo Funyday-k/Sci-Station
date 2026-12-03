@@ -25,20 +25,6 @@
 .scientific-copy {
   flex: none;
   margin-inline-start: auto;
-  padding: .18em .45em;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.scientific-copy:hover,
-.scientific-copy:focus-visible {
-  background: var(--bg-canvas);
-  color: var(--ink-primary);
 }
 
 .scientific-copy-buffer {
@@ -84,28 +70,28 @@
 /* Citation export. */
 .sci-citations {
   width: min(42rem, calc(100vw - 2rem));
-  max-height: 90vh;
-  padding: 1rem;
-  background: var(--bg-surface, Canvas);
-  color: var(--ink-primary, CanvasText);
-  border: 1px solid var(--line, GrayText);
-  border-radius: var(--radius-md);
 }
-.sci-citations::backdrop { background: rgb(0 0 0 / .32); }
-.sci-citations h2 { margin: 0 0 .75rem; font-size: var(--text-xl); }
+
+.sci-citations .dialog-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sci-citations select {
+  padding: var(--space-1) var(--space-2);
+}
+
 .sci-citations textarea {
   width: 100%;
   box-sizing: border-box;
-  margin-top: .75rem;
-  padding: .65rem;
+  padding: var(--space-3);
   font-family: ui-monospace, monospace;
-  resize: vertical;
 }
-.sci-citations [role="status"]:empty { display: none; }
-.sci-citations > div { display: flex; gap: .5rem; justify-content: end; margin-top: .75rem; }
-.sci-citations button, .sci-citations select {
-  padding: .4rem .65rem;
-  border: 1px solid var(--line, GrayText);
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle, ButtonFace);
+
+.sci-citations [role="status"] {
+  margin: 0;
+}
+
+.sci-citations [role="status"]:empty {
+  display: none;
 }

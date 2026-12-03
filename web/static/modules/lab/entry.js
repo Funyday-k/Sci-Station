@@ -297,8 +297,10 @@ function showTransfer(direction, input, limit = "", retainedMaterials) {
   $("lab-transfer-materials").replaceChildren(...input.materials.map(item => {
     const row = document.createElement("li"); row.textContent = item.name; return row;
   }));
-  $("lab-transfer-dialog").querySelector("[data-lab-status]").textContent = "";
-  $("lab-transfer-dialog").showModal();
+  const dialog = $("lab-transfer-dialog");
+  dialog.querySelector("[data-lab-status]").textContent = "";
+  dialog.returnValue = "";
+  dialog.showModal();
 }
 function finishPendingTransfer() {
   handoff.clearModeTransfer("single"); pendingTransfer = null; $("lab-transfer-notice").hidden = true;
@@ -330,7 +332,7 @@ action("lab-transfer-apply", async () => {
   if (direction === "in") {
     const provenance = input.sourceSessionId ? "\n\nSource Roundtable: " + sourceUrl("/studio", "session", input.projectId, input.sourceSessionId) : "";
     await runs.importTransfer({...input, materials}, context + provenance);
-    finishPendingTransfer(); $("lab-transfer-dialog").close(); $("question").focus();
+    finishPendingTransfer(); $("lab-transfer-dialog").close("imported"); $("question").focus();
     return;
   }
   if (!templates.canLeave()) return;
@@ -438,13 +440,23 @@ $("project").onchange = () => {
   }
   projectSelection({commit: true});
 };
-for (const [trigger, dialog] of [["lab-attach", "lab-materials-dialog"],
-  ["lab-model-trigger", "lab-model-dialog"], ["lab-draft-trigger", "lab-draft-dialog"]]) {
+for (const [trigger, dialog] of [
+  ["lab-attach", "lab-materials-dialog"],
+  ["lab-model-trigger", "lab-model-dialog"],
+  ["lab-draft-trigger", "lab-draft-dialog"],
+]) {
   $(trigger).addEventListener("click", () => {
     $("status").textContent = ""; $(dialog).showModal();
     if (trigger === "lab-model-trigger") runs.ensureModels();
   });
+  $(dialog).addEventListener("close", () => {
+    if (!document.querySelector("dialog[open]")) $(trigger).focus({preventScroll: true});
+  });
 }
+$("lab-transfer-dialog").addEventListener("close", ({currentTarget: dialog}) => {
+  if (dialog.returnValue === "imported" || document.querySelector("dialog[open]")) return;
+  $(transferReview?.direction === "in" ? "lab-transfer-preview" : "lab-transfer-out").focus({preventScroll: true});
+});
 for (const close of document.querySelectorAll("[data-lab-close]")) close.addEventListener("click", () => close.closest("dialog").close());
 
 function scopeOptions(id = $("project").value || "@global") {

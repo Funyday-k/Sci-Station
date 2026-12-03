@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/static/workspace-nav.css">
 </head>
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
-  <button id="workspace-nav-scrim" class="button" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
+  <button id="workspace-nav-scrim" class="button ghost" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航" data-l10n-aria-label="workspaceNavigation">
     <div class="workspace-sidebar-heading workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <a class="workspace-brand" href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
@@ -68,8 +68,8 @@
     </div>
     <div id="workspace-breadcrumb">{{block "breadcrumb" .}}<span data-workspace-location>{{.Title}}</span>{{end}}</div>
     {{if .AI}}<nav id="workspace-ai-modes" aria-label="AI 模式" data-en-aria-label="AI mode" hidden>
-      <a class="button" data-ai-mode="single" aria-disabled="true"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="chat">Chat</span></a>
-      <a class="button" data-ai-mode="roundtable" aria-disabled="true"><svg class="ui-icon" data-ui-icon="roundtable" aria-hidden="true"></svg><span data-l10n-text="roundtable">圆桌</span></a>
+      <a class="button ghost" data-ai-mode="single" aria-disabled="true"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="chat">Chat</span></a>
+      <a class="button ghost" data-ai-mode="roundtable" aria-disabled="true"><svg class="ui-icon" data-ui-icon="roundtable" aria-hidden="true"></svg><span data-l10n-text="roundtable">圆桌</span></a>
     </nav>{{end}}
     <div class="workspace-bar-end">
       <div id="workspace-tools">{{block "tools" .}}{{end}}</div>
@@ -79,11 +79,14 @@
     </div>
   </header>
   <div class="workspace-region"{{if and .AI (not .Settings)}} inert{{end}}>{{template "content" .}}</div>
-  <div id="project-row-menu" class="project-row-menu" role="menu" popover="manual"></div>
+  <div id="project-row-menu" class="menu project-row-menu" role="menu" popover="manual"></div>
   <dialog id="project-editor" aria-labelledby="project-editor-title">
     <form>
-      <h2 id="project-editor-title"></h2>
-      <div class="project-editor-fields">
+      <header class="dialog-head">
+        <h2 id="project-editor-title"></h2>
+        <button type="button" class="btn-icon" data-close aria-label="关闭对话框" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" width="20" height="20" aria-hidden="true"></svg></button>
+      </header>
+      <div class="dialog-body project-editor-fields">
         <label><span data-en="Project name">项目名称</span><input name="name" maxlength="160" required autofocus></label>
         <label><span data-en="Project description">项目简介</span><textarea name="description" maxlength="12000" rows="3"></textarea></label>
         <label><span data-en="Project color">项目颜色</span><input name="colorHex" pattern="#[0-9a-fA-F]{6}" maxlength="7" required></label>
@@ -95,28 +98,38 @@
           <p data-path></p>
           <p data-reset-pending role="status" hidden data-en="The folder was changed. Retry to finish clearing this project’s old conversations and drafts.">文件夹已切换。请重试，完成清理此项目的旧会话和草稿。</p>
           <div class="project-editor-actions">
-            <button type="button" data-folder></button>
-            <button type="button" data-retry-reset hidden data-en="Retry cleanup">重试清理</button>
-            <button type="button" data-revoke data-en="Revoke folder access">撤销文件夹授权</button>
-            <button type="button" data-archive data-en="Archive project">归档项目</button>
-            <button type="button" data-archived data-en="Archived projects">已归档项目</button>
+            <button type="button" class="button secondary small" data-folder></button>
+            <button type="button" class="button secondary small" data-retry-reset hidden data-en="Retry cleanup">重试清理</button>
+            <button type="button" class="button secondary small" data-revoke data-en="Revoke folder access">撤销文件夹授权</button>
+            <button type="button" class="button danger small" data-archive data-en="Archive project">归档项目</button>
+            <button type="button" class="button ghost small" data-archived data-en="Archived projects">已归档项目</button>
           </div>
         </details>
         <p data-error role="alert"></p>
       </div>
-      <footer>
-        <button type="button" data-cancel data-en="Cancel">取消</button><button type="submit" data-submit></button>
+      <footer class="dialog-footer">
+        <div class="dialog-footer-trailing">
+          <button type="button" class="button secondary" data-cancel data-en="Cancel">取消</button>
+          <button type="submit" class="button primary" data-submit></button>
+        </div>
       </footer>
     </form>
   </dialog>
   <dialog id="project-directory-reset" aria-labelledby="project-directory-reset-title" aria-describedby="project-directory-reset-info project-directory-reset-path">
     <form method="dialog">
-      <h2 id="project-directory-reset-title"></h2>
-      <p id="project-directory-reset-info" data-en="This permanently deletes this project’s old single chats, Roundtables, and unsent drafts. The new folder starts with an empty conversation history. Files in the old folder, shared papers, and other projects are kept.">将删除此项目的旧单人对话、圆桌会话和所有待发送草稿。新文件夹从空白对话开始。原文件夹的文件、共享论文及其他项目将保留。此清理无法撤销。</p>
-      <p id="project-directory-reset-path"></p>
-      <footer>
-        <button value="cancel" autofocus data-en="Cancel">取消</button>
-        <button value="reset" data-en="Switch folder and clear conversations">切换文件夹并清除会话</button>
+      <header class="dialog-head">
+        <h2 id="project-directory-reset-title"></h2>
+        <button type="submit" class="btn-icon" value="cancel" aria-label="关闭对话框" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" width="20" height="20" aria-hidden="true"></svg></button>
+      </header>
+      <div class="dialog-body">
+        <p id="project-directory-reset-info" data-en="This permanently deletes this project’s old single chats, Roundtables, and unsent drafts. The new folder starts with an empty conversation history. Files in the old folder, shared papers, and other projects are kept.">将删除此项目的旧单人对话、圆桌会话和所有待发送草稿。新文件夹从空白对话开始。原文件夹的文件、共享论文及其他项目将保留。此清理无法撤销。</p>
+        <p id="project-directory-reset-path"></p>
+      </div>
+      <footer class="dialog-footer">
+        <div class="dialog-footer-trailing">
+          <button type="submit" class="button secondary" value="cancel" autofocus data-en="Cancel">取消</button>
+          <button type="submit" class="button danger" value="reset" data-en="Switch folder and clear conversations">切换文件夹并清除会话</button>
+        </div>
       </footer>
     </form>
   </dialog>
@@ -137,14 +150,14 @@
       <div class="rail-tools">
         <select id="rail-model" aria-label="模型"></select>
         <select id="rail-effort" aria-label="思考强度"></select>
-        <button id="rail-send" type="button" data-en="Send">发送</button>
+        <button id="rail-send" type="button" class="button primary small" data-en="Send">发送</button>
       </div>
       <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
       <div id="rail-transcript"></div>
       <div class="rail-tools">
-        <button id="rail-retry" type="button" hidden data-en="Reconnect">重新连接</button>
-        <button id="rail-stop" type="button" hidden data-en="Stop">停止</button>
-        <button id="rail-new" type="button" hidden data-en="New conversation">新会话</button>
+        <button id="rail-retry" type="button" class="button secondary small" hidden data-en="Reconnect">重新连接</button>
+        <button id="rail-stop" type="button" class="button secondary small" hidden data-en="Stop">停止</button>
+        <button id="rail-new" type="button" class="button secondary small" hidden data-en="New conversation">新会话</button>
         <a id="rail-lab" href="/lab" data-en="Open in AI Lab">在 AI 实验室中打开</a>
       </div>
     </div>

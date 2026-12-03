@@ -351,6 +351,9 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
 <button id="bare-btn" type="button">Bare</button>
 <button id="missing-base" type="button" class="secondary">Missing base</button>
 <button id="unrecognized" type="button" class="misc">Not a component</button>
+<button class="button">Missing variant</button>
+<button role="option">Available model</button>
+<button role="menuitem">Open folder</button>
 <button role="tab" aria-selected="false">A tab</button>
 <input id="pref-switch" type="checkbox" role="switch">
 <input id="batch-select" type="checkbox" data-checkbox-role="selection">
@@ -385,7 +388,7 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
         counts = report.scalar_counts()
         self.assertEqual(list(report.html_entry_points), ["index.html"])
         self.assertEqual(counts["unclassed_buttons"], 2)
-        self.assertEqual(counts["buttons_without_component"], 1)
+        self.assertEqual(counts["buttons_without_component"], 2)
         self.assertEqual(counts["button_variants_without_base"], 2)
         self.assertEqual(counts["nonstandard_dialog_footers"], 2)
         self.assertEqual(counts["dialogs_with_multiple_primary_buttons"], 1)
@@ -410,7 +413,7 @@ box["innerHTML"] = `${target.innerHTML = "nested"}`;
         self.assertIn("FAIL button_variants_without_base: 2 exceeds baseline 0", err)
         self.assertIn("FAIL nonstandard_dialog_footers: 2 exceeds baseline 0", err)
         self.assertIn("FAIL raw_preference_checkboxes: 2 exceeds baseline 0", err)
-        self.assertIn("FAIL buttons_without_component: 1 exceeds baseline 0", err)
+        self.assertIn("FAIL buttons_without_component: 2 exceeds baseline 0", err)
         self.assertIn("FAIL dialogs_with_multiple_primary_buttons: 1 exceeds baseline 0", err)
 
     def test_html_component_metrics_cannot_be_omitted_from_baseline(self) -> None:

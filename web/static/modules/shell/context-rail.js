@@ -46,6 +46,7 @@ export function initializeContextRail() {
   const projectRecords=new Map();
   let context, draftContext, key="", generation=0, room=null, busy=false, models=[], poll=0;
   let catalogScope="", moduleEnabled=false, runLookup="";
+  let sourceRequest;
   const projectOf=c=>({id:c.project,global:!c.project,conversationGeneration:c.projectGeneration});
   const storage={
     get(key){try{return sessionStorage.getItem(key);}catch{return null;}},
@@ -108,6 +109,14 @@ export function initializeContextRail() {
     if(c.projectGeneration)scope.push(c.projectGeneration);
     return "sci.shell.draft."+JSON.stringify(scope);
   }
+  function sourceContextKey(c) {
+    return JSON.stringify([location.href, c.project, c.projectGeneration, c.paper, c.note, c.task, c.meeting,
+      c.title, c.page, c.quote, c.citation, c.visiblePaperIds]);
+  }
+  function setRoom(next) {
+    if (room?.id !== next?.id) sourceRequest?.controller.abort();
+    room = next;
+  }
   function roomPointer(c,id){
     const key="sci.shell.conversation."+c.project+(c.projectGeneration ? ":"+c.projectGeneration : "");
     try{
@@ -121,10 +130,11 @@ export function initializeContextRail() {
   function status(message,retry=false){node("rail-status").textContent=message || "";node("rail-retry").hidden=!retry;}
   function button(label,action) {
     const btn=document.createElement("button");btn.type="button";btn.textContent=label;
+    btn.className="button secondary small";
     btn.onclick=()=>Promise.resolve().then(action).catch(e=>status(e.message));
     return btn;
   }
-  function anchor(label,href){const a=document.createElement("a");a.textContent=label;a.href=href;return a;}
+  function anchor(label,href){const a=document.createElement("a");a.className="button secondary small";a.textContent=label;a.href=href;return a;}
   function routeLink(c,id){return SciStationNav.route("/research",{project:c.project,view:id});}
   function mode(){
     const state=layout.state;
@@ -157,6 +167,7 @@ export function initializeContextRail() {
     context=next;
     if(changedScope){generation++;clearTimeout(poll);room=null;busy=false;runLookup="";catalogScope="";moduleEnabled=false;status("");}
     const active=mode(), nativeInspector=reader() && active==="inspector";
+    if(sourceRequest && (active!=="ai" || sourceRequest.contextKey!==sourceContextKey(next))) sourceRequest.controller.abort();
     const {body}=document, rail=node("context-rail"), divider=node("shell-divider");
     body.dataset.railMode=active;
     rail.hidden=active==="hidden" || nativeInspector;
@@ -309,15 +320,15 @@ export function initializeContextRail() {
     runLookup=id;
     let snapshot;
     try{snapshot=await req("/api/studio/sessions/"+encodeURIComponent(id));}
-    catch(error){if(error.status===404 && ticket===generation){roomPointer(context,"");room=null;drawAI();return;}throw error;}
+    catch(error){if(error.status===404 && ticket===generation){roomPointer(context,"");setRoom(null);drawAI();return;}throw error;}
     if(ticket!==generation || runLookup!==id)return;
     const runs=await loadRun();
     if(ticket!==generation || runLookup!==id)return;
     if(!runs.ownsRun(snapshot,projectOf(context))){
-      roomPointer(context,"");runLookup="";room=null;
+      roomPointer(context,"");runLookup="";setRoom(null);
       status(text("已清除不属于当前项目的会话位置。","Cleared a conversation pointer belonging to another project."));drawAI();return;
     }
-    room=snapshot;drawAI();
+    setRoom(snapshot);drawAI();
     clearTimeout(poll);
     if(room.status==="running")poll=setTimeout(()=>readRoom(id,ticket).catch(err=>{if(ticket===generation)status(err.message);}),1000);
   }
@@ -327,14 +338,20 @@ export function initializeContextRail() {
         c.projectGeneration!==context.projectGeneration || room && (!["ready","partial"].includes(room.status) || room.lab_thread?.archived_at))return;
     const model=node("rail-model").value, effort=node("rail-effort").value;
     if(!room && (!model || !effort))return;
+    const controller=new AbortController(), {signal}=controller;
+    const request={controller,contextKey:sourceContextKey(context)};
+    sourceRequest=request;
+    const current=()=>!signal.aborted && ticket===generation;
+    const trigger=document.activeElement?.closest("#rail-ai") ? document.activeElement : node("rail-send");
     busy=true;status("");drawAI();
     try {
       const runs=await loadRun();
-      if(ticket!==generation)return;
+      if(!current())return;
       const project=projectOf(c);
       let citation=c.citation;
       if(c.note && c.quote && c.project) {
-        const preview=await req("/api/research/lab/sources/preview","POST",{projectId:c.project,location:{kind:"note",id:c.note}});
+        const preview=await req("/api/research/lab/sources/preview","POST",{projectId:c.project,location:{kind:"note",id:c.note}},signal);
+        if(!current())return;
         const offset=preview.text.indexOf(c.quote);
         if(offset<0)throw Error(text("笔记已更新，请重新选择摘录。","The note changed. Select its excerpt again."));
         citation={kind:"note",id:c.note,hash:preview.hash,quote:c.quote,offset:Array.from(preview.text.slice(0,offset)).length};
@@ -343,15 +360,16 @@ export function initializeContextRail() {
       const citations=c.project && citation ? [citation]:[];
       const prepared=await runs.prepareQuestionSources(req,project,"",prompt,citations,{
         currentPaper:c.paper || runs.paperFromRun(room,c.project),
-        visiblePaperIds:c.visiblePaperIds
+        visiblePaperIds:c.visiblePaperIds,
+        signal, trigger, focusFallback:()=>[node("rail-prompt"),node("shell-assist")]
       });
-      if(!prepared || ticket!==generation)return;
+      if(!prepared || !current())return;
       const message=[prompt,c.title,c.page?text("第 "+c.page+" 页","Page "+c.page):"",c.quote && !citations.length?c.quote:""].filter(Boolean).join("\n\n");
       let run=room;
       const followUp=Boolean(run);
       if(!run){
         run=await runs.createSingle(req,project,message,{model,effort},"review",prepared || []);
-        if(ticket!==generation)return;
+        if(!current())return;
         roomPointer(c,run.id);
         room=run;
       }
@@ -361,8 +379,11 @@ export function initializeContextRail() {
       if(key===submittedKey && node("rail-prompt").value.trim()===prompt){node("rail-prompt").value="";draftContext=null;rememberDraft();}
       else if(key!==submittedKey)storage.set(submittedKey,"");
       await readRoom(run.id,ticket);
-    } catch(err){if(ticket===generation)status(err.message);}
-    finally{if(ticket===generation){busy=false;drawAI();}}
+    } catch(err){if(current())status(err.message);}
+    finally{
+      if(sourceRequest===request)sourceRequest=null;
+      if(ticket===generation){busy=false;drawAI();}
+    }
   }
   function showMode(next,trigger=document.activeElement){
     if(!layout.state || SciStationNav.isSettings?.(new URL(location.href)))return;
@@ -410,7 +431,7 @@ export function initializeContextRail() {
       update();
     } else {catalogScope="";status("");loadScope();}
   };
-  node("rail-new").onclick=()=>{clearTimeout(poll);runLookup="";room=null;roomPointer(context,"");status("");drawAI();};
+  node("rail-new").onclick=()=>{clearTimeout(poll);runLookup="";setRoom(null);roomPointer(context,"");status("");drawAI();};
   node("rail-stop").onclick=async()=>{
     if(!room || busy)return;
     const id=room.id,ticket=generation;
@@ -434,9 +455,11 @@ export function initializeContextRail() {
   window.addEventListener("sci:project-conversations-reset",({detail})=>{
     projectRecords.delete(detail.id);
     if(context?.project!==detail.id)return;
+    sourceRequest?.controller.abort();
     generation++;clearTimeout(poll);room=null;busy=false;moduleEnabled=false;
     key="";draftContext=null;node("rail-prompt").value="";
   });
+  window.addEventListener("pagehide",()=>sourceRequest?.controller.abort());
   narrow.addEventListener("change",update);
   window.addEventListener("sci:shell-layout",update);window.addEventListener("sci:language",update);
   update();

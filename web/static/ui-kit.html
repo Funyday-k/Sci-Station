@@ -107,6 +107,12 @@
             <button type="button" class="button secondary" disabled data-zh="禁用状态" data-en="Disabled">禁用状态</button>
           </div>
           <div class="ui-kit-row">
+            <button type="button" class="button primary small" data-zh="保存" data-en="Save">保存</button>
+            <button type="button" class="button secondary small" data-zh="取消" data-en="Cancel">取消</button>
+            <button type="button" class="button ghost small" data-zh="重置" data-en="Reset">重置</button>
+            <button type="button" class="button danger small" data-zh="移除" data-en="Remove">移除</button>
+          </div>
+          <div class="ui-kit-row">
             <button type="button" class="btn-icon" aria-label="搜索" data-zh-aria-label="搜索" data-en-aria-label="Search"><svg class="ui-icon" data-ui-icon="search" aria-hidden="true"></svg></button>
             <button type="button" class="icon-button" aria-label="设置" data-zh-aria-label="设置" data-en-aria-label="Settings"><svg class="ui-icon" data-ui-icon="settings" aria-hidden="true"></svg></button>
             <button type="button" class="workspace-icon" aria-label="新建" data-zh-aria-label="新建" data-en-aria-label="Add"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
@@ -257,24 +263,22 @@
   </div>
 
   <dialog id="ui-kit-sample-dialog" aria-labelledby="ui-kit-dialog-title">
-    <div class="ui-kit-dialog-shell">
-      <header class="ui-kit-dialog-header">
-        <h2 id="ui-kit-dialog-title" class="ui-kit-dialog-title" data-zh="确认标准弹窗操作" data-en="Confirm Standard Dialog">确认标准弹窗操作</h2>
-        <button id="ui-kit-dialog-close" type="button" class="btn-icon" aria-label="关闭弹窗" data-zh-aria-label="关闭弹窗" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
-      </header>
-      <div class="ui-kit-dialog-body">
-        <p data-zh="所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。" data-en="Every dialog uses a shared header, scrollable body, and .dialog-footer with at most one .button.primary action.">所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。</p>
-      </div>
-      <footer class="dialog-footer">
-        <div class="dialog-footer-leading">
-          <button id="ui-kit-dialog-reset" type="button" class="button ghost" data-zh="重置样例" data-en="Reset sample">重置样例</button>
-        </div>
-        <div class="dialog-footer-trailing">
-          <button id="ui-kit-dialog-cancel" type="button" class="button secondary" data-zh="取消" data-en="Cancel">取消</button>
-          <button id="ui-kit-dialog-confirm" type="button" class="button primary" data-zh="确认" data-en="Confirm">确认</button>
-        </div>
-      </footer>
+    <header class="dialog-head">
+      <h2 id="ui-kit-dialog-title" data-zh="确认标准弹窗操作" data-en="Confirm Standard Dialog">确认标准弹窗操作</h2>
+      <button id="ui-kit-dialog-close" type="button" class="btn-icon" aria-label="关闭弹窗" data-zh-aria-label="关闭弹窗" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    </header>
+    <div class="dialog-body">
+      <p data-zh="所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。" data-en="Every dialog uses a shared header, scrollable body, and .dialog-footer with at most one .button.primary action.">所有弹窗必须包含标准头部、可滚动正文区域，以及带有 .dialog-footer 的页脚（至多 1 个 primary 按钮）。</p>
     </div>
+    <footer class="dialog-footer">
+      <div class="dialog-footer-leading">
+        <button id="ui-kit-dialog-reset" type="button" class="button ghost" data-zh="重置样例" data-en="Reset sample">重置样例</button>
+      </div>
+      <div class="dialog-footer-trailing">
+        <button id="ui-kit-dialog-cancel" autofocus type="button" class="button secondary" data-zh="取消" data-en="Cancel">取消</button>
+        <button id="ui-kit-dialog-confirm" type="button" class="button primary" data-zh="确认" data-en="Confirm">确认</button>
+      </div>
+    </footer>
   </dialog>
 </body>
 </html>

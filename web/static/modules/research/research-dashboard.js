@@ -270,7 +270,7 @@ function markup(state, ui, now = new Date()) {
   const sections = project ? projectSections(projectMeta) : homeSections();
   const title = project ? project.name : local("routeHome", "首页", "Home");
   const editLabel = board.editing ? local("homeDoneEditing", "完成布局", "Done") : local("homeEditLayout", "编辑布局", "Edit Layout");
-  const edit = el("button", {type:"button", class:board.editing ? "button primary" : "button dashboard-edit-layout",
+  const edit = el("button", {type:"button", class:board.editing ? "button primary" : "button secondary dashboard-edit-layout",
     "data-dashboard-control":"edit", "aria-expanded":String(board.editing), "aria-controls":"dashboard-layout",
     "aria-label":editLabel, title:editLabel}, board.editing ? editLabel : RoundtableIcons.iconNode("sliders"));
   const aiHome = url("/lab", project ? {project: project.id} : {scope: "global"});
@@ -317,10 +317,10 @@ function markup(state, ui, now = new Date()) {
   const layoutOption = (item, index, availableItems) => {
     const id = item.id, label = widgetTitle(available.get(item.id));
     const options = Object.entries(sizes).map(([size, name]) => el("option", {value:size, selected:item.size === size}, text(name, size)));
-    const direction = (action, caption, disabled) => el("button", {type:"button", class:"bare", "data-dashboard-control":action,
+    const direction = (action, caption, disabled) => el("button", {type:"button", class:"button ghost small", "data-dashboard-control":action,
       "aria-label":caption + " " + label, disabled}, caption);
     return el("div", {class:"dashboard-layout-row", "data-dashboard-option":id},
-      el("label", {}, el("input", {type:"checkbox", "data-dashboard-control":"visible", checked:item.visible}), " ", label),
+      el("label", {}, el("input", {type:"checkbox", role:"switch", "data-dashboard-control":"visible", checked:item.visible}), " ", label),
       el("select", {"aria-label":text(label + "尺寸", "Size of " + label), "data-dashboard-control":"size"}, options),
       direction("up", local("homeMoveEarlier", "上移", "Move earlier"), index === 0),
       direction("down", local("homeMoveLater", "下移", "Move later"), index === availableItems.length - 1));
@@ -328,7 +328,7 @@ function markup(state, ui, now = new Date()) {
   const gallery = board.editing ? el("section", {id:"dashboard-layout", class:"panel card card--secondary dashboard-layout",
     "aria-label":local("homeWidgetGallery", "小组件库", "Widget Gallery")},
     el("div", {class:"dashboard-layout-options"}, board.items.filter(i => available.has(i.id)).map(layoutOption)),
-    el("button", {type:"button", class:"button", "data-dashboard-control":"reset"}, local("homeResetDefault", "恢复默认布局", "Reset Default")))
+    el("button", {type:"button", class:"button secondary", "data-dashboard-control":"reset"}, local("homeResetDefault", "恢复默认布局", "Reset Default")))
     : el("div", {id:"dashboard-layout", hidden:true});
   let widgets;
   if (!visible.length) {
@@ -421,9 +421,9 @@ function markup(state, ui, now = new Date()) {
     const events = deduplicateToday ? rawEvents.filter(t => !todayShownIds.has(taskIdentity(t))) : rawEvents;
     const controls = el("div", {class:"dashboard-calendar-head"},
       el("h3", {}, new Intl.DateTimeFormat(locale(), {year: "numeric", month: "long"}).format(display)),
-      el("div", {}, el("button", {type:"button", class:"bare", "data-dashboard-control":"prev-month", "aria-label":text("上一月", "Previous month")}, "‹"),
-        el("button", {type:"button", class:"bare", "data-dashboard-control":"today"}, local("homeWidgetToday", "今天", "Today")),
-        el("button", {type:"button", class:"bare", "data-dashboard-control":"next-month", "aria-label":text("下一月", "Next month")}, "›")));
+      el("div", {}, el("button", {type:"button", class:"button ghost small", "data-dashboard-control":"prev-month", "aria-label":text("上一月", "Previous month")}, "‹"),
+        el("button", {type:"button", class:"button ghost small", "data-dashboard-control":"today"}, local("homeWidgetToday", "今天", "Today")),
+        el("button", {type:"button", class:"button ghost small", "data-dashboard-control":"next-month", "aria-label":text("下一月", "Next month")}, "›")));
     const weekdays = text(["一", "二", "三", "四", "五", "六", "日"], ["M", "T", "W", "T", "F", "S", "S"])
       .map(label => el("span", {"aria-hidden":"true"}, label));
     const days = calendarMonth(display).map(date => {
@@ -434,7 +434,7 @@ function markup(state, ui, now = new Date()) {
         return start && start <= key && (t.dueDate || start) >= key;
       }).length;
       const label = dateFormat.format(date) + (count ? text(`，${count} 项任务`, `, ${count} tasks`) : "");
-      return el("button", {type:"button", class:"dashboard-day" + (count ? " has-events" : ""), "data-dashboard-control":"pick-day",
+      return el("button", {type:"button", class:"button ghost small dashboard-day" + (count ? " has-events" : ""), "data-dashboard-control":"pick-day",
         value:key, "aria-label":label, "aria-pressed":String(key === selected), "aria-current":key === today ? "date" : null}, date.getDate());
     });
     const month = el("div", {class:"dashboard-calendar-month"}, controls, el("div", {class:"dashboard-month"}, weekdays, days));

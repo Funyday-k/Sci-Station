@@ -37,15 +37,33 @@ export function fragment(...children) {
 export function dialog(title, content, {
   wide = false,
   cleanup = null,
-  canDismiss = null
+  canDismiss = null,
+  leading = null,
+  trailing = null
 } = {}) {
   if (modalCleanup) modalCleanup();
   modalCleanup = cleanup;
   modalCanDismiss = canDismiss;
   byId("dialog-title").textContent = title;
-  byId("dialog-content").replaceChildren(fragment(content));
-  byId("modal").classList.toggle("wide", wide);
-  if (!byId("modal").open) byId("modal").showModal();
+  const modal = byId("modal");
+  const host = byId("dialog-content");
+  const footer = byId("dialog-default-footer");
+  const hasForm = content?.localName === "form";
+  host.classList.toggle("dialog-shell", hasForm);
+  host.classList.toggle("dialog-body", !hasForm);
+  host.replaceChildren(fragment(content));
+  footer.hidden = hasForm;
+  footer.replaceChildren();
+  if (!hasForm) {
+    appendContent(footer, [
+      leading && el("div", {class: "dialog-footer-leading"}, leading),
+      el("div", {class: "dialog-footer-trailing"}, trailing ||
+        button(local("close", "关闭", "Close"), "close-dialog"))
+    ]);
+  }
+  modal.classList.toggle("wide", wide);
+  if (!modal.open) modal.showModal();
+  else (modal.querySelector("[autofocus]") || byId("modal-close")).focus();
 }
 
 export function close() {
@@ -64,10 +82,11 @@ byId("modal").addEventListener("close", () => {
   modalCleanup = null;
   modalCanDismiss = null;
   byId("dialog-content").replaceChildren();
+  byId("dialog-default-footer").replaceChildren();
 });
 
 export function button(label, action, options = {}) {
-  const {id = "", kind = "button", glyph, title, pressed, iconOnly} = options;
+  const {id = "", kind = "button secondary", glyph, title, pressed, iconOnly} = options;
   return el("button", {
     type: "button", class: kind, "data-action": action, "data-id": id,
     title: title || (iconOnly ? label : null),
@@ -76,7 +95,7 @@ export function button(label, action, options = {}) {
   }, glyph && icon(glyph), !iconOnly && label);
 }
 
-export function link(label, href, kind = "button", glyph = "") {
+export function link(label, href, kind = "button secondary", glyph = "") {
   return el("a", {class: kind, href}, glyph && icon(glyph), label);
 }
 
@@ -106,18 +125,18 @@ export function moreActions(actions) {
 }
 
 export function row(glyph, title, meta, control, tag = "", more = null, project = null) {
-  control.className = "row-main";
+  control.classList.add("row-main");
   appendContent(control, [el("span", {class: "title"}, title), meta && el("span", {class: "meta"}, meta)]);
   return el("div", {class: "row"}, el("div", {class: "glyph"}, project ? projectBadge(project) : icon(glyph)), control,
     tag && el("span", {class: "tag status-tag"}, tag), more);
 }
 
 export function rowAction(action, id) {
-  return el("button", {type: "button", "data-action": action, "data-id": id});
+  return el("button", {type: "button", class: "button ghost", "data-action": action, "data-id": id});
 }
 
 export function detailButton(kind, object) {
   const label = text("查看详情", "View details") + " · " + object.title;
-  return el("button", {type: "button", class: "icon", "data-inspect-object": kind, "data-id": object.id,
+  return el("button", {type: "button", class: "btn-icon", "data-inspect-object": kind, "data-id": object.id,
     "aria-label": label, title: label, "aria-pressed": "false"}, icon("sidebar"));
 }

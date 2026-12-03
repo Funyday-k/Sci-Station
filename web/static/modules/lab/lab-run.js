@@ -1,5 +1,6 @@
 import {SciStationI18n} from "../shared/interface-language.js";
 import {SciEvidence} from "../shared/research-evidence.js";
+import {confirmSourceExcerpts} from "./source-consent.js";
 
 const {text} = SciStationI18n;
 const base = "/api/research/lab/sources/";
@@ -45,21 +46,27 @@ export function advance(req, room, note, materials = []) {
 }
 
 export async function prepareQuestionSources(req, project, workflow, question, citations, options = {}) {
+  const {signal} = options;
+  if (signal?.aborted) return null;
   const request = {workflow, projectId: project.id, scope: project.global ? "global" : "", citations};
-  if (question?.trim()) {
-    const found = await req(base + "question", "POST", {...request, question,
-      currentPaper: options.currentPaper, visiblePaperIds: options.visiblePaperIds}) || [];
-    if (found.length) {
-      if (citations.length + found.length > 4) throw Error("每次最多选择四段原文。请先移除不相关的选段。");
-      const preview = found.map(source => [source.title,
-        (source.heading ? source.heading + " · " : "") + "L" + source.line + (source.endLine !== source.line ? "–" + source.endLine : ""),
-        source.quote].join("\n")).join("\n\n");
-      const ask = options.confirm || confirm;
-      if (!ask("发送问题，并将以下论文原文交给所选模型？\n\n" + preview)) return null;
-      request.citations = citations.concat(found.map(({kind, id, offset, page, hash, quote}) => ({kind, id, offset, page, hash, quote})));
+  try {
+    if (question?.trim()) {
+      const found = await req(base + "question", "POST", {...request, question,
+        currentPaper: options.currentPaper, visiblePaperIds: options.visiblePaperIds}, signal) || [];
+      if (signal?.aborted) return null;
+      if (found.length) {
+        if (citations.length + found.length > 4) throw Error("每次最多选择四段原文。请先移除不相关的选段。");
+        const approved = await confirmSourceExcerpts(found, options);
+        if (approved !== true || signal?.aborted) return null;
+        request.citations = citations.concat(found.map(({kind, id, offset, page, hash, quote}) => ({kind, id, offset, page, hash, quote})));
+      }
     }
+    const prepared = await req(base + "prepare", "POST", request, signal);
+    return signal?.aborted ? null : prepared;
+  } catch (error) {
+    if (signal?.aborted) return null;
+    throw error;
   }
-  return req(base + "prepare", "POST", request);
 }
 
 export function recordedSource(material, project, index) {

@@ -1,4 +1,6 @@
+import {SciStationI18n} from "./interface-language.js";
 import {SciModelEffort} from "./model-effort.js";
+import {RoundtableIcons} from "./ui-icons.js";
 
 function canEdit(session) {
   return Boolean(session && !["running", "closed"].includes(session.status) &&
@@ -15,12 +17,19 @@ function element(tag, className, text) {
 function mount({loadModels, write, acceptSession, membersOf, displayName}) {
   const dialog = element("dialog", "member-editor");
   dialog.setAttribute("aria-labelledby", "member-editor-heading");
-  const form = element("form", "member-editor-form");
-  const header = element("header", "member-editor-header");
+  const form = element("form");
+  const header = element("header", "dialog-head");
+  const heading = element("div");
   const title = element("h2", "", "更改席位");
   title.id = "member-editor-heading";
   const seat = element("p", "member-editor-seat");
-  header.append(title, seat);
+  heading.append(title, seat);
+  const dismiss = element("button", "btn-icon");
+  dismiss.type = "button";
+  dismiss.setAttribute("aria-label", SciStationI18n.text("关闭", "Close"));
+  dismiss.append(RoundtableIcons.iconNode("close"));
+  header.append(heading, dismiss);
+  const body = element("div", "dialog-body member-editor-body");
   const modelField = element("div", "member-editor-field");
   const modelLabel = element("label", "", "模型");
   const model = element("select");
@@ -39,15 +48,21 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
   impact.setAttribute("aria-live", "polite");
   const status = element("p", "member-editor-status");
   status.setAttribute("role", "status");
-  const footer = element("footer", "member-editor-footer");
-  const reload = element("button", "button secondary", "读取最新设置");
+  const footer = element("footer", "dialog-footer");
+  const leading = element("div", "dialog-footer-leading");
+  const trailing = element("div", "dialog-footer-trailing");
+  const reload = element("button", "button ghost", "读取最新设置");
   const cancel = element("button", "button secondary", "取消");
   const save = element("button", "button primary", "保存");
-  const retry = element("button", "button secondary", "重试目录");
+  const retry = element("button", "button ghost", "重试目录");
   reload.type = cancel.type = retry.type = "button";
+  cancel.autofocus = true;
   save.type = "submit";
-  footer.append(retry, reload, cancel, save);
-  form.append(header, modelField, effortField, impact, status, footer);
+  leading.append(retry, reload);
+  trailing.append(cancel, save);
+  footer.append(leading, trailing);
+  body.append(modelField, effortField, impact, status);
+  form.append(header, body, footer);
   dialog.append(form);
   document.body.append(dialog);
 
@@ -75,7 +90,7 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
     model.disabled = busy || loading || Boolean(catalogError) || locked || stale;
     effort.setDisabled(model.disabled || !available);
     save.disabled = busy || loading || locked || stale || !available || !effort.value || !changed;
-    cancel.disabled = busy;
+    dismiss.disabled = cancel.disabled = busy;
     reload.hidden = !stale;
     reload.disabled = busy;
     retry.hidden = !catalogError;
@@ -154,6 +169,7 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
     catalog = new Map();
     seat.textContent = displayName(id, session);
     paintModels();
+    dismiss.setAttribute("aria-label", SciStationI18n.text("关闭", "Close"));
     dialog.showModal();
     refresh();
     return true;
@@ -174,7 +190,9 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
     paintModels();
     model.focus();
   });
-  cancel.addEventListener("click", () => dialog.close());
+  const close = () => dialog.close();
+  dismiss.addEventListener("click", close);
+  cancel.addEventListener("click", close);
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   dialog.addEventListener("close", () => {
     generation++;

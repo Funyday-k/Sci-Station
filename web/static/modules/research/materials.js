@@ -68,7 +68,7 @@ export function mountMaterials(E) {
         const files = next.files.filter(file => file.path.startsWith(folder + "/"));
         if (!files.length) continue;
         sections.push(el("h3", {}, label), el("div", {class: "list"}, files.map(file =>
-          button(file.path, "preview-linked-material", {id: file.path, kind: "search-result"}))));
+          button(file.path, "preview-linked-material", {id: file.path, kind: "menu-item search-result"}))));
       }
       box.replaceWith(el("div", {class: "actions"}, controls(null),
         button("浏览及编辑项目文本", "project-files"), button("刷新目录", "linked-materials")),

@@ -11,7 +11,7 @@ import {
 export function createWikiForms(E, H, evidence) {
   const wikiEditor = SciWikiEditor;
   const {state, $, el, fragment, enc, request, projectPath, refresh, button, link, empty, dialog, toast, reader, renderWikiMarkdown} = E;
-  const {copy, field, input, area, option, select, split, value, formFooter, bindForm, done, getFormEpoch} = H;
+  const {copy, field, input, area, option, select, split, value, dialogForm, bindForm, done, getFormEpoch} = H;
   const {reviewedEvidence, projectSourceExcerpt, sourceExcerptView} = evidence;
 
   function wikiPath(n) {
@@ -64,8 +64,8 @@ export function createWikiForms(E, H, evidence) {
     return el("div",
       {class: "actions wiki-format-tools", id: "wiki-format-tools", role: "group", "aria-label": "Markdown 格式"},
       Object.entries(wikiEditor.formats).map(([key,
-        [label]]) => el("button", {type: "button", class: "button", "data-format": key}, label)),
-      el("button", {type: "button", class: "button", id: "wiki-add-frontmatter"}, "添加 YAML 元数据"),
+        [label]]) => el("button", {type: "button", class: "button secondary", "data-format": key}, label)),
+      el("button", {type: "button", class: "button secondary", id: "wiki-add-frontmatter"}, "添加 YAML 元数据"),
       el("select", {id: "wiki-snippets", "aria-label": "插入 Markdown 片段", disabled: true},
         el("option", {value: ""}, "Markdown 片段")),
       el("span", {id: "wiki-snippet-status", role: "status"}));
@@ -145,7 +145,7 @@ export function createWikiForms(E, H, evidence) {
     dialog(moving ? "移动 Wiki 页面" :
         n         ? "编辑 Wiki 页面" :
                     "新建 Wiki 页面",
-      el("form", {class: "note-edit"},
+      dialogForm({class: "note-edit"}, [
         el("fieldset", {class: "wiki-fields"},
           moving ?
             fragment(el("p", {class: "form-help"}, wikiPath(n)), namespace) :
@@ -161,14 +161,14 @@ export function createWikiForms(E, H, evidence) {
                   field("标签", input("tags", n?.tags?.join(", "), {placeholder: "用逗号分隔"})))),
               wikiPaperNotice(n),
               el("div", {class: "note-tools"}, el("strong", {}, "Markdown 正文"),
-                el("button", {type: "button", class: "bare", id: "preview-toggle"}, "预览")),
+                el("button", {type: "button", class: "button ghost small", id: "preview-toggle"}, "预览")),
               wikiFormatTools(), field("内容", area("body", n?.body, {
                 "aria-label": "内容",
                 id: "note-body",
                 placeholder: "支持 Markdown、数学公式和 [[concept:页面|显示文字]]"
               })),
               el("div", {id: "draft-preview", class: "note-preview", hidden: true}))),
-        el("div", {"data-wiki-conflict": true, hidden: true}), formFooter(moving ? "移动页面" : "保存页面")),
+        el("div", {"data-wiki-conflict": true, hidden: true})], moving ? "移动页面" : "保存页面"),
       {
         wide: !moving,
         canDismiss: () => !f?.dataset.pending && (!dirty() || window.confirm("放弃当前尚未保存的 Wiki 草稿？")),
@@ -280,9 +280,8 @@ export function createWikiForms(E, H, evidence) {
     dialog(n.title,
       fragment(n.namespace ? el("p", {class: "form-help"}, wikiPath(n)) : "",
         el("div", {class: "actions"},
-          button("编辑页面", "edit-note", {id: n.id, kind: "button primary", glyph: "file"}),
           button("移动页面", "move-note", {id: n.id}),
-          button("归档页面", "confirm-delete", {id: "note:" + n.id, kind: "button"}),
+          button("归档页面", "confirm-delete", {id: "note:" + n.id, kind: "button secondary"}),
           link("页面链接", noteURL, "button"),
           link("导出 Markdown", "/api/research/" + base + "/markdown", "button", "import"),
           n.sourceMeetingId ?
@@ -298,7 +297,10 @@ export function createWikiForms(E, H, evidence) {
         el("article", {class: "note-preview", id: "note-preview"}),
         el("p", {class: "form-help", id: "wiki-link-status", role: "status"}), reviewedEvidence(n.evidence, owner),
         el("div", {id: "backlinks"})),
-      {wide: true});
+      {wide: true, trailing: [
+        button(copy("关闭", "Close"), "close-dialog"),
+        button("编辑页面", "edit-note", {id: n.id, kind: "button primary", glyph: "file"})
+      ]});
     const preview = $("note-preview"), backlinks = $("backlinks"), status = $("wiki-link-status");
     renderWikiMarkdown(preview, body);
     const revision = "?revision=" + enc(n.revision);
@@ -332,11 +334,10 @@ export function createWikiForms(E, H, evidence) {
   function wikiFolderForm() {
     const owner = state.project.id;
     dialog("新建 Wiki 目录",
-      el("form", {},
-        field("目录路径",
+      dialogForm({}, field("目录路径",
           input("path", "",
             {required: true, autofocus: true, maxlength: "500", placeholder: "例如：methods/statistics"})),
-        formFooter("创建目录")));
+        "创建目录"));
     bindForm(async (f, token) => {
       await request(projectPath("wiki/folders", owner), {
         method: "POST", body: {path: value(f, "path")}
@@ -356,12 +357,12 @@ export function createWikiForms(E, H, evidence) {
         children.length ? fragment(el("div", {class: "subheading"}, "子目录"),
                             el("div", {class: "list"},
                               children.map(folder => button(folder, "read-wiki-folder",
-                                             {id: folder, kind: "search-result", glyph: "folder"})))) :
+                                             {id: folder, kind: "menu-item search-result", glyph: "folder"})))) :
                           "",
         records.length ?
           fragment(el("div", {class: "subheading"}, "页面"),
             el("div", {class: "list"},
-              records.map(n => button(n.title, "read-note", {id: n.id, kind: "search-result", glyph: "file"})))) :
+              records.map(n => button(n.title, "read-note", {id: n.id, kind: "menu-item search-result", glyph: "file"})))) :
           empty("此目录没有页面")));
   }
 
@@ -373,11 +374,10 @@ export function createWikiForms(E, H, evidence) {
     }
     let form;
     dialog("从论文创建 Wiki 页面",
-      el("form", {},
-        field("论文",
+      dialogForm({}, field("论文",
           el("select", {name: "sourcePaper", "aria-label": "论文", required: true},
             el("option", {value: ""}, "选择论文"), papers.map(p => option(p.id, p.title, selected)))),
-        formFooter("创建论文页面")),
+        "创建论文页面"),
       {canDismiss: () => !form?.dataset.pending});
     form = bindForm(async (f, token) => {
       const p = papers.find(p => p.id === value(f, "sourcePaper"));
@@ -408,11 +408,11 @@ export function createWikiForms(E, H, evidence) {
       f.requestSubmit();
     };
     dialog("Markdown 片段",
-      el("form", {class: "note-edit"},
+      dialogForm({class: "note-edit"}, [
         el("p", {class: "form-help"}, "片段在此科研工作区的项目中通用。YAML 条目包含 trigger、title 和 body。"),
         initial.parseError ? el("p", {role: "alert", class: "error"}, initial.parseError) : "",
         field("片段 YAML", area("snippetYAML", initial.content, {"aria-label": "片段 YAML", spellcheck: "false"})),
-        el("div", {"data-wiki-conflict": true, hidden: true}), formFooter("保存片段")),
+        el("div", {"data-wiki-conflict": true, hidden: true})], "保存片段"),
       {
         wide: true,
         canDismiss: () => !f?.dataset.pending && (!dirty() || window.confirm("放弃尚未保存的 Markdown 片段更改？")),

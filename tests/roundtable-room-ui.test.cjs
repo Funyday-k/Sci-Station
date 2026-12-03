@@ -46,6 +46,57 @@ test("Roundtable markup uses one page bar, removes separate opinions toggle, and
   assert.match(html, /id="opinions-toggle-count"/);
 });
 
+test("the meeting report footer uses one primary action for finishing and retrying", async () => {
+  class Element {
+    dataset = {};
+    hidden = false;
+    listeners = {};
+    classList = { toggle() {} };
+    append() {}
+    after() {}
+    contains() { return false; }
+    replaceChildren() {}
+    focus() {}
+    showModal() { this.open = true; }
+    addEventListener(type, listener) { this.listeners[type] = listener; }
+  }
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const { RoundtableReport } = loadESMInContext("modules/studio/report-ui.js", {
+    document: { getElementById: get, createElement: () => new Element(), body: new Element() },
+    window: { addEventListener() {} },
+  });
+  const commands = [];
+  const report = RoundtableReport.mount({
+    hasUnsentNote: () => false,
+    write: (id, command) => { commands.push({ id, ...command }); },
+  });
+  const session = { id: "meeting", status: "ready", rounds: [{ number: 1, turns: [{ status: "done", text: "Public statement" }] }] };
+  const finish = get("meeting-report-confirm");
+  const retry = get("meeting-report-retry");
+  report.update(session);
+  get("meeting-report").listeners.click();
+  assert.equal(finish.hidden, false);
+  assert.equal(finish.className, "button primary");
+  assert.equal(retry.hidden, true);
+  assert.equal(retry.className, "button secondary");
+  await finish.listeners.click();
+  assert.equal(commands[0].action, "finish");
+  report.update({ ...session, status: "closed", report: { status: "drafting" } });
+  assert.equal(finish.hidden, true);
+  assert.equal(retry.hidden, true);
+  report.update({ ...session, status: "closed", report: { status: "failed", attempt: 2 } });
+  assert.equal(finish.className, "button secondary");
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.className, "button primary");
+  await retry.listeners.click();
+  assert.equal(commands[1].action, "retry");
+  assert.equal(commands[1].attempt, 2);
+});
+
 test("science-meeting places Research Records inside #meeting-menu-commands when present", async () => {
   class Node {
     constructor(tag) {

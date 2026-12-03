@@ -83,11 +83,12 @@ func revealWorkspaceDirectory(dir string) error {
 	return exec.Command("/usr/bin/open", "-R", dir).Run()
 }
 
-func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
+func (h *desktopHost) confirmDefaultStorage(ctx context.Context, language, message string) bool {
+	action := interfaceText(language, "storageUseDefault")
 	answer := make(chan bool, 1)
-	panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title).SetMessage(message)
-	panel.AddButton(cancelLabel).SetAsCancel().OnClick(func() { answer <- false })
-	panel.AddButton(confirmLabel).SetAsDefault().OnClick(func() { answer <- true })
+	panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(action).SetMessage(message)
+	panel.AddButton(interfaceText(language, "storageCancel")).SetAsCancel().OnClick(func() { answer <- false })
+	panel.AddButton(action).SetAsDefault().OnClick(func() { answer <- true })
 	panel.Show()
 	select {
 	case confirmed := <-answer:

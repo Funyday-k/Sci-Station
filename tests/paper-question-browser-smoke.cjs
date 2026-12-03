@@ -63,32 +63,52 @@ async function main(binary) {
     const projectQuery = "project="+project.id;
     const selection = "第三篇论文的 Figure 2 说明了什么？";
     const question = "第三篇论文的蒸发率公式是什么？";
-    const approve = async (button, accept) => {
-      const dialog = page.waitForEvent("dialog");
-      const submitted = button.click();
-      const review = await dialog;
-      const message = review.message();
-      if (accept) await review.accept();
-      else await review.dismiss();
-      await submitted;
-      return message;
+    const dialog = page.locator("dialog.source-consent");
+    const openReview = async button => {
+      await button.click();
+      await dialog.waitFor({state:"visible"});
+      assert.equal(await dialog.locator(":focus").getAttribute("class"), "button secondary");
+      const source = dialog.locator("article");
+      return Promise.all(["h3","p","blockquote"].map(tag => source.locator(tag).textContent())).then(lines => lines.join("\n"));
+    };
+    const review = async (button, accept) => {
+      const excerpt = await openReview(button);
+      await dialog.locator(accept ? ".button.primary" : ".button.secondary").click();
+      await dialog.waitFor({state:"detached"});
+      return excerpt;
     };
 
     await page.goto(baseURL+"/lab?"+projectQuery);
     await page.locator("#question").fill(question);
     const start = page.locator("#lab-start");
-    const declined = await approve(start, false);
+    const declined = await review(start, false);
     assert.match(declined, /Study third\nEvaporation Rate · L5–7/);
     assert.ok(declined.includes(formula));
     assert.equal(prompts.length, 0);
     assert.equal(await page.locator("#question").inputValue(), question);
+
+    await openReview(start);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"detached"});
+    await page.waitForFunction(() => ["lab-start", "question"].includes(document.activeElement.id));
+    assert.equal(prompts.length, 0);
+
+    await openReview(start);
+    await page.locator("#project").evaluate((picker, id) => {
+      for (const scope of ["@global", id]) {
+        picker.value = scope;
+        picker.dispatchEvent(new Event("change", {bubbles:true}));
+      }
+    }, project.id);
+    await dialog.waitFor({state:"detached"});
+    assert.equal(prompts.length, 0);
 
     await page.locator("#question").fill("第三篇论文的 Figure 20");
     await start.click();
     await page.getByText(/未定位到图 20 的图注/).waitFor();
     assert.equal(prompts.length, 0);
     await page.locator("#question").fill(question);
-    assert.equal(await approve(start, true), declined);
+    assert.equal(await review(start, true), declined);
     await page.getByText("This excerpt supplies the requested evidence", {exact:false}).waitFor();
     const evidence = page.locator("#lab-citation-items a");
     assert.match(await evidence.textContent(), /Evaporation Rate · L5–7/);
@@ -109,7 +129,12 @@ async function main(binary) {
     await page.waitForFunction(() => document.querySelector("#rail-model").value);
     await page.locator("#rail-prompt").fill(selection);
     const railSend = page.locator("#rail-send");
-    const figure = await approve(railSend, true);
+    await openReview(railSend);
+    await page.locator("#shell-assist").evaluate(button => { button.click(); button.click(); });
+    await dialog.waitFor({state:"detached"});
+    assert.equal(await page.locator("#rail-prompt").inputValue(), selection);
+    assert.equal(prompts.length, 1);
+    const figure = await review(railSend, true);
     assert.ok(figure.includes(caption));
     assert.match(figure, /Study third\nResults · L2/);
     const railEvidence = page.locator("#rail-transcript").getByRole("link", {name:/S1.*Study third.*Results · L2/});

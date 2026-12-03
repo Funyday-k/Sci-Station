@@ -15,7 +15,7 @@ function lookupPath(base, seeds, online) {
 function renderPanel({papers, seeds, rows, pending, error}, {el, fragment, button, panel}) {
   const label = seed => papers.find(paper => paper.id === seed)?.title || "INSPIRE " + seed.replace(/^inspire:/, "");
   const chips = seeds.length ? el("ul", {class:"inspire-seeds"}, seeds.map(seed =>
-    el("li", {}, el("span", {}, label(seed)), button("移除 " + label(seed), "inspire-seed-remove", {id:seed, kind:"bare"})))) : null;
+    el("li", {}, el("span", {}, label(seed)), button("移除 " + label(seed), "inspire-seed-remove", {id:seed, kind:"button ghost small"})))) : null;
   const choices = papers.filter(paper => !seeds.includes(paper.id));
   const disabled = pending || seeds.length >= 6;
   const add = el("div", {class:"inspire-picker"},
@@ -32,11 +32,11 @@ function renderPanel({papers, seeds, rows, pending, error}, {el, fragment, butto
       const detail = [p.year, p.citations ? p.citations + " 次被引" : ""].filter(Boolean).join(" · ");
       return el("li", {}, el("a", {href, target:"_blank", rel:"noopener"}, p.title),
         detail ? fragment(" ", el("small", {}, detail)) : null,
-        button("设为种子", "inspire-seed-add", {id:"inspire:" + p.id, kind:"bare"}));
+        button("设为种子", "inspire-seed-add", {id:"inspire:" + p.id, kind:"button ghost small"}));
     };
     const localEntry = edge => {
       const id = edge.source === row.seed ? edge.target : edge.source;
-      return el("li", {}, button(localNodes.get(id)?.label || id, "graph-open", {id, kind:"bare"}));
+      return el("li", {}, button(localNodes.get(id)?.label || id, "graph-open", {id, kind:"button ghost small"}));
     };
     const column = (title, remote, local) => el("div", {}, el("h4", {}, title),
       remote?.length ? el("ol", {}, remote.map(externalPaper)) : null,

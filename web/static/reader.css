@@ -34,38 +34,6 @@ a:hover {
   text-decoration:underline;
 }
 
-:where(.toolbar, .foot, #reader-inspector, #handoffDialog) :is(button, select, input, textarea) {
-  color:var(--fg);
-  background:var(--bg-surface);
-  border:1px solid var(--border-control);
-  border-radius: var(--radius-sm);
-}
-
-:where(.toolbar, .foot, #reader-inspector, #handoffDialog) button {
-  min-height:32px;
-  padding:5px 10px;
-  border-color:var(--border-button);
-  font-weight:400;
-}
-
-:where(.toolbar, .foot, #reader-inspector, #handoffDialog) button:hover:enabled {
-  background:var(--desk);
-  border-color:var(--border-control);
-}
-
-.primary {
-  background:var(--accent);
-  border-color:var(--accent);
-  color:var(--accent-ink);
-  font-weight:500;
-}
-
-.primary:hover:enabled {
-  background:var(--accent);
-  border-color:var(--accent);
-  filter:brightness(.95);
-}
-
 .spacer {
   flex:1;
 }
@@ -223,32 +191,9 @@ a:hover {
   box-shadow:var(--shadow-md);
 }
 
-.reader-more-menu > :is(button, a) {
-  display:flex;
-  align-items:center;
-  justify-content:flex-start;
-  width:100%;
-  min-height:32px;
-  padding:5px 10px;
-  border:0;
-  border-radius: var(--radius-sm);
-  background:transparent;
-  color:var(--fg);
-  font-size: var(--text-sm);
-  text-align:start;
-  text-decoration:none;
-  white-space:normal;
-}
-
-.reader-more-menu > :is(button, a):hover,
-.reader-more-menu > :is(button, a):focus-visible {
-  background:var(--desk);
-  text-decoration:none;
-}
-
-.toolbar button {
-  font-size: var(--text-sm);
-  min-width:32px;
+.reader-more-menu > .menu-item {
+  text-decoration: none;
+  white-space: normal;
 }
 
 .divider {
@@ -365,10 +310,6 @@ a:hover {
   border-top:1px solid var(--edge);
 }
 
-.foot button {
-  font-size: var(--text-sm);
-}
-
 .empty {
   color:var(--ink-muted);
   text-align:center;
@@ -442,7 +383,7 @@ h3 {
   padding-top:0;
 }
 
-.ann-card blockquote,blockquote {
+.ann-card blockquote, #selectedText, #handoffQuote {
   margin:9px 0;
   padding:3px 9px;
   border-left: 3px solid var(--warning);
@@ -450,6 +391,10 @@ h3 {
   overflow-wrap:anywhere;
   max-height:150px;
   overflow:auto;
+}
+
+#handoffQuote {
+  max-height: none;
 }
 
 .ann-card p {
@@ -464,11 +409,6 @@ h3 {
   gap:6px;
 }
 
-.ann-actions button {
-  padding:2px 6px;
-  font-size: var(--text-sm);
-}
-
 .ann-actions .where {
   margin-right:auto;
   color:var(--accent);
@@ -479,7 +419,7 @@ h3 {
   margin-top:9px;
 }
 
-:where(#reader-inspector, #handoffDialog) textarea {
+#reader-inspector textarea {
   display:block;
   width:100%;
   padding:9px;
@@ -536,34 +476,14 @@ label:not(.page-input) {
   overflow:auto;
 }
 
-#findResults button {
-  display:block;
-  border:0;
-  font-size: var(--text-sm);
-  text-align:left;
-  width:100%;
-  padding:3px 0;
-  color:var(--accent);
+.reader-find-result {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
-#handoffDialog {
-  width:min(440px,92vw);
-  background:var(--bg-surface);
-  color:var(--fg);
-  border:1px solid var(--edge);
-  border-radius: var(--radius-md);
-  padding:20px;
-  box-shadow: var(--shadow-lg);
-}
-
-
-dialog select {
-  width:100%;
-  padding:7px;
-}
-
-dialog .actions {
-  justify-content:flex-end;
+#handoffDialog select {
+  width: 100%;
+  padding: var(--space-2);
 }
 
 @container (max-width: 720px) {
@@ -595,10 +515,6 @@ dialog .actions {
 .empty input[type=file] {
   max-width:260px;
   padding:3px;
-}
-
-.empty .actions button {
-  font-size: var(--text-sm);
 }
 
 .page-surface.region-mode {

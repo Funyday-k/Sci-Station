@@ -82,6 +82,7 @@ function mount({ api }) {
   const confirmError = $("plugin-confirm-error");
   const confirmSubmit = /** @type {HTMLButtonElement} */ ($("plugin-confirm-submit"));
   const confirmCancel = /** @type {HTMLButtonElement} */ ($("plugin-confirm-cancel"));
+  const confirmClose = /** @type {HTMLButtonElement} */ ($("plugin-confirm-close"));
   const toolsDialog = /** @type {HTMLDialogElement} */ ($("plugin-tools-dialog"));
   const toolsOpen = $("plugin-tools-open");
   const toolSelect = /** @type {HTMLSelectElement} */ ($("plugin-tools-action"));
@@ -124,7 +125,7 @@ function mount({ api }) {
     sourceList.setAttribute("aria-busy", String(busy));
     for (const control of [...results.querySelectorAll("button"), ...sourceList.querySelectorAll("button")])
       control.disabled = busy;
-    confirmCancel.disabled = busy;
+    confirmClose.disabled = confirmCancel.disabled = busy;
     confirmSubmit.disabled = busy || Boolean(pendingConfirmation?.checks.some(check => !check.checked));
   }
 
@@ -149,6 +150,7 @@ function mount({ api }) {
       for (const value of added) {
         const input = element("input");
         input.type = "checkbox";
+        input.setAttribute("data-checkbox-role", "selection");
         input.addEventListener("change", updateMarketControls);
         const label = element("label", "plugin-confirm-check");
         label.append(input, element("span", "", capabilityLabel(value)));
@@ -162,6 +164,9 @@ function mount({ api }) {
     confirmError.hidden = true;
     setCopy(confirmError, "");
     setCopy(confirmSubmit, label);
+    const destructive = payload.action === "uninstall" || payload.action === "unsubscribe";
+    confirmSubmit.classList.toggle("primary", !destructive);
+    confirmSubmit.classList.toggle("danger", destructive);
     updateMarketControls();
     confirmDialog.showModal();
     (checks[0] || confirmCancel).focus();
@@ -481,6 +486,7 @@ function mount({ api }) {
       }
       sourceInput.focus();
     });
+    confirmClose.addEventListener("click", closeConfirmation);
     confirmCancel.addEventListener("click", closeConfirmation);
     confirmDialog.addEventListener("cancel", event => {
       event.preventDefault();
@@ -684,6 +690,7 @@ function mount({ api }) {
 
     toolsOpen.addEventListener("click", openTools);
     $("plugin-tools-close").addEventListener("click", () => closeTools(true));
+    $("plugin-tools-dismiss").addEventListener("click", () => closeTools(true));
     toolsDialog.addEventListener("cancel", event => {
       event.preventDefault();
       closeTools(true);

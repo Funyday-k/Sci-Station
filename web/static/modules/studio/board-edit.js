@@ -20,7 +20,7 @@ function node(tag, className, text) {
 }
 
 function button(text, listener) {
-  const result = node("button", "board-action", text);
+  const result = node("button", "button ghost small board-action", text);
   result.type = "button";
   result.addEventListener("click", listener);
   return result;
@@ -426,6 +426,7 @@ function mount({root, write, onChange, repaint}) {
           const label = node("label");
           const check = node("input");
           check.type = "checkbox";
+          check.dataset.checkboxRole = "selection";
           check.value = material.id;
           check.addEventListener("change", () => input(room, spec.key, field,
             [...group.querySelectorAll("input:checked")].map(item => item.value)));
@@ -476,7 +477,7 @@ function mount({root, write, onChange, repaint}) {
       void save(room, spec.key);
     });
     retry.hidden = true;
-    const done = node("button", "board-action board-edit-done", "完成");
+    const done = node("button", "button ghost small board-action board-edit-done", "完成");
     done.type = "submit";
     const footer = node("div", "board-edit-footer");
     footer.append(status, retry, done);

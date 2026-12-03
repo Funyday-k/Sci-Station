@@ -17,7 +17,7 @@ initializeCitations();
 const {state, enc, request, projectPath, refresh, load, close, toast} = E;
 
 const H = createFormHelpers(E);
-const {field, input, area, select, bindForm, formFooter, done, value} = H;
+const {field, input, area, select, bindForm, dialogForm, done, value} = H;
 
 const {paperForm} = createPaperForms(E, H);
 const taskMaterials = createTaskMaterialForms(E, H);
@@ -26,7 +26,7 @@ const {confirmPaperRemoval, confirmRemoval} = createRemovalForms(E, H, wikiForms
 
 E.openWikiNote = wikiForms.openWikiNote;
 E.openMaterialEvidence = taskMaterials.openMaterialEvidence;
-E.libraryForm = {field, input, area, select, bindForm, formFooter, done, value};
+E.libraryForm = {field, input, area, select, bindForm, dialogForm, done, value};
 
 E.formAction = async function(action, id) {
   if (action === "close-dialog") return close();

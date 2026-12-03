@@ -2,7 +2,7 @@
 import {RoundtableIcons} from "../shared/ui-icons.js";
 
 export function createActionButton(label, action, options = {}) {
-  const { id = "", kind = "button", glyph = "", title = "", iconOnly = false } = options;
+  const { id = "", kind = "button secondary", glyph = "", title = "", iconOnly = false } = options;
   const button = document.createElement("button");
   button.type = "button";
   button.className = kind;

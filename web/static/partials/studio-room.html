@@ -10,11 +10,11 @@
                   <span id="meeting-mode-status" class="mode-status" hidden><span class="sr-only">讨论模式：</span><span id="meeting-mode-label"></span><span aria-hidden="true"> · </span><span class="sr-only">，文件权限：</span><span id="meeting-mode-access"></span></span>
                   <span id="session-status" class="session-status" hidden></span>
                 </div>
-                <button type="button" class="button context-trigger" id="participants-toggle" aria-expanded="false" aria-controls="participants-panel"><span id="member-orbit" class="context-avatars" aria-hidden="true"></span><span id="seats-label">席位</span></button>
-                <button type="button" class="button context-trigger agenda-trigger" id="agenda-toggle" aria-controls="agenda-drawer" aria-expanded="false"><svg class="ui-icon" data-ui-icon="agenda" width="16" height="16" aria-hidden="true"></svg><span>议程</span><span class="context-count" id="agenda-summary"></span></button>
-                <button id="progress-toggle" class="button context-trigger progress-trigger" type="button" aria-controls="progress-drawer" aria-expanded="false" hidden>推进记录</button>
+                <button type="button" class="button ghost small context-trigger" id="participants-toggle" aria-expanded="false" aria-controls="participants-panel"><span id="member-orbit" class="context-avatars" aria-hidden="true"></span><span id="seats-label">席位</span></button>
+                <button type="button" class="button ghost small context-trigger agenda-trigger" id="agenda-toggle" aria-controls="agenda-drawer" aria-expanded="false"><svg class="ui-icon" data-ui-icon="agenda" width="16" height="16" aria-hidden="true"></svg><span>议程</span><span class="context-count" id="agenda-summary"></span></button>
+                <button id="progress-toggle" class="button ghost small context-trigger progress-trigger" type="button" aria-controls="progress-drawer" aria-expanded="false" hidden>推进记录</button>
                 <span class="context-state" id="table-center-state"></span>
-                <button id="cli-edit-open" class="button context-trigger cli-edit-trigger" type="button" aria-haspopup="dialog" aria-controls="cli-edit-dialog" aria-label="CLI 文件编辑" data-en-aria-label="CLI file editing" data-l10n-title="roundtableCLIEdit" hidden><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span data-en="CLI file editing">CLI 文件编辑</span></button>
+                <button id="cli-edit-open" class="button ghost small context-trigger cli-edit-trigger" type="button" aria-haspopup="dialog" aria-controls="cli-edit-dialog" aria-label="CLI 文件编辑" data-en-aria-label="CLI file editing" data-l10n-title="roundtableCLIEdit" hidden><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span data-en="CLI file editing">CLI 文件编辑</span></button>
               </div>
               <section aria-label="圆桌席位" class="context-drawer" id="participants-panel" hidden>
                 <div id="member-seats" class="compact-seats"></div>
@@ -48,9 +48,9 @@
                 <button id="room-tab-chat" class="room-panel-tab" type="button" role="tab" aria-selected="true" aria-controls="room-panel-chat" tabindex="0"><span data-en="Conversation">会议对话</span></button>
                 <button id="room-tab-opinions" class="room-panel-tab" type="button" role="tab" aria-selected="false" aria-controls="meeting-opinions" tabindex="-1"><span data-en="Viewpoints">讨论观点</span><span id="opinions-toggle-count" class="context-count">0</span></button>
               </div>
-              <button id="rail-to-board" class="text-button" type="button" data-en="Back to board">返回议题板</button>
+              <button id="rail-to-board" class="button ghost small" type="button" data-en="Back to board">返回议题板</button>
             </div>
-              <button type="button" class="button action-link" data-studio-transfer-to-chat data-en="Copy context to Chat…">复制上下文到 Chat…</button>
+              <button type="button" class="action-link" data-studio-transfer-to-chat data-en="Copy context to Chat…">复制上下文到 Chat…</button>
                 </div>
               </details>
               <section class="model-read-review" id="studio-read-review" aria-live="polite" hidden></section>

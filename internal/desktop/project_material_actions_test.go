@@ -82,7 +82,8 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 	materialTestRequest(t, handler, "POST", projectMaterialActionPath, input, false, 403)
 	var confirmed bool
 	var launched []materialLaunch
-	actions.confirm = func(_ context.Context, _, text string) bool {
+	actions.confirm = func(_ context.Context, material materialLaunch) bool {
+		_, text := material.windowsConfirmation("en")
 		if !strings.Contains(text, filepath.Join(alpha.Path, "code", "analysis.py")) ||
 			!strings.Contains(text, filepath.Join(alpha.Path, localPyRel)) {
 			t.Fatalf("confirmation did not include the actual file and interpreter: %s", text)
@@ -103,7 +104,7 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 		launched[0].interpreter != filepath.Join(alpha.Path, localPyRel) {
 		t.Fatalf("launch resolved a different project or environment: %+v", launched)
 	}
-	actions.confirm = func(_ context.Context, _, _ string) bool {
+	actions.confirm = func(_ context.Context, _ materialLaunch) bool {
 		materialTestRequest(t, handler, "DELETE", "/api/research/projects/"+alpha.ID+"?revision=1", "", false, 204)
 		return true
 	}
@@ -111,6 +112,49 @@ func TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation(t *testing
 	materialTestRequest(t, handler, "GET", base+"?view=preview&path=code/analysis.py", "", false, 404)
 	if len(launched) != 1 {
 		t.Fatal("project changed after confirmation but the previously resolved action was launched")
+	}
+}
+
+func TestWindowsMaterialConfirmationUsesActionQuestions(t *testing.T) {
+	project := filepath.Join("research", "project")
+	file := filepath.Join(project, "code", "analysis.py")
+	interpreter := filepath.Join(project, ".venv", "Scripts", "python.exe")
+	for _, test := range []struct {
+		action, file, enTitle, zhTitle, enBody, zhBody string
+	}{
+		{
+			"reveal", "", "Show in File Explorer?", "在文件资源管理器中显示？", project, project,
+		},
+		{
+			"editor", file, "Open in VS Code?", "在 VS Code 中打开？", file, file,
+		},
+		{
+			"open", file, "Open in the default app?", "在默认应用中打开？", file, file,
+		},
+		{
+			"create-venv", "", "Create a Python virtual environment in Terminal?", "在终端创建 Python 虚拟环境？",
+			filepath.Join(project, ".venv"), filepath.Join(project, ".venv"),
+		},
+		{
+			"run-editor", file, "Prepare a Python task in VS Code?", "在 VS Code 中准备 Python 任务？",
+			file + "\n\nPython: " + interpreter + "\nWorking directory: " + project,
+			file + "\n\nPython: " + interpreter + "\n工作目录: " + project,
+		},
+		{
+			"run-terminal", file, "Run this Python file in Terminal?", "在终端运行此 Python 文件？",
+			file + "\n\nPython: " + interpreter + "\nWorking directory: " + filepath.Dir(file),
+			file + "\n\nPython: " + interpreter + "\n工作目录: " + filepath.Dir(file),
+		},
+	} {
+		t.Run(test.action, func(t *testing.T) {
+			material := materialLaunch{action: test.action, project: project, file: test.file, interpreter: interpreter}
+			enTitle, enBody := material.windowsConfirmation("en")
+			zhTitle, zhBody := material.windowsConfirmation("zh-Hans")
+			if enTitle != test.enTitle || enBody != test.enBody || zhTitle != test.zhTitle || zhBody != test.zhBody {
+				t.Errorf("confirmation = en (%q, %q), zh-Hans (%q, %q); want en (%q, %q), zh-Hans (%q, %q)",
+					enTitle, enBody, zhTitle, zhBody, test.enTitle, test.enBody, test.zhTitle, test.zhBody)
+			}
+		})
 	}
 }
 

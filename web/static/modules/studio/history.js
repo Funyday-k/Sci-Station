@@ -148,7 +148,7 @@ export function createHistoryController(deps) {
       row.className = `history-row${session.id === state.selected ? " selected" : ""}`;
       row.dataset.sessionId = session.id;
       const button = document.createElement("button");
-      button.className = "button history-item";
+      button.className = "button ghost history-item";
       button.type = "button";
       button.id = historyId("open", session.id);
       if (session.id === state.selected) button.setAttribute("aria-current", "page");

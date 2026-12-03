@@ -94,7 +94,7 @@ export function mountChildrenPanel(identity) {
     title = el("h2", "", "子代理"); title.id = "children-panel-title";
     count = el("span", "children-panel-count"); count.setAttribute("aria-live", "polite");
     heading.append(title, count);
-    closeButton = el("button", "children-panel-close"); closeButton.type = "button"; closeButton.setAttribute("aria-label", "关闭子代理面板"); closeButton.title = "关闭 · Esc";
+    closeButton = el("button", "btn-icon children-panel-close"); closeButton.type = "button"; closeButton.setAttribute("aria-label", "关闭子代理面板"); closeButton.title = "关闭 · Esc";
     const closeSvg = RoundtableIcons.iconNode("close"); if (closeSvg) closeButton.replaceChildren(closeSvg);
     closeButton.addEventListener("click", () => close()); header.append(heading, closeButton);
     list = el("nav", "children-task-list"); list.setAttribute("aria-label", "选择子代理");
@@ -185,7 +185,7 @@ export function mountChildrenPanel(identity) {
   }
 
   function optionFor(child) {
-    const button = el("button", "children-task-option");
+    const button = el("button", "button ghost children-task-option");
     button.type = "button"; button.dataset.childKey = child.key; button.dataset.childStatus = child.displayStatus;
     button.setAttribute("aria-controls", detail.id);
     const identity = el("span", "children-option-identity");

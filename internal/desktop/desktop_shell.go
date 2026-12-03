@@ -126,7 +126,7 @@ func (h *desktopHost) changeDataLocation(ctx context.Context, host *apiServer, u
 		return false, nil
 	}
 	if useDefault {
-		confirmed := h.confirmQuestion(ctx, copy("storageUseDefault"), h.roots.defaultDataDir()+"\n\n"+copy("storageSwitchHint"), copy("storageUseDefault"), copy("storageCancel"))
+		confirmed := h.confirmDefaultStorage(ctx, lang, h.roots.defaultDataDir()+"\n\n"+copy("storageSwitchHint"))
 		h.panelMu.Unlock()
 		if !confirmed || h.closing.Load() {
 			return false, nil

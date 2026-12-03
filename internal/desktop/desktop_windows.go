@@ -101,7 +101,7 @@ func installApplicationMenu(h *desktopHost, menu *application.Menu) {
 }
 
 func configureDesktopMaterials(h *desktopHost, host *apiServer) {
-	configureMaterialDesktop(host, h.app, h.window, &h.panelMu, h.confirmQuestion)
+	configureMaterialDesktop(host, h.app, h.window, &h.panelMu, h.currentLanguage, h.confirmQuestion)
 }
 
 func revealWorkspaceDirectory(dir string) error {
@@ -120,11 +120,14 @@ func resolveWindowsConfirmation(ctx context.Context, show func(onConfirm, onCanc
 	return confirmed && ctx.Err() == nil
 }
 
-func (h *desktopHost) confirmQuestion(ctx context.Context, title, message, confirmLabel, cancelLabel string) bool {
+func (h *desktopHost) confirmDefaultStorage(ctx context.Context, language, message string) bool {
+	return h.confirmQuestion(ctx, interfaceText(language, "storageUseDefaultQuestion"), message)
+}
+
+func (h *desktopHost) confirmQuestion(ctx context.Context, title, message string) bool {
 	confirm, cancel := wailsWindowsQuestionButtons()
 	return resolveWindowsConfirmation(ctx, func(onConfirm, onCancel func()) {
-		panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title)
-		panel.SetMessage(message + "\n\n" + confirm + " — " + confirmLabel + "\n" + cancel + " — " + cancelLabel)
+		panel := h.app.Dialog.Question().AttachToWindow(h.window).SetTitle(title).SetMessage(message)
 		panel.AddButton(cancel).SetAsCancel().OnClick(onCancel)
 		panel.AddButton(confirm).SetAsDefault().OnClick(onConfirm)
 		panel.Show()

@@ -91,6 +91,8 @@ test("starting and reviewing from the meeting requires one explicit click per re
   get("open").onclick();await tick();
   assert.equal(get("dialog").open,true);
   assert.equal(getFocused().id,"cli-edit-close");
+  assert.equal(get("submit").className, "button primary");
+  assert.equal(get("accept").className, "button secondary");
   assert.match(get("scope").textContent,/Known project \(p\)/);
   assert.match(get("capabilities").children[0].textContent,/No per-file approval/);
   get("paths").value="notes.md"; get("prompt").value="Edit the fixture title";
@@ -113,6 +115,9 @@ test("starting and reviewing from the meeting requires one explicit click per re
   assert.deepEqual(diffPre.children[1].children[0].attributes, {role: "img", "aria-label": "新增行"});
   assert.equal(diffPre.children[1].children[1].textContent, "new <section>");
   assert.equal(get("decision-actions").hidden, false);
+  assert.equal(get("start-actions").hidden, true);
+  assert.equal(get("submit").className, "button secondary");
+  assert.equal(get("accept").className, "button primary");
   const obsolete=get("accept");
   current={...run,pending:{...run.pending,requestId:"next",changes:[{path:"notes.md",kind:"update",diff:"+correct"}]}};
   get("refresh").onclick();await tick();
@@ -124,6 +129,8 @@ test("starting and reviewing from the meeting requires one explicit click per re
   assert.match(get("run-title").textContent,/等待执行结果/);
   assert.equal(get("proposal").hidden,true);
   assert.equal(get("decision-actions").hidden,true);
+  assert.equal(get("submit").hidden, true);
+  assert.equal(get("accept").className, "button secondary");
 });
 
 test("diff parser distinguishes headers, additions, removals and context with +/- gutters", () => {

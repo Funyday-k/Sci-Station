@@ -102,10 +102,12 @@ function make(tag, text) {
 }
 
 function button(label, cb) {
-  const e = make("button", label);
-  e.type = "button";
-  e.onclick = () => busy(e, cb);
-  return e;
+  const control = document.createElement("button");
+  control.type = "button";
+  control.className = "button secondary small";
+  control.textContent = label;
+  control.onclick = () => busy(control, cb);
+  return control;
 }
 
 function tell(msg) {

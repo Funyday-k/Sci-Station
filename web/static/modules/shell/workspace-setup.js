@@ -21,9 +21,10 @@ function message(text) {
   if (out) out.textContent = text;
   else window.alert(text);
 }
-function checkbox(text, checked = false) {
+function preferenceSwitch(text, checked = false) {
   const input = el("input");
   input.type = "checkbox";
+  input.setAttribute("role", "switch");
   input.checked = checked;
   const field = el("label");
   field.className = "root-check";
@@ -43,19 +44,33 @@ async function action(kind) {
     message(label("已清除最近工作区。", "Recent workspace cleared."));
     return;
   }
+  const opener = document.activeElement;
   if (!welcome()) await loadWizardStyles?.();
   if (document.querySelector(".root-wizard")) return;
   const dialog = el("dialog");
   dialog.className = "root-wizard";
   dialog.setAttribute("aria-labelledby", "root-wizard-title");
   document.body.append(dialog);
-  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  }, {once: true});
   const form = el("form");
   dialog.append(form);
   const rename = kind === "rename";
   const title = el("h2", rename ? label("重命名工作区", "Rename workspace") :
     kind === "sample" ? label("创建示例工作区", "Create sample workspace") : label("创建工作区", "Create workspace"));
   title.id = "root-wizard-title";
+  const header = el("header");
+  header.className = "dialog-head";
+  const close = el("button", "×");
+  close.className = "btn-icon";
+  close.type = "button";
+  close.setAttribute("aria-label", label("关闭对话框", "Close dialog"));
+  close.onclick = () => dialog.close();
+  header.append(title, close);
+  const body = el("div");
+  body.className = "dialog-body";
   const field = (text, control) => {
     const wrapper = el("label");
     wrapper.append(el("span", text), control);
@@ -65,23 +80,31 @@ async function action(kind) {
   name.maxLength = 100;
   name.name = "name";
   name.required = true;
+  name.autofocus = true;
   const nameField = field(rename ? label("新的文件夹名称", "New folder name") : label("工作区名称", "Workspace name"), name);
   const alert = el("p");
   alert.setAttribute("role", "alert");
   const cancel = el("button", label("取消", "Cancel"));
   cancel.type = "button";
+  cancel.className = "button secondary";
   cancel.onclick = () => dialog.close();
   const confirmButton = el("button", rename ? label("重命名", "Rename") : label("选择位置并创建…", "Choose location and create…"));
   confirmButton.type = "submit";
+  confirmButton.className = "button primary";
   const footer = el("footer");
-  footer.append(cancel, confirmButton);
-  form.append(title, nameField);
+  footer.className = "dialog-footer";
+  const actions = el("div");
+  actions.className = "dialog-footer-trailing";
+  actions.append(cancel, confirmButton);
+  footer.append(actions);
+  form.append(header, body, footer);
+  body.append(nameField);
   let submit;
   try {
     if (rename) {
       const info = await request("");
       name.value = info.folder;
-      form.append(el("p", label("将在同一父目录重命名工作区文件夹并重新打开。", "The workspace folder will be renamed in its current parent folder and reopened.")));
+      body.append(el("p", label("将在同一父目录重命名工作区文件夹并重新打开。", "The workspace folder will be renamed in its current parent folder and reopened.")));
       submit = async () => {
         await request("rename", {name: name.value.trim()});
         return true;
@@ -106,7 +129,7 @@ async function action(kind) {
       };
       select.onchange = updatePreview;
       updatePreview();
-      const chooseEmpty = checkbox(label("使用已有空文件夹", "Use an existing empty folder"));
+      const chooseEmpty = preferenceSwitch(label("使用已有空文件夹", "Use an existing empty folder"));
       chooseEmpty.input.onchange = () => {
         const existing = chooseEmpty.input.checked;
         name.required = !existing;
@@ -115,10 +138,10 @@ async function action(kind) {
         confirmButton.textContent = existing ? label("选择空文件夹并创建…", "Select empty folder and create…") :
           label("选择位置并创建…", "Choose location and create…");
       };
-      const sample = checkbox(label("加入明确标注的示例项目与练习笔记", "Include a labelled sample project and practice notes"), kind === "sample");
-      const ack = checkbox(label("我了解创建工作区不会保存模型凭据或运行 AI。", "I understand that creation does not save model credentials or run AI."));
+      const sample = preferenceSwitch(label("加入明确标注的示例项目与练习笔记", "Include a labelled sample project and practice notes"), kind === "sample");
+      const ack = preferenceSwitch(label("我了解创建工作区不会保存模型凭据或运行 AI。", "I understand that creation does not save model credentials or run AI."));
       ack.input.required = true;
-      form.append(field(label("配置模板", "Configuration template"), select), preview, chooseEmpty.field, sample.field, ack.field);
+      body.append(field(label("配置模板", "Configuration template"), select), preview, chooseEmpty.field, sample.field, ack.field);
       submit = async () => {
         const result = await request("setup", {
           name: name.value.trim(), template: select.value, sample: sample.input.checked,
@@ -127,7 +150,7 @@ async function action(kind) {
         return result.opened;
       };
     }
-    form.append(alert, footer);
+    body.append(alert);
     dialog.addEventListener("cancel", event => {
       if (confirmButton.disabled) event.preventDefault();
     });
@@ -135,6 +158,7 @@ async function action(kind) {
       event.preventDefault();
       confirmButton.disabled = true;
       cancel.disabled = true;
+      close.disabled = true;
       alert.textContent = "";
       try {
         if (await submit()) dialog.close();
@@ -143,6 +167,7 @@ async function action(kind) {
       } finally {
         confirmButton.disabled = false;
         cancel.disabled = false;
+        close.disabled = false;
       }
     };
     dialog.showModal();

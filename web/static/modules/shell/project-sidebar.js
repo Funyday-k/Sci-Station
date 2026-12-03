@@ -28,6 +28,7 @@ export function initializeProjectSidebar(openEditor) {
   }, {root:document.querySelector(".workspace-sidebar-scroll"),rootMargin:"300px"});
   function button(glyph,label) {
     const node=document.createElement("button");
+    node.className="btn-icon";
     node.type="button";const svg=RoundtableIcons.iconNode(glyph);if(svg)node.append(svg);node.title=label;node.setAttribute("aria-label",label);
     return node;
   }
@@ -77,7 +78,7 @@ export function initializeProjectSidebar(openEditor) {
       layout.decorateTabs(group,keys);
     }catch(error){
       if(!group.isConnected)return;
-      const retry=document.createElement("button");retry.type="button";retry.textContent=text("重试加载项目模块","Retry loading project modules");
+      const retry=document.createElement("button");retry.type="button";retry.className="button secondary small";retry.textContent=text("重试加载项目模块","Retry loading project modules");
       retry.title=error.message;retry.onclick=()=>populate(group);group.replaceChildren(retry);
     }
   }
@@ -105,14 +106,14 @@ export function initializeProjectSidebar(openEditor) {
       const row=document.createElement("div"),link=document.createElement("a"),label=document.createElement("span");
       row.className="shell-project-row";row.dataset.rowProject=id;
       const fold=button("chevronRight",text(collapsed?"展开项目模块":"折叠项目模块",collapsed?"Expand project sections":"Collapse project sections")+" · "+project.name);
-      fold.className="project-fold";fold.dataset.rowPart="fold";fold.setAttribute("aria-expanded",String(!collapsed));
+      fold.classList.add("project-fold");fold.dataset.rowPart="fold";fold.setAttribute("aria-expanded",String(!collapsed));
       fold.onclick=()=>changeFold(id,!collapsed,"fold").catch(()=>{});
       link.href=nav.research("overview",id);link.dataset.project=id;link.dataset.rowPart="link";link.className="project-item";
       link.replaceChildren(nav.projectBadgeNode(project),label);label.textContent=project.name;link.title=project.name;
       if(current){link.classList.add("active");link.setAttribute("aria-current","true");}
       const pinned=state.pinnedProjects.includes(id);
       row.classList.toggle("pinned",pinned);
-      const more=button(pinned?"pin":"more",text("项目操作","Project actions")+" · "+project.name);more.className="project-more";
+      const more=button(pinned?"pin":"more",text("项目操作","Project actions")+" · "+project.name);more.classList.add("project-more");
       more.dataset.rowPart="more";more.setAttribute("aria-haspopup","menu");more.setAttribute("aria-expanded",String(menuTarget?.id===id));
       more.onclick=()=>openMenu(project,more);
       const group=document.createElement("nav");group.className="project-modules";group.dataset.moduleProject=id;
@@ -160,7 +161,7 @@ export function initializeProjectSidebar(openEditor) {
       [text(pinned?"取消固定项目":"固定项目",pinned?"Unpin project":"Pin project"),()=>layout.save({projectId:id,pinned:!pinned}).then(()=>focusRow(id,part))]
     ];
     menu.replaceChildren(...actions.map(([label,action])=>{
-      const item=document.createElement("button");item.type="button";item.textContent=label;item.setAttribute("role","menuitem");item.tabIndex=-1;
+      const item=document.createElement("button");item.type="button";item.className="menu-item";item.textContent=label;item.setAttribute("role","menuitem");item.tabIndex=-1;
       item.onclick=()=>{closeMenu();Promise.resolve(action()).catch(()=>{});};return item;
     }));
     menu.setAttribute("aria-label",project.name);

@@ -72,6 +72,8 @@ textarea::placeholder {
 /* Switch control */
 input[role="switch"] {
   appearance: none;
+  box-sizing: border-box;
+  flex: none;
   width: 35px;
   height: 20px;
   padding: 0;
@@ -105,11 +107,7 @@ input[role="switch"]:checked::before {
 }
 
 /* ── 2. Button variants: primary, secondary, ghost, danger, icon ── */
-.button,
-.btn-primary,
-.btn-secondary,
-.btn-ghost,
-.btn-danger {
+.button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -129,58 +127,66 @@ input[role="switch"]:checked::before {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.button:hover:not(:disabled),
-.btn-secondary:hover:not(:disabled) {
+.button:hover:not(:disabled) {
   background: var(--bg-subtle);
   border-color: var(--border-control);
 }
 
-.button.primary,
-.btn-primary {
+.button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
 
-.button.primary:hover:not(:disabled),
-.btn-primary:hover:not(:disabled) {
+.button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 
-.button.secondary,
-.btn-secondary {
+.button.secondary {
   background: var(--bg-surface);
   border-color: var(--border-button);
   color: var(--ink-primary);
 }
 
-.button.ghost,
-.btn-ghost,
-.text-button {
+.button.ghost {
   background: transparent;
   border-color: transparent;
   color: var(--ink-muted);
 }
 
-.button.ghost:hover:not(:disabled),
-.btn-ghost:hover:not(:disabled),
-.text-button:hover:not(:disabled) {
+.button.ghost:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--ink-primary);
 }
 
-.button.danger,
-.btn-danger {
+.button.danger {
   background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--danger);
 }
 
-.button.danger:hover:not(:disabled),
-.btn-danger:hover:not(:disabled) {
+.button.danger:hover:not(:disabled) {
   background: var(--danger);
   color: var(--accent-ink);
+}
+
+.button.small {
+  min-height: 26px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+button:where([role="tab"]) {
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  border-bottom: 2px solid transparent;
+}
+
+button:where([role="tab"][aria-selected="true"]) {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 .btn-icon,
@@ -213,6 +219,7 @@ dialog {
   max-width: calc(100vw - 32px);
   container-type: inline-size;
   container-name: dialog;
+  font: var(--text-md)/1.5 var(--workspace-font);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -221,27 +228,86 @@ dialog {
   box-shadow: var(--shadow-lg);
 }
 
+dialog[open],
+dialog > form,
+.dialog-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+dialog[open] {
+  max-height: calc(100dvh - var(--space-8));
+  overflow: hidden;
+}
+
+dialog > form,
+.dialog-shell {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.dialog-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.dialog-head :is(h1, h2, h3) {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: var(--text-lg);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog-body > :first-child { margin-block-start: 0; }
+.dialog-body > :last-child { margin-block-end: 0; }
+.dialog-body blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 dialog::backdrop {
   background: var(--scrim);
 }
 
 .dialog-footer {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
 }
 
-.dialog-footer__actions {
-  display: inline-flex;
+.dialog-footer .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dialog-footer-leading,
+.dialog-footer-trailing {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-inline-start: auto;
 }
+
+.dialog-footer-leading { margin-inline-end: auto; }
+.dialog-footer-trailing { margin-inline-start: auto; }
 
 /* ── 4. Card variants: primary, secondary, compact, empty ── */
 .card {
@@ -411,7 +477,8 @@ dialog::backdrop {
   z-index: var(--z-modal);
 }
 
-.menu-item {
+.menu-item,
+button:where([role="menuitem"], [role="option"]) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -426,7 +493,8 @@ dialog::backdrop {
   cursor: pointer;
 }
 
-.menu-item:hover:not(:disabled) {
+.menu-item:hover:not(:disabled),
+button:where([role="menuitem"], [role="option"]):hover:not(:disabled) {
   background: var(--bg-subtle);
 }
 
@@ -566,18 +634,6 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.dialog-footer-leading,
-.dialog-footer-trailing {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.dialog-footer-trailing {
-  margin-inline-start: auto;
-}
-
 /* ── 11. Page header, toolbar, and model-effort slider ── */
 .page-header {
   display: flex;
@@ -654,6 +710,27 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 .ai-source a { color: var(--accent); }
+
+.source-consent .ai-source {
+  margin-top: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--bg-subtle);
+}
+.source-consent .ai-source h3 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: var(--text-md);
+}
+.source-consent .ai-source p {
+  margin: 0;
+  font: var(--text-xs)/1.5 var(--workspace-mono);
+}
+.source-consent .ai-source blockquote {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-primary);
+  font-size: var(--text-md);
+}
 .ai-composer-surface {
   min-width: 0;
   padding: var(--space-2) var(--space-3);
@@ -686,10 +763,6 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .button,
-  .btn-primary,
-  .btn-secondary,
-  .btn-ghost,
-  .btn-danger,
   .btn-icon,
   .icon-button,
   .workspace-icon,

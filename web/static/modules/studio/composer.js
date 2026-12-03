@@ -74,7 +74,7 @@ export function mountCommandMenu({ root, button, commands } = {}) {
       lastGroup = group;
       const row = document.createElement("button");
       row.type = "button";
-      row.className = "roundtable-commands-item";
+      row.className = "menu-item roundtable-commands-item";
       row.setAttribute("role", "menuitem");
       row.disabled = Boolean(item.disabled);
       row.dataset.commandIndex = String(index);
