@@ -54,17 +54,23 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
 
   const dialog = element("dialog", "project-dialog project-management");
   dialog.setAttribute("aria-labelledby", "project-management-heading");
-  const heading = element("div", "project-dialog-heading");
+  const heading = element("header", "dialog-head");
   const title = element("h2");
   title.id = "project-management-heading";
-  const close = iconButton("close", "关闭项目操作");
+  const close = iconButton("close", SciStationI18n.text("关闭", "Close"));
+  close.setAttribute("data-l10n-aria-label", "close");
+  close.setAttribute("data-l10n-title", "close");
   close.dataset.projectAction = "";
   heading.append(title, close);
+  const bodyFrame = element("div", "dialog-body");
   const body = element("div", "project-management-body");
   const status = element("p", "project-management-status");
   status.setAttribute("role", "status");
-  const footer = element("div", "project-dialog-actions");
-  dialog.append(heading, body, status, footer);
+  bodyFrame.append(body, status);
+  const footer = element("footer", "dialog-footer");
+  const footerActions = element("div", "dialog-footer-trailing");
+  footer.append(footerActions);
+  dialog.append(heading, bodyFrame, footer);
   document.body.append(dialog);
 
   let busy = false;
@@ -92,7 +98,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
     dialog.classList.toggle("project-management-wide", wide);
     status.textContent = "";
     body.replaceChildren();
-    footer.replaceChildren();
+    footerActions.replaceChildren();
     setBusy(false);
     if (!dialog.open) dialog.showModal();
   }
@@ -100,7 +106,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
     const button = textButton(caption, kind);
     button.dataset.projectAction = "";
     button.addEventListener("click", callback);
-    footer.append(button);
+    footerActions.append(button);
     return button;
   }
   function pathField(captionText, value = "") {
@@ -206,7 +212,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
     function renderCandidates() {
       if (!controller.active) return;
       body.replaceChildren();
-      footer.replaceChildren();
+      footerActions.replaceChildren();
       const caption = element("p", "quiet", "选择项目后，可预览并勾选项目规则。");
       body.append(caption);
       if (candidates.length) {
@@ -215,6 +221,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
           const row = element("label", "project-import-candidate");
           const check = element("input");
           check.type = "checkbox";
+          check.dataset.checkboxRole = "selection";
           check.checked = selected.has(candidate.path);
           check.addEventListener("change", () => {
             if (check.checked) selected.add(candidate.path);
@@ -267,7 +274,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
 
     function renderPreview(projects) {
       body.replaceChildren();
-      footer.replaceChildren();
+      footerActions.replaceChildren();
       const list = element("div", "project-import-rules");
       const choices = new Map();
       const intro = element("p", "quiet", "勾选要随圆桌讨论提供的规则。导入时保存所选文本的快照。");
@@ -295,6 +302,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
           details.append(summary, source, pre);
           const check = element("input");
           check.type = "checkbox";
+          check.dataset.checkboxRole = "selection";
           check.checked = false;
           check.setAttribute("aria-label", `导入 ${rule.path}`);
           check.addEventListener("change", () => {
@@ -311,7 +319,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
       footerAction("返回", "secondary", () => {
         status.textContent = "";
         renderCandidates();
-        footer.querySelector(".primary")?.focus();
+        footerActions.querySelector(".primary")?.focus();
       });
       const apply = footerAction("添加项目", "primary", async () => {
         if (busy) return;

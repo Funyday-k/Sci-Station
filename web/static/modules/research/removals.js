@@ -1,6 +1,6 @@
 export function createRemovalForms(E, H, getSelectedWikiNote) {
   const {state, $, el, fragment, enc, request, projectPath, refresh, load, button, dialog, toast} = E;
-  const {copy, local, formFooter, bindForm, done} = H;
+  const {copy, local, dialogForm, bindForm, done} = H;
 
   function paperRemovalProjects(projects) {
     if (!projects.length) return "";
@@ -22,9 +22,8 @@ export function createRemovalForms(E, H, getSelectedWikiNote) {
     const title = project ? copy("从当前项目移除", "Remove from Current Project") :
       copy("从共享文献库删除", "Delete from Shared Library");
     dialog(title,
-      fragment(
-        el("p", {role: "status", "data-paper-removal-loading": true}, copy("正在读取影响…", "Checking impact…")),
-        el("div", {class: "form-foot"}, button(local("appCancel", "取消", "Cancel"), "close-dialog"))));
+      el("p", {role: "status", "data-paper-removal-loading": true}, copy("正在读取影响…", "Checking impact…")),
+      {trailing: button(local("appCancel", "取消", "Cancel"), "close-dialog")});
     const loading = $("dialog-content").querySelector("[data-paper-removal-loading]");
     let impact;
     try {
@@ -76,9 +75,8 @@ export function createRemovalForms(E, H, getSelectedWikiNote) {
     }
     let form;
     dialog(title,
-      el("form", {}, details,
-        formFooter(project ? copy("确认移除", "Remove from Project") :
-                             copy("确认从文献库删除", "Delete from Shared Library"))),
+      dialogForm({}, details, project ? copy("确认移除", "Remove from Project") :
+        copy("确认从文献库删除", "Delete from Shared Library"), {variant: "danger"}),
       {canDismiss: () => !form?.dataset.pending});
     form = bindForm(async (f, token) => {
       if (state.project?.id !== owner) throw Error(copy("项目已切换，请重新打开确认。", "The current project changed. Reopen the confirmation."));
@@ -119,12 +117,10 @@ export function createRemovalForms(E, H, getSelectedWikiNote) {
     const verb = (kind === "project" || kind === "note") ? "归档" : "删除";
     const sharedTaskNotice = kind === "task" && obj.projectIds?.length > 1 ? "这会从所有关联项目中删除同一条任务。" : "";
     dialog(verb + label,
-      el("form", {},
-        el("p", {}, "确认", verb, "“", obj.title || obj.name, "”？",
-          kind === "project" ? "项目将从工作台隐藏；保留本地文件夹。" :
-            kind === "note"  ? "可从已归档页面恢复。" :
-                               sharedTaskNotice),
-        formFooter("确认" + verb)));
+      dialogForm({}, el("p", {}, "确认", verb, "“", obj.title || obj.name, "”？",
+        kind === "project" ? "项目将从工作台隐藏；保留本地文件夹。" :
+          kind === "note"   ? "可从已归档页面恢复。" :
+                             sharedTaskNotice), "确认" + verb, {variant: "danger"}));
     bindForm(async (_, token) => {
       await request(path + "?revision=" + enc(obj.revision), {
         method: "DELETE"

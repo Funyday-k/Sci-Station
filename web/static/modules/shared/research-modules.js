@@ -35,6 +35,8 @@ export function initializeResearchModules() {
   const status = panel.querySelector("#module-settings-status");
   const list = panel.querySelector("#module-settings-list");
   const dialog = /** @type {HTMLDialogElement} */ (panel.querySelector("#module-settings-confirm"));
+  const dialogMessage = dialog.querySelector("#module-settings-confirm-message");
+  const dialogSubmit = dialog.querySelector('button[value="confirm"]');
   const {text} = SciStationI18n;
   const moduleTitle = module => text(module.chineseTitle, module.title);
   let snapshot;
@@ -58,9 +60,13 @@ export function initializeResearchModules() {
     return button;
   }
 
-  function confirm(copy, patch) {
-    pending = patch;
-    dialog.querySelector("p").textContent = copy;
+  function confirm(copy, patch, opener) {
+    if (dialog.open) return;
+    pending = {patch, opener};
+    dialogMessage.textContent = copy;
+    const destructive = patch.action === "reset";
+    dialogSubmit.classList.toggle("primary", !destructive);
+    dialogSubmit.classList.toggle("danger", destructive);
     dialog.showModal();
   }
 
@@ -159,8 +165,9 @@ export function initializeResearchModules() {
           directory.append(element("code", path.path));
           directory.append(element("span", path.exists ? text("可用", "Available") : text("缺失或不可用", "Missing or unavailable")));
           if (path.repairable && !project.value) {
-            directory.append(action(text("修复", "Repair"), id, `repair:${path.path}`, () => confirm(
-              text(`在当前工作区内创建 ${path.path}？`, `Create ${path.path} in this workspace?`), {action: "repair", id, path: path.path},
+            directory.append(action(text("修复", "Repair"), id, `repair:${path.path}`, event => confirm(
+              text(`在当前工作区内创建 ${path.path}？`, `Create ${path.path} in this workspace?`),
+              {action: "repair", id, path: path.path}, event.currentTarget,
             )));
           }
           details.append(directory);
@@ -233,13 +240,16 @@ export function initializeResearchModules() {
   reload.addEventListener("click", () => refresh({projects: true}));
   reset.addEventListener("click", () => confirm(
     text("恢复工作区默认的模块和固定顺序？项目覆盖会保留。", "Restore workspace module defaults and pin order? Project overrides will be kept."),
-    {action: "reset"},
+    {action: "reset"}, reset,
   ));
   dialog.addEventListener("close", () => {
-    const patch = pending;
+    const review = pending;
     pending = undefined;
-    if (dialog.returnValue === "confirm" && patch) persist(patch);
+    const approved = dialog.returnValue === "confirm";
     dialog.returnValue = "";
+    if (review?.opener.isConnected) review.opener.focus({preventScroll: true});
+    else if (review?.opener.dataset.moduleControl) focusControl(review.opener.dataset.moduleControl);
+    if (approved && review) persist(review.patch);
   });
   panel.addEventListener("toggle", () => {
     if (panel.open) refresh({projects: true});

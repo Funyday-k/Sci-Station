@@ -27,10 +27,10 @@
       <button id="meeting-actions-toggle" class="icon-button" type="button" aria-label="会议操作" title="会议操作" data-en-aria-label="Meeting actions" aria-controls="meeting-actions-panel" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div id="meeting-actions-panel" aria-label="会议操作" hidden>
         <div id="meeting-menu-commands" class="meeting-menu-commands">
-          <button id="files-toggle" type="button" data-meeting-command aria-controls="files-view" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7l2 3h7v13H4z"/><path d="M8 12h8m-8 4h5"/></svg>文件改动 <span id="change-count" aria-hidden="true"></span></button>
-          <button id="plugin-tools-open" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="plugin-tools-dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 5v8l-8 5-8-5V8zM4 8l8 5 8-5m-8 5v8"/></svg>插件工具</button>
-          <a id="export-session" data-meeting-command download hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出记录</a>
-          <button id="meeting-report" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="meeting-report-dialog" hidden>完成会议</button>
+          <button id="files-toggle" class="menu-item" type="button" data-meeting-command aria-controls="files-view" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7l2 3h7v13H4z"/><path d="M8 12h8m-8 4h5"/></svg>文件改动 <span id="change-count" aria-hidden="true"></span></button>
+          <button id="plugin-tools-open" class="menu-item" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="plugin-tools-dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 5v8l-8 5-8-5V8zM4 8l8 5 8-5m-8 5v8"/></svg>插件工具</button>
+          <a id="export-session" class="menu-item" data-meeting-command download hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出记录</a>
+          <button id="meeting-report" class="menu-item" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="meeting-report-dialog" hidden>完成会议</button>
         </div>
       </div>
     </div>
@@ -44,7 +44,7 @@
           >
         <div id="notice" class="notice" role="alert" hidden>
           <span id="notice-text"></span
-          ><button id="retry-connect" class="text-button">重新连接</button
+          ><button id="retry-connect" class="button ghost small">重新连接</button
           ><button
             id="dismiss-notice"
             class="icon-button"

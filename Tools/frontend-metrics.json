@@ -15,12 +15,12 @@
     "duplicate_custom_properties": 0,
     "html_sinks": 3,
     "base_control_rules_outside_components": 0,
-    "unclassed_buttons": 111,
-    "buttons_without_component": 7,
-    "button_variants_without_base": 7,
-    "nonstandard_dialog_footers": 14,
-    "dialogs_with_multiple_primary_buttons": 2,
-    "raw_preference_checkboxes": 4
+    "unclassed_buttons": 0,
+    "buttons_without_component": 0,
+    "button_variants_without_base": 0,
+    "nonstandard_dialog_footers": 0,
+    "dialogs_with_multiple_primary_buttons": 0,
+    "raw_preference_checkboxes": 0
   },
   "html_entry_points": {
     "api.html": {"stylesheets": 1, "scripts": 0},

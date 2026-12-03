@@ -12,8 +12,8 @@ function paperRows(papers, projectID = "") {
     }
     return row("book", p.title, meta.filter(Boolean).join(" · "), el("a", {href: reader(p.id)}),
       statusLabel[p.status] || statusLabel.unread, [
-        projectID && button(text("论文 Wiki", "Paper Wiki"), "open-paper-wiki", {id:p.id,kind:"bare"}),
-        button(local("settingsEdit", "编辑", "Edit"), "edit-paper", {id:p.id,kind:"bare"})
+        projectID && button(text("论文 Wiki", "Paper Wiki"), "open-paper-wiki", {id:p.id,kind:"button ghost small"}),
+        button(local("settingsEdit", "编辑", "Edit"), "edit-paper", {id:p.id,kind:"button ghost small"})
       ]);
   }));
 }
@@ -72,9 +72,9 @@ function taskRows(tasks) {
     ].filter(Boolean).join(" · ");
     const labels = (t.tags || []).map(name => taskTagChip(name, tags.get(name)));
     return el("div", {class: closed ? "row completed" : "row"},
-      el("button", {type: "button", class: closed ? "task-check done" : "task-check",
-        "aria-label": (closed ? "重新打开" : "完成") + "：" + t.title, "data-action": "toggle-task", "data-id": t.id}, closed && "✓"),
-      el("button", {class: "row-main", "data-action": "edit-task", "data-id": t.id},
+      el("button", {type: "button", class: closed ? "btn-icon task-check done" : "btn-icon task-check",
+        "aria-label": (closed ? text("重新打开：", "Reopen: ") : text("完成：", "Complete: ")) + t.title, "data-action": "toggle-task", "data-id": t.id}, closed && "✓"),
+      el("button", {type: "button", class: "button ghost row-main", "data-action": "edit-task", "data-id": t.id},
         el("span", {class: "title"}, t.title), facts && el("span", {class: "row-facts"}, facts),
         t.description && el("span", {class: "meta"}, t.description.slice(0, 140)),
         labels.length > 0 && el("span", {class: "task-labels"}, labels)),
@@ -223,12 +223,12 @@ function calendarView(tasks) {
     const scheduled = tasks.filter(t => taskOnDate(t, date));
     cells.push(el("div", {class: today === date ? "day today" : "day"}, el("b", {}, i),
       scheduled.map(t => button((date === t.dueDate && t.dueTime ? t.dueTime + " " : "") + t.title, "edit-task", {
-        id: t.id, kind: "day-task" + (closedTask(t) ? " completed" : ""),
+        id: t.id, kind: "button ghost small day-task" + (closedTask(t) ? " completed" : ""),
         title: [t.title, statusLabel[t.status], taskDateLabel(t)].filter(Boolean).join(" · ")
       }))));
   }
-  return el("section", {class: "panel"}, el("div", {class: "calendar-head"}, button("上一月", "month-prev", {kind: "bare"}),
-    el("strong", {}, year + " 年 " + (month + 1) + " 月"), button("下一月", "month-next", {kind: "bare"})),
+  return el("section", {class: "panel"}, el("div", {class: "calendar-head"}, button("上一月", "month-prev", {kind: "button ghost small"}),
+    el("strong", {}, year + " 年 " + (month + 1) + " 月"), button("下一月", "month-next", {kind: "button ghost small"})),
     el("div", {class: "cal-grid"}, ["一", "二", "三", "四", "五", "六", "日"].map(d => el("span", {class: "weekday"}, "周" + d)), cells));
 }
 
@@ -253,7 +253,7 @@ export function taskPage() {
       taskFilterSelect("task-project", text("项目", "Project"), text("全部项目", "All projects"),
         state.project?.id || "", state.projects.map(p => [p.id, p.name])),
       el("div", {class: "filters"}, statuses.map(([key, title]) => button(title, "task-filter", {
-        id: key, kind: "chip " + (filter === key ? "active" : ""), pressed: filter === key
+        id: key, kind: "button ghost small chip " + (filter === key ? "active" : ""), pressed: filter === key
       }))),
       taskFilterSelect("task-kind", text("任务类型", "Task type"), text("全部类型", "All types"), state.taskKind,
         [["general", text("普通任务", "General")], ["reading", text("论文阅读", "Paper reading")]]),

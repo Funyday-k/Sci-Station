@@ -12,7 +12,7 @@ export function mountAgenda({identity, jump}) {
     return result;
   }
   function button(label, action, cls = "ag-link") {
-    const el = node("button", cls, label);
+    const el = node("button", `button ghost small ${cls}`, label);
     el.type = "button";
     el.addEventListener("click", action);
     return el;

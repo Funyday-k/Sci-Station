@@ -20,7 +20,7 @@ import (
 const projectMaterialActionPath = "/api/research/tools/project-material"
 
 type projectMaterialActions struct {
-	confirm func(context.Context, string, string) bool
+	confirm func(context.Context, materialLaunch) bool
 	pick    func() (string, error)
 	launch  func(context.Context, materialLaunch) error
 
@@ -138,8 +138,7 @@ func (a *projectMaterialActions) perform(ctx context.Context, lab *research.Serv
 	if err != nil {
 		return false, err
 	}
-	title, description := target.confirmation()
-	if !a.confirm(ctx, title, description) {
+	if !a.confirm(ctx, target) {
 		return false, nil
 	}
 	err = lab.WithProjectDirectory(input.Project, func(dir *os.Root) error {
@@ -378,26 +377,36 @@ func stageMaterialVSCodeWorkspace(m materialLaunch) (string, error) {
 	return name, nil
 }
 
-func (m materialLaunch) confirmation() (string, string) {
+func (m materialLaunch) windowsConfirmation(language string) (title, message string) {
+	key := "materialRunTerminalQuestion"
+	switch m.action {
+	case "reveal":
+		key = "materialRevealQuestion"
+	case "editor":
+		key = "materialEditorQuestion"
+	case "open":
+		key = "materialOpenQuestion"
+	case "create-venv":
+		key = "materialCreateVenvQuestion"
+	case "run-editor":
+		key = "materialRunEditorQuestion"
+	}
+	return interfaceText(language, key), m.confirmationDetails(interfaceText(language, "materialWorkingDirectory"))
+}
+
+func (m materialLaunch) confirmationDetails(workingDirectoryLabel string) string {
 	target := m.file
 	if target == "" {
 		target = m.project
 	}
 	switch m.action {
-	case "reveal":
-		if runtime.GOOS == "windows" {
-			return "在文件资源管理器中打开", target
-		}
-		return "在 Finder 中打开", target
-	case "editor":
-		return "在 VS Code 中打开", target
-	case "open":
-		return "在默认应用中打开", target
 	case "create-venv":
-		return "在终端创建 Python 虚拟环境", filepath.Join(m.project, ".venv")
+		return filepath.Join(m.project, ".venv")
 	case "run-editor":
-		return "准备 VS Code Python 任务", fmt.Sprintf("%s\n\nPython: %s\n工作目录: %s", target, m.interpreter, m.project)
+		return fmt.Sprintf("%s\n\nPython: %s\n%s: %s", target, m.interpreter, workingDirectoryLabel, m.project)
+	case "run-terminal":
+		return fmt.Sprintf("%s\n\nPython: %s\n%s: %s", target, m.interpreter, workingDirectoryLabel, filepath.Dir(target))
 	default:
-		return "在终端运行 Python 文件", fmt.Sprintf("%s\n\nPython: %s\n工作目录: %s", target, m.interpreter, filepath.Dir(target))
+		return target
 	}
 }

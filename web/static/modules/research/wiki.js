@@ -32,7 +32,7 @@ export function renderNoteConflict(host, latest, pathText, useRevision) {
   details.append(summary, pathEl, metaEl, createReadonlyField("已保存正文", "savedBody", latest.body));
 
   const adopt = document.createElement("button");
-  adopt.className = "button";
+  adopt.className = "button secondary";
   adopt.type = "button";
   adopt.textContent = "保留草稿并使用此修订";
   adopt.onclick = () => {
@@ -50,7 +50,7 @@ export function renderBacklinks(host, refs, wikiPath) {
   heading.className = "subheading";
   heading.textContent = "链接到此页面";
   const buttons = refs.map((ref) =>
-    createActionButton(wikiPath(ref), "read-note", { id: ref.id, kind: "bare" }),
+    createActionButton(wikiPath(ref), "read-note", { id: ref.id, kind: "button ghost small" }),
   );
   host.replaceChildren(heading, ...buttons);
 }
@@ -81,7 +81,7 @@ export function renderSnippetConflict(host, latestContent, onAdopt) {
 
   const adopt = document.createElement("button");
   adopt.type = "button";
-  adopt.className = "button";
+  adopt.className = "button secondary";
   adopt.textContent = "保留草稿并使用此修订";
   adopt.onclick = () => {
     onAdopt();

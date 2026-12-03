@@ -14,11 +14,13 @@ func configureMaterialDesktop(
 	app *application.App,
 	window application.Window,
 	pickerMu *sync.Mutex,
-	confirm func(context.Context, string, string, string, string) bool,
+	currentLanguage func() string,
+	confirm func(context.Context, string, string) bool,
 ) {
 	actions := &projectMaterialActions{
-		confirm: func(ctx context.Context, title, detail string) bool {
-			return confirm(ctx, title, detail, "继续", "取消")
+		confirm: func(ctx context.Context, material materialLaunch) bool {
+			title, detail := material.windowsConfirmation(currentLanguage())
+			return confirm(ctx, title, detail)
 		},
 		pick: func() (string, error) {
 			pickerMu.Lock()

@@ -194,8 +194,7 @@ export function mountCLIEditReview() {
   function showProposal(run) {
     const item = run?.status === "pending" ? run.pending : null;
     el("proposal").hidden = !item;
-    const decisionActions = el("decision-actions");
-    if (decisionActions) decisionActions.hidden = !item;
+    el("decision-actions").hidden = !item;
     const signature = JSON.stringify([run?.id, item]);
     if (proposalSignature !== signature) {
       proposalSignature = signature;
@@ -240,8 +239,19 @@ export function mountCLIEditReview() {
     const projectLabel = scope?.project && scope.project !== scope.projectId ? scope.project + " (" + scope.projectId + ")" : scope?.project;
     el("scope").textContent = scope ? [projectLabel || "全局圆桌", scope.meeting, scope.round ? "第 " + scope.round + " 轮" : "首轮开始前"].join(" · ") : "";
     el("open").textContent = run?.status === "pending" && !error ? "CLI 编辑待审核" : "CLI 文件编辑";
-    el("start").hidden = !nativeSession() || !scope?.projectId || active || scope.closed;
-    el("submit").disabled = Boolean(writing || error || !envelope || scope?.discussing || !el("provider").value);
+    const canStart = Boolean(nativeSession() && scope?.projectId && !active && !scope.closed);
+    const reviewing = run?.status === "pending" && Boolean(run.pending);
+    const submit = el("submit");
+    el("start").hidden = !canStart;
+    submit.hidden = !canStart;
+    submit.className = canStart ? "button primary" : "button secondary";
+    el("start-actions").hidden = reviewing;
+    const focused = document.activeElement;
+    if ((focused === submit && !canStart) ||
+        ((focused === el("accept") || focused === el("decline")) && !reviewing)) {
+      el("close").focus({ preventScroll: true });
+    }
+    submit.disabled = Boolean(writing || error || !envelope || scope?.discussing || !el("provider").value);
     el("run").hidden = !run;
     const provider = providers.find(provider => provider.id === run?.provider);
     el("run-title").textContent = run ? (error ? "上次读取 · " : "") + (provider?.label || run.provider) + " · " + stateLabels[run.status] : "";
@@ -249,6 +259,7 @@ export function mountCLIEditReview() {
     const paths = run?.paths?.length ? "本次文件范围：" + run.paths.join("、") : "";
     el("run-detail").textContent = [task, paths, run?.detail].filter(Boolean).join("\n");
     showProposal(run);
+    el("accept").className = reviewing ? "button primary" : "button secondary";
     el("cancel").hidden = !active;
     el("cancel").disabled = Boolean(writing || error);
     el("refresh").disabled = !nativeSession() || !scope?.projectId || fetching || writing;
@@ -339,7 +350,7 @@ export function mountCLIEditReview() {
     el("close").focus?.();
     refresh();
   };
-  el("close").onclick = () => dialog.close();
+  el("close").onclick = el("dismiss").onclick = () => dialog.close();
   dialog.addEventListener?.("close", () => {
     if (!el("open").hidden) el("open").focus?.();
   });

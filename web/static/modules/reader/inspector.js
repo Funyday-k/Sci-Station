@@ -40,7 +40,7 @@ export function renderAnn() {
       await goPage(a.page);
       if (state.currentPage === a.page)
         scrollToBox(a.rects?.[0]);
-    }, 'where'));
+    }, 'action-link where'));
     actions.append(button('编辑', async () => {
       if (hasAnnotationDraft()) {
         message(text('先保存或取消当前批注草稿。', 'Save or cancel the current annotation draft first.'));
@@ -51,7 +51,7 @@ export function renderAnn() {
         by('comment').focus();
     }));
     if (a.selected_text)
-      actions.append(button('入会', () => openHandoff(a)));
+      actions.append(button('入会', event => openHandoff(a, event.currentTarget)));
     const remove = button('删除', async () => {
       if (remove.dataset.confirm !== 'yes') {
         remove.dataset.confirm = 'yes';
@@ -68,7 +68,7 @@ export function renderAnn() {
       if (state.selection?.id === a.id && !hasAnnotationDraft())
         resetSelection();
       await refreshRevision();
-    });
+    }, "button danger small");
     actions.append(remove);
     card.append(actions);
     if (a.selected_text)

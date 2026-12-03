@@ -153,6 +153,14 @@ test("task editor preserves archived project membership, multiple papers and rev
   const descendants = node => [node, ...node.children.flatMap(descendants)];
   const nodes = descendants(dialogForm);
   assert.equal(dialogForm.localName, "form");
+  const [body, footer] = dialogForm.children;
+  assert.equal(body.className, "dialog-body");
+  assert.equal(footer.localName, "footer");
+  assert.equal(footer.className, "dialog-footer");
+  const [leading, trailing] = footer.children;
+  assert.equal(leading.firstElementChild.getAttribute("data-action"), "confirm-delete");
+  assert.deepEqual(trailing.children.map(button => [button.getAttribute("type"), button.className]),
+    [["button", "button secondary"], ["submit", "button primary"]]);
   const control = name => nodes.find(node => node.getAttribute("name") === name);
   assert.equal(control("title").getAttribute("value"), task.title);
   assert.equal(control("title").hasAttribute("required"), true);

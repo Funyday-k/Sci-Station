@@ -27,7 +27,7 @@ export function createTemplateController({$, req, tell, text, toolPanel, action}
 
   function templateEditButton(template) {
     const edit = document.createElement("button");
-    edit.type = "button"; edit.dataset.templateId = template.id; edit.dataset.templateAction = "edit";
+    edit.type = "button"; edit.className = "button secondary small"; edit.dataset.templateId = template.id; edit.dataset.templateAction = "edit";
     edit.textContent = template.builtin ? text("作为个人模板编辑", "Edit as a personal template") : text("编辑模板", "Edit template");
     edit.onclick = () => { if (canLeave()) editTemplate(template, () => findTemplateAction(template.id, "edit")); };
     return edit;
@@ -37,7 +37,7 @@ export function createTemplateController({$, req, tell, text, toolPanel, action}
     const nav = $("presets"); nav.replaceChildren();
     for (const p of presets.filter(p => p.seats === 1)) {
       const row = document.createElement("li"), b = document.createElement("button"), active = (selectedTemplate || defaultTemplate()?.id) === p.id;
-      b.type = "button"; b.textContent = templateTitle(p); b.dataset.id = p.id; b.className = "lab-template-choice";
+      b.type = "button"; b.textContent = templateTitle(p); b.dataset.id = p.id; b.className = "button ghost small lab-template-choice";
       b.classList.toggle("active", active); b.setAttribute("aria-pressed", String(active));
       b.onclick = () => { if (canLeave()) { selectedTemplate = p.id; select(p); renderPresets(); nav.querySelector(`[data-id="${CSS.escape(p.id)}"]`)?.focus(); } };
       row.append(b, templateEditButton(p)); nav.append(row);

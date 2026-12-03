@@ -117,7 +117,7 @@ export function mountContinuous(prefix, settings = {}) {
       if (item.round && item.seat) {
         const link = document.createElement("button");
         link.type = "button";
-        link.className = "continuous-source";
+        link.className = "button ghost small continuous-source";
         link.textContent = "查看原话";
         link.addEventListener("click", () => {
           const navigated = settings.jump?.(Number(item.round), item.seat, item.model);

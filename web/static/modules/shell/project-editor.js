@@ -26,7 +26,7 @@ export function initializeProjectEditor() {
   }
   function swatches(values,key){
     return values.map(value=>{
-      const button=document.createElement("button");button.type="button";button.dataset[key]=value;
+      const button=document.createElement("button");button.type="button";button.className="btn-icon";button.dataset[key]=value;
       button.setAttribute("aria-label",value);button.title=value;
       if(key==="color")button.style.backgroundColor=value;
       else{const image=document.createElement("img");image.alt="";image.src="/api/workspace/symbol/"+value;button.append(image);}
@@ -86,10 +86,11 @@ export function initializeProjectEditor() {
       // A missing target must never turn into a new-project form.
       for(const element of form.elements)element.disabled=true;
       find("#project-editor-title").textContent=text("编辑项目信息","Edit project info");
-      find("[data-error]").textContent=error.message;find("[data-cancel]").disabled=false;find("[data-cancel]").focus();
+      find("[data-error]").textContent=error.message;find("[data-close]").disabled=false;find("[data-cancel]").disabled=false;find("[data-cancel]").focus();
     }
   }
   function dismiss(){if(!busy)dialog.close();}
+  find("[data-close]").onclick=dismiss;
   find("[data-cancel]").onclick=dismiss;
   dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
   dialog.addEventListener("close",()=>{if(!dialog.open){generation++;setBusy(false);restore?.();restore=null;}});

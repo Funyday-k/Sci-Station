@@ -131,14 +131,17 @@
             </details>
             <p id="provider-status" class="settings-note" role="status" hidden></p>
             <dialog id="provider-confirm" aria-labelledby="provider-confirm-title" aria-describedby="provider-confirm-message">
-              <div class="settings-card-padded">
+              <header class="dialog-head">
                 <h3 id="provider-confirm-title" data-en="Confirm provider change">确认服务商变更</h3>
-                <p id="provider-confirm-message"></p>
-                <footer class="dialog-footer">
+                <button id="provider-confirm-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
+              </header>
+              <div class="dialog-body"><p id="provider-confirm-message"></p></div>
+              <footer class="dialog-footer">
+                <div class="dialog-footer-trailing">
                   <button id="provider-cancel" class="button secondary" type="button" data-en="Cancel" autofocus>取消</button>
-                  <button id="provider-confirm-action" class="button primary" type="button" data-en="Confirm">确认</button>
-                </footer>
-              </div>
+                  <button id="provider-confirm-action" class="button danger" type="button" data-en="Confirm">确认</button>
+                </div>
+              </footer>
             </dialog>
           </div>
         </section>
@@ -329,12 +332,18 @@
           </div>
           <p id="module-settings-status" class="quiet" role="status"></p>
           <div id="module-settings-list" class="settings-card"></div>
-          <dialog id="module-settings-confirm" aria-labelledby="module-settings-confirm-message">
+          <dialog id="module-settings-confirm" aria-labelledby="module-settings-confirm-title" aria-describedby="module-settings-confirm-message">
             <form method="dialog">
-              <p id="module-settings-confirm-message"></p>
-              <footer class="dialog-footer module-settings-confirm-actions">
-                <button class="button secondary" value="cancel" data-en="Cancel" autofocus>取消</button>
-                <button class="button primary" value="confirm" data-en="Confirm">确认</button>
+              <header class="dialog-head">
+                <h3 id="module-settings-confirm-title" data-en="Confirm module change">确认模块变更</h3>
+                <button class="btn-icon" type="submit" value="cancel" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
+              </header>
+              <div class="dialog-body"><p id="module-settings-confirm-message"></p></div>
+              <footer class="dialog-footer">
+                <div class="dialog-footer-trailing">
+                  <button class="button secondary" type="submit" value="cancel" data-en="Cancel" autofocus>取消</button>
+                  <button class="button primary" type="submit" value="confirm" data-en="Confirm">确认</button>
+                </div>
               </footer>
             </form>
           </dialog>
@@ -424,34 +433,40 @@
   </div>
 </main>
 <dialog id="prompt-patch-review" class="prompt-patch-review" aria-labelledby="prompt-patch-title">
-  <div class="prompt-patch-shell">
-    <header class="prompt-patch-header"><h2 id="prompt-patch-title" data-en="Review prompt changes">审核提示词修改</h2></header>
-    <div class="prompt-patch-scroll">
-      <p id="prompt-patch-reason"></p>
-      <p id="prompt-patch-scope"></p>
-      <div id="prompt-patch-changes"></div>
-      <p class="settings-note" data-en="Restore the built-in prompt in this workspace or restore the previous wording from the preview.">需要回滚时，可从预览保留原文，或在工作区恢复内置提示词。</p>
-      <p id="prompt-patch-status" role="status"></p>
-    </div>
-    <footer class="dialog-footer prompt-patch-footer">
-      <button id="prompt-patch-discard" type="button" class="button secondary" data-en="Reject proposal">拒绝提案</button>
-      <button id="prompt-patch-apply" type="button" class="button primary" data-en="Confirm and apply">确认应用</button>
-    </footer>
+  <header class="dialog-head">
+    <h2 id="prompt-patch-title" data-en="Review prompt changes">审核提示词修改</h2>
+    <button id="prompt-patch-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
+  </header>
+  <div class="dialog-body">
+    <p id="prompt-patch-reason"></p>
+    <p id="prompt-patch-scope"></p>
+    <div id="prompt-patch-changes"></div>
+    <p class="settings-note" data-en="Restore the built-in prompt in this workspace or restore the previous wording from the preview.">需要回滚时，可从预览保留原文，或在工作区恢复内置提示词。</p>
+    <p id="prompt-patch-status" role="status"></p>
   </div>
+  <footer class="dialog-footer">
+    <div class="dialog-footer-trailing">
+      <button id="prompt-patch-discard" type="button" class="button secondary" data-en="Reject proposal" autofocus>拒绝提案</button>
+      <button id="prompt-patch-apply" type="button" class="button primary" data-en="Confirm and apply">确认应用</button>
+    </div>
+  </footer>
 </dialog>
-<dialog id="plugin-confirm-dialog" class="plugin-dialog" aria-labelledby="plugin-confirm-title">
-  <form id="plugin-confirm-form" class="plugin-dialog-frame">
-    <header class="plugin-dialog-header">
+<dialog id="plugin-confirm-dialog" class="plugin-dialog" aria-labelledby="plugin-confirm-title" aria-describedby="plugin-confirm-description">
+  <form id="plugin-confirm-form">
+    <header class="dialog-head">
       <h2 id="plugin-confirm-title"></h2>
+      <button id="plugin-confirm-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
     </header>
-    <div class="plugin-dialog-body">
+    <div class="dialog-body plugin-confirm-body">
       <p id="plugin-confirm-description"></p>
       <div id="plugin-confirm-permissions"></div>
       <p id="plugin-confirm-error" class="plugin-error" role="alert" hidden></p>
     </div>
-    <footer class="dialog-footer plugin-dialog-footer">
-      <button id="plugin-confirm-cancel" class="button secondary" type="button" data-en="Cancel">取消</button>
-      <button id="plugin-confirm-submit" class="button primary" type="submit"></button>
+    <footer class="dialog-footer">
+      <div class="dialog-footer-trailing">
+        <button id="plugin-confirm-cancel" class="button secondary" type="button" data-en="Cancel">取消</button>
+        <button id="plugin-confirm-submit" class="button primary" type="submit"></button>
+      </div>
     </footer>
   </form>
 </dialog>

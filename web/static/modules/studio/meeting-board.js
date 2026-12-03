@@ -1,3 +1,5 @@
+import { SciStationI18n } from "../shared/interface-language.js";
+
 import { RoundtableBoardCursors } from "./board-cursors.js";
 import { RoundtableBoardEdit } from "./board-edit.js";
 import { canPreview, originalHref as materialHref, downloadOriginal } from "./materials.js";
@@ -36,6 +38,7 @@ function anchor(node, key) {
 function action(label, key, callback, suffix = "action") {
   const button = element("button", suffix, label);
   button.type = "button";
+  button.classList.add("button", "ghost", "small");
   button.dataset.boardFocus = key;
   button.addEventListener("click", () => callback(button));
   return button;
@@ -374,13 +377,27 @@ function mount({root, statusRoot, identity, onAgenda, onOpinions, onSource, onCh
   const previewTitle = element("h2", "preview-title");
   previewTitle.id = `${root.id || "meeting-board"}-preview-title`;
   preview.setAttribute("aria-labelledby", previewTitle.id);
-  const previewHeader = element("header", "preview-header");
-  const dismiss = action("关闭", "close-preview", () => preview.close());
-  dismiss.autofocus = true;
-  const previewActions = element("div", "preview-actions");
-  previewHeader.append(previewTitle, previewActions);
+  const previewHeader = element("header");
+  previewHeader.className = "dialog-head";
+  const close = action("×", "close-preview-header", () => preview.close());
+  close.className = "btn-icon";
+  close.setAttribute("aria-label", SciStationI18n.text("关闭", "Close"));
+  close.setAttribute("data-l10n-aria-label", "close");
+  previewHeader.append(previewTitle, close);
   const previewImage = element("img", "preview-image");
-  preview.append(previewHeader, previewImage);
+  const previewBody = element("div");
+  previewBody.className = "dialog-body";
+  previewBody.append(previewImage);
+  const previewFooter = element("footer");
+  previewFooter.className = "dialog-footer";
+  const previewActions = element("div");
+  previewActions.className = "dialog-footer-leading";
+  const dismiss = action(SciStationI18n.text("关闭", "Close"), "close-preview", () => preview.close());
+  dismiss.setAttribute("data-l10n-text", "close");
+  dismiss.className = "button secondary dialog-footer-trailing";
+  dismiss.autofocus = true;
+  previewFooter.append(previewActions, dismiss);
+  preview.append(previewHeader, previewBody, previewFooter);
   frame.append(header);
   (statusRoot || frame).append(status, live);
   frame.append(modules, pendingNotes, note, downloadStatus, preview);
@@ -427,7 +444,9 @@ function mount({root, statusRoot, identity, onAgenda, onOpinions, onSource, onCh
     previewTitle.textContent = material.name || "会议图片";
     previewImage.alt = previewTitle.textContent;
     previewImage.src = materialHref(material.id) + "?preview=1";
-    previewActions.replaceChildren(downloadLink(material, "download-preview", "下载", downloadMaterial), dismiss);
+    const download = downloadLink(material, "download-preview", "下载", downloadMaterial);
+    download.className = "button ghost";
+    previewActions.replaceChildren(download);
     preview.showModal();
   }
 

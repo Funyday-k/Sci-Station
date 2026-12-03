@@ -3,9 +3,13 @@ export function initializePromptSettings() {
   if (!$("prompt-editor")) return;
   const endpoint = "/api/studio/prompt-settings";
   const dialog = $("prompt-patch-review");
+  const close = $("prompt-patch-close");
+  const discard = $("prompt-patch-discard");
+  const apply = $("prompt-patch-apply");
   const text = (zh, en) => document.documentElement.lang === "en" ? en : zh;
   let library = null;
   let pending = null;
+  let opener = null;
   let busy = false;
   let loading = false;
 
@@ -72,7 +76,7 @@ export function initializePromptSettings() {
     return block;
   }
 
-  async function preview(action) {
+  async function preview(action, trigger) {
     if (busy || pending) return;
     busy = true;
     $("prompt-status").textContent = "";
@@ -94,6 +98,9 @@ export function initializePromptSettings() {
           versionBlock(text("应用后", "After"), change.after));
         return row;
       }));
+      apply.classList.toggle("primary", action !== "remove");
+      apply.classList.toggle("danger", action === "remove");
+      opener = trigger;
       dialog.showModal();
     } catch (error) {
       $("prompt-status").textContent = error.message;
@@ -105,7 +112,7 @@ export function initializePromptSettings() {
   async function decide(action) {
     if (!pending || busy) return;
     busy = true;
-    $("prompt-patch-apply").disabled = $("prompt-patch-discard").disabled = true;
+    close.disabled = discard.disabled = apply.disabled = true;
     try {
       const observed = pending;
       library = await request("/decision", {id: observed.id, action});
@@ -128,7 +135,7 @@ export function initializePromptSettings() {
       }
     } finally {
       busy = false;
-      $("prompt-patch-apply").disabled = $("prompt-patch-discard").disabled = false;
+      close.disabled = discard.disabled = apply.disabled = false;
     }
   }
 
@@ -145,9 +152,16 @@ export function initializePromptSettings() {
     if ($("prompt-active").disabled) $("prompt-active").checked = false;
   });
   for (const [id, action] of [["prompt-preview", "edit"], ["prompt-suggest", "suggest"], ["prompt-restore", "restore"], ["prompt-remove", "remove"]]) {
-    $(id).addEventListener("click", () => { void preview(action); });
+    $(id).addEventListener("click", event => { void preview(action, event.currentTarget); });
   }
-  $("prompt-patch-discard").addEventListener("click", () => { void decide("discard"); });
-  $("prompt-patch-apply").addEventListener("click", () => { void decide("apply"); });
+  const reject = () => { void decide("discard"); };
+  close.addEventListener("click", reject);
+  discard.addEventListener("click", reject);
+  apply.addEventListener("click", () => { void decide("apply"); });
   dialog.addEventListener("cancel", event => { event.preventDefault(); void decide("discard"); });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    (opener?.isConnected && !opener.disabled ? opener : $("prompt-preview")).focus({preventScroll: true});
+    opener = null;
+  });
 }

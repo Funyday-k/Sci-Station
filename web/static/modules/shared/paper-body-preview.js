@@ -90,6 +90,7 @@ function renderFigures(host, figures, {paper, hash, select} = {}) {
     if (select) {
       const button = element("button", "定位原文");
       button.type = "button";
+      button.className = "button secondary small";
       button.onclick = () => select(figure);
       row.append(button);
     }

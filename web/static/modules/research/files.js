@@ -33,7 +33,7 @@ export function renderProjectFilesList(box, { projectPath, files }) {
   list.className = "list";
   if (files?.length) {
     for (const filePath of files) {
-      list.append(createActionButton(filePath, "open-project-file", { id: filePath, kind: "search-result" }));
+      list.append(createActionButton(filePath, "open-project-file", { id: filePath, kind: "menu-item search-result" }));
     }
   } else {
     const emptyEl = document.createElement("div");

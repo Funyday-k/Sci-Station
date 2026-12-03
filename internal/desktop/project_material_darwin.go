@@ -17,9 +17,10 @@ import (
 
 func configureMaterialDesktop(host *apiServer, app *application.App, window application.Window, pickerMu *sync.Mutex) {
 	actions := &projectMaterialActions{
-		confirm: func(ctx context.Context, title, detail string) bool {
+		confirm: func(ctx context.Context, material materialLaunch) bool {
 			result := make(chan bool, 1)
-			dialog := app.Dialog.Question().AttachToWindow(window).SetTitle(title).SetMessage(detail)
+			dialog := app.Dialog.Question().AttachToWindow(window).
+				SetTitle(materialConfirmationTitle(material.action)).SetMessage(material.confirmationDetails("工作目录"))
 			dialog.AddButton("取消").SetAsCancel().OnClick(func() { result <- false })
 			dialog.AddButton("继续").OnClick(func() { result <- true })
 			dialog.Show()
@@ -43,6 +44,23 @@ func configureMaterialDesktop(host *apiServer, app *application.App, window appl
 	host.pickMu.Lock()
 	host.materialActions = actions
 	host.pickMu.Unlock()
+}
+
+func materialConfirmationTitle(action string) string {
+	switch action {
+	case "reveal":
+		return "在 Finder 中打开"
+	case "editor":
+		return "在 VS Code 中打开"
+	case "open":
+		return "在默认应用中打开"
+	case "create-venv":
+		return "在终端创建 Python 虚拟环境"
+	case "run-editor":
+		return "准备 VS Code Python 任务"
+	default:
+		return "在终端运行 Python 文件"
+	}
 }
 
 func launchProjectMaterial(ctx context.Context, m materialLaunch) error {

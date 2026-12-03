@@ -233,7 +233,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       const chips = [];
       const pair = pickCrossProviderPair();
       if (pair.length === 2) {
-        const btn = make("button", "quick-pick-chip quick-pick-pair");
+        const btn = make("button", "button secondary small quick-pick-chip quick-pick-pair");
         btn.type = "button";
         const plus = RoundtableIcons.iconNode("plus");
         if (plus) btn.append(plus);
@@ -264,7 +264,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
         }
       }
       for (const candidate of picks) {
-        const btn = make("button", "quick-pick-chip");
+        const btn = make("button", "button secondary small quick-pick-chip");
         btn.type = "button";
         btn.title = candidate.id;
         btn.append(modelIcon(modelSource(candidate), candidate), make("span", "", candidate.label || candidate.id));
@@ -300,7 +300,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
         if (candidate.id !== current.model && !suggestions.includes(candidate)) suggestions.push(candidate);
       }
       const chips = suggestions.map(candidate => {
-        const btn = make("button", "quick-pick-chip");
+        const btn = make("button", "button secondary small quick-pick-chip");
         btn.type = "button";
         btn.title = text(`添加 ${candidate.label || candidate.id}`, `Add ${candidate.label || candidate.id}`);
         const plus = RoundtableIcons.iconNode("plus");
@@ -354,7 +354,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       row.addEventListener("focusout", () => seatingPlan.highlight(null));
       row.append(modelIcon(source, model));
       const identity = make("div", "chosen-identity");
-      const trigger = make("button", "chosen-model-trigger");
+      const trigger = make("button", "button ghost small chosen-model-trigger");
       trigger.type = "button";
       trigger.disabled = !models.length;
       trigger.title = member.model;
@@ -380,7 +380,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       row.append(identity);
       if (index === 0) row.append(make("span", "chief-label", text("首席", "Chair")));
       else {
-        const chief = make("button", "text-button make-chief", text("设为首席", "Make chair"));
+        const chief = make("button", "button ghost small make-chief", text("设为首席", "Make chair"));
         chief.type = "button"; chief.setAttribute("aria-label", text(`设 ${name} 为首席`, `Make ${name} chair`));
         chief.addEventListener("click", () => {
           members.unshift(members.splice(index, 1)[0]); selectionTouched = true; save(); paintMembers(member);
@@ -410,7 +410,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       let resetEffort;
       if (model && selected !== member.effort) {
         const fallback = effortName(selected);
-        resetEffort = make("button", "text-button reset-effort", text(`改用${fallback}`, `Use ${fallback}`));
+        resetEffort = make("button", "button ghost small reset-effort", text(`改用${fallback}`, `Use ${fallback}`));
         resetEffort.type = "button";
         resetEffort.addEventListener("click", () => {
           selectEffort(selected);
@@ -522,7 +522,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       }
       for (const model of items) {
         if (editingMember) {
-          const btn = make("button", "model-option model-option-single");
+          const btn = make("button", "button ghost model-option model-option-single");
           btn.type = "button";
           btn.dataset.modelId = model.id;
           const current = editingMember.model === model.id;
@@ -541,6 +541,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
         } else {
           const label = make("label", "model-option");
           const input = make("input"); input.type = "checkbox"; input.value = model.id;
+          input.dataset.checkboxRole = "selection";
           input.checked = members.some(member => member.model === model.id);
           label.classList.toggle("is-selected", input.checked);
           input.addEventListener("change", () => {

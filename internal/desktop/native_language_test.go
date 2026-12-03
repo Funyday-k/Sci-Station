@@ -28,3 +28,14 @@ func TestNativeMenuUsesWorkspaceInterfaceCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsDefaultStorageQuestionUsesWorkspaceLanguage(t *testing.T) {
+	for language, want := range map[string]string{
+		"en":      "Use default location?",
+		"zh-Hans": "使用默认位置？",
+	} {
+		if title := interfaceText(language, "storageUseDefaultQuestion"); title != want {
+			t.Errorf("%s title = %q, want %q", language, title, want)
+		}
+	}
+}

@@ -66,7 +66,7 @@ func TestWorkspaceWelcomeServesSharedAppearanceAndSetupAssets(t *testing.T) {
 		}
 	}
 	var styles [][]byte
-	for _, name := range []string{"static/tokens.css", "static/workspace-setup.css"} {
+	for _, name := range []string{"static/tokens.css", "static/components.css", "static/workspace-setup.css"} {
 		part, err := web.Assets.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -75,7 +75,7 @@ func TestWorkspaceWelcomeServesSharedAppearanceAndSetupAssets(t *testing.T) {
 	}
 	css := get("/static/workspace-welcome.css", "text/css", http.StatusOK)
 	if !bytes.Equal(css, bytes.Join(styles, []byte("\n"))) {
-		t.Fatal("standalone chooser must serve the current shared theme before the chooser styles")
+		t.Fatal("standalone chooser must serve the shared theme and components before the chooser styles")
 	}
 	for _, path := range []string{"/static/workspace-welcome.js", "/static/modules/shell/entry.js", "/api/research/projects"} {
 		get(path, "text/plain", http.StatusNotFound)

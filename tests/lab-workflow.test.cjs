@@ -185,7 +185,7 @@ test("plugin catalog navigates directly for route-only entries and keeps inline 
   dialog.querySelector = sel => ({
     "#lab-tools-title": heading,
     "#lab-tool-back": back,
-    ".lab-dialog-content": body,
+    ".dialog-body": body,
     "[data-lab-status]": status,
   }[sel]);
   dialog.querySelectorAll = sel => ({

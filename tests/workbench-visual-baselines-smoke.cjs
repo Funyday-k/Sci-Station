@@ -678,6 +678,76 @@ function assertReaderHeightGain(before, after) {
     `Reader gained ${gain}px (${before.visibleViewportHeight} → ${after.visibleViewportHeight}px); expected at least one historical header row (${before.headerRowHeight}px)`);
 }
 
+async function assertRenderedControlContracts(session, rootSelector, expected, checkboxContract = "switch or selection") {
+  const issues = await session.evaluate(({rootSelector, expected, checkboxContract}) => {
+    const root = document.querySelector(rootSelector);
+    if (!root) return [`Missing ${rootSelector}`];
+    const issues = expected.filter(selector => !root.querySelector(selector)).map(selector => `Missing ${selector}`);
+    const describe = control => control.id ? `#${control.id}` : control.outerHTML.split(">")[0] + ">";
+    const variants = ["primary", "secondary", "ghost", "danger"];
+    const components = ["btn-icon", "icon-button", "workspace-icon", "action-link", "menu-item"];
+    const roles = ["tab", "switch", "option", "menuitem"];
+    for (const button of root.querySelectorAll("button")) {
+      const hasClass = name => button.classList.contains(name);
+      const role = (button.getAttribute("role") || "").trim().split(/\s+/);
+      if (variants.some(hasClass) && !hasClass("button")) {
+        issues.push(`${describe(button)} has a variant without .button`);
+      } else if (!variants.some(hasClass) && !components.some(hasClass) && !roles.some(name => role.includes(name))) {
+        issues.push(`${describe(button)} has no button component`);
+      }
+    }
+    for (const checkbox of root.querySelectorAll('input[type="checkbox"]')) {
+      const isSwitch = checkbox.getAttribute("role")?.trim().toLowerCase() === "switch";
+      const isSelection = checkbox.dataset.checkboxRole?.trim().toLowerCase() === "selection";
+      const matches = {switch: isSwitch, selection: isSelection && !isSwitch, "switch or selection": isSwitch || isSelection};
+      if (!matches[checkboxContract]) {
+        issues.push(`${describe(checkbox)} must declare ${checkboxContract} semantics`);
+      }
+    }
+    const dialogs = root.matches("dialog") ? [root] : [...root.querySelectorAll("dialog")];
+    for (const dialog of dialogs) {
+      const own = selector => [...dialog.querySelectorAll(selector)].filter(node => node.closest("dialog") === dialog);
+      for (const selector of ["header, .dialog-head", ".dialog-body", "footer.dialog-footer"]) {
+        if (!own(selector).length) issues.push(`${describe(dialog)} is missing ${selector}`);
+      }
+      // Match the source audit: a hidden second primary still breaks the contract.
+      const primaryButtons = own("button.button.primary");
+      if (primaryButtons.length > 1) issues.push(`${describe(dialog)} has ${primaryButtons.length} primary buttons`);
+    }
+    return issues;
+  }, {rootSelector, expected, checkboxContract});
+  assert.deepEqual(issues, [], `Rendered controls in ${rootSelector}:\n${issues.join("\n")}`);
+}
+
+async function checkGeneratedControlContracts(session, origin, fixtures) {
+  const waitFor = selector => eventually(() => session.evaluate(selector => Boolean(document.querySelector(selector)), selector),
+    `rendered control ${selector}`, 15000);
+  const click = selector => session.evaluate(selector => document.querySelector(selector).click(), selector);
+
+  await session.goto(origin + "/research");
+  const editHome = '#dashboard-view [data-dashboard-control="edit"]';
+  await waitFor(editHome);
+  await click(editHome);
+  await waitFor('#dashboard-layout [data-dashboard-control="visible"]');
+  await assertRenderedControlContracts(session, "#dashboard-layout", ['input[type="checkbox"][data-dashboard-control="visible"]',
+    'button[data-dashboard-control="up"]'], "switch");
+
+  await session.goto(origin + "/research?view=papers");
+  const selectPaper = `[data-library-selection="${fixtures.paper.id}"]`;
+  const importPaper = '#main [data-action="new-paper"]';
+  await waitFor(selectPaper);
+  await assertRenderedControlContracts(session, "#paper-results", [`input[type="checkbox"]${selectPaper}`, 'button[data-inspect-object="paper"]'],
+    "selection");
+  await click(importPaper);
+  await waitFor("#modal[open] [data-paper-intake]");
+  await assertRenderedControlContracts(session, "#modal[open]", ["button[data-import-preview-button]",
+    'input[type="checkbox"][name="lookup_metadata"][role="switch"]']);
+
+  await session.goto(origin + screenRoute("roundtable-room", fixtures));
+  await waitFor("#run-materials dialog");
+  await assertRenderedControlContracts(session, "#run-materials", ["dialog"]);
+}
+
 async function captureVisualBaselines(binary, outputDir, plan, readerComparison) {
   await mkdir(outputDir, {recursive: true});
 
@@ -958,6 +1028,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       }
     }
 
+    if (readerComparison !== "historical") await checkGeneratedControlContracts(session, host.origin, fixtures);
     assert.deepEqual(session.errors, [], "Unexpected page errors during visual baseline capture");
     const manifestPath = path.join(outputDir, "manifest.json");
     await writeFile(

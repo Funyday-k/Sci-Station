@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Standardize buttons, preference switches and dialogs across the workstation. Chat and sidebar Ask now show the exact paper excerpts before sending them to the selected model. Switching conversations or projects dismisses the pending review. Windows confirmation dialogs use native Yes/No buttons with the requested action in the title.
+
 - The research API can save, review, archive and restore source-backed claims and their relationships. Project graphs show accepted revisions with current evidence health. Save conflicts and interrupted writes retain recovery copies for inspection.
 
 - Consolidate workstation styles by surface and load the shell, tools and settings through native ES modules. Roundtable continues to load its meeting and document review tools on demand.

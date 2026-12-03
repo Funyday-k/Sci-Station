@@ -10,8 +10,8 @@ export function initializeShellLayout() {
   let state=null, writes=Promise.resolve();
   const narrow=matchMedia("(max-width:999px)");
   const narrowAI=matchMedia("(max-width:780px)");
-  async function request(path,method="GET",body) {
-    const options={method,cache:"no-store",headers:{Accept:"application/json"}};
+  async function request(path,method="GET",body,signal) {
+    const options={method,signal,cache:"no-store",headers:{Accept:"application/json"}};
     if(body!==undefined){options.headers["Content-Type"]="application/json";options.headers["X-Roundtable"]="1";options.body=JSON.stringify(body);}
     const response=await fetch(path,options);
     if(response.status===204)return null;

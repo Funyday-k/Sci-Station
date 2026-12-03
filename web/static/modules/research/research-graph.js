@@ -84,7 +84,7 @@ function graphWorkflowPanel(nodes, workflow, ui, nodeButton) {
     field("天数", "stale-citations stale-artifacts", number("thresholdDays", citations ? 365 : 1, 36500,
       query.thresholdDays ?? (citations ? 3650 : 90), {"data-operation":operation})),
     field("问题级别", "unsupported-claims", choice("severity", [["","全部"],["error","缺少原文引用"],["warning","需复核引用"]])),
-    el("button", {type:"submit", class:"button", disabled:pending}, "查询"));
+    el("button", {type:"submit", class:"button secondary", disabled:pending}, "查询"));
   const content = fragment(controls);
   if (error) content.append(el("p", {role:"alert", class:"graph-status"}, error));
   if (result) {
@@ -184,7 +184,7 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
   const allEntries = Object.fromEntries(nodes.map(node => [node.id, node.label + " · " + (nodeKinds[node.kind] || node.kind)]));
   const nodeButton = id => {
     const node = keys.get(id);
-    return node ? button(node.label, "graph-open", {id, kind:"bare"}) : id;
+    return node ? button(node.label, "graph-open", {id, kind:"button ghost small"}) : id;
   };
   const select = (label, name, none, entries) => {
     const option = (value, title) => el("option", {value, selected:value === query[name]}, title);
@@ -204,7 +204,7 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
     select("方向", "direction", "双向", {outgoing:"沿关系方向", incoming:"逆关系方向"}),
     select("关系类型", "kind", query.focus ? "全部确认关系" : "全部关系", edgeKinds),
     select("条目类型", "nodeKind", "全部类型", nodeKinds),
-    el("button", {type:"submit", class:"button", disabled:pending}, "应用"));
+    el("button", {type:"submit", class:"button secondary", disabled:pending}, "应用"));
   const path = result.path;
   let visualization;
   if (path?.found) {
@@ -237,7 +237,7 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
     const locator = labelOccurrence(occurrence);
     const href = occurrenceLink(project.id, edge, occurrence, ui.route);
     const action = href ? link(locator, href, "bare") : occurrence.source === "wikilink" ?
-      button(locator, "graph-occurrence", {id: occurrence.id, kind: "bare"}) : locator;
+      button(locator, "graph-occurrence", {id: occurrence.id, kind: "button ghost small"}) : locator;
     const flag = statuses[occurrence.status] || ({
       "normalized-title": "按题名匹配",
       "similar-title": "题名近似，待核对",
@@ -255,7 +255,7 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
       el("summary", {}, edge.occurrences.length + " 处来源"), el("ol", {}, edge.occurrences.map(item => renderOccurrence(edge, item)))) : null;
     return el("div", {class:"graph-edge"}, el("div", {class:"relation"}, nodeButton(edge.source),
       el("span", {class:"tag"}, edgeKinds[edge.kind] || edge.kind), nodeButton(edge.target),
-      edge.id ? button("移除", "remove-relation", {id:edge.id, kind:"bare danger"}) : null),
+      edge.id ? button("移除", "remove-relation", {id:edge.id, kind:"button danger small"}) : null),
       edge.label ? el("p", {class:"graph-status"}, edge.label) : null, details);
   });
   out.append(panel("关系 · " + relations.length, relations.length ? fragment(relations) : empty("当前范围内暂无关联")),

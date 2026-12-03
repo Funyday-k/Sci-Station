@@ -38,7 +38,7 @@
             <div class="disclosure-body">
               <div class="discovery-controls">
                 <label for="categories">arXiv 分类 <input type="text" id="categories" placeholder="例如 hep-ex, astro-ph.HE" aria-describedby="categories-help"></label>
-                <label class="check" for="crossList"><input type="checkbox" id="crossList" checked> 包含交叉收录</label>
+                <label for="crossList"><span data-en="Include cross-listed papers">包含交叉收录</span><input type="checkbox" id="crossList" role="switch" checked></label>
                 <label for="topK">推荐篇数 <input type="number" id="topK" min="1" max="100" value="24" required aria-describedby="topK-help"></label>
               </div>
               <small id="categories-help" class="field-help" data-en="Comma-separated arXiv subject classes to narrow results.">逗号分隔的 arXiv 学科分类代码。</small>
@@ -50,7 +50,7 @@
               </div>
               <div class="discovery-subgroup" id="aiSettings">
                 <div class="line"><label for="aiModel">AI 检索与推荐说明（Magpie 模型）</label><select id="aiModel" aria-describedby="aiModel-help"><option value="">关闭</option></select>
-                  <button id="loadModels" type="button">读取模型</button></div>
+                  <button id="loadModels" type="button" class="button secondary small">读取模型</button></div>
                 <small id="aiModel-help" class="field-help" data-en="Optional Magpie model for generating query expansions and short relevance notes.">可选：选择 Magpie 模型辅助扩展检索式与生成推荐理由。</small>
               </div>
               <div class="discovery-controls">
@@ -59,18 +59,18 @@
               </div>
               <small id="discovery-limits-help" class="field-help" data-en="Defaults: 100 max candidates, 60-day recent library window.">默认值：候选上限 100，近期馆藏回溯 60 天。</small>
               <div class="actions">
-                <button id="saveDiscoveryDefaults" type="button">保存当前来源与筛选为默认</button>
-                <button id="useDiscoveryDefaults" type="button">应用已保存的默认设置</button>
+                <button id="saveDiscoveryDefaults" type="button" class="button secondary small">保存当前来源与筛选为默认</button>
+                <button id="useDiscoveryDefaults" type="button" class="button secondary small">应用已保存的默认设置</button>
               </div>
             </div>
           </details>
           <p id="discovery-error" class="field-error" role="alert" aria-live="polite" hidden></p>
-          <button class="primary" id="submitSearch" disabled>检索</button>
+          <button class="button primary" id="submitSearch" disabled type="submit">检索</button>
         </form>
         <div class="discovery-controls">
           <label for="history">检索历史</label>
           <select id="history"></select>
-          <button id="archiveRun" type="button" disabled>归档当前记录</button>
+          <button id="archiveRun" type="button" disabled class="button secondary small">归档当前记录</button>
         </div>
         <p id="runSource"></p>
         <div class="bar">
@@ -88,7 +88,7 @@
       <section id="convert" hidden>
         <div class="panel"><label for="paper">文献库论文</label><select id="paper" aria-describedby="bodyState"></select>
           <p id="bodyState" role="status" aria-live="polite"></p>
-          <div class="line"><label for="bodyFile">已获得的论文正文（.md 或 .markdown）</label><input id="bodyFile" type="file" accept=".md,.markdown"><button id="importBody">导入论文正文</button><button id="existingBody" hidden>查看已存正文</button></div>
+          <div class="line"><label for="bodyFile">已获得的论文正文（.md 或 .markdown）</label><input id="bodyFile" type="file" accept=".md,.markdown"><button id="importBody" class="button secondary" type="button">导入论文正文</button><button id="existingBody" hidden class="button secondary" type="button">查看已存正文</button></div>
           <div id="bodyLocator" hidden><p id="bodyLocatorStatus" role="status" aria-live="polite"></p><pre id="bodyLocatorText" class="paper-body-excerpt"></pre>
             <div id="bodyLocatorFigures" class="paper-body-figures" hidden></div></div>
           <details id="bodyFull" hidden><summary>论文正文预览</summary>
@@ -99,7 +99,7 @@
             <details><summary>查看 Markdown 全文</summary><pre id="bodyFullText" class="paper-body-raw"></pre></details>
           </details>
           <div class="bar">
-            <h2>本地文本</h2><button id="local">提取为 Markdown</button>
+            <h2>本地文本</h2><button id="local" class="button secondary" type="button">提取为 Markdown</button>
           </div>
           <p>按页提取可选择的原文，保留页码。扫描件可使用下方的 MinerU 高级转换选项。</p>
         </div>
@@ -112,20 +112,20 @@
             <small id="token-help" class="field-help" data-en="Stored as a the system credential store reference; saved tokens are never echoed back into this field.">以系统凭据库引用保存；已保存的 Token 绝不回显明文，留空即使用已保存凭据。</small>
             <div id="minerCredentialActions" hidden>
               <p id="minerCredentialState" role="status" aria-live="polite"></p>
-              <div class="line"><button type="button" id="minerSave">保存到系统凭据库</button><button type="button" id="minerClear">清除已保存的 Token</button></div>
+              <div class="line"><button type="button" id="minerSave" class="button secondary">保存到系统凭据库</button><button type="button" id="minerClear" class="button secondary">清除已保存的 Token</button></div>
             </div>
             <label for="batch">转换任务编号</label>
             <input id="batch" placeholder="开始后自动填写，也可以恢复已有任务" aria-describedby="batch-help">
             <small id="batch-help" class="field-help" data-en="Leave empty to start a new job, or paste an existing batch ID to check status or resume.">留空以创建新任务，或粘贴已有任务编号以恢复进度。</small>
             <p id="mineru-error" class="field-error" role="alert" aria-live="polite" hidden></p>
-            <div class="line"><button id="remote">上传或恢复转换</button><button id="checkBatch">查看进度</button><button id="getZip">下载完整转换包</button></div>
+            <div class="line"><button id="remote" class="button secondary" type="button">上传或恢复转换</button><button id="checkBatch" class="button secondary" type="button">查看进度</button><button id="getZip" class="button secondary" type="button">下载完整转换包</button></div>
           </div>
         </details>
         <div id="result" class="panel" hidden>
           <div id="resultQuality"></div>
           <div id="resultFigures" class="paper-body-figures" hidden></div>
           <label for="markdown">转换结果，可在保存前编辑</label><textarea id="markdown" rows="15"></textarea>
-          <div class="line"><button id="download">下载 Markdown</button><button id="saveBody">保存原始转换结果为论文正文</button><button id="saveNote" class="primary">存为项目笔记</button></div>
+          <div class="line"><button id="download" class="button secondary" type="button">下载 Markdown</button><button id="saveBody" class="button secondary" type="button">保存原始转换结果为论文正文</button><button id="saveNote" class="button primary" type="button">存为项目笔记</button></div>
         </div>
       </section>
       <section id="calendar" hidden>
@@ -136,7 +136,7 @@
           <p class="field-help" data-en="Apple Calendar and Reminders connect only in the macOS app. On Windows, research tasks stay on this computer and are not synced or uploaded.">Apple 日历与提醒事项仅能在 macOS 桌面版连接。Windows 上的科研任务只保存在本机，不会同步或上传。</p>
           <div class="line">
             <label for="calendar-date">查看月份</label><input type="date" id="calendar-date" required>
-            <button id="calendar-connect">连接 Apple 日历与提醒事项</button><button id="events">刷新</button>
+            <button id="calendar-connect" class="button secondary" type="button">连接 Apple 日历与提醒事项</button><button id="events" class="button secondary" type="button">刷新</button>
           </div>
           <label for="calendar-source">日历或提醒事项列表（留空显示全部）</label><select id="calendar-source" multiple size="4"></select>
           <div id="eventList">
@@ -145,8 +145,8 @@
         </div>
         <div class="panel">
           <h2>Apple 提醒事项</h2><label for="task">待处理任务</label>
-          <div class="line"><select id="task"></select><button id="reminder" disabled>发布或更新</button></div>
-          <div class="line"><button id="reminder-sync">同步已关联的本地任务</button></div>
+          <div class="line"><select id="task"></select><button id="reminder" disabled class="button secondary" type="button">发布或更新</button></div>
+          <div class="line"><button id="reminder-sync" class="button secondary" type="button">同步已关联的本地任务</button></div>
         </div>
       </section>
     </main>

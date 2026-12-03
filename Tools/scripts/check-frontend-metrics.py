@@ -42,9 +42,9 @@ OPTIONAL_BASELINE_SCALAR_KEYS = frozenset({"base_control_rules_outside_component
 
 BUTTON_VARIANT_CLASSES = frozenset({"primary", "secondary", "ghost", "danger"})
 BUTTON_COMPONENT_CLASSES = frozenset(
-    {"button", "btn-icon", "icon-button", "workspace-icon", "action-link", "menu-item"}
+    {"btn-icon", "icon-button", "workspace-icon", "action-link", "menu-item"}
 )
-BUTTON_COMPONENT_ROLES = frozenset({"tab", "switch"})
+BUTTON_COMPONENT_ROLES = frozenset({"tab", "switch", "menuitem", "option"})
 
 IMPORTANT_RE = re.compile(r"!\s*important\b", re.I)
 BARE_BASE_CONTROL_RE = re.compile(
@@ -631,12 +631,14 @@ class _HtmlEntryParser(HTMLParser):
             btn_id = attr_map.get("id", "").strip()
             role = attr_map.get("role", "").split()
             id_text = f' id="{btn_id}"' if btn_id else ""
-            if not classes and not BUTTON_COMPONENT_ROLES.intersection(role):
+            has_role = bool(BUTTON_COMPONENT_ROLES.intersection(role))
+            has_variant = bool(BUTTON_VARIANT_CLASSES.intersection(classes))
+            if not classes and not has_role:
                 self.unclassed_buttons.append(Occurrence(self.rel_path, line, f"<button{id_text}>"))
-            elif BUTTON_VARIANT_CLASSES.intersection(classes) and "button" not in classes:
+            elif has_variant and "button" not in classes:
                 detail = f'<button{id_text} class="{" ".join(classes)}">'
                 self.button_variants_without_base.append(Occurrence(self.rel_path, line, detail))
-            elif not BUTTON_COMPONENT_CLASSES.intersection(classes) and not BUTTON_COMPONENT_ROLES.intersection(role):
+            elif not (has_role or has_variant or BUTTON_COMPONENT_CLASSES.intersection(classes)):
                 detail = f'<button{id_text} class="{" ".join(classes)}">'
                 self.buttons_without_component.append(Occurrence(self.rel_path, line, detail))
             if self._dialog_stack and {"button", "primary"}.issubset(classes):

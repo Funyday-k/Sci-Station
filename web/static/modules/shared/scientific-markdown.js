@@ -256,7 +256,7 @@ function bindCopy(button, source) {
 function copyButton(source) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "scientific-copy";
+  button.className = "button ghost small scientific-copy";
   return bindCopy(button, source);
 }
 

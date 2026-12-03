@@ -215,7 +215,7 @@ export function createRoundsController(deps) {
         actions.className = "seat-row-actions";
         const edit = document.createElement("button");
         edit.type = "button";
-        edit.className = "text-button seat-edit";
+        edit.className = "button ghost small seat-edit";
         edit.id = "seat-edit-" + id;
         const editDetail = document.createElement("span");
         editDetail.className = "seat-edit-detail";
@@ -494,7 +494,7 @@ export function createRoundsController(deps) {
             for (const [changeIndex, change] of changes.entries()) {
               const button = document.createElement("button");
               button.type = "button";
-              button.className = "turn-change";
+              button.className = "button ghost small turn-change";
               button.textContent = `${change.path} ↗`;
               button.addEventListener("click", () => {
                 deps.openChanges(
@@ -532,7 +532,7 @@ export function createRoundsController(deps) {
           if (item.round && item.seat) {
             const source = document.createElement("button");
             source.type = "button";
-            source.className = "continuous-source";
+            source.className = "button ghost small continuous-source";
             source.textContent = `第 ${item.round} 轮 · ${identity.sourceIdentity(item.seat, session, item.round, item).label}`;
             source.addEventListener("click", () => {
               const navigated = deps.getRoom()?.reportUI.jump(Number(item.round), item.seat, item.model);

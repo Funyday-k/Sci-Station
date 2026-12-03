@@ -11,7 +11,11 @@ function setup(api, { language = "zh-Hans", market = true } = {}) {
       this.children = [];
       this.listeners = {};
       this.attributes = {};
-      this.classList = { toggle() {} };
+      const classes = new Set();
+      this.classList = {
+        toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      };
       this.value = "";
       this.checked = false;
     }
@@ -20,7 +24,7 @@ function setup(api, { language = "zh-Hans", market = true } = {}) {
     set innerHTML(_) { assert.fail("Plugin data must not be assigned to innerHTML"); }
     setAttribute(key, value) { this.attributes[key] = value; }
     removeAttribute(key) { delete this.attributes[key]; }
-    focus() {}
+    focus() { this.focusCount = (this.focusCount || 0) + 1; }
     click() {
       this.clickCount = (this.clickCount || 0) + 1;
       return this.listeners.click?.(event);
@@ -131,7 +135,11 @@ test("market requires explicit capability grants and pins the approved update", 
   assert.ok($("plugin-confirm-description").textContent.includes(plugin.id));
   const granted = $("plugin-confirm-permissions").querySelectorAll("input");
   assert.equal(granted.length, 2);
-  assert.ok($("plugin-confirm-submit").disabled);
+  assert.ok(granted.every(input => input.attributes["data-checkbox-role"] === "selection"));
+  const confirm = $("plugin-confirm-submit");
+  assert.ok(confirm.classList.contains("primary"));
+  assert.ok(!confirm.classList.contains("danger"));
+  assert.ok(confirm.disabled);
   await $("plugin-confirm-form").listeners.submit(event);
   assert.deepEqual(calls, []);
   granted[0].checked = true;
@@ -147,6 +155,12 @@ test("market requires explicit capability grants and pins the approved update", 
   }]);
   assert.match(results.textContent, /已停用/);
   assert.equal(byButton(results, "更新"), undefined);
+  byButton(results, "卸载").listeners.click();
+  assert.ok(confirm.classList.contains("danger"));
+  assert.ok(!confirm.classList.contains("primary"));
+  $("plugin-confirm-close").listeners.click();
+  assert.equal($("plugin-confirm-dialog").open, false);
+  assert.equal(calls.length, 1);
   byButton(results, "卸载").listeners.click();
   await $("plugin-confirm-form").listeners.submit(event);
   assert.deepEqual(calls.at(-1), {
@@ -287,6 +301,10 @@ test("tools gate report actions on readiness, pass selected public rounds, and d
       plugin_id: plugin.id, action_id: "overview", version: plugin.version, source_id: plugin.source_id, sha256: plugin.sha256, from_round: 2,
     } },
   ]);
+  $("plugin-tools-dismiss").listeners.click();
+  assert.equal(ui.isOpen(), false);
+  assert.equal($("plugin-tools-open").focusCount, 1);
+  assert.equal(downloads.size, 0);
 });
 
 test("switching sessions while a tool runs discards the previous session result", async () => {

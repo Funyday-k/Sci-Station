@@ -240,8 +240,14 @@ export function initializeProviderProfiles() {
     return load();
   }
 
-  function confirmChange(message, action) {
-    confirmation = {message, action};
+  function restoreActionFocus(opener, target) {
+    if (document.activeElement === opener || document.activeElement === document.body) {
+      target.focus({preventScroll: true});
+    }
+  }
+
+  function confirmChange(opener, message, action) {
+    confirmation = {opener, message, action};
     $("confirm-message").textContent = text(message);
     $("confirm").returnValue = "";
     $("confirm").showModal();
@@ -285,20 +291,25 @@ export function initializeProviderProfiles() {
     }
     tell(key ? copy.savedWithKey : copy.saved);
   }, copy.saveFailed);
-  $("cancel").onclick = () => $("confirm").close("cancel");
+  $("confirm-close").onclick = $("cancel").onclick = () => $("confirm").close("cancel");
   $("confirm-action").onclick = () => $("confirm").close("confirm");
   $("confirm").addEventListener("close", () => {
     const pending = confirmation;
     confirmation = undefined;
+    pending?.opener.focus({preventScroll: true});
     if ($("confirm").returnValue === "confirm") return pending?.action();
   });
-  $("clear-key").onclick = () => confirmChange(copy.clearQuestion, () => run(async () => {
-    const profile = selected();
-    await request({action: "clear_key", id: profile.id, expected_base_url: profile.base_url}, copy.clearFailed);
-    remember({...profile, configured: false, key_unavailable: false});
-    tell(copy.cleared);
-  }, copy.clearFailed));
-  $("remove").onclick = () => confirmChange(copy.removeQuestion, async () => {
+  $("clear-key").onclick = () => confirmChange($("clear-key"), copy.clearQuestion, async () => {
+    const cleared = await run(async () => {
+      const profile = selected();
+      await request({action: "clear_key", id: profile.id, expected_base_url: profile.base_url}, copy.clearFailed);
+      remember({...profile, configured: false, key_unavailable: false});
+      tell(copy.cleared);
+      return true;
+    }, copy.clearFailed);
+    restoreActionFocus($("clear-key"), cleared ? $("key") : $("clear-key"));
+  });
+  $("remove").onclick = () => confirmChange($("remove"), copy.removeQuestion, async () => {
     const removed = await run(async () => {
       await request({action: "remove", id: selectedId}, copy.removeFailed);
       profiles = profiles.filter(profile => profile.id !== selectedId);
@@ -308,7 +319,7 @@ export function initializeProviderProfiles() {
       changed();
       return true;
     }, copy.removeFailed);
-    if (removed) $("new").focus();
+    restoreActionFocus($("remove"), removed ? $("new") : $("remove"));
   });
   $("test").onclick = () => run(async () => {
     tell(copy.testing);

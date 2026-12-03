@@ -7,7 +7,7 @@ import {apiRoot, button, by, errorText, fetchJSON, flushPosition, inputs, local,
 import {activateSelected, boxBetween, collectSelection, hasAnnotationDraft, relativePoint, resetSelection, setRegionMode, updateSelectionLabels} from "./selection.js";
 import {applyBrowserZoom, applyZoom, displayEmpty, focusWord, goPage, paintMarks, quoteRange, readerContext, scrollToBox, updatePageControls} from "./viewport.js";
 import {applyPaperSnapshot, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
-import {openHandoff, submitHandoff, updateMeetings, verifyExcerpt} from "./handoff.js";
+import {finishHandoff, openHandoff, submitHandoff, updateMeetings, verifyExcerpt} from "./handoff.js";
 import {advanceFind, findText, showFind} from "./search.js";
 
 initializeCitations();
@@ -230,6 +230,11 @@ by('findButton').onclick = () => {
   showFind(by('findBar').hidden);
 };
 by('closeFind').onclick = () => showFind(false);
+by('findBar').addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  showFind(false);
+});
 by('searchForm').onsubmit = findText;
 by('reader-inspect').onclick = event => {
   SciContextRail?.toggle('inspector', event?.currentTarget || by('reader-inspect'));
@@ -337,10 +342,14 @@ by('clearSelection').onclick = () => {
   resetSelection();
   window.getSelection()?.removeAllRanges();
 };
-by('handoff').onclick = () => openHandoff(state.selection).catch(e => message(errorText(e)));
+by('handoff').onclick = () => openHandoff(state.selection, by('handoff')).catch(e => message(errorText(e)));
 by('projectSelect').onchange = updateMeetings;
-by('cancelHandoff').onclick = () => by('handoffDialog').close();
-by('submitHandoff').onclick = submitHandoff;
+by('cancelHandoff').onclick = by('dismissHandoff').onclick = () => by('handoffDialog').close();
+by('handoffDialog').addEventListener('close', finishHandoff);
+by('handoffForm').onsubmit = event => {
+  event.preventDefault();
+  return submitHandoff();
+};
 window.addEventListener('resize', applyZoom);
 window.addEventListener('sci:language', () => {
   updateSelectionLabels();

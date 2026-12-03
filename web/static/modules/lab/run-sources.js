@@ -63,7 +63,7 @@ export function createSourceController({
       const li = document.createElement("li"), label = document.createElement("span"), remove = document.createElement("button");
       label.textContent = item.title + (item.citation.page ? " · p. " + item.citation.page : "");
       label.title = item.citation.quote;
-      remove.type = "button"; remove.textContent = text("移除", "Remove");
+      remove.type = "button"; remove.className = "button ghost small"; remove.textContent = text("移除", "Remove");
       remove.setAttribute("aria-label", remove.textContent + " " + item.title);
       remove.onclick = () => { selected.splice(index, 1); displaySelected(); };
       li.append(label, remove);
@@ -71,7 +71,7 @@ export function createSourceController({
     });
     for (const material of importedMaterials) {
       const li = document.createElement("li"), label = document.createElement("span"), remove = document.createElement("button");
-      label.textContent = material.name; remove.type = "button"; remove.textContent = text("移除", "Remove");
+      label.textContent = material.name; remove.type = "button"; remove.className = "button ghost small"; remove.textContent = text("移除", "Remove");
       remove.setAttribute("aria-label", remove.textContent + " " + material.name);
       remove.onclick = () => { importedMaterials = importedMaterials.filter(m => m.id !== material.id); displaySelected(); };
       li.append(label, remove); rows.push(li);
@@ -121,6 +121,7 @@ export function createSourceController({
   function addHit(state, record, hit) {
     const li = document.createElement("li"), button = document.createElement("button");
     button.type = "button";
+    button.className = "button secondary small lab-source-hit";
     const where = hit.page ? " · 第 " + hit.page + " 页" : hit.line ? " · L" + hit.line + (hit.line !== hit.endLine ? "–" + hit.endLine : "") : "";
     button.textContent = record.label + where + (hit.heading ? " · " + hit.heading : "") + " · " + hit.text;
     button.onclick = () => {
@@ -287,15 +288,16 @@ export function createSourceController({
     }
   });
 
-  async function prepare(workflow, projectId, question = "", room = null) {
+  async function prepare(workflow, projectId, question = "", room = null, consent = {}) {
     const project = getProject();
     if (!project || project.id !== projectId) throw Error("请先选择科研项目。");
     const token = getGeneration(), conversation = getActive(), inherited = importedMaterials.slice();
     const result = await prepareQuestionSources(req, project, workflow, question, selected.map(x => x.citation), {
+      ...consent,
       currentPaper: selected.some(x => ["paper", "paper-markdown"].includes(x.citation.kind)) ? "" : paperFromRun(room, projectId)
     });
-    if (token !== getGeneration() || conversation !== getActive()) throw Error(text("当前对话已改变。", "The active chat changed."));
     if (!result) return null;
+    if (token !== getGeneration() || conversation !== getActive()) throw Error(text("当前对话已改变。", "The active chat changed."));
     const combined = [...new Map([...inherited, ...result].map(material => [material.id, material])).values()];
     if (combined.length > 12) throw Error(text("每次最多加入 12 份材料。", "Attach no more than 12 sources at a time."));
     return combined;

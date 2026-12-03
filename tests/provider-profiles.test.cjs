@@ -205,6 +205,9 @@ test("clear and remove require confirmation and Escape after a previous confirma
   await ui.click("cancel");
   assert.equal(ui.calls.filter(Boolean).length, 0);
   ui.click("clear-key");
+  await ui.click("confirm-close");
+  assert.equal(ui.calls.filter(Boolean).length, 0);
+  ui.click("clear-key");
   await ui.click("confirm-action");
   assert.equal(ui.get("clear-key").hidden, true);
   assert.equal(ui.get("remove").disabled, false);

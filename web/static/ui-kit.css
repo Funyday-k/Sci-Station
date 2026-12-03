@@ -233,29 +233,3 @@
   left: 0;
   min-width: 220px;
 }
-
-.ui-kit-dialog-shell {
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5);
-}
-
-.ui-kit-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.ui-kit-dialog-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--ink-strong);
-}
-
-.ui-kit-dialog-body p {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-primary);
-}

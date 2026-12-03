@@ -193,7 +193,7 @@ export function createFilesReviewController(deps) {
     for (const path of filtered) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `file-item${state.file?.path === path ? " selected" : ""}`;
+      button.className = `button ghost small file-item${state.file?.path === path ? " selected" : ""}`;
       button.textContent = path;
       button.addEventListener("click", () => openFile(path));
       $("file-list").append(button);
@@ -436,7 +436,7 @@ export function createFilesReviewController(deps) {
     for (const change of [...latest.values()].reverse()) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `file-item review-file${state.diff?.path === change.path ? " selected" : ""}`;
+      button.className = `button ghost small file-item review-file${state.diff?.path === change.path ? " selected" : ""}`;
       const path = document.createElement("span");
       path.textContent = change.path;
       button.append(path);

@@ -125,26 +125,6 @@ body[data-workspace-surface="settings"] {
   margin-top: var(--space-3);
 }
 
-.settings-card-padded {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-.settings-card-padded > p {
-  margin: 0;
-}
-
-.settings-card-padded > select {
-  width: min(260px, 100%);
-  padding: 6px 8px;
-  font-size: var(--text-sm);
-}
-
-.settings-card-padded > .button {
-  justify-self: start;
-}
-
 .settings-card-action {
   padding: var(--space-3) var(--space-4);
 }
@@ -459,35 +439,6 @@ html[lang="en"] .settings-nav-item[data-unsaved="true"]::after {
 
 .prompt-patch-review {
   width: min(720px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-}
-
-.prompt-patch-shell {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 48px);
-}
-
-.prompt-patch-header {
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-}
-
-.prompt-patch-header h2 {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.prompt-patch-scroll {
-  padding: var(--space-4) var(--space-5);
-  overflow: auto;
-  max-height: 62vh;
-}
-
-.prompt-patch-footer {
-  padding: var(--space-3) var(--space-5);
-  justify-content: flex-end;
 }
 
 .prompt-patch-versions {
@@ -580,8 +531,7 @@ html[lang="en"] .settings-nav-item[data-unsaved="true"]::after {
 .module-settings-scope,
 .module-settings-controls,
 .module-settings-dependencies,
-.module-settings-directory,
-.module-settings-confirm-actions {
+.module-settings-directory {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -609,17 +559,6 @@ html[lang="en"] .settings-nav-item[data-unsaved="true"]::after {
 .module-settings-directory { margin-block-start: 6px; }
 .module-settings-directory code { overflow-wrap: anywhere; }
 .module-settings-toggle { display: inline-flex; align-items: center; gap: 4px; }
-#module-settings-confirm {
-  max-width: min(420px, 90%);
-  padding: 22px;
-  color: var(--ink-muted);
-  background: var(--bg-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-#module-settings-confirm::backdrop { background: rgb(0 0 0 / 35%); }
-#module-settings-confirm p { margin: 0 0 16px; }
-.module-settings-confirm-actions { justify-content: flex-end; }
 @container (max-width: 620px) {
   .module-settings-row { grid-template-columns: minmax(0, 1fr); }
   .module-settings-controls { justify-content: flex-start; }

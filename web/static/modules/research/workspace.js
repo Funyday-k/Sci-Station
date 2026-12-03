@@ -321,7 +321,7 @@ function renderWikiMarkdown(host, source, links = {}) {
       if (Object.hasOwn(links, key)) {
         const a = document.createElement("button");
         a.type = "button";
-        a.className = "bare wiki-reference";
+        a.className = "button ghost small wiki-reference";
         a.dataset.action = "read-note";
         a.dataset.id = links[key];
         a.textContent = match[2]?.trim() || key;
@@ -368,7 +368,7 @@ function search() {
           .join(" ").toLowerCase();
         if (!hay.includes(query)) continue;
         const item = document.createElement(kind === "paper" ? "a" : "button");
-        item.className = "search-result";
+        item.className = "menu-item search-result";
         if (kind === "paper") {
           item.href = reader(x.id);
         } else {
@@ -547,7 +547,7 @@ document.addEventListener("click", async ev => {
         }
       });
       await refresh();
-    } else await SciResearch.formAction(action, id);
+    } else await SciResearch.formAction(action, id, target);
   } catch (err) {
     target.disabled = false;
     if (isCurrent()) toast(err.message);
@@ -605,7 +605,7 @@ document.addEventListener("compositionend", filterResults);
 byId("search-open").onclick = search;
 byId("modal-close").onclick = close;
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape") {
+  if (ev.key === "Escape" && !byId("modal").open) {
     const more = document.querySelectorAll("#main .more-actions[open]")[0];
     if (more) {
       ev.preventDefault();

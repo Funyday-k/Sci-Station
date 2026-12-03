@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color-theme="iris">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control parity · Sci-Station</title>
+  <link rel="stylesheet" href="../../web/static/tokens.css">
+  <link rel="stylesheet" href="../../web/static/components.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink-primary); background: var(--bg-canvas); font: var(--text-md)/1.5 var(--workspace-font); }
+    h1, h2, h3, p, dl, dd { margin: 0; }
+    h1 { font-size: var(--text-xl); color: var(--ink-strong); }
+    h2 { font-size: var(--text-lg); color: var(--ink-strong); }
+    h3 { font-size: var(--text-md); }
+    code, .locator { font: var(--text-xs)/1.5 var(--workspace-mono); color: var(--ink-muted); }
+    .tools, .row, .options, .title, .dialog-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+    .tools { justify-content: space-between; padding: var(--space-4) var(--space-6); background: var(--bg-surface); border-bottom: 1px solid var(--line); }
+    .tools label { display: grid; gap: var(--space-1); color: var(--ink-muted); font-size: var(--text-xs); }
+    select { padding: var(--space-1) var(--space-2); font-size: var(--text-sm); }
+    .title { gap: var(--space-2); }
+    .brand { font-weight: 650; color: var(--ink-strong); }
+    .divider { color: var(--border-control); }
+    .stage { max-width: 1450px; margin: 0 auto; padding: var(--space-5); }
+    #frame-box { position: relative; margin: auto; outline: 1px solid var(--line); background: var(--bg-surface); }
+    iframe { display: block; position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
+    .workbar { padding: var(--space-3) var(--space-5); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--bg-surface); }
+    .tabs { display: inline-flex; gap: var(--space-1); border-bottom: 1px solid var(--line); }
+    [role="tab"] { padding: var(--space-2) var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); border-bottom: 2px solid transparent; border-radius: 0; }
+    [role="tab"][aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+    .layout { display: grid; grid-template-columns: 185px minmax(0, 1fr); min-height: calc(100vh - 66px); }
+    .surfaces { padding: var(--space-5) var(--space-3); border-right: 1px solid var(--line); background: var(--bg-subtle); }
+    .surfaces button { justify-content: start; width: 100%; white-space: normal; }
+    .surfaces [aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+    .main { width: min(100%, 990px); margin-inline: auto; padding: var(--space-6); }
+    .main > * + *, .stack > * + * { margin-top: var(--space-4); }
+    .muted, .detail { color: var(--ink-muted); font-size: var(--text-sm); }
+    .surface-card { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-surface); }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+    .setting-row span { display: grid; gap: var(--space-1); }
+    .setting-row + .setting-row { border-top: 1px solid var(--line); margin-top: var(--space-3); padding-top: var(--space-3); }
+    input[role="switch"] { flex: none; }
+    .button.small { min-height: 26px; font-size: var(--text-xs); padding: var(--space-1) var(--space-2); }
+    .matrix { display: grid; grid-template-columns: minmax(160px, 1fr) 1fr 1fr; align-items: center; gap: var(--space-3); }
+    .matrix > * { justify-self: start; }
+    .button:where(.primary, .danger, .secondary, .ghost) { white-space: normal; }
+    .selection { display: flex; align-items: center; gap: var(--space-2); }
+    .source { border-inline-start: 3px solid var(--accent); padding: var(--space-2) var(--space-4); background: var(--bg-subtle); }
+    .source blockquote { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #status:empty { display: none; }
+    #status { color: var(--ink-muted); font-size: var(--text-sm); }
+    .dialog-head, .dialog-footer { padding: var(--space-3) var(--space-5); }
+    .dialog-head { justify-content: space-between; flex-wrap: nowrap; border-bottom: 1px solid var(--line); }
+    dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - var(--space-8)); }
+    .dialog-body { overflow: auto; overscroll-behavior: contain; padding: var(--space-5); }
+    .dialog-body > * + * { margin-top: var(--space-4); }
+    table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+    caption { text-align: left; color: var(--ink-muted); padding-bottom: var(--space-2); }
+    th, td { text-align: end; padding: var(--space-2); border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: start; }
+    details summary { cursor: pointer; color: var(--ink-muted); }
+  </style>
+</head>
+<body>
+  <div id="host" hidden>
+    <header class="tools">
+      <div class="title"><span class="brand">Sci-Station</span><span class="divider" aria-hidden="true">/</span><h1 data-copy="Control parity|控件一致性">Control parity</h1></div>
+      <div class="options">
+        <label><span data-copy="Language|语言">Language</span><select id="locale"><option value="en">English</option><option value="zh-CN" selected>简体中文</option></select></label>
+        <label><span data-copy="Theme|明暗">Theme</span><select id="theme"><option value="light" data-copy="Light|浅色">Light</option><option value="dark" data-copy="Dark|深色">Dark</option></select></label>
+        <label><span data-copy="Accent|强调色">Accent</span><select id="accent"><option value="iris" data-copy="Iris|鸢尾紫">Iris</option><option value="teal" data-copy="Teal|青绿">Teal</option><option value="amber" data-copy="Amber|琥珀">Amber</option><option value="blue" data-copy="Blue|蓝色">Blue</option></select></label>
+        <label><span data-copy="Project|项目">Project</span><select id="project"><option value="calibration" data-copy="Calibration|校准研究">Calibration</option><option value="survey" data-copy="Survey|巡天研究">Survey</option></select></label>
+        <label><span data-copy="Viewport|视口">Viewport</span><select id="size"><option value="900">900 × 620</option><option value="1380">1380 × 900</option></select></label>
+      </div>
+    </header>
+    <main class="stage"><div id="frame-box"><iframe id="frame" title="Sci-Station control preview"></iframe></div></main>
+  </div>
+
+  <div id="specimen" hidden>
+    <header class="workbar">
+      <div class="title"><strong class="brand" data-copy="Research workspace|科研工作区"></strong><span class="divider" aria-hidden="true">/</span><span id="scope-name" class="muted"></span></div>
+      <div class="tabs" role="tablist" aria-label="Preview" data-name="Preview|预览">
+        <button id="tab-screen" role="tab" aria-controls="screen" aria-selected="true" data-copy="Surfaces|界面"></button>
+        <button id="tab-library" role="tab" aria-controls="library" aria-selected="false" tabindex="-1" data-copy="Controls|控件"></button>
+        <button id="tab-audit" role="tab" aria-controls="audit" aria-selected="false" tabindex="-1" data-copy="Audit|审计"></button>
+      </div>
+    </header>
+    <section id="screen" role="tabpanel" aria-labelledby="tab-screen">
+      <div class="layout">
+        <nav class="surfaces" id="surfaces" aria-label="Surfaces" data-name="Surfaces|界面"></nav>
+        <div class="main" id="screen-main">
+          <h1 id="surface-title"></h1>
+          <section class="surface-card stack">
+            <h2 id="task"></h2>
+            <div class="stack" id="context"></div>
+            <div class="row"><button id="launch" class="button primary" type="button"></button></div>
+          </section>
+          <p id="status" role="status"></p>
+        </div>
+      </div>
+    </section>
+    <section id="library" class="main" role="tabpanel" aria-labelledby="tab-library" hidden>
+      <h1 data-copy="Shared controls|共享控件"></h1>
+      <section class="surface-card stack">
+        <div class="matrix" id="matrix">
+          <h3 data-copy="Button|按钮"></h3><strong data-copy="Default|标准"></strong><strong data-copy="Small|紧凑"></strong>
+        </div>
+      </section>
+      <section class="surface-card stack">
+        <h2 data-copy="Navigation and actions|导航与操作"></h2>
+        <div class="row">
+          <button type="button" class="btn-icon" data-jump="lab" data-name="Review sources|核对摘录" title="Review sources"><span aria-hidden="true">⌕</span></button>
+          <button type="button" class="workspace-icon" data-jump="workspace" data-name="Open workspace|打开工作区" title="Open workspace"><span aria-hidden="true">⌂</span></button>
+          <button type="button" class="action-link" data-jump="reader" data-copy="Open reader|打开阅读器"></button>
+        </div>
+        <div class="menu" style="position:static;width:fit-content">
+          <button class="menu-item" type="button" data-jump="research" data-copy="Open paper library|打开文献库"></button>
+          <button class="menu-item" type="button" data-jump="settings" data-copy="Open preferences|打开偏好设置"></button>
+        </div>
+      </section>
+      <section class="surface-card stack">
+        <h2 data-copy="Preferences and selection|偏好与批量选择"></h2>
+        <label class="setting-row"><span data-copy="Show archived conversations|显示归档会话"></span><input type="checkbox" role="switch"></label>
+        <label class="selection"><input type="checkbox" data-checkbox-role="selection"><span data-copy="Select the calibration paper|选中校准论文"></span></label>
+      </section>
+      <p id="library-status" role="status" class="muted"></p>
+    </section>
+    <section id="audit" class="main" role="tabpanel" aria-labelledby="tab-audit" hidden>
+      <h1 data-copy="Cross-surface audit|跨界面审计"></h1>
+      <section class="surface-card stack">
+        <table><caption data-copy="Branch 43344b9 · HTML templates and partials before migration|分支 43344b9 · 迁移前的 HTML 模板与片段"></caption>
+          <thead><tr><th data-copy="Surface|界面"></th><th data-copy="Buttons¹|问题按钮¹"></th><th data-copy="Footers²|缺少标准页脚²"></th><th data-copy="Raw preferences|原生偏好复选框"></th></tr></thead>
+          <tbody id="audit-rows"></tbody>
+        </table>
+        <p class="detail" data-copy="¹ 111 unclassed buttons, 7 local-only and 7 variants missing the base class. ² 14 of 19 dialogs lack the shared footer. The meeting report and CLI review each declare two primary actions.|¹ 111 个按钮没有类名，7 个只有局部类，7 个变体缺少基类。² 19 个对话框中有 14 个缺少标准页脚。会议报告和 CLI 审核各有两个主要操作。"></p>
+      </section>
+      <section class="surface-card stack">
+        <h2 data-copy="Runtime controls|运行时控件"></h2>
+        <p data-copy="The static counters omit JavaScript-built controls. The seven generated dialogs cover citation details, member editing, project management, science results, two material previews and workspace creation. Research also inserts workflow-specific actions into one shared dialog.|静态计数未覆盖 JavaScript 生成的控件。7 个动态弹窗用于引文详情、席位编辑、项目管理、科研成果、两类资料预览和工作区创建。Research 也会按操作流程向同一弹窗插入按钮。"></p>
+        <p data-copy="Lab and sidebar Ask share source review. The preview shows the exact passages before a single send. Cancel or Escape returns to the draft. Change Project above with the dialog open to try scope invalidation.|AI Lab 与侧栏提问共用摘录确认。每次发送前显示此次选用的原文。取消或 Escape 均返回草稿；弹窗打开时切换上方项目即可试验请求失效。"></p>
+        <p data-copy="Windows uses its native question dialog. The title asks “Use default location?” and the body shows the target path and consequences. Windows supplies the localized Yes and No buttons.|Windows 使用原生确认框，标题采用“使用默认位置？”这样的动作问句，正文显示目标路径和切换后果。是／否按钮由 Windows 本地化。"></p>
+      </section>
+    </section>
+    <dialog id="review" aria-labelledby="review-title">
+      <header class="dialog-head"><h2 id="review-title"></h2><button class="btn-icon" id="close" type="button" data-name="Close dialog|关闭对话框"><span aria-hidden="true">×</span></button></header>
+      <div class="dialog-body" id="review-body"></div>
+      <footer class="dialog-footer">
+        <button class="button ghost" id="tertiary" type="button" hidden></button>
+        <div class="dialog-footer-trailing">
+          <button class="button secondary" id="cancel" type="button" autofocus data-copy="Cancel|取消"></button>
+          <button class="button primary" id="approve" type="button"></button>
+        </div>
+      </footer>
+    </dialog>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const root = document.documentElement;
+    const embedded = new URLSearchParams(location.search).get("preview") === "workbench";
+    const tr = pair => pair.split("|")[root.lang === "zh-CN" ? 1 : 0];
+    function localize() {
+      document.querySelectorAll("[data-copy]").forEach(el => { el.textContent = tr(el.dataset.copy); });
+      document.querySelectorAll("[data-name]").forEach(el => {
+        el.setAttribute("aria-label", tr(el.dataset.name));
+        if (el.hasAttribute("title")) el.title = tr(el.dataset.name);
+      });
+    }
+    function settings() {
+      return {locale: $("locale").value, theme: $("theme").value, accent: $("accent").value, project: $("project").value};
+    }
+    function apply(value) {
+      root.lang = value.locale;
+      root.dataset.theme = value.theme;
+      root.dataset.colorTheme = value.accent;
+      localize();
+    }
+    function resize() {
+      const width = Number($("size").value);
+      const height = width === 900 ? 620 : 900;
+      const stage = document.querySelector(".stage");
+      const available = stage.clientWidth - 2 * parseFloat(getComputedStyle(stage).paddingLeft);
+      const scale = Math.min(1, available / width);
+      Object.assign($("frame-box").style, {width: width * scale + "px", height: height * scale + "px"});
+      Object.assign($("frame").style, {width: width + "px", height: height + "px", transform: "scale(" + scale + ")"});
+    }
+    function updateHost() {
+      apply(settings());
+      $("frame").title = tr("Sci-Station control preview|Sci-Station 控件预览");
+      $("frame").contentWindow?.postMessage(settings(), "*");
+      resize();
+    }
+    if (!embedded) {
+      $("host").hidden = false;
+      $("frame").addEventListener("load", updateHost);
+      // A real child viewport keeps dialog top-layer geometry and keyboard behavior faithful at both sizes.
+      const child = new URL(location.href);
+      child.searchParams.set("preview", "workbench");
+      $("frame").src = child.href;
+      document.querySelector(".tools").addEventListener("change", updateHost);
+      new ResizeObserver(resize).observe(document.querySelector(".stage"));
+      updateHost();
+    }
+
+    const cases = {
+      lab: ["AI Lab|AI Lab", "Ask about a paper|针对论文提问", "How were the exposures calibrated?|这些曝光是怎样校准的？", "Review excerpts|核对摘录", "Send these excerpts to the selected model?|将这些摘录随问题发送给所选模型？", "Send with excerpts|随问题发送摘录"],
+      studio: ["Roundtable|圆桌", "Meeting report|会议报告", "Calibration working group|校准工作组", "Finish meeting…|完成会议…", "Finish this meeting?|完成本次会议？", "Finish and generate report|完成并生成报告"],
+      reader: ["Reader|阅读器", "Text selection|正文选段", "Calibration notes · p. 4|校准笔记 · 第 4 页", "Discuss selection…|讨论选段…", "Bring selection to Roundtable|带选段进入圆桌", "Enter Roundtable|进入圆桌"],
+      research: ["Research|研究", "Paper library|文献库", "Select papers to update their reading status.|选择需要更新阅读状态的论文。", "Edit selected papers…|批量编辑…", "Edit selected papers|批量编辑论文", "Apply changes|应用修改"],
+      settings: ["Settings|设置", "Models and providers|模型与供应商", "Research assistant|科研助手", "Review profile…|核对配置…", "Save model profile?|保存模型配置？", "Save profile|保存配置"],
+      science: ["Science Tools|科研工具", "Literature discovery|文献发现", "arXiv · astro-ph.IM|arXiv · astro-ph.IM", "Search|检索", "", ""],
+      workspace: ["Workspace|工作区", "Project directory|项目目录", "Calibration study|校准研究", "Switch folder…|切换文件夹…", "Switch folder and clear conversations?|切换文件夹并清除会话？", "Switch and clear|切换并清除"],
+      welcome: ["Workspace Welcome|工作区欢迎页", "Create workspace|创建工作区", "Choose where to store your projects and papers.|选择项目和论文的存储位置。", "Review location…|核对位置…", "Create workspace here?|在这里创建工作区？", "Create workspace|创建工作区"]
+    };
+    const papers = ["Calibration notes", "Detector response"];
+    const excerpts = [
+      ["Calibration notes", "Methods · L18–19", "Each exposure was corrected using its paired dark frame.\nWe applied the same flat field to every exposure in the sequence."],
+      ["Detector response", "Validation · L41", "The reference lamp was measured before and after the observing run."]
+    ];
+    const surveyExcerpts = [
+      ["Survey log", "Observations · L7", "Each field was observed twice with a fresh reference exposure."],
+      ["Reduction notes", "Analysis · L12", "We estimated the background separately for each survey field."]
+    ];
+    let current = "lab";
+    let project = "calibration";
+    let reviewedVision = true;
+    const prefs = {archived: false, continuous: false, vision: true, cross: true};
+    const selected = new Set([papers[0]]);
+    function el(tag, text, cls) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (cls) node.className = cls;
+      return node;
+    }
+    function choice(label, checked, preference, change) {
+      const row = el("label", undefined, preference ? "setting-row" : "selection");
+      const input = el("input");
+      input.type = "checkbox";
+      input.checked = checked;
+      if (preference) input.setAttribute("role", "switch");
+      else input.dataset.checkboxRole = "selection";
+      const caption = el("span", label);
+      row.append(...(preference ? [caption, input] : [input, caption]));
+      input.addEventListener("change", () => change(input.checked));
+      return row;
+    }
+    function sourceCard([title, location, quote]) {
+      const article = el("article", undefined, "source");
+      article.append(el("h3", title), el("p", location, "locator"), el("blockquote", quote));
+      return article;
+    }
+    function renderScreen() {
+      const [name, task, context, launch] = cases[current].map(tr);
+      $("scope-name").textContent = tr(project === "calibration" ? "Calibration|校准研究" : "Survey|巡天研究");
+      $("surface-title").textContent = name;
+      $("task").textContent = task;
+      $("context").replaceChildren(el("p", context));
+      $("launch").textContent = launch;
+      $("launch").className = current === "workspace" ? "button secondary" : "button primary";
+      $("launch").disabled = current === "research" && !selected.size;
+      const switches = {
+        lab: ["archived", "Show archived conversations|显示归档会话"],
+        studio: ["continuous", "Continuous progress|持续推进"],
+        settings: ["vision", "Supports image inputs|支持图像输入"],
+        science: ["cross", "Include cross-listed papers|包含交叉收录"]
+      };
+      if (switches[current]) {
+        const [key, label] = switches[current];
+        $("context").append(choice(tr(label), prefs[key], true, checked => {
+          prefs[key] = checked;
+          $("status").textContent = tr(label) + " · " + tr(checked ? "On|已启用" : "Off|已关闭");
+        }));
+      }
+      if (current === "reader") $("context").append(sourceCard(excerpts[0]));
+      if (current === "research") {
+        for (const paper of papers) $("context").append(choice(paper, selected.has(paper), false, checked => {
+          if (checked) selected.add(paper); else selected.delete(paper);
+          $("launch").disabled = !selected.size;
+        }));
+      }
+      for (const button of $("surfaces").children) {
+        button.textContent = tr(cases[button.dataset.surface][0]);
+        if (current === button.dataset.surface) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
+    }
+    const bodyCopy = {
+      studio: "The meeting becomes read-only. The participants will generate and review a report from the public discussion.|会议将进入只读状态。参会席将根据已公开的讨论生成和复核报告。",
+      settings: "Research assistant · Supports image inputs|科研助手 · 支持图像输入",
+      workspace: "Switching to the new folder permanently clears this project’s old chats, Roundtables and unsent drafts. Files in the old directory are retained.|切换到新文件夹将永久清除本项目的旧对话、圆桌及待发送草稿。原文件夹中的文件会保留。",
+      welcome: "Your projects and papers will be stored in this workspace.|你的项目与论文将存储在此工作区。"
+    };
+    function fillDialog() {
+      $("review-title").textContent = tr(cases[current][4]);
+      $("approve").textContent = tr(cases[current][5]);
+      $("approve").className = current === "workspace" ? "button danger" : "button primary";
+      const body = $("review-body");
+      body.replaceChildren();
+      $("tertiary").hidden = current !== "settings";
+      $("tertiary").textContent = tr("Restore default|恢复默认");
+      if (current === "lab") {
+        body.append(el("p", tr("These two passages will accompany this question once.|以下两段原文将仅随本次问题发送。")), ...(project === "calibration" ? excerpts : surveyExcerpts).map(sourceCard));
+      } else if (current === "reader") {
+        body.append(sourceCard(excerpts[0]), el("p", tr("Destination · Calibration working group|目标圆桌 · 校准工作组")));
+      } else if (current === "research") {
+        const list = el("ul");
+        for (const paper of selected) list.append(el("li", paper));
+        body.append(list, el("p", tr("Reading status · To read|阅读状态 · 待读")));
+      } else {
+        body.append(el("p", tr(bodyCopy[current])));
+        if (current === "settings") body.append(el("p", tr(reviewedVision ? "Enabled|已启用" : "Disabled|已关闭")));
+        if (current === "workspace" || current === "welcome") body.append(el("p", "Research/Calibration", "locator"));
+      }
+    }
+    let opener = null;
+    function launch(event) {
+      if (current === "science") {
+        $("status").textContent = tr("Sample search complete.|示例检索完成。");
+        return;
+      }
+      if ($("review").open) return;
+      reviewedVision = prefs.vision;
+      fillDialog();
+      opener = event.currentTarget;
+      $("review").returnValue = "";
+      $("review").showModal();
+      $("cancel").focus();
+    }
+    function tab(id, focus) {
+      for (const button of document.querySelectorAll('[role="tab"]')) {
+        const target = button.getAttribute("aria-controls");
+        button.setAttribute("aria-selected", String(target === id));
+        button.tabIndex = target === id ? 0 : -1;
+        $(target).hidden = target !== id;
+        if (target === id && focus) button.focus();
+      }
+    }
+    function pickSurface(name) {
+      current = name;
+      $("status").textContent = "";
+      tab("screen", false);
+      renderScreen();
+    }
+    const auditRows = [
+      ["AI Lab|AI Lab", 50, "6 / 6", 3], ["Roundtable|圆桌", 11, "4 / 5", 0],
+      ["Research|研究", 2, "1 / 1", 0], ["Reader|阅读器", 24, "1 / 1", 0], ["Settings|设置", 0, "0 / 4", 0],
+      ["Science Tools|科研工具", 20, "0 / 0", 1], ["Workspace shell|工作区外壳", 13, "2 / 2", 0],
+      ["Workspace Welcome|工作区欢迎页", 3, "0 / 0", 0], ["Living UI Kit|组件库", 0, "0 / 1", 0],
+      ["API documentation|API 文档", 0, "0 / 0", 0], ["Session transcript|会话记录", 0, "0 / 0", 0]
+    ];
+    if (embedded) {
+      $("specimen").hidden = false;
+      for (const name of Object.keys(cases)) {
+        const button = el("button", "", "button ghost");
+        button.dataset.surface = name;
+        button.onclick = () => pickSurface(name);
+        $("surfaces").append(button);
+      }
+      for (const [name, label] of Object.entries({primary:"Save|保存", secondary:"Cancel|取消", ghost:"Reset|重置", danger:"Remove|移除"})) {
+        $("matrix").append(el("code", ".button." + name));
+        for (const size of ["", " small"]) {
+          const button = el("button", "", "button " + name + size);
+          button.dataset.copy = label;
+          button.onclick = () => {
+            $("library-status").textContent = tr("Selected|已选择") + " · .button." + name + (size ? ".small" : "");
+          };
+          $("matrix").append(button);
+        }
+      }
+      for (const [label, ...counts] of auditRows) {
+        const row = el("tr");
+        const head = el("th");
+        head.scope = "row";
+        head.dataset.copy = label;
+        row.append(head, ...counts.map(value => el("td", value)));
+        $("audit-rows").append(row);
+      }
+      for (const link of document.querySelectorAll("[data-jump]")) link.onclick = () => {
+        pickSurface(link.dataset.jump);
+        $("launch").focus();
+      };
+      for (const button of document.querySelectorAll('[role="tab"]')) {
+        button.onclick = () => tab(button.getAttribute("aria-controls"), false);
+        button.onkeydown = event => {
+          const buttons = Array.from(button.parentElement.children);
+          const index = buttons.indexOf(button);
+          const positions = {ArrowLeft: (index + 2) % 3, ArrowRight: (index + 1) % 3, Home: 0, End: 2};
+          if (!Object.hasOwn(positions, event.key)) return;
+          event.preventDefault();
+          tab(buttons[positions[event.key]].getAttribute("aria-controls"), true);
+        };
+      }
+      $("launch").onclick = launch;
+      $("cancel").onclick = $("close").onclick = () => $("review").close("cancel");
+      $("approve").onclick = () => $("review").close("approved");
+      $("tertiary").onclick = () => {
+        reviewedVision = true;
+        fillDialog();
+      };
+      $("review").addEventListener("close", () => {
+        const outcome = $("review").returnValue;
+        const approved = outcome === "approved";
+        if (approved && current === "settings") prefs.vision = reviewedVision;
+        $("status").textContent = approved
+          ? tr("Preview confirmed|已确认预览") + " · " + tr(cases[current][5])
+          : outcome === "scope" ? tr("Project changed. This review has expired.|项目已切换，此次确认已失效。")
+          : tr(current === "lab" ? "Cancelled. Your draft is preserved.|已取消，草稿已保留。" : "Cancelled|已取消");
+        $("review-body").replaceChildren();
+        renderScreen();
+        if (outcome !== "scope" && opener?.isConnected) opener.focus();
+        opener = null;
+      });
+      function refresh(value) {
+        const changedScope = value.project && project !== value.project;
+        project = value.project || project;
+        apply(value);
+        if (changedScope) {
+          if ($("review").open) $("review").close("scope");
+          $("status").textContent = "";
+        }
+        renderScreen();
+        if ($("review").open) fillDialog();
+      }
+      window.addEventListener("message", event => {
+        if (event.source === window.parent && ["en", "zh-CN"].includes(event.data?.locale)) refresh(event.data);
+      });
+      refresh({locale:"en", theme:"light", accent:"iris"});
+    }
+  </script>
+</body>
+</html>
