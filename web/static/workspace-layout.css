@@ -1,6 +1,6 @@
 /* Transcript and board occupy the same reading space. */
 #table-view { isolation: isolate; }
-#setup-scroll { display: flex; width: 100%; min-height: 0; }
+#setup-view { display: flex; width: 100%; min-height: 0; }
 .studio-conversation-heading { padding-block-start: var(--space-6); }
 .board-workspace {
   display: grid;

@@ -538,7 +538,8 @@ async function checkRoomMotion(session, theme) {
       return {
         reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         pulse: getComputedStyle(seat.querySelector(".seat-indicator")).animationName,
-        scroll: getComputedStyle(document.getElementById("setup-scroll")).scrollBehavior,
+        draftScroll: getComputedStyle(document.getElementById("setup-scroll")).scrollBehavior,
+        transcriptScroll: getComputedStyle(document.getElementById("table-scroll")).scrollBehavior,
         fade: parseFloat(getComputedStyle(timestamp).transitionDuration) > 0,
       };
     } finally {
@@ -549,12 +550,12 @@ async function checkRoomMotion(session, theme) {
     }
   }
   assert.deepEqual(await session.evaluate(readMotion), {
-    reduced: false, pulse: "breathe", scroll: "smooth", fade: true,
+    reduced: false, pulse: "breathe", draftScroll: "smooth", transcriptScroll: "auto", fade: true,
   });
   await session.emulateMedia(theme, "reduce");
   try {
     assert.deepEqual(await session.evaluate(readMotion), {
-      reduced: true, pulse: "none", scroll: "auto", fade: false,
+      reduced: true, pulse: "none", draftScroll: "auto", transcriptScroll: "auto", fade: false,
     });
   } finally {
     await session.emulateMedia(theme);

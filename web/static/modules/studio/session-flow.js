@@ -205,7 +205,7 @@ export function createSessionFlowController(deps) {
     window.SciStationReadReview?.update($("studio-read-review"), session);
     state.selected = session.id;
     state.draftOpen = false;
-    $("setup-scroll").hidden = true;
+    $("setup-view").hidden = true;
     $("board-workspace").hidden = false;
     deps.layout.paintChatLayout();
     setActiveProject(sessionProjectKey(session));

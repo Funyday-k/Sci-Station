@@ -101,7 +101,7 @@ export function createRoomLayoutController(deps) {
     deps.getBoard()?.clear();
     boardSourceOpener = null;
     $("board-workspace").hidden = true;
-    $("setup-scroll").hidden = !state.draftOpen;
+    $("setup-view").hidden = !state.draftOpen;
     setRoomTab("chat");
     setChatVisible(true);
     window.SciContextRail?.update?.();

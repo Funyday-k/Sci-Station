@@ -689,10 +689,10 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.click("#studio-setup-controls > summary");
       assert.equal((await ui.visible("#create-project")).value, project.id, "new Roundtable keeps the project scope");
       const roundtable = await ui.evaluate(() => {
-        const scroll = document.getElementById("setup-scroll");
-        const pane = scroll.getBoundingClientRect();
+        const setup = document.getElementById("setup-view");
+        const pane = setup.getBoundingClientRect();
         const composer = document.querySelector("#create-composer .composer-surface").getBoundingClientRect();
-        return {paneCenter:pane.left + scroll.clientLeft + scroll.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
+        return {paneCenter:pane.left + setup.clientLeft + setup.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
           optionalProject:Array.from(document.getElementById("create-project").options).some(option => option.value === "@global")};
       });
       check("Roundtable setup centers its composer and exposes optional project and topic tools controls",
