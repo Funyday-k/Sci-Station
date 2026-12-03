@@ -150,6 +150,8 @@ func (s *PaperLibrary) storeBody(id string, revision int, data []byte, origin, p
 	if len(assets.index) != 0 {
 		assetsHash = hashPaperBytes(assets.index)
 	}
+	releaseProjects := s.holdProjects()
+	defer releaseProjects()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.records[id]

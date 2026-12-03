@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type graphWorkflowLink struct {
@@ -18,13 +20,15 @@ type graphWorkflowLink struct {
 }
 
 type graphWorkflowFinding struct {
-	Title    string              `json:"title,omitempty"`
-	Text     string              `json:"text"`
-	Severity string              `json:"severity,omitempty"`
-	Line     int                 `json:"line,omitempty"`
-	Links    []graphWorkflowLink `json:"links,omitempty"`
-	locators []string
-	digest   [32]byte
+	Title             string                  `json:"title,omitempty"`
+	Text              string                  `json:"text"`
+	Severity          string                  `json:"severity,omitempty"`
+	Line              int                     `json:"line,omitempty"`
+	Links             []graphWorkflowLink     `json:"links,omitempty"`
+	Knowledge         *graphKnowledgeClaim    `json:"knowledge,omitempty"`
+	KnowledgeRelation *graphKnowledgeRelation `json:"knowledgeRelation,omitempty"`
+	locators          []string
+	digest            [32]byte
 }
 
 type graphWorkflowResult struct {
@@ -144,6 +148,26 @@ func (s *Service) graphWorkflow(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var result graphWorkflowResult
 	switch q.operation {
+	case "bridge":
+		nodes, edges := s.projectGraph(ctx, project, tasks)
+		var queryErr error
+		err := s.withGraphKnowledge(ctx, project.Project.ID, nodes, edges, func() {
+			var graph graphResult
+			graph, queryErr = q.graphQuery.run(ctx, nodes, sortedGraphEdges(edges))
+			if queryErr == nil {
+				result = graphTraversalFindings(q, graph)
+			}
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			jsonFail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeGraphWorkflowPreview(w, r, q, result, project.Project.ID, queryErr)
+		return
 	case "unsupported-claims", "stale-artifacts":
 		if _, err = s.directory(project); err != nil {
 			jsonFail(w, http.StatusForbidden, "项目目录授权不可用")
@@ -181,9 +205,14 @@ func (s *Service) graphWorkflow(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if ctx.Err() != nil {
+	writeGraphWorkflowPreview(w, r, q, result, project.Project.ID, err)
+}
+
+func writeGraphWorkflowPreview(w http.ResponseWriter, r *http.Request, q graphWorkflowQuery, result graphWorkflowResult, projectID string, err error) {
+	if r.Context().Err() != nil {
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		jsonFail(w, http.StatusNotFound, err.Error())
 		return
@@ -196,10 +225,9 @@ func (s *Service) graphWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	text := graphWorkflowText(result)
 	digest := sha256.Sum256([]byte(text))
-	w.Header().Set("Cache-Control", "no-store")
 	jsonReply(w, http.StatusOK, graphWorkflowPreview{
 		graphWorkflowResult: result,
-		Kind:                "project-graph", ProjectID: project.Project.ID, Server: "本地项目图谱",
+		Kind:                "project-graph", ProjectID: projectID, Server: "本地项目图谱",
 		URI: r.URL.RequestURI(), Excerpt: text, SHA256: hex.EncodeToString(digest[:]),
 	})
 }
@@ -230,12 +258,18 @@ func graphTraversalFindings(q graphWorkflowQuery, graph graphResult) graphWorkfl
 			return result
 		}
 		for i, id := range graph.Path.Nodes {
+			node := nodes[id]
 			row := graphWorkflowFinding{
-				Title: graphExcerptLabel(nodes[id].Label), Links: []graphWorkflowLink{graphFindingNode(nodes[id])}, locators: []string{id},
+				Title: graphExcerptLabel(node.Label), Links: []graphWorkflowLink{graphFindingNode(node)}, locators: []string{id},
+				Knowledge: node.Knowledge,
 			}
 			if i < len(graph.Edges) {
 				edge := graph.Edges[i]
 				row.Text = edge.Kind + " " + graphExcerptLabel(nodes[edge.Source].Label) + " → " + graphExcerptLabel(nodes[edge.Target].Label)
+				row.KnowledgeRelation = edge.Knowledge
+				if edge.Knowledge != nil {
+					row.locators = append(row.locators, edge.Knowledge.ID)
+				}
 			}
 			result.Findings = append(result.Findings, row)
 		}
@@ -270,6 +304,8 @@ func graphTraversalFindings(q graphWorkflowQuery, graph graphResult) graphWorkfl
 	return result
 }
 
+const graphWorkflowExcerptLimit = 1960
+
 func graphWorkflowText(result graphWorkflowResult) string {
 	rows := []string{result.Title}
 	if result.Notice != "" {
@@ -286,23 +322,69 @@ func graphWorkflowText(result graphWorkflowResult) string {
 		if len(finding.locators) > 0 {
 			row += " [" + strings.Join(finding.locators, ", ") + "]"
 		}
+		if claim := finding.Knowledge; claim != nil {
+			row += " · 声明修订 " + claim.RevisionID + " · " + claim.Status + " · " + claim.Origin
+		}
+		if relation := finding.KnowledgeRelation; relation != nil {
+			row += " · 关系修订 " + relation.RevisionID + " · " + relation.Status
+		}
 		rows = append(rows, strconv.Itoa(i+1)+". "+row)
+		if claim := finding.Knowledge; claim != nil {
+			const maxSources = 3
+			for _, source := range claim.Sources[:min(maxSources, len(claim.Sources))] {
+				rows = append(rows, graphWorkflowSourceLine(source))
+			}
+			if omitted := len(claim.Sources) - maxSources; omitted > 0 {
+				rows = append(rows, fmt.Sprintf("   另有 %d 条来源可在项目图谱中核对。", omitted))
+			}
+		}
 	}
 	if result.Truncated {
 		rows = append(rows, "另有 "+strconv.Itoa(result.Total-len(result.Findings))+" 条结果。")
 	}
 
-	const limit = 1960
+	const more = "其余条目可在项目图谱中核对。\n"
 	var excerpt strings.Builder
 	runes := 0
 	for _, row := range rows {
-		width := len([]rune(row)) + 1
-		if runes+width > limit-25 {
-			excerpt.WriteString("其余条目可在项目图谱中核对。\n")
+		width := utf8.RuneCountInString(row) + 1
+		if runes+width > graphWorkflowExcerptLimit-25 {
+			excerpt.WriteString(more)
 			break
 		}
 		excerpt.WriteString(row + "\n")
 		runes += width
 	}
 	return strings.TrimSpace(excerpt.String())
+}
+
+func graphWorkflowSourceLine(source graphKnowledgeSource) string {
+	loc := source.Locator
+	var locator string
+	switch {
+	case source.Representation == "pdf":
+		locator = fmt.Sprintf("PDF 第 %d 页", loc.Page)
+	case loc.StartLine == loc.EndLine:
+		locator = fmt.Sprintf("Markdown 第 %d 行", loc.StartLine)
+	default:
+		locator = fmt.Sprintf("Markdown 第 %d–%d 行", loc.StartLine, loc.EndLine)
+	}
+	return fmt.Sprintf("   - %s · %s · SHA-256 %s · %s", graphWorkflowSourcePath(source.Path), locator, source.SHA256, source.Health)
+}
+
+func graphWorkflowSourcePath(path string) string {
+	const limit = 240
+	var escaped strings.Builder
+	escaped.WriteByte('"')
+	for _, r := range path {
+		quoted := strconv.Quote(string(r))
+		part := quoted[1 : len(quoted)-1]
+		if escaped.Len()+len(part)+1 > limit {
+			escaped.WriteString("…\"（路径已截断）")
+			return escaped.String()
+		}
+		escaped.WriteString(part)
+	}
+	escaped.WriteByte('"')
+	return escaped.String()
 }

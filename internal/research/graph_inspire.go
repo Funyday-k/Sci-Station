@@ -353,7 +353,7 @@ func (s *Service) graphCitations(w http.ResponseWriter, r *http.Request) {
 	projection := buildPaperGraph(r.Context(), papers)
 	nodes := make(map[string]graphNode, len(projection.Nodes))
 	for _, n := range projection.Nodes {
-		nodes[n.ID] = graphNode{n.ID, n.Title, n.Kind}
+		nodes[n.ID] = graphNode{ID: n.ID, Label: n.Title, Kind: n.Kind}
 	}
 	result := make([]inspireSeedResult, 0, len(normalized))
 	fetch := pacedInspireGraphFetch()

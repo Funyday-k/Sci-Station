@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"scistation.local/desktop/internal/knowledge"
 	"scistation.local/desktop/internal/workspace"
 )
 
@@ -136,6 +137,9 @@ type Service struct {
 	pendingConversationResets  int
 	resetConversations         func(string, func() error) error
 	dir                        string
+	knowledge                  *knowledge.Repository
+	knowledgeRootIdentity      DirectoryGrant
+	knowledgeProjections       map[string]*graphKnowledgeProjection
 	mux                        *http.ServeMux
 	papers                     *PaperLibrary
 	mu                         sync.RWMutex
@@ -160,7 +164,20 @@ func New(dir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{dir: absolute, mux: http.NewServeMux(), projects: map[string]projectData{}, retrievalWorker: make(chan struct{}, 1)}
+	root, err := workspace.ManagedOpenDirectory(absolute)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := DirectoryIdentity(root)
+	root.Close()
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{
+		dir: absolute, knowledge: knowledge.New(absolute), knowledgeRootIdentity: identity,
+		knowledgeProjections: map[string]*graphKnowledgeProjection{},
+		mux:                  http.NewServeMux(), projects: map[string]projectData{}, retrievalWorker: make(chan struct{}, 1),
+	}
 	for _, name := range []string{"records", "workspaces", "blobs", "trash"} {
 		if err = workspace.ManagedMkdirAll(filepath.Join(s.dir, name), 0700); err != nil {
 			return nil, err
@@ -242,6 +259,9 @@ func New(dir string) (*Service, error) {
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// KnowledgeRepository shares the workspace repository for reads and reviewed writes.
+func (s *Service) KnowledgeRepository() *knowledge.Repository { return s.knowledge }
 
 // SetPathValidator is set by the desktop host to verify the exact folder selected in its native picker.
 func (s *Service) SetPathValidator(allowed func(string, DirectoryGrant) bool) {

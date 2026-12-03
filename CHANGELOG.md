@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- The research API can save, review, archive and restore source-backed claims and their relationships. Project graphs show accepted revisions with current evidence health. Save conflicts and interrupted writes retain recovery copies for inspection.
+
 - Consolidate workstation styles by surface and load the shell, tools and settings through native ES modules. Roundtable continues to load its meeting and document review tools on demand.
 
 - Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.

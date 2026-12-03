@@ -115,13 +115,14 @@ func run() error {
 }
 
 type workspaceInstance struct {
-	dir     string
-	address string
-	binding rootBinding
-	api     *apiServer
-	done    <-chan error
-	close   func()
-	freeze  func() bool
+	dir            string
+	address        string
+	binding        rootBinding
+	api            *apiServer
+	done           <-chan error
+	cancelRequests context.CancelFunc
+	close          func()
+	freeze         func() bool
 }
 
 func startRegisteredWorkspace(roots desktopRoots, choice rootChoice, requested int, desktop bool, setup ...rootSetup) (*workspaceInstance, error) {
@@ -270,27 +271,44 @@ func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding,
 	return instance, nil
 }
 
+func (api *apiServer) checkWorkspace(ctx context.Context, binding rootBinding) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if binding.Marker != 0 {
+		actual, err := folderIdentity(api.workspaceDir)
+		if err != nil || !binding.matches(actual) {
+			return errWorkspaceReplaced
+		}
+	}
+	return ctx.Err()
+}
+
 // The instance owns the listener and the exclusive workspace lock from here.
 func (api *apiServer) serveOwnedWorkspace(listener net.Listener, guard *os.File, binding rootBinding, handler http.Handler, grace time.Duration) *workspaceInstance {
 	address := "http://" + listener.Addr().String()
 	requestContext, cancelRequests := context.WithCancel(context.Background())
+	checkWorkspace := func() error { return api.checkWorkspace(requestContext, binding) }
+	requestScope := research.WithKnowledgeWorkspaceCheck(requestContext, checkWorkspace)
 	var access sync.RWMutex
 	frozen := false
 	server := &http.Server{
-		BaseContext: func(net.Listener) context.Context { return requestContext },
+		BaseContext: func(net.Listener) context.Context { return requestScope },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			access.RLock()
 			defer access.RUnlock()
-			if frozen || requestContext.Err() != nil {
+			if frozen {
 				reject(w, 503, "Workspace is reopening")
 				return
 			}
-			if binding.Marker != 0 {
-				actual, err := folderIdentity(api.workspaceDir)
-				if err != nil || !binding.matches(actual) {
-					reject(w, 409, errWorkspaceReplaced.Error())
-					return
-				}
+			err := checkWorkspace()
+			if errors.Is(err, context.Canceled) {
+				reject(w, 503, "Workspace is reopening")
+				return
+			}
+			if err != nil {
+				reject(w, 409, err.Error())
+				return
 			}
 			handler.ServeHTTP(w, r)
 		}),
@@ -334,7 +352,7 @@ func (api *apiServer) serveOwnedWorkspace(listener net.Listener, guard *os.File,
 	fmt.Fprintf(os.Stderr, "Sci-Station · %s · %s\n", address, api.workspaceDir)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	return &workspaceInstance{dir: api.workspaceDir, address: address, binding: binding, api: api, done: done, close: shutdown, freeze: func() bool {
+	return &workspaceInstance{dir: api.workspaceDir, address: address, binding: binding, api: api, done: done, cancelRequests: cancelRequests, close: shutdown, freeze: func() bool {
 		if !access.TryLock() {
 			return false
 		}

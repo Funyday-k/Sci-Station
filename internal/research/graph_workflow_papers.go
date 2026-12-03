@@ -54,7 +54,7 @@ func missingCoreFindings(ctx context.Context, project string, papers []Paper, mi
 	candidates := map[string]coreCitationCandidate{}
 	for _, node := range graph.Nodes {
 		if node.Kind == "reference" {
-			candidates[node.ID] = coreCitationCandidate{node: graphNode{node.ID, node.Title, node.Kind}}
+			candidates[node.ID] = coreCitationCandidate{node: graphNode{ID: node.ID, Label: node.Title, Kind: node.Kind}}
 		}
 	}
 	for _, edge := range graph.Edges {
@@ -66,7 +66,7 @@ func missingCoreFindings(ctx context.Context, project string, papers []Paper, mi
 			if slices.Contains(target.ProjectIDs, project) {
 				continue
 			}
-			candidate.node = graphNode{target.ID, target.Title, "paper"}
+			candidate.node = graphNode{ID: target.ID, Label: target.Title, Kind: "paper"}
 		} else if candidate.node.ID == "" {
 			continue
 		}
@@ -205,7 +205,7 @@ func graphReadingFindings(ctx context.Context, q graphQuery, project string, nod
 			traversalNodes[id] = node
 		}
 		projectNode := "project:" + project
-		traversalNodes[projectNode] = graphNode{projectNode, "", "project"}
+		traversalNodes[projectNode] = graphNode{ID: projectNode, Kind: "project"}
 		q.nodeKinds = append(q.nodeKinds, "project")
 		q.edgeKinds = append(q.edgeKinds, "belongs-to")
 		traversalEdges = append(slices.Clone(edges), graphEdge{Source: q.focus, Target: projectNode, Kind: "belongs-to"})

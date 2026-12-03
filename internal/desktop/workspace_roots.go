@@ -526,6 +526,9 @@ func (s *rootSession) switchTo(token uint64, open func() (*workspaceInstance, er
 	}
 	s.active = candidate
 	if previous != nil {
+		if previous.cancelRequests != nil {
+			previous.cancelRequests()
+		}
 		s.draining.Add(1)
 		go func() { defer s.draining.Done(); previous.close() }()
 	}
@@ -537,6 +540,9 @@ func (s *rootSession) shutdown() {
 	s.closed = true
 	old := s.active
 	s.active = nil
+	if old != nil && old.cancelRequests != nil {
+		old.cancelRequests()
+	}
 	s.mu.Unlock()
 	if old != nil {
 		old.close()

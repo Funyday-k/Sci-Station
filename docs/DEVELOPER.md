@@ -38,6 +38,29 @@ Open `http://127.0.0.1:18765/research`. Open the macOS app to exercise PDFKit, E
 | Plugins | [internal/plugins/](../internal/plugins/) | Load and check versioned plugins. |
 | Packaging and verification | [packaging/](../packaging/), [tests/](../tests/), [Tools/](../Tools/) | Build and verify platform packages, exercise frontend behavior and native workflows, and run repository and release checks. |
 
+## Knowledge V1 local API
+
+The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Roundtable: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/knowledge-v1-review-and-recovery.md)
+
+| Method and path | Inputs and result |
+| --- | --- |
+| `GET records` | List visible records with status, source health and byte digest. |
+| `GET records/{id}` | Read a visible record, including the primary content for editing. |
+| `GET records/{id}/history` | Read the published revision referenced by the record. |
+| `GET records/{id}/history/{revision}` | Read a specific accepted revision. |
+| `GET records/{id}/review-parents` | List authorized accepted revisions to choose from when the primary or its review metadata needs recovery. |
+| `GET lookup` | Query `alias` and return all visible matching candidates. |
+| `POST drafts` | Pass `operation_id`, `format` (`markdown` or `yaml`) and `raw`. Omit `expected_byte_sha256` when creating a draft. Supply the loaded byte digest when editing. |
+| `POST review/preview` | Pass `operation_id`, `id` and `expected_byte_sha256` to get the exact proposal and its review digest. Supply `parent_revision_id` when explicitly selecting a historical parent for recovery. |
+| `POST review/accept` | Pass the same `operation_id`, `id` and `expected_byte_sha256`, plus the preview's `payload_sha256` and the human `reviewer`. |
+| `POST review/reject` | Pass the original `operation_id` to discard the pending approval. |
+| `POST archive` or `POST restore` | Pass a new `operation_id`, `id` and `expected_byte_sha256`. |
+| `GET recoveries` | Preview visible recovery copies, affected revisions, disk use and approval tokens. |
+| `POST recovery/reconcile` or `POST recovery/cleanup` | Pass `operation_id` and the current `preview_token` after explicit approval. Cleanup removes resolved recovery copies. |
+| `POST rebuild` | Pass `{}` to rebuild the authorized projection and return its record count. |
+
+HTTP `409` means the operation must be reviewed against the current record or authorization. Switching workspaces cancels pending requests. Pending review proposals are tied to the live workspace session. Reopen the recovery preview after an interrupted write to inspect its persisted operation before taking further action.
+
 ## Desktop layout and AI navigation
 
 The [workspace shell](../web/static/workspace-shell.html) renders navigation, the project tree, a toolbar and a single content region for every desktop route. Pages supply optional sidebar, breadcrumb and tool content through Go templates. Document pages use the shared page heading and gutters. Chat, Roundtable and Reader use the available viewport and own their internal transcript or PDF scroll area. Width and panel placement are managed by the shell. Home and project overviews use a row-aligned CSS grid. AI uses a second independently collapsible pane for conversation history. Settings substitutes its own categories for the regular navigation and restores the originating route on return.
