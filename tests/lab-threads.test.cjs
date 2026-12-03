@@ -129,4 +129,5 @@ test("rebinding stops scheduled old chat writes and opens a new draft and chat i
   assert.deepEqual(requests.at(-1),{url:currentDraft,method:"PUT",body:{text:"New folder question",revision:0}});
   await createSingle(req,rebound,nextField.value,{model:"fixture/first",effort:"auto"},"review",[]);
   assert.equal(requests.at(-1).body.conversationGeneration,1);
+  assert.equal(requests.at(-1).body.conversation_mode,"single");
 });

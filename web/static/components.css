@@ -610,6 +610,59 @@ dialog::backdrop {
   min-height: 41px;
 }
 
+/* Both AI modes use the same measure and gutters for messages and input. */
+.ai-reading-column {
+  width: min(100%, 760px);
+  min-width: 0;
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding-inline: clamp(var(--space-3), 3vw, var(--space-8));
+}
+
+.ai-conversation-heading { margin-block: 0 var(--space-3); }
+.ai-conversation-heading h1 {
+  margin: 0;
+  color: var(--ink-strong);
+  font: 600 var(--text-xl)/1.3 var(--workspace-font);
+  overflow-wrap: anywhere;
+}
+.ai-conversation-heading p {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-muted);
+  font: var(--text-sm)/1.45 var(--workspace-font);
+  overflow-wrap: anywhere;
+}
+.ai-message {
+  min-width: 0;
+  color: var(--ink-primary);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ai-message-user {
+  width: fit-content;
+  max-width: min(94%, 65ch);
+  margin-inline-start: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  white-space: pre-wrap;
+}
+.ai-source {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ai-source a { color: var(--accent); }
+.ai-composer-surface {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-button);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.ai-composer-surface:focus-within { border-color: var(--border-control); }
+
 .model-effort-control {
   display: inline-flex;
   align-items: center;

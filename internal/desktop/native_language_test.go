@@ -18,6 +18,10 @@ func TestNativeMenuUsesWorkspaceInterfaceCatalog(t *testing.T) {
 		{"toolbarWorkspace", "Workspace", "工作区"}, {"toolbarOpenWorkspace", "Open Workspace", "打开工作区"},
 		{"toolbarNewProject", "New Project", "新建项目"}, {"menuCopyCitation", "Copy Citation", "复制引用"},
 		{"toolbarInspector", "Inspector", "检查器"}, {"toolbarSave", "Save", "保存"},
+		{"routeHome", "Home", "首页"}, {"routeLibrary", "Library", "文献库"},
+		{"routeCalendar", "Calendar & tasks", "日历与任务"}, {"routeAllProjects", "All projects", "所有项目"},
+		{"routeAI", "AI", "AI"}, {"chat", "Chat", "Chat"}, {"roundtable", "Roundtable", "圆桌"},
+		{"routeSettings", "Settings", "设置"},
 	} {
 		if en, zh := interfaceText("en", test.key), interfaceText("zh-Hans", test.key); en != test.en || zh != test.zh {
 			t.Fatalf("%s = %q, %q; want %q, %q", test.key, en, zh, test.en, test.zh)

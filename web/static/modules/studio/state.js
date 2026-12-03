@@ -52,8 +52,10 @@ export function statusText(status) {
 export function createStudioState() {
   return {
     settings: null,
+    workspace: "",
     sessions: [],
     selected: null,
+    loadingSession: false,
     session: null,
     activeProject: null,
     rebinding: false,

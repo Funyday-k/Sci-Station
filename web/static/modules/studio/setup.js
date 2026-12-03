@@ -8,6 +8,7 @@ export function modeMaterialStamp(materials) {
   return JSON.stringify(modeMaterialIDs(materials));
 }
 
-export function modeFollowupKey(id) {
-  return `sci-station.roundtable-followup.v1.${id}`;
+export function modeFollowupKey(id, workspace) {
+  const key = `sci-station.roundtable-followup.v1.${id}`;
+  return workspace ? key + "|" + encodeURIComponent(workspace) : key;
 }

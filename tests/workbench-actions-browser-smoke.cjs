@@ -157,7 +157,7 @@ async function main(binary) {
       await route.fulfill({response, json: projects.filter(item => item.id !== missingFromCatalog.id)});
     });
     await page.goto(app.origin + "/lab?project=" + missingFromCatalog.id);
-    await page.locator('#project[aria-invalid="true"]').waitFor();
+    await page.locator('#project[aria-invalid="true"]').waitFor({state: "attached"});
     assert.equal(await page.locator("#project").inputValue(), missingFromCatalog.id);
     assert.equal(await page.locator("#question").isDisabled(), true);
     assert.equal(await page.locator("#lab-start").isDisabled(), true);
@@ -270,7 +270,54 @@ async function main(binary) {
     await readyReply.waitFor();
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
     const sourceChatURL = page.url();
+    const pane = page.locator("#workspace-session-sidebar");
+    const toggle = page.locator("#workspace-session-toggle");
+    const initialSessionCount = (await app.request("/api/studio/sessions")).sessions.length;
+    const switchedWrites = [];
+    const observeModeSwitch = request => {
+      const pathname = new URL(request.url()).pathname;
+      if (request.method() !== "GET" && pathname.startsWith("/api/studio/sessions")) switchedWrites.push(pathname);
+    };
+    page.on("request", observeModeSwitch);
+    await toggle.click();
+    await pane.locator("#lab-history button").filter({hasText:original}).waitFor();
+    await page.locator('[data-ai-mode="roundtable"]').click();
+    const topic = page.locator("#new-topic");
+    await topic.waitFor();
+    await pane.locator("#history").waitFor();
+    assert.equal(await pane.locator("#lab-history").count(), 0);
+    assert.equal(await page.locator("#studio-mode-import").isHidden(), true);
+    assert.equal(new URL(page.url()).searchParams.get("project"), project.id);
+    assert.equal(await topic.inputValue(), "");
+    const roundtableDraft = "A separate empty Roundtable draft.";
+    await topic.fill(roundtableDraft);
+    await page.locator('[data-ai-mode="single"]').click();
+    await readyReply.waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("run"), savedThread);
+    assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
+    await pane.locator("#lab-history button").filter({hasText:original}).waitFor();
+    await page.keyboard.press("Escape");
+    await pane.waitFor({state: "hidden"});
+    await page.waitForFunction(() => document.activeElement.id === "workspace-session-toggle");
+    await page.locator('[data-ai-mode="roundtable"]').click();
+    await topic.waitFor();
+    await pane.waitFor({state: "hidden"});
+    assert.equal(await topic.inputValue(), roundtableDraft);
+    await topic.clear();
+    await page.locator('[data-ai-mode="single"]').click();
+    await readyReply.waitFor();
+    assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
+    assert.equal((await app.request("/api/studio/sessions")).sessions.length, initialSessionCount);
+    assert.deepEqual(switchedWrites, []);
+    assert.equal(gateway.calls.filter(call => call.kind === "statement").length, 1);
+    page.off("request", observeModeSwitch);
+
     const transferCheckURL = app.origin + "/api/studio/materials/transfer-check";
+    async function transferToRoundtable() {
+      const settings = page.locator("#lab-assistant-settings");
+      if ((await settings.getAttribute("open")) === null) await settings.locator("summary").click();
+      await settings.locator("#lab-transfer-out").click();
+    }
     async function rejectChangedRevision(transfer) {
       await page.route(transferCheckURL, async route => {
         const response = await route.fetch();
@@ -284,7 +331,7 @@ async function main(binary) {
       await page.unroute(transferCheckURL);
       await transfer.locator("footer [data-lab-close]").click();
     }
-    await page.locator('[data-ai-mode="roundtable"]').click();
+    await transferToRoundtable();
     const transfer = page.locator("#lab-transfer-dialog");
     await transfer.waitFor();
     for (const name of ["Capture.txt", "Evaporation.txt"]) await transfer.locator("#lab-transfer-materials").getByText(name, {exact: true}).waitFor();
@@ -292,7 +339,7 @@ async function main(binary) {
     await rejectChangedRevision(transfer);
     assert.equal(page.url(), sourceChatURL);
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
-    await page.locator('[data-ai-mode="roundtable"]').click();
+    await transferToRoundtable();
     await transfer.waitFor();
     await transfer.locator("#lab-transfer-apply").click();
     const imported = page.locator("#studio-mode-import");
@@ -308,14 +355,15 @@ async function main(binary) {
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
     assert.equal(await page.locator("#local-list").getByText("Capture.txt").count(), 0);
 
-    await page.locator('[data-ai-mode="roundtable"]').click();
+    await transferToRoundtable();
     await transfer.waitFor();
     await transfer.locator("#lab-transfer-apply").click();
     await imported.waitFor();
     await imported.locator("#studio-mode-apply").click();
     await page.waitForFunction(() => document.getElementById("new-topic").value.includes("Preserve this unsent follow-up"));
     for (const name of ["Capture.txt", "Evaporation.txt"]) await page.locator("#create-materials").getByText(name, {exact: true}).waitFor();
-    await page.locator('[data-ai-mode="single"]').click();
+    await page.locator("#studio-setup-controls > summary").click();
+    await page.locator("#studio-setup-controls [data-studio-transfer-to-chat]").click();
     await page.locator("#lab-transfer-preview").click();
     assert.equal(await page.locator("#project").inputValue(), project.id);
     for (const name of ["Capture.txt", "Evaporation.txt"]) await transfer.locator("#lab-transfer-materials").getByText(name, {exact: true}).waitFor();
@@ -337,7 +385,7 @@ async function main(binary) {
     await attachExcerpt("Capture");
     const researchGap = "Identify a testable research gap in this excerpt.";
     await question.fill(researchGap);
-    await page.locator('[data-ai-mode="roundtable"]').click();
+    await transferToRoundtable();
     await transfer.locator("#lab-transfer-apply").click();
     await imported.locator("#studio-mode-dismiss").click();
     await page.goto(newChatURL);
@@ -355,7 +403,7 @@ async function main(binary) {
     assert.equal(gateway.calls.filter(call => call.kind === "statement").length, 2);
     assert.deepEqual(errors, []);
     assert.deepEqual(gateway.errors, []);
-    console.log("Workbench actions, unavailable Lab scopes, saved templates, draft recovery, and verified transfer of saved and unsent attachments passed.");
+    console.log("Workbench actions, unavailable Lab scopes, saved templates, separate mode drafts and histories, and explicit transfer of saved and unsent attachments passed.");
   } finally {
     await browser?.close();
     await app?.close();

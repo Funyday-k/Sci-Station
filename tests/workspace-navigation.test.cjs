@@ -18,7 +18,8 @@ test("every desktop surface mounts the same workspace navigation", () => {
   assert.doesNotMatch(shell, /class="workspace-roots"/);
   assert.match(sidebar, /id="workspace-context"/);
   assert.match(sidebar, /id="workspace-projects"/);
-  assert.match(sidebar, /id="projectnav"/);
+  assert.match(sidebar, /<section id="workspace-projects"[\s\S]*?id="workspace-all-projects"[^>]+data-section="projects"[\s\S]*?id="projectnav"/);
+  assert.ok(sidebar.indexOf('id="workspace-projects"') < sidebar.indexOf('{{block "sidebar" .}}'));
   assert.doesNotMatch(read("research.html"), /id="projectnav"|id="project-modules"/);
   assert.match(shell, /id="workspace-nav-toggle"[^>]+aria-controls="workspace-sidebar"/);
   assert.match(shell, /id="rail-close"/);
@@ -32,8 +33,8 @@ test("every desktop surface mounts the same workspace navigation", () => {
     assert.doesNotMatch(markup,/<nav data-workspace-nav |<body|<iframe/i,page);
   }
   const links = navigation.destinations(new URL("/reader?paper=astro&project=project-B", origin));
-  assert.deepEqual(links.map(l => l.key), ["home","projects","library","calendar","lab","settings"]);
-  assert.equal(links.find(l => l.active).key, "projects");
+  assert.deepEqual(links.map(l => l.key), ["home","library","calendar","lab","settings"]);
+  assert.equal(links.some(link => link.active), false);
   assert.equal(links.find(l => l.key === "settings").href, "/settings?project=project-B");
   for (const link of links) {
     const url = new URL(link.href, origin);
@@ -199,12 +200,13 @@ test("AI commands stay unavailable until the active workspace confirms its modul
   const config = new Promise(resolve => { complete = resolve; });
   const window = Object.assign(new EventTarget(), {SciStationModules:{load: () => config}});
   const links = {dataset:{},replaceChildren(...items){this.items = items;}};
+  const projects = {setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }};
   const document = {
-    getElementById:()=>null,
+    getElementById:id => id === "workspace-all-projects" ? projects : null,
     querySelector:selector => selector === "[data-workspace-nav]" ? links : null,
     createElement:()=>({dataset:{},setAttribute(){},append(){}}),addEventListener(){}
   };
-  const location = new URL("/research", origin);
+  const location = new URL("/research?view=projects", origin);
   const destinations = [];
   location.assign = value => destinations.push(value);
   const history = {state:null,replaceState(state){this.state=state;}};
@@ -215,15 +217,71 @@ test("AI commands stay unavailable until the active workspace confirms its modul
   nav.command("lab");
   nav.command("roundtable");
   assert.deepEqual(destinations,[]);
-  const moduleState = effective => ({modules:[{id:"ai-lab", effective}]});
+  const moduleState = effective => ({modules:[{id:"ai-lab", effective}, {id:"projects", effective:true}]});
   window.dispatchEvent(new CustomEvent("sci:modules",{detail:{project:"",state:moduleState(false)}}));
   complete(moduleState(true));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(visible(), false);
   window.dispatchEvent(new CustomEvent("sci:modules",{detail:{project:"",state:moduleState(true)}}));
   assert.equal(visible(),true);
+  assert.equal(links.items.some(link => link.dataset.section === "projects"), false);
+  assert.equal(projects.hidden, false);
+  assert.equal(projects["aria-current"], "page");
   nav.command("lab");
   assert.deepEqual(destinations,["/lab?scope=global"]);
+  location.search = "?project=A";
+  nav.update();
+  assert.equal(projects["aria-current"], undefined);
+  nav.command("projects");
+  assert.deepEqual(destinations, ["/lab?scope=global", "/research?view=projects"]);
+});
+
+test("native AI mode switches keep the project and wait for a pending conversation pane preference", async () => {
+  let finishWrite;
+  let pendingWrite;
+  const config = {modules:[{id:"ai-lab", effective:true}]};
+  const window = Object.assign(new EventTarget(), {
+    SciStationModules:{load: async () => config},
+    SciShellLayout:{top: items => items, updateNavigation(){}, decorateTop(){}, flushSessionSidebar: () => pendingWrite}
+  });
+  const navElement = {dataset:{},replaceChildren(){}};
+  const document = {
+    getElementById:()=>null,
+    querySelector:selector => selector === "[data-workspace-nav]" ? navElement : null,
+    createElement:()=>({dataset:{},setAttribute(){},append(){}}),addEventListener(){}
+  };
+  const location = new URL("/lab?project=A&run=chat-1", origin);
+  const visited = [];
+  location.assign = value => visited.push(value);
+  const history = {state:null,replaceState(state){this.state=state;}};
+  vm.runInNewContext(read("workspace-nav.js"), {window,document,history,location,URL,URLSearchParams,CustomEvent,Event,performance,fetch:async()=>({ok:true})});
+  await new Promise(resolve => setImmediate(resolve));
+
+  let block = true;
+  const changes = [];
+  window.addEventListener("sci:change-ai-mode", event => {
+    changes.push(event.detail);
+    if (block) event.preventDefault();
+  });
+  window.SciStationNav.command("roundtable");
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].mode, "roundtable");
+  assert.equal(changes[0].href, "/studio?project=A");
+  assert.deepEqual(visited, []);
+
+  block = false;
+  pendingWrite = new Promise(resolve => { finishWrite = resolve; });
+  window.SciStationNav.command("roundtable");
+  assert.deepEqual(visited, []);
+  finishWrite();
+  await pendingWrite;
+  assert.deepEqual(visited, ["/studio?project=A"]);
+  pendingWrite = new Promise(resolve => { finishWrite = resolve; });
+  window.SciStationNav.command("roundtable");
+  window.dispatchEvent(new Event("popstate"));
+  finishWrite();
+  await pendingWrite;
+  assert.equal(visited.length, 1, "a history change supersedes a pending mode switch");
 });
 
 function findChild(root, predicate) {

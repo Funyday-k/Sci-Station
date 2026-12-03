@@ -10,6 +10,26 @@ const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 const STATIC_DIR = path.join(__dirname, "..", "web", "static");
 const readStatic = (rel) => fs.readFileSync(path.join(STATIC_DIR, rel), "utf8");
 
+test("AI selections are confined to a workspace, project generation and mode", () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const {lastSession, rememberSession} = loadESMInContext("modules/ai-session.js", {sessionStorage: storage});
+  rememberSession("work", "project", 1, "single", "chat");
+  rememberSession("work", "", 0, "roundtable", "global-meeting");
+  assert.equal(lastSession("work", "project", 1, "single"), "chat");
+  assert.equal(lastSession("work", "project", 2, "single"), "");
+  assert.equal(lastSession("other", "project", 1, "single"), "");
+  assert.equal(lastSession("work", "project", 1, "roundtable"), "");
+  assert.equal(lastSession("work", "", 0, "single"), "");
+  rememberSession("work", "project", 1, "single", "");
+  assert.equal(lastSession("work", "project", 1, "single"), "");
+  assert.equal(lastSession("work", "", 0, "roundtable"), "global-meeting");
+});
+
 function makeDomEnv() {
   const created = [];
   function makeNode(tagName) {

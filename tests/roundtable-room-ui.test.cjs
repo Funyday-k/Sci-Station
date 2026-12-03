@@ -24,7 +24,8 @@ test("Roundtable markup uses one page bar, removes separate opinions toggle, and
   const contextBarStart = html.indexOf('<div class="room-context-bar">');
   const contextBarEnd = html.indexOf("</div>", html.indexOf('id="cli-edit-open"', contextBarStart));
   const contextBar = html.slice(contextBarStart, contextBarEnd);
-  assert.match(contextBar, /id="view-title"/);
+  assert.match(html, /{{template "aiConversationHeading" \.}}/);
+  assert.match(html, /<details id="studio-room-controls"/);
   assert.match(contextBar, /id="participants-toggle"/);
   assert.match(contextBar, /id="agenda-toggle"/);
   assert.match(contextBar, /id="table-center-state"/);
@@ -37,12 +38,12 @@ test("Roundtable markup uses one page bar, removes separate opinions toggle, and
   const panelStart = html.indexOf('<section id="room-chat"');
   const panelEnd = html.indexOf("</section>", html.indexOf('id="meeting-opinions"', panelStart));
   const panel = html.slice(panelStart, panelEnd);
-  assert.match(panel, /role="tablist"/);
-  assert.match(panel, /id="room-tab-chat"[^>]*role="tab"[^>]*aria-controls="room-panel-chat"/);
-  assert.match(panel, /id="room-tab-opinions"[^>]*role="tab"[^>]*aria-controls="meeting-opinions"/);
+  assert.match(html, /role="tablist"/);
+  assert.match(html, /id="room-tab-chat"[^>]*role="tab"[^>]*aria-controls="room-panel-chat"/);
+  assert.match(html, /id="room-tab-opinions"[^>]*role="tab"[^>]*aria-controls="meeting-opinions"/);
   assert.match(panel, /id="room-panel-chat"[^>]*role="tabpanel"/);
   assert.match(panel, /id="meeting-opinions"[^>]*role="tabpanel"/);
-  assert.match(panel, /id="opinions-toggle-count"/);
+  assert.match(html, /id="opinions-toggle-count"/);
 });
 
 test("science-meeting places Research Records inside #meeting-menu-commands when present", async () => {
@@ -198,4 +199,71 @@ test("global Ask AI context rail scopes to the active Roundtable meeting", () =>
   assert.equal(nodes.get("rail-ai").hidden, false);
   assert.match(nodes.get("rail-context").textContent, /QEC Decoder Review/);
   assert.match(nodes.get("rail-excerpt").textContent, /Compare surface-code decoders/);
+});
+
+test("Roundtable history selects only the active scope and keeps old folder meetings in the archive", () => {
+  const {scopedRoundtables, archivedRoundtables} = loadESMInContext("modules/studio/history.js", {});
+  const rows = [
+    {id:"global", conversation_mode:"roundtable"},
+    {id:"chat", conversation_mode:"single"},
+    {id:"here", conversation_mode:"roundtable", project_id:"A", project:"/project"},
+    {id:"other", conversation_mode:"roundtable", project_id:"B"},
+    {id:"legacy", conversation_mode:"roundtable", project:"/legacy-folder"},
+  ];
+  assert.deepEqual(Array.from(scopedRoundtables(rows, "@global"), item => item.id), ["global"]);
+  assert.deepEqual(Array.from(scopedRoundtables(rows, "A"), item => item.id), ["here"]);
+  assert.deepEqual(Array.from(archivedRoundtables(rows), item => item.id), ["legacy"]);
+});
+
+test("ordinary mode navigation keeps drafts in their room and guards uploads without sending a transfer", () => {
+  const values = new Map(), listeners = new Map();
+  const state = {workspace:"root", selected:"first", session:{id:"first",project_id:"A"}};
+  let pending = false, attachments = [{id:"draft-file",name:"Draft"}];
+  const input = {value:"First draft", dispatchEvent(){}};
+  const errors = [];
+  const {createModeTransferController} = loadESMInContext("modules/studio/mode-transfer.js", {
+    window:{addEventListener:(name, listener) => listeners.set(name,listener)},
+    document:{querySelectorAll:() => []}, Event,
+    sessionStorage:{setItem:(key,value) => values.set(key,value), getItem:key => values.get(key), removeItem:key => values.delete(key)},
+  });
+  const materials = {ready:() => attachments, set:items => {attachments=items;}, busy:() => pending, failed:() => false};
+  const controller = createModeTransferController({
+    $:() => input, state, api:() => {throw Error("Navigation must make no writes");}, showError:error => errors.push(error.message),
+    getSetup:() => null, getRunMaterials:() => materials, getCreateMaterials:() => materials,
+    getProjects:() => ({available:() => [{id:"A",conversationGeneration:1}]}),
+  });
+  controller.bindModeTransferListeners();
+  const leave = () => {
+    const e = {detail:{mode:"single"},cancelled:false,preventDefault(){this.cancelled=true;}};
+    listeners.get("sci:change-ai-mode")(e);
+    return !e.cancelled;
+  };
+  assert.equal(leave(), true);
+  assert.equal(values.size, 1);
+  state.session = {id:"second",project_id:"A"};
+  input.value = "Second draft";
+  pending = true;
+  assert.equal(leave(), false);
+  assert.equal(errors.length,1);
+  pending = false;
+  assert.equal(leave(), true);
+  attachments = [];
+  controller.restoreModeFollowup({id:"first",project_id:"A"});
+  assert.equal(input.value,"First draft");
+  assert.equal(attachments[0].id,"draft-file");
+  state.workspace = "other-root";
+  input.value = "";
+  controller.restoreModeFollowup({id:"first",project_id:"A"});
+  assert.equal(input.value,"");
+  state.session={id:"first",project_id:"A"};
+  input.value="Cloned room draft";
+  assert.equal(leave(),true);
+  state.workspace="root";
+  controller.restoreModeFollowup(state.session);
+  assert.equal(input.value,"First draft","a clone with the same persisted session ID cannot replace the original draft");
+  state.session=null;
+  state.loadingSession=true;
+  assert.equal(leave(),false);
+  state.loadingSession=false;
+  assert.equal(leave(),true,"a failed deep link must allow switching mode");
 });

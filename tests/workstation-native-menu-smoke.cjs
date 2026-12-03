@@ -37,6 +37,23 @@ async function main() {
     }, "app", browser.quit);
 
     const ui = browser.ui;
+    const checkMenu = async (language, labels, roundtable) => {
+      await app.request("/api/research/interface", "PATCH", {language});
+      const menu = await eventually(async () => {
+        const items = await browser.native({workspaceMenu: true});
+        return items.some(item => item.title === labels[0]) && items;
+      }, `localized ${language} Workspace menu`);
+      const destinations = menu.filter(item => labels.includes(item.title));
+      assert.deepEqual(destinations.map(item => item.title), labels);
+      assert.deepEqual(destinations.find(item => item.title === "AI").children.map(item => item.title), ["Chat", roundtable]);
+    };
+    const waitRoute = (pathname, params = {}) => eventually(() => ui.evaluate(([pathname, params]) => {
+      const search = new URLSearchParams(location.search);
+      return location.pathname === pathname && Object.entries(params).every(([key, value]) => search.get(key) === value);
+    }, [pathname, params]), `${pathname} ${JSON.stringify(params)}`);
+    const invoke = async (...workspaceMenuItem) => assert.ok(await browser.native({workspaceMenuItem}));
+    await checkMenu("zh-Hans", ["首页", "文献库", "日历与任务", "所有项目", "AI", "设置…"], "圆桌");
+    await checkMenu("en", ["Home", "Library", "Calendar & tasks", "All projects", "AI", "Settings…"], "Roundtable");
     const proofs = () => ui.evaluate(() => ({
       cli: typeof window.sciStationCLIEditSession === "string",
       credential: typeof window.sciStationCredentialSession === "string"
@@ -52,6 +69,59 @@ async function main() {
     await eventually(() => ui.evaluate(() => location.pathname === "/research"), "native Home menu navigation");
     assert.deepEqual(await proofs(), {cli: false, credential: false});
     console.log("PASS native Command-1 reached Research. Both capabilities were present in Studio and absent on Home.");
+
+    await invoke("Library");
+    await waitRoute("/research", {view: "papers", project: null});
+    await invoke("Calendar & tasks");
+    await waitRoute("/research", {view: "tasks", tab: "calendar", project: null});
+    await invoke("All projects");
+    await waitRoute("/research", {view: "projects", project: null});
+    await eventually(() => ui.evaluate(() => window.SciStationNav?.aiAvailable()), "global AI is ready");
+    assert.ok(await browser.native({chatMenu: true}));
+    await waitRoute("/lab", {project: null});
+    await invoke("AI", "Roundtable");
+    await waitRoute("/studio", {project: null});
+
+    const project = await app.request("/api/research/projects", "POST", {name: "Native menu fixture"}, 201);
+    const projectRoute = `/research?project=${project.id}`;
+    const waitForProjectAI = () => eventually(() => ui.evaluate(id => window.SciStationNav?.aiAvailable(id), project.id), "project AI is ready");
+    await ui.navigate(app.origin + projectRoute);
+    await waitForProjectAI();
+    await invoke("AI", "Roundtable");
+    await waitRoute("/studio", {project: project.id});
+    await waitForProjectAI();
+    assert.ok(await browser.native({chatMenu: true}));
+    await waitRoute("/lab", {project: project.id});
+
+    await ui.navigate(app.origin + projectRoute);
+    assert.ok(await browser.native({settingsMenu: true}));
+    await waitRoute("/settings", {project: project.id});
+    await ui.visible('#settings-tab-general[aria-selected="true"]');
+    assert.equal(await ui.evaluate(() => new URL(document.getElementById("workspace-settings-back").href).searchParams.get("project")), project.id);
+    assert.ok(await browser.native({homeMenu: true}));
+    await waitRoute("/research", {project: null});
+    console.log("PASS Workspace menu opened Library, Calendar & tasks, All projects, global and project-scoped AI modes, and Settings with the project return location.");
+
+    const setAI = async (enabled, projectId = "") => {
+      const path = "/api/research/modules" + (projectId ? `?project=${projectId}` : "");
+      const {revision} = await app.request(path);
+      await app.request(path, "PATCH", {action: "set", id: "ai-lab", enabled, revision});
+    };
+    const waitMenuAI = enabled => eventually(async () => {
+      const items = await browser.native({workspaceMenu: true});
+      const modes = items.find(item => item.title === "AI")?.children;
+      return modes?.length === 2 && modes.every(item => item.enabled === enabled);
+    }, `both native AI menu entries ${enabled ? "enabled" : "disabled"} in the current scope`);
+    await setAI(false);
+    await waitMenuAI(false);
+    await ui.navigate(app.origin + projectRoute);
+    await setAI(true, project.id);
+    await waitMenuAI(true);
+    await setAI(false, project.id);
+    await waitMenuAI(false);
+    await setAI(true);
+    await ui.navigate(app.origin + "/research");
+    await waitMenuAI(true);
 
     await ui.navigate(app.origin + "/settings?section=models");
     await ui.visible('#settings-tab-models[aria-selected="true"]');

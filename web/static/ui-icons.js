@@ -51,6 +51,13 @@
     ],
     refresh: [["path", { d: "M20 6v5h-5M4 18v-5h5M5 9a7.5 7.5 0 0 1 12.5-2.4L20 9M4 15l2.5 2.4A7.5 7.5 0 0 0 19 15" }]],
     close: [["path", { d: "m6.5 6.5 11 11m0-11-11 11" }]],
+    history: [["path", { d: "M3.5 10a8.5 8.5 0 1 1 1.6 7.3M3.5 5.5V10H8M12 7v5l3 2" }]],
+    send: [["path", { d: "m3.5 10 17-6.5-6.5 17-3-7.5-7.5-3Zm7.5 3 9-9" }]],
+    stop: [["rect", { x: "5", y: "5", width: "14", height: "14", rx: "2" }]],
+    roundtable: [
+      ["ellipse", { cx: "12", cy: "13", rx: "8.5", ry: "4" }],
+      ["path", { d: "M6 16v3m12-3v3M6 7.5a2 2 0 0 1 3.5-1.3m5 0a2 2 0 0 1 3.5 1.3" }],
+    ],
     more: [
       ["circle", { cx: "5.5", cy: "12", r: "1.4", fill: "currentColor", stroke: "none" }],
       ["circle", { cx: "12", cy: "12", r: "1.4", fill: "currentColor", stroke: "none" }],

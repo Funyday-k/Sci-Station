@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
+
 - AI Lab and Roundtable now save per-attempt token usage and reported or offline-estimated costs. The desktop API returns session, round, seat and workspace totals with measurement and pricing coverage. Continuous Progress accepts a soft token budget and pauses for host confirmation when a settled round reaches it or lacks the counts needed to evaluate it.
 
 - AI Lab and Roundtable can use workspace-configured OpenAI, Anthropic, Gemini, DeepSeek, Ollama, vLLM and custom compatible models. Explicit routes can rotate stored key slots and switch models before an answer starts. Existing direct profiles keep their model IDs and OS credentials. The standalone Magpie connection now requires opt-in.
@@ -18,6 +20,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ### Fixed
 
+- Fix a desktop startup crash when workspace settings change before the native menu is ready, and stop menu updates as soon as the app starts quitting.
 - Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.
 - Replace `explorer.exe /select,` shelling with Win32 `SHOpenFolderAndSelectItems` so revealing files and workspaces on Windows supports paths containing commas, avoids false exit-code-1 errors, and shares consistent path validation.
 - Align Windows CLI discovery, installed-client inventory, health checks, and `cliedit` supervision across strictly verified trusted-root `.cmd` npm shims, versioned Codex Desktop binaries, a shared constrained Node.js runtime path resolver (`platformproc.ToolPathFor`), and filesystem-identity-backed path authorization (including case-sensitive NTFS directories and approval-time re-verification).

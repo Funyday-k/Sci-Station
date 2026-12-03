@@ -157,13 +157,15 @@ export function mountContinuous(prefix, storage = {}) {
     set(saved, Boolean(saved.enabled));
   }
   function saveDraft() {
-    if (!draftKey) return;
+    if (!draftKey) return true;
     try {
       const all = JSON.parse(getStorage("studio.continuous-drafts.v1") || "{}");
       const drafts = all && typeof all === "object" && !Array.isArray(all) ? all : {};
       drafts[draftKey] = { ...read(), enabled: toggle.checked };
-      setStorage("studio.continuous-drafts.v1", JSON.stringify(drafts));
-    } catch (_) {}
+      const value = JSON.stringify(drafts);
+      setStorage("studio.continuous-drafts.v1", value);
+      return getStorage("studio.continuous-drafts.v1") === value;
+    } catch (_) { return false; }
   }
   for (const input of [toggle, ...Object.values(fields)]) {
     input.addEventListener(input === toggle ? "change" : "input", () => {
@@ -179,6 +181,7 @@ export function mountContinuous(prefix, storage = {}) {
   }
   return {
     payload,
+    retainDraft: saveDraft,
     valid,
     paint,
     setBusy(busy) { if (pause) pause.disabled = Boolean(busy) || session?.status !== "running"; },

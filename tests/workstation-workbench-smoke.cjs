@@ -180,85 +180,125 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
     for (const name of absent) assert.ok(!paths.includes("/static/" + name), label + " eagerly loaded " + name);
   }
   async function checkAIShell(mode, compact, content) {
-    const view = compact ? "Compact" : "Wide";
-    const controls = [globalToggle,historyToggle,...(mode === "roundtable" ? ["#room-chat-toggle","#meeting-actions-toggle"] : [])];
-    const result = await ui.evaluate(([content,controls]) => {
-      const bar = document.querySelector(".workspace-bar"), modes = document.querySelector("#workspace-ai-modes");
+    const view = compact ? "Narrow" : "Wide";
+    const newControl = mode === "roundtable" ? "#new-session" : "#lab-new-thread";
+    const geometry = () => ui.evaluate(([content, newControl]) => {
       const rect = selector => {
-        const node = typeof selector === "string" ? document.querySelector(selector) : selector;
-        const bounds = node?.getBoundingClientRect();
-        return bounds && {x:bounds.x,y:bounds.y,right:bounds.right,bottom:bounds.bottom};
+        const r = document.querySelector(selector)?.getBoundingClientRect();
+        return r && {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width, height:r.height};
       };
-      return {bar:rect(bar), modes:rect(modes), workspace:rect(".workspace-region"), global:rect("#workspace-sidebar"),
-        history:rect("#workspace-session-sidebar"),
+      const modes = document.getElementById("workspace-ai-modes");
+      const pane = document.getElementById("workspace-session-sidebar");
+      const toggle = document.getElementById("workspace-session-toggle");
+      return {
+        bar:rect(".workspace-bar"), modes:rect("#workspace-ai-modes"), workspace:rect(".workspace-region"),
+        primary:rect("#workspace-sidebar"), history:rect("#workspace-session-sidebar"),
         active:modes?.querySelector('[aria-current="page"]')?.dataset.aiMode,
-        distinct:Boolean(document.querySelector("#workspace-sidebar [data-workspace-nav]") &&
-          document.querySelector("#workspace-session-sidebar " + content) &&
-          !document.querySelector("#workspace-sidebar " + content)),
-        controls:controls.map(selector =>
-          bar?.contains(document.querySelector(selector)) ? rect(selector) : null),
-        stacked:Boolean(document.querySelector(".workspace-region .lab-conversation-heading")?.getClientRects().length),
-        horizontalOverflow:document.documentElement.scrollWidth > innerWidth};
-    }, [content,controls]);
-    const {bar, modes, workspace, global, history} = result;
-    const withinBar = box => box && box.right > box.x && box.y >= bar.y - 1 && box.bottom <= bar.bottom + 1;
-    check(`${view} ${mode} shows one AI toolbar`, result.active === mode && !result.horizontalOverflow && !result.stacked &&
-      withinBar(modes) && result.controls.every(withinBar) && Math.abs(workspace.y - bar.bottom) <= 1 &&
-      Math.abs((modes.x + modes.right) / 2 - (bar.x + bar.right) / 2) <= 2, result);
+        modeLabels:[...modes.querySelectorAll("[data-ai-mode]")].every(link => link.textContent.trim() && link.querySelector("svg")),
+        scope:document.getElementById("ai-session-scope")?.textContent.trim(),
+        title:document.getElementById("ai-session-title")?.textContent.trim(),
+        distinct:Boolean(pane.querySelector(content) && !document.querySelector("#workspace-sidebar " + content)),
+        hidden:pane.hidden, inert:pane.inert, expanded:toggle.getAttribute("aria-expanded"),
+        sidebarToggle:Boolean(toggle.closest("[data-workspace-ai-entry]")),
+        titleID:pane.getAttribute("aria-labelledby"),
+        focus:document.activeElement?.id,
+        labels:[newControl, "#workspace-session-close", "#workspace-session-toggle"].map(selector => {
+          const control = document.querySelector(selector);
+          return control?.getAttribute("aria-label") && control?.getAttribute("title");
+        }),
+        horizontalOverflow:document.documentElement.scrollWidth > innerWidth || pane.scrollWidth > pane.clientWidth + 1
+      };
+    }, [content, newControl]);
+    await ui.visible(`#workspace-ai-modes [data-ai-mode="${mode}"][aria-current="page"]`);
+    await ui.visible("#ai-session-title");
+    const closed = await geometry();
+    check(`${view} ${mode} starts with shared title, scope and collapsed history`,
+      closed.active === mode && closed.title && closed.scope && closed.modeLabels && closed.hidden && closed.inert &&
+      closed.expanded === "false" && closed.distinct && closed.labels.every(Boolean) &&
+      closed.titleID === "ai-conversations-title" &&
+      closed.modes.width > 0 && closed.modes.top >= closed.bar.top - 1 && closed.modes.bottom <= closed.bar.bottom + 1 &&
+      !closed.horizontalOverflow, closed);
     if (compact) {
-      check(`${view} ${mode} separates global and conversation navigation`, result.distinct, result);
-      return;
+      await ui.click(globalToggle);
+      await wait(() => visible(globalSidebar), "narrow primary sidebar opens");
     }
-    const defaultSidebarWidth = (global.right - global.x) + (history.right - history.x);
-    check(`${view} ${mode} shows one sidebar by default (<= 260px)`,
-      result.distinct && global.right > global.x && history.right === history.x &&
-      defaultSidebarWidth <= 260 && Math.abs(global.right - workspace.x) <= 1,
-      {defaultSidebarWidth, ...result});
+    const primaryOpen = await geometry();
+    check(`${view} ${mode} places history beside the AI entry`, primaryOpen.sidebarToggle && primaryOpen.primary.width > 0, primaryOpen);
     await ui.click(historyToggle);
-    await wait(() => visible(historySidebar), `${view} ${mode} session sidebar opens`);
-    const opened = await ui.evaluate(() => {
-      const rect = s => { const b = document.querySelector(s)?.getBoundingClientRect(); return b && {x:b.x,right:b.right}; };
-      return {global:rect("#workspace-sidebar"), history:rect("#workspace-session-sidebar"), workspace:rect(".workspace-region")};
-    });
-    check(`${view} ${mode} separates global and conversation navigation when expanded`,
-      opened.global.right > opened.global.x && opened.history.right > opened.history.x &&
-      Math.abs(opened.global.right - opened.history.x) <= 1 &&
-      Math.abs(opened.history.right - opened.workspace.x) <= 1, opened);
+    await wait(() => visible(historySidebar), `${view} ${mode} history opens`);
+    const opened = await geometry();
+    check(`${view} ${mode} history fits its navigation column`, opened.expanded === "true" && !opened.inert &&
+      !opened.horizontalOverflow && (compact ? !await visible(globalSidebar) &&
+        Math.abs(opened.history.left - primaryOpen.primary.left) <= 1 &&
+        Math.abs(opened.history.width - primaryOpen.primary.width) <= 1 :
+        Math.abs(opened.primary.right - opened.history.left) <= 1 &&
+        Math.abs(opened.history.right - opened.workspace.left) <= 1), opened);
+    await snapshot(`10d-${mode}-history-${view.toLowerCase()}`);
+    await ui.click("#workspace-session-close");
+    await wait(async () => (await geometry()).hidden, `${view} ${mode} history close button`);
+    check(`${view} ${mode} history close restores focus`, (await geometry()).focus === "workspace-session-toggle");
     await ui.click(historyToggle);
-    await wait(() => ui.evaluate(() => document.getElementById("workspace-session-sidebar")?.hidden), `${view} ${mode} session sidebar collapses`);
+    await wait(() => visible(historySidebar), `${view} ${mode} history reopens`);
+    await ui.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true,cancelable:true})));
+    await wait(async () => (await geometry()).hidden, `${view} ${mode} history closes with Escape`);
+    check(`${view} ${mode} Escape restores history toggle focus`, (await geometry()).focus === "workspace-session-toggle");
   }
 
   async function checkNewChat(label) {
     const layout = await ui.evaluate(() => {
       const bounds = selector => {
         const r = document.querySelector(selector)?.getBoundingClientRect();
-        return r && {left:r.left, right:r.right, top:r.top, bottom:r.bottom, height:r.height};
+        return r && {left:r.left, right:r.right, top:r.top, bottom:r.bottom};
       };
-      return {pane:bounds("#lab-workspace"), heading:bounds("#lab-empty h1"), composer:bounds("#lab-composer"),
+      return {pane:bounds("#lab-workspace"), heading:bounds("#ai-session-title"), composer:bounds("#lab-composer"),
         mode:document.getElementById("lab-workspace")?.dataset.labState, start:bounds("#lab-start"),
-        optionalProject:Boolean(document.querySelector('#project option[value="@global"]'))};
+        optionalProject:Boolean(document.querySelector('#project option[value="@global"]')),
+        settingsClosed:!document.getElementById("lab-assistant-settings")?.open};
     });
     const {pane, heading, composer, start} = layout;
-    check(label + " empty chat centers the title and composer", layout.mode === "new" && pane && heading && composer &&
+    check(label + " empty chat separates its header and docks the centered composer", layout.mode === "new" && pane && heading && composer &&
       start && heading.bottom <= composer.top + 1 &&
       Math.abs((composer.left + composer.right) / 2 - (pane.left + pane.right) / 2) <= 3 &&
-      Math.abs((heading.top + composer.bottom) / 2 - (pane.top + pane.bottom) / 2) <= pane.height * 0.12 &&
       start.bottom <= pane.bottom && composer.left >= pane.left && composer.right <= pane.right, layout);
-    check(label + " empty chat offers optional project, files, plugins and model actions", layout.optionalProject &&
-      await reachable("#project") && await reachable("#lab-attach") && await reachable("#lab-tools") &&
-      await reachable("#lab-model-trigger"));
+    check(label + " empty chat exposes attachments and tools with assistant settings collapsed",
+      layout.optionalProject && layout.settingsClosed && await reachable("#lab-attach") && await reachable("#lab-tools"), layout);
   }
 
-  async function checkCompactDrawers() {
-    await ui.click(historyToggle);
-    await wait(() => visible(historySidebar), "compact conversation drawer opens");
-    check("Compact AI opens its conversation navigation independently", !await visible(globalSidebar));
-    await snapshot("10d-lab-conversation-drawer-compact");
-    await ui.click(globalToggle);
-    await wait(() => visible(globalSidebar), "compact workspace drawer opens");
-    check("Compact AI shows only one open navigation drawer", !await visible(historySidebar));
-    await ui.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true,cancelable:true})));
-    await wait(() => ui.evaluate(() => document.activeElement?.id === "workspace-nav-toggle"), "closing the compact drawer restores focus");
+  async function checkProjectTreeAnchor() {
+    const checkSidebar = () => ui.evaluate(() => {
+      const tree = document.getElementById("workspace-projects");
+      const index = document.getElementById("workspace-all-projects");
+      const tools = document.querySelector(".tools-navigation");
+      const active = index.getAttribute("aria-current");
+      const navLinks = [...document.querySelectorAll("#workspace-sidebar [data-workspace-nav] a")];
+      return {
+        top:tree.getBoundingClientRect().top,
+        indexWithinTree:tree.contains(index) && document.querySelectorAll("[data-section=projects]").length === 1,
+        modes:navLinks.filter(link => ["/lab", "/studio"].includes(new URL(link.href).pathname)).map(link => link.dataset.section),
+        toolsBelow:!tools || tree.getBoundingClientRect().bottom <= tools.getBoundingClientRect().top + 1,
+        active
+      };
+    });
+    const home = await checkSidebar();
+    await ui.click("#workspace-all-projects");
+    await wait(() => ui.evaluate(() => new URL(location.href).searchParams.get("view") === "projects"), "All projects opens the project index");
+    await loaded();
+    const index = await checkSidebar();
+    await open("/tools?tab=discover");
+    await ui.visible(".tools-navigation");
+    const tools = await checkSidebar();
+    const routes = [];
+    for (const path of ["/research?view=papers", "/research?view=tasks&tab=calendar", "/lab", "/studio", "/reader"]) {
+      await open(path);
+      await ui.visible("[data-workspace-nav] [data-section=lab]");
+      routes.push(await checkSidebar());
+    }
+    check("Workspace shows one AI entry and All projects under a fixed project tree",
+      [home, index, tools, ...routes].every(state => Math.abs(state.top - home.top) <= 1 &&
+        state.indexWithinTree && state.modes.join(",") === "lab") && tools.toolsBelow &&
+      index.active === "page" && home.active === null && tools.active === null, {home,index,tools,routes});
+    await navigate("home");
+    await loaded();
   }
 
   async function reachable(selector) {
@@ -270,6 +310,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
   }
 
   async function checkReasoning() {
+    await ui.click("#lab-assistant-settings > summary");
     const trigger = "#lab-model-trigger", picker = "#lab-model-dialog", model = "#lab-model", effort = "#lab-effort";
     const catalog = await app.request("/api/studio/models");
     const choose = async id => {
@@ -420,6 +461,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
         variants.inset !== variants.surface && variants.emptyBackground === variants.inset &&
         variants.emptyBorder === "dashed" && variants.compactPadding < variants.normalPadding, variants);
       await checkDashboardPreferences();
+      await checkProjectTreeAnchor();
     }
     const calendar = '#dashboard-view .dashboard-calendar-links a[href*="view=tasks"]';
     await ui.visible(calendar);
@@ -573,7 +615,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
     await ui.visible("#meeting-actions-toggle");
     if (!baseline) {
       await ui.visible("#room-chat-toggle");
-      await checkAIShell("roundtable", true, "#studio-session-sidebar");
+      await checkAIShell("roundtable", false, "#studio-session-sidebar");
     }
     await ui.click("#shell-assist");
     await ui.visible("#rail-prompt");
@@ -595,10 +637,11 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       const chat = "/lab?project=" + project.id;
       await open(chat);
       await ui.visible("#question");
-      await checkAIShell("single", true, "#lab-history");
-      await checkNewChat("Compact");
+      await checkNewChat("900px");
       await snapshot("10c-lab-empty-compact");
-      await checkCompactDrawers();
+      await resize(760, 620);
+      await checkAIShell("single", true, "#lab-history");
+      await checkNewChat("760px");
       await resize(1440, wideHeight);
       await open("/studio?session=" + meeting.id);
       await ui.visible("#meeting-actions-toggle");
@@ -615,6 +658,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       if (!await visible("#room-tab-chat")) await ui.click("#room-chat-toggle");
       const draft = "Keep this question in the meeting.";
       await ui.set("#run-note", draft);
+      await ui.click("#studio-room-controls > summary");
       await ui.click("#room-tab-opinions");
       await ui.visible("#meeting-opinions");
       await ui.click("#agenda-toggle");
@@ -639,20 +683,24 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       }, recorded);
       await ui.visible("#files-view");
       await checkStudioResources("Document review", ["studio-diff.css"], []);
-      await open("/studio?project=" + project.id);
+      // Use the Conversations "+" route so resource timing starts in a fresh setup document.
+      await open("/studio?" + new URLSearchParams({project: project.id, new: "1"}));
       await ui.visible("#new-topic");
+      await ui.click("#studio-setup-controls > summary");
+      assert.equal((await ui.visible("#create-project")).value, project.id, "new Roundtable keeps the project scope");
       const roundtable = await ui.evaluate(() => {
-        const scroll = document.getElementById("setup-scroll");
-        const pane = scroll.getBoundingClientRect();
+        const setup = document.getElementById("setup-view");
+        const pane = setup.getBoundingClientRect();
         const composer = document.querySelector("#create-composer .composer-surface").getBoundingClientRect();
-        return {paneCenter:pane.left + scroll.clientLeft + scroll.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
+        return {paneCenter:pane.left + setup.clientLeft + setup.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
           optionalProject:Array.from(document.getElementById("create-project").options).some(option => option.value === "@global")};
       });
-      check("Roundtable setup centers its composer and exposes project and topic tools controls", roundtable.optionalProject &&
-        Math.abs(roundtable.paneCenter - roundtable.composerCenter) <= 3 && await reachable("#create-project") &&
+      check("Roundtable setup centers its composer and exposes optional project and topic tools controls",
+        roundtable.optionalProject && Math.abs(roundtable.paneCenter - roundtable.composerCenter) <= 3 &&
         await reachable("#create-commands"), roundtable);
       await snapshot("10f-roundtable-new-wide");
-      await checkStudioResources("New meeting", ["modules/studio/entry.js", "modules/studio/composer.js", "studio-setup.css", "seating-plan.js"],
+      await checkStudioResources("New meeting",
+        ["modules/studio/entry.js", "modules/studio/composer.js", "studio-setup.css", "studio-setup.js", "seating-plan.js"],
         ["studio-diff.css", "meeting-room.css", "meeting-board.js", "plugin-market.js", "cli-edit-review.js"]);
       await ui.set("#new-topic", "Synthetic Studio resource transition");
       await ui.click("#member-picker");
@@ -663,7 +711,7 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.click("#create-submit");
       await ui.visible("#chat-header");
       assert.equal(await ui.evaluate(() => performance.timeOrigin), timeOrigin, "creating a meeting keeps the live document");
-      await checkStudioResources("Created meeting", ["meeting-room.css", "meeting-board.js"],
+      await checkStudioResources("Created meeting", ["meeting-room.css", "meeting-board.js", "cli-edit-review.js"],
         ["studio-diff.css", "plugin-market.js"]);
       await open(chat);
       await ui.visible("#question");

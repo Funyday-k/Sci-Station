@@ -45,7 +45,7 @@ export function messageTimeNode(value) {
 
 export function buildHostMessageArticle({ label, at, automatic }) {
   const article = document.createElement("article");
-  article.className = "message host-message";
+  article.className = "message host-message ai-message ai-message-user";
 
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
@@ -58,11 +58,9 @@ export function buildHostMessageArticle({ label, at, automatic }) {
 
   const header = document.createElement("header");
   header.className = "message-header";
-  if (label) {
-    const strong = document.createElement("strong");
-    strong.textContent = label;
-    header.append(strong);
-  }
+  const strong = document.createElement("strong");
+  strong.textContent = label || (window.SciStationI18n?.text("你", "You") ?? "你");
+  header.append(strong);
   const time = messageTimeNode(at);
   if (time) header.append(time);
 
@@ -74,7 +72,7 @@ export function buildHostMessageArticle({ label, at, automatic }) {
   return article;
 }
 
-export function buildTurnMessageArticle({ speaker, showModel, turn, progress }) {
+export function buildTurnMessageArticle({ speaker, showModel, turn, progress, roundLabel }) {
   const article = document.createElement("article");
   const content = document.createElement("div");
   content.className = "message-content";
@@ -82,7 +80,7 @@ export function buildTurnMessageArticle({ speaker, showModel, turn, progress }) 
   const header = document.createElement("header");
   header.className = "message-header";
   const strong = document.createElement("strong");
-  strong.textContent = `${speaker.label}${showModel ? ` · ${speaker.model}` : ""}`;
+  strong.textContent = [speaker.label, showModel && speaker.model, roundLabel].filter(Boolean).join(" · ");
   header.append(strong);
 
   const time = messageTimeNode(turn.finished_at || turn.started_at);

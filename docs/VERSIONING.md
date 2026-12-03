@@ -21,6 +21,29 @@ These changes preserve credential isolation, workspace identity and project gran
 
 ## AI Lab session metadata and unsent drafts
 
+New sessions record their original conversation mode as `conversation_mode`.
+The values are `single` for Chat and Ask, and `roundtable` for Roundtable.
+A Chat session requires exactly one seat. The Studio creation API defaults to
+`roundtable` when callers omit the field. Session detail and summary reads
+include the mode for saved sessions, including older archives.
+
+For an archive without the field, a single seat with Lab thread metadata or
+the generated Lab workflow topic identifies Chat. Older Ask conversations
+used the `review` preset, left the agenda draft pending, and had no agenda
+from the host, continuous plan or report. Follow-up agenda items proposed
+by the model during a reply do not change the classification. A single-seat
+archive in a project or global scope matching these conditions is shown in
+Chat. Older API meetings that skipped or could not start their agenda draft can match the same
+conditions. Other archives are shown in Roundtable. Reading an older
+archive leaves its original record intact. Existing session links and
+project grants keep their behavior.
+
+Roundtable setup drafts include the workspace, project and conversation
+generation in their storage key. Opening a registered project claims its
+previous setup draft under the same project ID and generation. An older
+global setup draft has no workspace identifier. It stays in local storage
+and the workspace opens a fresh global draft.
+
 A single-seat session may include optional `lab_thread` presentation metadata with a title, archive timestamp and compare-and-swap revision. Missing metadata means the conversation is active and uses its original display title. Renaming preserves its topic, session ID, turns and evidence. Archiving preserves the scheduler and report state. Restore an archived conversation before starting a new round.
 
 Rounds can include optional version 1 `lab_run` metadata. It records a SHA-256 fingerprint of the model guidance assembled for the round and the prior round number when a user retries a failed or cancelled attempt. An older round can still show its recorded events, model and source references. Its missing settings and fingerprints remain unknown. A retry appends a separate round with current authorized settings and the saved input. The redacted diagnostics include retry round numbers and event kinds. The local history keeps the detailed records.

@@ -7,6 +7,7 @@ import {
   setSeatChildrenButtonContent,
   setTurnChildrenButtonContent,
 } from "./dom.js";
+import { decodeReference, paperHref } from "./science-meeting.js";
 import { detailText, sessionWorking, statusText } from "./state.js";
 
 export const discussionPresets = {
@@ -299,6 +300,19 @@ export function createRoundsController(deps) {
     const article = buildHostMessageArticle({ label, at, automatic });
     if (round) article.id = `round-${round}-host`;
     renderMessageBody(article, text, true);
+    for (const item of state.session?.materials || []) {
+      if ((item.added_round || 0) !== round) continue;
+      const source = decodeReference(item.excerpt);
+      if (!source || !source.projectId || source.projectId !== state.session.project_id) continue;
+      const cite = document.createElement("div");
+      cite.className = "ai-source";
+      const link = document.createElement("a");
+      link.href = paperHref(source);
+      const page = window.SciStationI18n?.text(`第 ${source.page} 页`, `p. ${source.page}`) ?? `第 ${source.page} 页`;
+      link.textContent = [source.title, page].filter(Boolean).join(" · ");
+      cite.append(link);
+      article.querySelector(".message-content").append(cite);
+    }
     return article;
   }
 
@@ -314,7 +328,7 @@ export function createRoundsController(deps) {
       ) ?? "点击“开始”启动圆桌；仅 1 位成员时将要求其调用至少 1 个子代理参与讨论。")
       : (window.SciStationI18n?.text("点击“开始”，让参与者回应。", "Click Start to invite participants to respond.") ?? "点击“开始”，让参与者回应。");
     const key = JSON.stringify([
-      session?.topic, session?.members, rounds, session?.events, session?.status === "running",
+      session?.topic, session?.members, session?.materials, rounds, session?.events, session?.status === "running",
     ]);
     if (state.roundsKey === key) return;
     const firstRender = state.roundsKey === "";
@@ -340,7 +354,7 @@ export function createRoundsController(deps) {
       section.id = `round-${round.number}`;
       const title = document.createElement("h2");
       title.className = "sr-only";
-      title.textContent = `第 ${round.number} 轮`;
+      title.textContent = window.SciStationI18n?.text(`第 ${round.number} 轮`, `Round ${round.number}`) ?? `第 ${round.number} 轮`;
       section.append(title);
       const actual = roundDiscussion(round);
       const context = document.createElement("details");
@@ -348,7 +362,7 @@ export function createRoundsController(deps) {
       context.dataset.key = "round-info-" + round.number;
       context.open = openDetails.has(context.dataset.key);
       const roundLabel = document.createElement("summary");
-      roundLabel.textContent = `第 ${round.number} 轮`;
+      roundLabel.textContent = title.textContent;
       const roundMode = document.createElement("span");
       roundMode.textContent = `${discussionPresets[actual.preset].label}${actual.preset !== "work" ? ` · ${discussionPresets[actual.preset].phases[actual.phase]}` : ""} · 只读`;
       context.append(roundLabel, roundMode);
@@ -391,8 +405,8 @@ export function createRoundsController(deps) {
         context.append(details);
       }
       section.append(context);
-      if (round.note) {
-        section.append(hostMessage(round.note, round.created_at, round.target, round.number, round.auto === true));
+      if (round.note || session.materials?.some((item) => item.added_round === round.number && decodeReference(item.excerpt))) {
+        section.append(hostMessage(round.note || "", round.created_at, round.target, round.number, round.auto === true));
       }
       const turns = (round.turns || [])
         .map((turn, index) => ({ turn, index }))
@@ -405,8 +419,8 @@ export function createRoundsController(deps) {
         const speaker = identity.turnIdentity(turn, session, round);
         const showModel = speaker.model && speaker.model !== speaker.label;
         const progress = turn.status === "running" ? "正在工作…" : turn.status === "error" ? "未完成" : "";
-        const article = buildTurnMessageArticle({ speaker, showModel, turn, progress });
-        article.className = "message agent-message";
+        const article = buildTurnMessageArticle({ speaker, showModel, turn, progress, roundLabel: roundLabel.textContent });
+        article.className = "message agent-message ai-message";
         article.id = `round-${round.number}-${turn.seat}`;
         article.dataset.speakerModel = speaker.model;
         article.dataset.speakerEffort = speaker.effort;
@@ -624,9 +638,10 @@ export function createRoundsController(deps) {
       $("run-phase").dataset.phaseKey = phaseKey;
     }
     const chief = identity.sessionMembers()[0];
+    const t = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
     $("run-note").placeholder = phase === "synthesis" && chief
-      ? `默认由首席 ${identity.seatName(chief.id)} 汇总，输入 @ 可点名其他席位…`
-      : "发送消息，输入 @ 点名席位…";
+      ? t(`默认由首席 ${identity.seatName(chief.id)} 汇总，输入 @ 可点名其他席位…`, `Chair ${identity.seatName(chief.id)} will summarize. Type @ to choose a different seat…`)
+      : t("发送消息，输入 @ 点名席位…", "Write a message. Type @ to mention a seat…");
     const running = sessionWorking(state.session);
     const closed = state.session?.status === "closed";
     const shown = (running || closed) && latestRound() ? roundDiscussion(latestRound()) : choice;
@@ -677,9 +692,13 @@ export function createRoundsController(deps) {
     progressButton.hidden = !progressNames[continuousStatus];
     progressButton.textContent = state.session?.continuous?.manual ? "推进记录" : progressNames[continuousStatus] || "推进记录";
     if (progressButton.hidden && !$("progress-drawer").hidden) deps.showRoomDrawer();
-    $("run-submit").textContent = state.writing ? "正在发送…" : continuousRequest
-      ? continuousStatus === "completed" ? "再次发起持续推进" : continuousStatus === "paused" ? "继续推进" : "开始持续推进"
-      : state.session?.rounds?.length ? "发送" : "开始";
+    const t = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+    const label = state.writing ? t("正在发送…", "Sending…") : continuousRequest
+      ? continuousStatus === "completed" ? t("再次发起持续推进", "Restart continuous rounds")
+        : continuousStatus === "paused" ? t("继续推进", "Resume continuous rounds") : t("开始持续推进", "Start continuous rounds")
+      : state.session?.rounds?.length ? t("发送", "Send") : t("开始", "Start");
+    $("run-submit").title = label;
+    $("run-submit").setAttribute("aria-label", label);
     $("run-hint").textContent = running
       ? continuousUI.isActive() ? "持续推进中，记录会自动更新；可随时暂停" : "本轮进行中，记录会自动更新"
       : continuousRequest ? "持续推进由本机服务按限额执行，可随时暂停" : "每次发起推进一轮";

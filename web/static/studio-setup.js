@@ -80,7 +80,7 @@
     let request = 0, directoryLoaded = false;
 
     function save() {
-      if (draftKey === null) return;
+      if (draftKey === null) return true;
       const drafts = readDrafts();
       drafts[draftKey] = {topic: $("new-topic").value, members, preset, selectionTouched, lastDraftSeat};
       const attachments = materials?.ready() || [];
@@ -89,7 +89,9 @@
           id, name, mime, size, read_status,
         }));
       }
-      storageSet(draftsKey, JSON.stringify(drafts));
+      const value = JSON.stringify(drafts);
+      storageSet(draftsKey, value);
+      return storageGet(draftsKey) === value;
     }
     function mentionMembers() {
       if (draftKey === null) return [];
@@ -167,7 +169,9 @@
       form.inert = busy;
       form.setAttribute("aria-busy", String(busy));
       materials?.setDisabled(busy);
-      $("create-submit").textContent = busy ? text("正在创建…", "Starting…") : text("创建圆桌", "Start roundtable");
+      const label = busy ? text("正在创建…", "Starting…") : text("创建圆桌", "Start roundtable");
+      $("create-submit").title = label;
+      $("create-submit").setAttribute("aria-label", label);
       paintStatus();
     }
     function familyFallbackSource(model) {
@@ -616,10 +620,22 @@
         entry.srNode.textContent = caption;
       }
     }
-    function open(project) {
-      const key = project.id + (project.conversationGeneration ? ":"+project.conversationGeneration : "");
+    function open(project, workspace = "") {
+      const legacy = project.id + (project.conversationGeneration ? ":" + project.conversationGeneration : "");
+      const key = workspace ? legacy + "|" + encodeURIComponent(workspace) : legacy;
       if (draftKey === key) return;
       save();
+      // A registered project identifies older setup drafts. Older global drafts have no workspace identity.
+      if (workspace && !project.global) {
+        for (const store of [draftsKey, "studio.continuous-drafts.v1"]) {
+          let drafts;
+          try { drafts = JSON.parse(storageGet(store)); } catch { continue; }
+          if (!drafts || Object.hasOwn(drafts, key) || !Object.hasOwn(drafts, legacy)) continue;
+          drafts[key] = drafts[legacy];
+          delete drafts[legacy];
+          storageSet(store, JSON.stringify(drafts));
+        }
+      }
       draftKey = key;
       scope = project.global ? {scope: "global"} : {projectId: project.id};
       if(project.conversationGeneration) scope.conversationGeneration=project.conversationGeneration;
@@ -724,6 +740,7 @@
       if (continuousToggle.checked) $("setup-advanced").open = true;
     });
     form.addEventListener("invalid", event => {
+      if ($("studio-setup-controls").contains?.(event.target)) $("studio-setup-controls").open = true;
       if ($("setup-advanced").contains?.(event.target)) {
         $("setup-advanced").open = true;
         const inner = $("create-continuous-options").querySelector("details");
@@ -750,7 +767,11 @@
       paintPresetLabels();
       if (draftKey !== null) { paintOptions(); paintMembers(); }
     });
-    return { open, suspend, complete, retire, setBusy, payload, canSubmit, mentionMembers,
+    function retainDraft() {
+      if (save() && continuous.retainDraft()) return true;
+      return window.confirm(text("无法保留圆桌设置。要放弃修改并离开吗？", "Roundtable settings could not be saved. Leave and discard the changes?"));
+    }
+    return { open, suspend, complete, retire, setBusy, payload, canSubmit, mentionMembers, retainDraft,
       materialsChanged() { save(); paintStatus(); },
       resume:() => { if (!directoryLoaded && !loading) refresh(); } };
   }

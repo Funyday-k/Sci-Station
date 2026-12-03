@@ -35,11 +35,9 @@ Sci-Station is a research workstation where papers, equations, citations, code d
 
 ### Main workspace sidebar and AI concepts
 
-- **Three AI concepts, one entry point each:**
-  - **Ask:** Quick assistance scoped to the current object (paper, note, task, or meeting) inside `#context-rail`.
-  - **Chat:** Persisted single-agent conversation session at `/lab`.
-  - **Roundtable:** Multi-seat discussion at `/studio`.
-- **Stable sidebar anchors:** Keep **My Projects** (`#workspace-projects`) at a consistent vertical anchor in the primary sidebar across routes; route-specific inspector or session lists belong in dedicated secondary panes or tabs rather than shifting the project tree vertically.
+- **AI** is a single primary destination. Its header has labeled, icon-backed links for **Chat** (`/lab`) and **Roundtable** (`/studio`). Both work globally or within a project. Switching modes restores the destination’s conversation or empty state in the same scope. **Ask** provides assistance with the current paper, note, task or meeting inside `#context-rail`.
+- **Conversations** opens from the history button beside AI. On desktop it sits between the primary sidebar and the transcript. At widths up to 780 px it uses the drawer slot. Both modes share the pane preference, reading width, title and scope, and composer placement. Assistant settings belong with the Chat transcript and seat and round settings belong with the Roundtable transcript.
+- **My Projects** (`#workspace-projects`) follows the primary destinations and precedes route-specific sidebar content. Its **All projects** row opens the project index. Collapsing a project preserves its selection.
 - **Bar and sidebar discipline:** Render at most **two horizontal bars** above main content (`.workspace-bar` plus at most one page toolbar). Keep at most **one sidebar open** by default; secondary panes (such as AI conversation history) start collapsed or fold into tabs.
 
 ### Desktop Settings ordering

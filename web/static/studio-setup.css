@@ -21,8 +21,10 @@
   overscroll-behavior: contain;
 }
 .stage-layout {
-  max-width: 960px;
-  margin: 0 auto 20px;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 .stage-layout:not(.is-new) {
   margin: 0;
@@ -48,7 +50,22 @@
   margin: 12px auto 24px;
   --setup-muted: var(--ink-muted);
 }
-#create-form { container-type: inline-size; }
+#create-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  container-type: inline-size;
+}
+.studio-draft-options.page-scroll { padding: 0 0 var(--space-4); }
+.studio-draft-composer { padding-block: var(--space-2) var(--space-3); }
+.studio-project-management { display: flex; gap: var(--space-1); }
+#studio-setup-controls .setup-project { flex-wrap: wrap; padding: 0; }
+#studio-setup-controls .setup-project label { color: var(--ink-muted); font-size: var(--text-sm); }
+#studio-setup-controls .setup-project select { max-width: 100%; }
+#create-composer #new-topic-mention-list { top: auto; bottom: calc(100% + var(--space-1)); }
+
 .setup-panel .setup-section {
   margin: 0;
   padding: 14px 0;
@@ -162,7 +179,7 @@
   gap: 6px;
 }
 #create-composer #new-topic {
-  min-height: 74px;
+  min-height: 44px;
   padding-inline: 14px;
 }
 #create-composer .roundtable-materials__list { margin: 9px 10px 0; }

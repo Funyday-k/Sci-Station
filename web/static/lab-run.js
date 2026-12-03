@@ -34,7 +34,7 @@
     const scope = project.global ? {scope: "global"} : {projectId: project.id};
     if (project.conversationGeneration) scope.conversationGeneration = project.conversationGeneration;
     return req(studio + "sessions", "POST", {...scope, topic,
-      members: [member], preset, material_ids: materials.map(m => m.id), start_agenda_draft: false});
+      members: [member], preset, material_ids: materials.map(m => m.id), conversation_mode: "single", start_agenda_draft: false});
   }
   function advance(req, room, note, materials = []) {
     const body = {expected_round: room.rounds?.length || 0};

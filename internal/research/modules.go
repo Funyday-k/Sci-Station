@@ -444,8 +444,6 @@ func (s *Service) changeModules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if project == "" {
-		menuChanged = s.onWorkspaceMenuChanged
-	}
+	menuChanged = s.onWorkspaceMenuChanged
 	jsonReply(w, 200, s.moduleSnapshot(config, project))
 }

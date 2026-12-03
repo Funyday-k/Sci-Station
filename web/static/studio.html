@@ -78,23 +78,21 @@
 </template>
 {{end}}
 {{define "sidebar"}}
-<aside class="sidebar" id="studio-session-sidebar" aria-labelledby="studio-history-title">
-        <button id="new-session" class="button secondary new-button">
-          <svg class="ui-icon" data-ui-icon="plus" width="16" height="16" aria-hidden="true"></svg>新建圆桌
-        </button>
-        <div class="history-label">
-          <h2 id="studio-history-title" data-en="Roundtable sessions">圆桌会话</h2>
-        </div>
-        <nav id="history" class="history" aria-labelledby="studio-history-title">
+<div id="studio-session-sidebar" aria-labelledby="ai-conversations-title">
+        <nav id="history" class="history" aria-labelledby="ai-conversations-title">
           <p class="quiet">正在读取…</p>
         </nav>
+        <details id="studio-legacy-archive" class="disclosure" hidden>
+          <summary data-en="Older roundtables">旧版圆桌归档</summary>
+          <ul></ul>
+        </details>
         <details id="session-recovery" class="session-recovery" hidden>
           <summary>存档恢复</summary>
           <p>复制下方路径到 Finder 的「前往文件夹」可定位原始存档。建议先保留备份，再检查存档内容。</p>
           <ul></ul>
         </details>
 
-      </aside>
+      </div>
 {{end}}
 {{define "tools"}}
   <div id="chat-toolbar" class="heading-actions" hidden>
@@ -102,25 +100,6 @@
     <div id="meeting-actions" class="meeting-actions">
       <button id="meeting-actions-toggle" class="icon-button" type="button" aria-label="会议操作" title="会议操作" data-en-aria-label="Meeting actions" aria-controls="meeting-actions-panel" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div id="meeting-actions-panel" aria-label="会议操作" hidden>
-        <div id="round-settings" class="meeting-menu-settings">
-          <label class="meeting-menu-field" for="run-preset"><span>讨论模式</span>
-            <select id="run-preset">
-              <option value="work">项目协作</option><option value="review">方案评审</option>
-              <option value="prioritize">优先级排序</option><option value="forum">多方权衡</option>
-            </select></label>
-          <label id="run-phase-field" class="meeting-menu-field" for="run-phase" hidden><span>当前阶段</span><select id="run-phase"></select></label>
-          <div id="run-continuous" class="continuous-panel meeting-continuous-settings" data-continuous-prefix="run">
-              <label class="continuous-toggle" for="run-continuous-enabled"><input id="run-continuous-enabled" type="checkbox" aria-controls="run-continuous-options" />持续推进</label>
-              <div id="run-continuous-options" class="continuous-options" hidden>
-                <details><summary>参数</summary><div class="continuous-fields">
-                  <label>推进目标<input id="run-continuous-goal" type="text" placeholder="默认使用会议议题" /></label>
-                  <label>验收条件（可选）<textarea id="run-continuous-criteria" rows="2" placeholder="达到什么结果后停止"></textarea></label>
-                  <label>最多轮数<input id="run-continuous-max-rounds" type="number" min="1" max="60" step="1" value="12" required /></label>
-                  <label>每几轮摘要<input id="run-continuous-summary-every" type="number" min="2" max="12" step="1" value="4" required /></label>
-                </div></details>
-              </div>
-            </div>
-        </div>
         <div id="meeting-menu-commands" class="meeting-menu-commands">
           <button id="files-toggle" type="button" data-meeting-command aria-controls="files-view" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7l2 3h7v13H4z"/><path d="M8 12h8m-8 4h5"/></svg>文件改动 <span id="change-count" aria-hidden="true"></span></button>
           <button id="plugin-tools-open" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="plugin-tools-dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 5v8l-8 5-8-5V8zM4 8l8 5 8-5m-8 5v8"/></svg>插件工具</button>
@@ -146,8 +125,9 @@
             aria-label="关闭提示"
           ></button>
         </div>
+        <div class="studio-conversation-heading ai-reading-column">{{template "aiConversationHeading" .}}</div>
         <section id="table-view" class="page table-page">
-          <div id="setup-scroll" class="page-scroll">
+          <div id="setup-view">
               <div id="stage-layout" class="stage-layout is-new">
                 <div id="draft-project-required" class="setup-panel" hidden>
                   <h2 id="draft-project-message" tabindex="-1">该项目当前不可用</h2>

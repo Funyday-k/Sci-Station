@@ -123,7 +123,7 @@
     confirmation.showModal();
     return new Promise(resolve=>confirmation.addEventListener("close",()=>resolve(confirmation.returnValue==="reset"),{once:true}));
   }
-  function purgeDrafts(id, next) {
+  function purgeDrafts(id, next, workspace) {
     const older=value=>Number(value || 0)<next;
     const encoded=encodeURIComponent(id), oldScope=key=>key===id || (key.startsWith(id+":") && older(key.slice(id.length+1)));
     const railDraftPrefix="sci.shell.draft.", railPointerPrefix="sci.shell.conversation.";
@@ -138,7 +138,8 @@
         } else if(key.startsWith("sci-station.roundtable-followup.v1.") ||
           ["sci-station.paper-handoff","sci-station.roundtable-to-lab.v1","sci-station.lab-to-roundtable.v1"].includes(key)) {
           const draft=storedJSON(sessionStorage.getItem(key));
-          if(draft?.projectId===id && older(draft.projectGeneration)) sessionStorage.removeItem(key);
+          const sameWorkspace=!key.startsWith("sci-station.roundtable-followup.v1.") || !draft?.workspace || draft.workspace===workspace;
+          if(draft?.projectId===id && older(draft.projectGeneration) && sameWorkspace) sessionStorage.removeItem(key);
         }
       }
     } catch {}
@@ -146,7 +147,10 @@
       for(const key of ["studio.setup-drafts.v1","studio.continuous-drafts.v1"]) {
         const drafts=storedJSON(localStorage.getItem(key));
         if(!drafts || typeof drafts!=="object" || Array.isArray(drafts)) continue;
-        const expired=Object.keys(drafts).filter(oldScope);
+        const expired=Object.keys(drafts).filter(key=>{
+          const [scope, owner]=key.split("|");
+          return (!owner || (workspace && owner===encodeURIComponent(workspace))) && oldScope(scope);
+        });
         if(expired.length) {
           for(const scope of expired) delete drafts[scope];
           localStorage.setItem(key,JSON.stringify(drafts));
@@ -158,8 +162,8 @@
       }
     } catch {}
   }
-  function applyReset(id, next, navigate=true) {
-    purgeDrafts(id,next);
+  function applyReset(id, next, navigate=true, workspace="") {
+    purgeDrafts(id,next,workspace);
     if(next>(seenResets.get(id) || 0)) {
       seenResets.set(id,next);
       window.dispatchEvent(new CustomEvent("sci:project-conversations-reset",{detail:{id,generation:next}}));
@@ -191,13 +195,15 @@
   async function folderChanged(item,previous){
     project=item;folder=item.path;controls();
     const next=item.conversationGeneration || 0, advanced=next>(previous.conversationGeneration || 0);
+    const workspace = advanced || previous.conversationResetPending
+      ? await request("/api/health").then(info=>info.workspace, ()=> "") : "";
     if(item.conversationResetPending) {
-      if(advanced) applyReset(item.id,next,false);
+      if(advanced) applyReset(item.id,next,false,workspace);
       return;
     }
     if(advanced || previous.conversationResetPending) {
       try {localStorage.setItem(resetPrefix+item.id,String(next));} catch {}
-      if(applyReset(item.id,next))return;
+      if(applyReset(item.id,next,true,workspace))return;
     }
     await notifyChanged(item);
   }
