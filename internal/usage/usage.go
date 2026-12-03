@@ -159,6 +159,8 @@ type CurrencyTotal struct {
 	EstimatedAttempts int     `json:"estimated_attempts"`
 	ReportedOverflow  bool    `json:"reported_overflow,omitempty"`
 	EstimatedOverflow bool    `json:"estimated_overflow,omitempty"`
+	// Frozen rate cards contributing to this currency's estimated amount.
+	EstimatedRateRevisions []string `json:"estimated_rate_revisions,omitempty"`
 }
 
 func addAmount(total, amount float64, overflow bool) (float64, bool) {
@@ -219,10 +221,14 @@ func Summarize(attempts []Attempt) Summary {
 		} else {
 			total.EstimatedAttempts++
 			total.EstimatedAmount, total.EstimatedOverflow = addAmount(total.EstimatedAmount, *cost.Amount, total.EstimatedOverflow)
+			if revision := cost.RateRevision; revision != "" && !slices.Contains(total.EstimatedRateRevisions, revision) {
+				total.EstimatedRateRevisions = append(total.EstimatedRateRevisions, revision)
+			}
 		}
 		costs[cost.Currency] = total
 	}
 	for _, total := range costs {
+		slices.Sort(total.EstimatedRateRevisions)
 		summary.Costs = append(summary.Costs, total)
 	}
 	slices.SortFunc(summary.Costs, func(a, b CurrencyTotal) int { return cmp.Compare(a.Currency, b.Currency) })

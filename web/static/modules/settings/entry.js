@@ -2,6 +2,7 @@ import { RoundtableAppearance as appearance } from "../shared/appearance.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { RoundtablePlugins } from "../shared/plugin-market.js";
 import { initializeResearchModules } from "../shared/research-modules.js";
+import { formatWorkspaceUsage, renderUsageSummary } from "../shared/usage-format.js";
 import { SciStationNav } from "../shell/workspace-nav.js";
 import { initializeSettingsNav } from "./settings-nav.js";
 import { initializeCalendarPreferences } from "./calendar-preferences.js";
@@ -41,6 +42,7 @@ function initializeSettings() {
     writing: false,
     activeSection: "general",
   };
+  let usageSnapshot = null, usageLoading = false, usageRefreshed = false;
 
   const overview = {
     checkedAt: 0,
@@ -87,6 +89,43 @@ function initializeSettings() {
     }
     return data;
   }
+
+  function drawWorkspaceUsage() {
+    const summaryView = $("workspace-usage-summary"), counts = $("workspace-usage-sessions");
+    const {summary, sessions, status} = formatWorkspaceUsage(usageSnapshot);
+    summaryView.hidden = !summary || usageLoading;
+    counts.hidden = !sessions.length || usageLoading;
+    if (summaryView.hidden) summaryView.replaceChildren();
+    else renderUsageSummary(summaryView, summary, {tokenFields: ["cache_read_tokens"]});
+    counts.replaceChildren(...sessions.map(item => {
+      const group = document.createElement("div"), label = document.createElement("dt"), value = document.createElement("dd");
+      label.textContent = item.label;
+      value.textContent = item.value;
+      group.append(label, value);
+      return group;
+    }));
+    $("workspace-usage-status").textContent = usageLoading ? text("正在读取工作区用量…", "Loading workspace usage…")
+      : status.map(item => item.label).join(" · ") || (usageRefreshed ? text("已刷新", "Refreshed") : "");
+    $("workspace-usage-refresh").disabled = usageLoading;
+  }
+
+  async function refreshWorkspaceUsage(manual = false) {
+    if (state.activeSection !== "models" || usageLoading) return;
+    usageLoading = true;
+    usageRefreshed = false;
+    drawWorkspaceUsage();
+    try {
+      usageSnapshot = await api("/usage");
+      usageRefreshed = manual;
+    } catch (_) {
+      usageSnapshot = null;
+    } finally {
+      usageLoading = false;
+      drawWorkspaceUsage();
+    }
+  }
+
+  $("workspace-usage-refresh").addEventListener("click", () => void refreshWorkspaceUsage(true));
 
   function showError(error) {
     const banner = $("error-banner");
@@ -473,6 +512,7 @@ function initializeSettings() {
   });
   window.addEventListener("sci:language", () => {
     displayStatus();
+    if (state.activeSection === "models") drawWorkspaceUsage();
     // Gateway and CLI statuses are generated in the active locale.
     overview.checkedAt = 0;
     overview.refreshPending = true;
@@ -528,12 +568,14 @@ function initializeSettings() {
 
   window.addEventListener("roundtable:settings-page", (event) => {
     const section = event.detail;
-    if (state.activeSection !== section) {
+    const changed = state.activeSection !== section;
+    if (changed) {
       overview.checkedAt = 0;
       overview.refreshPending = true;
     }
     state.activeSection = section;
     updateBackToTable(section);
+    if (section === "models" && changed) void refreshWorkspaceUsage();
     if (section === "extensions") pluginsUI?.openMarket();
     if (section === "models" || section === "ai") void refreshOverview();
   });

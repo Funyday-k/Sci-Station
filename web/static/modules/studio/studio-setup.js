@@ -735,6 +735,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     return window.confirm(text("无法保留圆桌设置。要放弃修改并离开吗？", "Roundtable settings could not be saved. Leave and discard the changes?"));
   }
   return { open, suspend, complete, retire, setBusy, payload, canSubmit, mentionMembers, retainDraft,
+    validateContinuous: () => continuous.valid(),
     materialsChanged() { save(); paintStatus(); },
     resume:() => { if (!directoryLoaded && !loading) refresh(); } };
 }

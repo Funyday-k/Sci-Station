@@ -1,5 +1,7 @@
 // Continuous round controls for Roundtable studio (#79).
 
+import { SciStationI18n } from "../shared/interface-language.js";
+
 const defaults = { goal: "", criteria: "", max_rounds: 12, summary_every: 4 };
 const stateLabels = {
   configured: "已配置，开始后持续推进",
@@ -7,6 +9,15 @@ const stateLabels = {
   paused: "已暂停",
   completed: "本段持续推进已完成 · 等待主持人继续讨论或完成会议",
 };
+const budgetPauseLabels = {
+  token_budget_reached: ["已达到 Token 预算", "Token budget reached"],
+  token_budget_unmeasurable: ["Token 记录不完整", "Token coverage is incomplete"],
+};
+
+export function isBudgetPaused(session) {
+  const continuous = session?.continuous;
+  return continuous?.status === "paused" && !continuous.manual && Object.hasOwn(budgetPauseLabels, continuous.reason);
+}
 
 export function mountContinuous(prefix, settings = {}) {
   const $ = (id) => document.getElementById(id);
@@ -18,15 +29,21 @@ export function mountContinuous(prefix, settings = {}) {
     max_rounds: $(`${prefix}-continuous-max-rounds`),
     summary_every: $(`${prefix}-continuous-summary-every`),
   };
+  const budget = $(`${prefix}-continuous-max-tokens-budget`);
   const isRun = prefix === "run";
   const status = isRun ? $("run-continuous-status") : null;
   const checkpoint = isRun ? $("run-continuous-checkpoint") : null;
   const checkpointSummary = isRun ? checkpoint.querySelector("summary") : null;
   const checkpointList = isRun ? checkpoint.querySelector("ul") : null;
   const pause = isRun ? $("run-continuous-pause") : null;
+  const budgetNotice = isRun ? $("run-continuous-budget-notice") : null;
+  const budgetReason = isRun ? $("run-continuous-budget-reason") : null;
+  const resume = isRun ? $("run-continuous-resume") : null;
+  const windowActive = isRun ? $("run-continuous-window-active") : null;
   let draftKey = null;
   let sessionID = null;
   let session = null;
+  let busy = false;
   const getStorage = settings.storageGet || ((key) => localStorage.getItem(key));
   const setStorage = settings.storageSet || ((key, value) => localStorage.setItem(key, value));
 
@@ -38,10 +55,22 @@ export function mountContinuous(prefix, settings = {}) {
       summary_every: Number(fields.summary_every.value),
     };
   }
-  function valid(onInvalid) {
+  function budgetValid() {
+    const value = budget.value;
+    const tokens = Number(value);
+    const valid = value === "" || (/^\d+$/.test(value) && Number.isSafeInteger(tokens) && tokens > 0);
+    budget.setCustomValidity(valid ? "" : SciStationI18n.text(
+      "请输入 1 至 9,007,199,254,740,991 的整数，或留空以不限制。",
+      "Enter a whole number from 1 to 9,007,199,254,740,991 or leave it blank for no limit.",
+    ));
+    return valid;
+  }
+  function valid(onInvalid, { budgetOnly = false } = {}) {
     if (!toggle.checked) return true;
-    for (const input of [fields.max_rounds, fields.summary_every]) {
-      if (!input.checkValidity()) {
+    const validBudget = budgetValid();
+    const inputs = budgetOnly ? [budget] : [fields.max_rounds, fields.summary_every, budget];
+    for (const input of inputs) {
+      if (!input.checkValidity() || (input === budget && !validBudget)) {
         onInvalid?.(input);
         input.reportValidity();
         return false;
@@ -52,20 +81,35 @@ export function mountContinuous(prefix, settings = {}) {
   function paint() {
     options.hidden = !toggle.checked;
     toggle.setAttribute("aria-expanded", String(toggle.checked));
+    paintConfiguration();
+    budgetValid();
+    if (!isRun) return;
+    renderStatus();
+    paintRunButtons();
+  }
+  function paintConfiguration() {
     const running = isRun && session?.status === "running" && (session?.continuous?.manual || !["paused", "completed"].includes(session?.continuous?.status));
     const active = isRun && session?.continuous?.status === "active" && !session?.continuous?.manual;
     const closed = isRun && session?.status === "closed";
-    toggle.disabled = Boolean(running || active || closed);
-    for (const input of Object.values(fields)) input.disabled = Boolean(running || active || closed || !toggle.checked);
-    if (!isRun) return;
-    renderStatus();
+    toggle.disabled = Boolean(busy || running || active || closed);
+    budget.disabled = toggle.disabled || !toggle.checked;
+    const locked = budget.disabled || isBudgetPaused(session);
+    for (const input of Object.values(fields)) input.disabled = locked;
+  }
+  function paintRunButtons() {
+    pause.disabled = busy || session?.status !== "running";
+    resume.disabled = busy || !toggle.checked || session?.status === "running" || session?.agenda_draft_status === "drafting";
   }
   function renderStatus() {
     const continuous = session?.continuous;
     const hasStatus = continuous && stateLabels[continuous.status];
     status.hidden = !hasStatus;
     pause.hidden = continuous?.status !== "active" || continuous.manual || session?.status === "closed";
-    pause.disabled = session?.status !== "running";
+    budgetNotice.hidden = session?.status === "closed" || !isBudgetPaused(session);
+    windowActive.hidden = session?.status === "closed" || continuous?.status !== "active" || Boolean(continuous.manual);
+    const label = Object.hasOwn(budgetPauseLabels, continuous?.reason)
+      ? SciStationI18n.text(...budgetPauseLabels[continuous.reason]) : "";
+    if (budgetReason.textContent !== label) budgetReason.textContent = label;
     const wasOpen = checkpoint.open;
     checkpoint.hidden = true;
     checkpointSummary.textContent = "";
@@ -88,7 +132,7 @@ export function mountContinuous(prefix, settings = {}) {
     if (continuous.reason) {
       const reason = document.createElement("span");
       reason.className = "continuous-reason";
-      reason.textContent = `${continuous.status === "active" ? (continuous.manual ? "上次进展核对" : "进展核对") : "停止原因"}：${continuous.reason}`;
+      reason.textContent = label || `${continuous.status === "active" ? (continuous.manual ? "上次进展核对" : "进展核对") : "停止原因"}：${continuous.reason}`;
       reason.title = reason.textContent;
       status.append(reason);
     }
@@ -133,19 +177,22 @@ export function mountContinuous(prefix, settings = {}) {
     }
     checkpoint.open = wasOpen;
   }
-  function set(config, enabled) {
+  function set(config, enabled, { collapse = true } = {}) {
     const value = { ...defaults, ...(config || {}) };
     fields.goal.value = value.goal || "";
     fields.criteria.value = value.criteria || "";
     fields.max_rounds.value = String(value.max_rounds || defaults.max_rounds);
     fields.summary_every.value = String(value.summary_every || defaults.summary_every);
+    budget.value = String(value.max_tokens_budget ?? "");
     toggle.checked = Boolean(enabled);
-    options.querySelector("details").open = false;
+    if (collapse) options.querySelector("details").open = false;
     paint();
   }
   function payload(goalFallback = "") {
     if (!toggle.checked) return null;
-    return { ...read(), goal: fields.goal.value.trim() || goalFallback.trim() };
+    const config = { ...read(), goal: fields.goal.value.trim() || goalFallback.trim() };
+    if (budget.value !== "") config.max_tokens_budget = Number(budget.value);
+    return config;
   }
   function loadDraft(key) {
     draftKey = key;
@@ -162,12 +209,13 @@ export function mountContinuous(prefix, settings = {}) {
       const all = JSON.parse(getStorage("studio.continuous-drafts.v1") || "{}");
       const drafts = all && typeof all === "object" && !Array.isArray(all) ? all : {};
       drafts[draftKey] = { ...read(), enabled: toggle.checked };
+      if (budget.value !== "") drafts[draftKey].max_tokens_budget = budget.value;
       const value = JSON.stringify(drafts);
       setStorage("studio.continuous-drafts.v1", value);
       return getStorage("studio.continuous-drafts.v1") === value;
     } catch (_) { return false; }
   }
-  for (const input of [toggle, ...Object.values(fields)]) {
+  for (const input of [toggle, ...Object.values(fields), budget]) {
     input.addEventListener(input === toggle ? "change" : "input", () => {
       paint();
       if (!isRun) saveDraft();
@@ -184,7 +232,13 @@ export function mountContinuous(prefix, settings = {}) {
     retainDraft: saveDraft,
     valid,
     paint,
-    setBusy(busy) { if (pause) pause.disabled = Boolean(busy) || session?.status !== "running"; },
+    setBusy(value) {
+      busy = Boolean(value);
+      if (isRun) {
+        paintConfiguration();
+        paintRunButtons();
+      }
+    },
     open(key) {
       if (draftKey !== key) loadDraft(key);
     },
@@ -202,15 +256,21 @@ export function mountContinuous(prefix, settings = {}) {
     },
     update(next) {
       if (!isRun) return;
+      const previous = session;
       session = next;
+      const continuous = next?.continuous;
       if (sessionID !== next?.id) {
         sessionID = next?.id || null;
         if (checkpoint) checkpoint.open = false;
-        const continuous = next?.continuous;
         set(continuous?.config, Boolean(continuous && !continuous.manual && ["configured", "active", "paused", "completed"].includes(continuous.status)));
-      } else {
-        paint();
+        return;
       }
+      const wasBudgetPaused = isBudgetPaused(previous);
+      const newBudgetPause = isBudgetPaused(next) &&
+        (!wasBudgetPaused || previous.continuous.start_round !== continuous.start_round);
+      const resumedBudget = wasBudgetPaused && continuous?.status === "active" && !continuous.manual;
+      if (newBudgetPause || resumedBudget) set(continuous.config, true, { collapse: false });
+      else paint();
     },
     isActive() { return isRun && session?.continuous?.status === "active" && !session?.continuous?.manual; },
   };

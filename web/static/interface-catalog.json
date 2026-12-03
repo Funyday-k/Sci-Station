@@ -199,5 +199,6 @@
   "readerNote": {"en": "Note", "zh-Hans": "便签"},
   "readerReloadNote": {"en": "Reload saved version", "zh-Hans": "重新读取已保存的版本"},
   "readerAnnotationCount": {"en": "%d annotations", "zh-Hans": "%d 条"},
-  "menuExportBibTeXForSelection": {"en": "Export BibTeX for Selection", "zh-Hans": "导出所选论文 BibTeX"}
+  "menuExportBibTeXForSelection": {"en": "Export BibTeX for Selection", "zh-Hans": "导出所选论文 BibTeX"},
+  "roundtableNoTokenLimit": {"en": "No limit", "zh-Hans": "不限制"}
 }

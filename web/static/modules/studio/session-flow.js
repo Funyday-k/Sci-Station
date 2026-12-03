@@ -3,6 +3,7 @@
 import { SciShellLayout } from "../shell/shell-navigation.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationNav } from "../shell/workspace-nav.js";
+import { isBudgetPaused } from "./continuous.js";
 import { renderActivityBar } from "./dom.js";
 import { resolveSelection, sessionProjectKey } from "./projects.js";
 import { syncAppearanceFromSettings as applyAppearanceSettings } from "./settings-bridge.js";
@@ -16,7 +17,7 @@ export async function submitCreateForm(deps) {
     return;
   }
   const topic = $("new-topic").value.trim();
-  if (!topic || !setup.canSubmit()) return;
+  if (!topic || !setup.canSubmit() || !setup.validateContinuous()) return;
   const chief = topicMention.resolve();
   if (chief.error) {
     $("new-topic").focus();
@@ -52,18 +53,20 @@ export async function submitCreateForm(deps) {
   }
 }
 
-export async function executeRoundRun(deps) {
+export async function executeRoundRun(deps, { resumeBudget = false } = {}) {
   const {
     $, state, continuousUI, seatMention, runMaterials, paintTextLimit,
     discussionChoice, latestRound, board, sessionPath, api,
   } = deps;
   const isWorking = deps.sessionWorking || (() => sessionWorking(state.session));
-  if (state.writing || !state.session || state.session.status === "closed" || isWorking() || state.session.agenda_draft_status === "drafting") {
+  const needsBudgetConfirmation = () => isBudgetPaused(state.session) && $("run-continuous-enabled").checked;
+  if (state.writing || state.rebinding || !state.session || state.session.status === "closed" || isWorking() || state.session.agenda_draft_status === "drafting") {
     return;
   }
-  if (runMaterials.busy() || runMaterials.failed()) return;
-  const recipient = seatMention.resolve();
-  if (recipient.error) {
+  if (resumeBudget !== needsBudgetConfirmation() || (resumeBudget && state.session.status === "running")) return;
+  if (!resumeBudget && (runMaterials.busy() || runMaterials.failed())) return;
+  const recipient = resumeBudget ? null : seatMention.resolve();
+  if (recipient?.error) {
     $("run-note").focus();
     return;
   }
@@ -71,11 +74,14 @@ export async function executeRoundRun(deps) {
     $("run-continuous-options").querySelector("details").open = true;
     $("studio-room-controls").open = true;
     input.focus();
-  })) return;
-  if (!paintTextLimit("run-note")) {
+  }, { budgetOnly: resumeBudget })) return;
+  if (!resumeBudget && !paintTextLimit("run-note")) {
     $("run-note").reportValidity();
     return;
   }
+  const continuous = continuousUI.payload(state.session.topic);
+  const resumeButton = resumeBudget ? $("run-continuous-resume") : null;
+  const returnFocus = resumeButton && document.activeElement === resumeButton;
   const id = state.selected;
   state.writing = true;
   deps.stopPoll();
@@ -87,32 +93,44 @@ export async function executeRoundRun(deps) {
       return;
     }
     if (
-      !state.session || state.selected !== id || state.session.status === "closed" ||
+      state.rebinding || !state.session || state.selected !== id || state.session.status === "closed" ||
       isWorking() || state.session.agenda_draft_status === "drafting"
     ) return;
-    const choice = discussionChoice();
+    if (resumeBudget !== needsBudgetConfirmation() || (resumeBudget && state.session.status === "running")) return;
+    const previous = latestRound();
     const payload = {
-      note: $("run-note").value.trim(),
-      target: recipient.target,
       agenda_version: state.session.agenda_version || 0,
-      expected_round: latestRound()?.number || 0,
-      preset: choice.preset,
-      phase: choice.preset === "work" ? "work" : choice.phases[choice.preset],
+      expected_round: previous?.number || 0,
     };
+    if (resumeBudget) {
+      if (!previous || !continuous) return;
+      // The server resumes the previous phase, target and materials when these are omitted.
+      payload.preset = previous.preset || state.session.preset;
+      payload.continuous = { ...state.session.continuous.config, max_tokens_budget: continuous.max_tokens_budget };
+    } else {
+      const choice = discussionChoice();
+      payload.note = $("run-note").value.trim();
+      payload.target = recipient.target;
+      payload.preset = choice.preset;
+      payload.phase = choice.preset === "work" ? "work" : choice.phases[choice.preset];
+      const materialIDs = runMaterials.ready().map((item) => item.id);
+      if (materialIDs.length) payload.material_ids = materialIDs;
+      if (continuous) payload.continuous = continuous;
+    }
     if (!state.session.lab_thread && (state.settings?.max_children ?? 1) >= 1 && state.session.members?.length === 1) {
       payload.require_subagent = true;
     }
-    const materialIDs = runMaterials.ready().map((item) => item.id);
-    if (materialIDs.length) payload.material_ids = materialIDs;
-    const continuous = continuousUI.payload(state.session.topic);
-    if (continuous) payload.continuous = continuous;
     const session = await api(sessionPath("/run"), payload);
     if (state.selected === id) {
-      deps.clearModeFollowup(id);
-      state.agendaNote = "";
-      seatMention.clear();
-      runMaterials.reset();
+      if (!resumeBudget) {
+        deps.clearModeFollowup(id);
+        state.agendaNote = "";
+        seatMention.clear();
+        runMaterials.reset();
+      }
+      const focusStatus = returnFocus && (document.activeElement === resumeButton || document.activeElement === document.body);
       deps.updateSession(session);
+      if (focusStatus && !$("run-continuous-window-active").hidden) $("run-continuous-window-active").focus();
     }
   } catch (error) {
     await deps.handleSessionError(error, id);
@@ -490,7 +508,7 @@ export function createSessionFlowController(deps) {
     }
   }
 
-  async function run() {
+  async function run(options) {
     return executeRoundRun({
       $,
       state,
@@ -510,7 +528,7 @@ export function createSessionFlowController(deps) {
       updateSession,
       handleSessionError,
       schedulePoll,
-    });
+    }, options);
   }
 
   async function cancelRun() {
@@ -578,6 +596,7 @@ export function createSessionFlowController(deps) {
     });
     $("cancel-run").addEventListener("click", cancelRun);
     $("run-continuous-pause").addEventListener("click", cancelRun);
+    $("run-continuous-resume").addEventListener("click", () => run({ resumeBudget: true }));
     document.addEventListener("visibilitychange", schedulePoll);
     $("new-session").addEventListener("click", () => {
       const project = state.activeProject?.startsWith("legacy:") ? "@global" : state.activeProject;

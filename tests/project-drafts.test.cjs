@@ -781,6 +781,7 @@ test("create refuses a stale path and retains the current draft on a request fai
   let completions = 0;
   let chiefTarget = "";
   let payloadProject = two.id;
+  let validContinuous = false;
   let failNext = true;
   let focusedAfterCreation = "";
   $("table-scroll").focus = () => { focusedAfterCreation = "conversation"; };
@@ -793,9 +794,11 @@ test("create refuses a stale path and retains the current draft on a request fai
     topicMention: { resolve: () => ({ target: "seat-2" }) },
     setup: {
       canSubmit: () => true,
+      validateContinuous: () => validContinuous,
       payload: (target) => {
         chiefTarget = target;
-        return { projectId: payloadProject, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] };
+        return { projectId: payloadProject, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"],
+          continuous:{goal:"same draft", max_rounds:6, summary_every:3, max_tokens_budget:12000} };
       },
       complete: () => { completions++; },
     },
@@ -823,6 +826,9 @@ test("create refuses a stale path and retains the current draft on a request fai
   $("new-topic").value = "same draft";
   await submit();
   assert.equal(calls.length, 0);
+  validContinuous = true;
+  await submit();
+  assert.equal(calls.length, 0);
   payloadProject = one.id;
   await submit();
   assert.equal(completions, 0);
@@ -839,7 +845,8 @@ test("create refuses a stale path and retains the current draft on a request fai
   assert.deepEqual(plain(calls[0]), plain(calls[1]));
   assert.deepEqual(plain(calls[1]), {
     endpoint: "/sessions",
-    payload: { topic: "same draft", conversation_mode: "roundtable", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"] },
+    payload: { topic: "same draft", conversation_mode: "roundtable", projectId: one.id, members: [{ model: "test", effort: "auto" }], preset: "work", material_ids: ["material-1"],
+      continuous:{goal:"same draft", max_rounds:6, summary_every:3, max_tokens_budget:12000} },
   });
 });
 
@@ -862,6 +869,18 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   $("new-topic").value = "Create topic";
   $("create-continuous-enabled").checked = true;
   $("create-continuous-enabled").listeners.change();
+  const createBudget = $("create-continuous-max-tokens-budget");
+  assert.equal(createBudget.value, "");
+  assert.equal("max_tokens_budget" in setup.payload().continuous, false);
+  for (const value of ["0", "-1", "1.5", "9007199254740992"]) {
+    createBudget.value = value;
+    createBudget.listeners.input();
+    assert.equal(setup.validateContinuous(), false);
+    assert.equal(createBudget.reportedValidity, true);
+  }
+  createBudget.value = "12000";
+  createBudget.listeners.input();
+  assert.equal(setup.validateContinuous(), true);
   $("create-continuous-criteria").value = "Complete the reproducible check";
   $("create-continuous-criteria").listeners.input();
   $("create-continuous-max-rounds").value = "6";
@@ -875,7 +894,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     input.listeners.change();
     assert.equal(setup.payload().preset, mode);
     assert.deepEqual(plain(setup.payload().continuous), {
-      goal: "Create topic", criteria: "Complete the reproducible check", max_rounds: 6, summary_every: 3,
+      goal: "Create topic", criteria: "Complete the reproducible check", max_rounds: 6, summary_every: 3, max_tokens_budget: 12000,
     });
   }
   setup.suspend();
@@ -885,6 +904,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   setup.open(one);
   assert.equal($("create-continuous-enabled").checked, true);
   assert.equal($("create-continuous-max-rounds").value, "6");
+  assert.equal(createBudget.value, "12000");
 
   const runContinuous = mountContinuous("run");
   runContinuous.update({
@@ -894,13 +914,16 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   assert.equal($("run-continuous-enabled").checked, true);
   $("run-continuous-max-rounds").value = "10";
   $("run-continuous-max-rounds").listeners.input();
+  $("run-continuous-max-tokens-budget").value = "15000";
+  $("run-continuous-max-tokens-budget").listeners.input();
   runContinuous.update({
     id: "session", topic: "Meeting topic", status: "ready",
     continuous: {status:"paused", config:{goal:"", criteria:"server refresh", max_rounds:2, summary_every:2}},
   });
   assert.equal($("run-continuous-max-rounds").value, "10", "polling must not replace edited values");
+  assert.equal($("run-continuous-max-rounds").disabled, false, "ordinary pauses retain editable configuration");
   assert.deepEqual(plain(runContinuous.payload("Meeting topic")), {
-    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4,
+    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4, max_tokens_budget: 15000,
   });
 
   const choice = {preset:"work", phases:{review:"proposal",prioritize:"proposal",forum:"proposal"}};
@@ -959,7 +982,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   assert.equal(sent[0].payload.target, "member-2");
   assert.deepEqual(plain(sent[0].payload.material_ids), ["material-1"]);
   assert.deepEqual(plain(sent[0].payload.continuous), {
-    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4,
+    goal: "Meeting topic", criteria: "Keep the boundary evidence", max_rounds: 10, summary_every: 4, max_tokens_budget: 15000,
   });
   runContinuous.update(null);
   runContinuous.update({
@@ -980,6 +1003,152 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     continuous: {manual:true,status:"completed",config:{max_rounds:8,summary_every:4}},
   });
   assert.equal($("run-continuous-enabled").disabled, true, "closed meetings cannot re-enable continuous mode");
+});
+
+test("a token-budget pause requires explicit continuation and leaves the composer draft intact", async () => {
+  const { $, document } = fakeDOM();
+  const { mountContinuous } = loadStudioSetup(document);
+  const { executeRoundRun } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
+  const continuousUI = mountContinuous("run");
+  const config = {goal:"Original goal", criteria:"Original criterion", max_rounds:8, summary_every:4, max_tokens_budget:16000};
+  const paused = {status:"paused", reason:"token_budget_reached", start_round:1, config};
+  const previous = {number:3, preset:"review", phase:"proposal"};
+  const room = {id:"session", topic:"Topic", status:"ready", agenda_version:9, continuous:paused, rounds:[previous]};
+  const state = {selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
+  const reason = $("run-continuous-budget-reason");
+  const notice = $("run-continuous-budget-notice");
+  const button = $("run-continuous-resume");
+  const toggle = $("run-continuous-enabled");
+  const budget = $("run-continuous-max-tokens-budget");
+  const fields = ["goal", "criteria", "max-rounds", "summary-every"].map(name => $(`run-continuous-${name}`));
+  continuousUI.update({...room, continuous:{status:"configured", config}});
+  for (const input of fields) input.value = "Unapplied";
+  budget.value = "1";
+  const budgetOptions = $("run-continuous-options").querySelector("details");
+  budgetOptions.open = true;
+  continuousUI.update(room);
+  assert.deepEqual(fields.map(input => input.value), ["Original goal", "Original criterion", "8", "4"]);
+  assert.ok(fields.every(input => input.disabled));
+  assert.equal(budget.value, "16000");
+  assert.equal(budget.disabled, false);
+  assert.equal(toggle.disabled, false);
+  assert.equal(budgetOptions.open, true);
+  assert.match(reason.textContent, /已达到 Token 预算/);
+  assert.equal(notice.hidden, false);
+  assert.equal(button.disabled, false);
+  continuousUI.setBusy(true);
+  assert.equal(button.disabled, true);
+  assert.equal(toggle.disabled, true);
+  assert.equal(budget.disabled, true);
+  continuousUI.setBusy(false);
+  budget.value = "17000";
+  continuousUI.update({...room, continuous:{...paused, reason:"token_budget_unmeasurable"}});
+  assert.match(reason.textContent, /Token 记录不完整/);
+  assert.equal(notice.hidden, false);
+  assert.equal(budget.value, "17000", "a fresh snapshot in the same window preserves the draft budget");
+  toggle.checked = false;
+  toggle.listeners.change();
+  assert.equal(button.disabled, true);
+  assert.equal(toggle.disabled, false);
+  toggle.checked = true;
+  toggle.listeners.change();
+  assert.equal(budget.value, "17000");
+  continuousUI.update({...room, continuous:{...paused, start_round:3, config:{...config, max_tokens_budget:18000}}});
+  assert.equal(budget.value, "18000", "a different paused window loads its saved configuration");
+
+  $("run-note").value = "Unsent host direction";
+  let completeFlush;
+  const writes = [];
+  const mustPreserveDraft = () => assert.fail("Continuation must not consume the composer");
+  const deps = {
+    $, state, continuousUI,
+    seatMention:{resolve:mustPreserveDraft, clear:mustPreserveDraft, updateStatus() {}},
+    runMaterials:{reset:mustPreserveDraft},
+    paintTextLimit:mustPreserveDraft, discussionChoice:mustPreserveDraft, latestRound:() => previous,
+    board:{flush:() => new Promise(resolve => { completeFlush = resolve; }), revealDraft() {}},
+    sessionPath:suffix => "/sessions/session" + suffix,
+    api:async (path, payload) => {
+      writes.push({path,payload});
+      return {...room, status:"running", continuous:{...paused, status:"active", config:payload.continuous}};
+    },
+    stopPoll() {}, updateControls() { continuousUI.setBusy(state.writing); }, clearError() {}, clearModeFollowup:mustPreserveDraft,
+    updateSession(next) { state.session = next; continuousUI.update(next); },
+    handleSessionError(error) { throw error; }, schedulePoll() {},
+  };
+  await executeRoundRun(deps);
+  assert.equal(writes.length, 0, "normal submit cannot acknowledge a budget pause");
+  const resume = () => executeRoundRun(deps, { resumeBudget:true });
+  budget.value = "9007199254740992";
+  await resume();
+  assert.equal(budget.focused, true);
+  assert.equal(budget.reportedValidity, true);
+  assert.equal(writes.length, 0);
+  budget.value = "00020000";
+  const blocked = resume();
+  assert.equal(toggle.disabled, true);
+  assert.equal(budget.disabled, true);
+  completeFlush(false);
+  await blocked;
+  assert.equal(writes.length, 0);
+  assert.equal(toggle.disabled, false);
+  assert.equal(budget.disabled, false);
+  assert.equal(budget.value, "00020000");
+  const continuing = resume();
+  await resume();
+  completeFlush(true);
+  await continuing;
+  assert.deepEqual(plain(writes), [{
+    path:"/sessions/session/run",
+    payload:{agenda_version:9, expected_round:3, preset:"review", continuous:{...config, max_tokens_budget:20000}},
+  }]);
+  assert.equal($("run-note").value, "Unsent host direction");
+  assert.equal(state.agendaNote, "Draft agenda note");
+  assert.equal(budget.value, "20000", "the resumed window reflects the server's persisted budget");
+  assert.equal(budget.disabled, true);
+  assert.equal(toggle.disabled, true);
+  assert.equal(notice.hidden, true);
+  assert.equal($("run-continuous-window-active").hidden, false);
+  await resume();
+  assert.equal(writes.length, 1);
+  continuousUI.update({...room, status:"closed"});
+  assert.equal(notice.hidden, true);
+  continuousUI.update(null);
+  assert.equal(notice.hidden, true);
+});
+
+test("Roundtable locks preset and phase for budget continuation and restores the manual choice", () => {
+  const { $, document } = fakeDOM();
+  const { createRoundsController } = loadESMInContext("modules/studio/rounds.js", { window:{}, document });
+  const config = {status:"paused", reason:"token_budget_reached"};
+  const session = {status:"ready", continuous:config, rounds:[{number:1, preset:"review", phase:"proposal"}]};
+  const state = { session, selected:"roundtable", discussionChoices:new Map([
+    ["roundtable", {preset:"forum", phases:{forum:"synthesis"}}],
+  ]) };
+  const { paintDiscussionControls } = createRoundsController({ $, state, identity:{ sessionMembers:() => [] } });
+  const preset = $("run-preset"), phase = $("run-phase"), toggle = $("run-continuous-enabled");
+  toggle.checked = true;
+  paintDiscussionControls();
+  assert.equal(preset.disabled, true);
+  assert.equal(preset.value, "review");
+  assert.equal(phase.disabled, true);
+  assert.match(phase.children[0].textContent, /由持续推进选择/);
+  toggle.checked = false;
+  paintDiscussionControls();
+  assert.equal(preset.disabled, false);
+  assert.equal(preset.value, "forum");
+  assert.equal(phase.disabled, false);
+  assert.equal(phase.value, "synthesis");
+  toggle.checked = true;
+  session.continuous = {status:"active"};
+  session.rounds.push({number:2, preset:"review", phase:"challenge"});
+  paintDiscussionControls();
+  assert.equal(preset.value, "review");
+  assert.equal(phase.value, "challenge");
+  session.continuous = {status:"paused", reason:"other"};
+  paintDiscussionControls();
+  assert.equal(preset.disabled, false);
+  assert.equal(preset.value, "forum");
+  assert.equal(phase.value, "synthesis");
 });
 
 test("missing recalled rooms clear selection and transient reads keep retry and navigation usable", async () => {

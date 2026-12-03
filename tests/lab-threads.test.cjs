@@ -1,6 +1,7 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
+const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
 const {createDraft, createSingle, draftURL, matchingThreads, threadTitle, messageText} =
   loadESMInContext("modules/lab/lab-run.js", {URLSearchParams, setTimeout, clearTimeout});
 
@@ -25,6 +26,73 @@ test("thread search matches title and status without showing archives by default
   assert.deepEqual(matchingThreads(rooms, "analysis", false).map(room=>room.id), ["one","three"]);
   assert.deepEqual(matchingThreads(rooms, "analysis", true).map(room=>room.id), ["one","two","three"]);
   assert.equal(rooms[0].topic, "Original scientific evidence");
+});
+
+test("run audit refreshes the final usage and clears prior rounds and threads", async () => {
+  const document = createTestDocument(), window = new EventTarget();
+  const nodes = new Map(["lab-run-audit", "lab-audit-round", "lab-audit-status", "lab-audit-usage", "lab-audit-content"]
+    .map(id => [id, document.createElement("div")]));
+  document.getElementById = id => nodes.get(id);
+  const panel = nodes.get("lab-run-audit"), select = nodes.get("lab-audit-round"), usage = nodes.get("lab-audit-usage");
+  Object.defineProperty(select, "options", {get: () => select.children});
+  let language = "en";
+  const {mount} = loadESMInContext("modules/lab/run-audit.js", {
+    document, window, URLSearchParams,
+    Option: function(label, value) { return Object.assign(document.createElement("option"), {textContent: label, value}); },
+  }, {mocks: {"modules/shared/interface-language.js": {
+    SciStationI18n: {get language() { return language; }, text: (zh, en) => language === "en" ? en : zh},
+  }}});
+  const requests = [];
+  const audit = mount({scopeQuery: () => new URLSearchParams({scope: "global"}),
+    req: url => new Promise(resolve => requests.push({url, resolve})),
+  });
+  const noUsage = {configuration: {}, status: "done", scope: "global", topic: "Fixture", sources: [], files: [], plugins: [], timeline: []};
+  const summary = {total_tokens: 1200, token_covered_attempts: 1, attempt_count: 1,
+    prompt_tokens: {tokens: 1000, covered_attempts: 1}, cache_read_tokens: {tokens: 200, covered_attempts: 1},
+    reasoning_tokens: {tokens: 60, covered_attempts: 1}, output_tokens: {tokens: 200, covered_attempts: 1},
+    costs: [{currency: "USD", estimated_attempts: 1, estimated_amount: 0.012, estimated_rate_revisions: ["fixture-rate"]}],
+  };
+  const project = {id: "", global: true};
+  const room = {id: "one", status: "running", updated_at: "a", rounds: [{number: 1}, {number: 2}]};
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+
+  audit.show(room, project);
+  assert.equal(requests.length, 0);
+  panel.open = true;
+  panel.dispatchEvent(new Event("toggle"));
+  const pending = requests.shift();
+  assert.match(pending.url, /runs\/one\?scope=global&round=2/);
+  audit.show({...room, status: "ready", updated_at: "b"}, project);
+  requests.shift().resolve({...noUsage, usage: {schema_version: 1, summary}});
+  await turn();
+  assert.match(usage.textContent, /Recorded tokens 1,200.*Input 1,000.*Cache read 200.*Reasoning 60.*Output 200.*Offline estimate/);
+  const estimate = usage.children[0].children.find(item => item.getAttribute("data-usage-metric") === "estimated-USD");
+  assert.match(estimate.getAttribute("title"), /fixture-rate/);
+  pending.resolve(noUsage);
+  await turn();
+  assert.match(usage.textContent, /1,200/);
+
+  language = "zh-Hans";
+  window.dispatchEvent(new Event("sci:language"));
+  assert.match(usage.textContent, /缓存读取 200.*离线估算/);
+  assert.equal(select.options[0].textContent, "第 2 轮");
+  assert.equal(requests.length, 0);
+
+  select.value = "1";
+  select.dispatchEvent(new Event("change"));
+  assert.equal(usage.textContent, "");
+  const legacy = requests.shift();
+  assert.match(legacy.url, /round=1$/);
+  audit.show({id: "two", status: "ready", updated_at: "a", rounds: [{number: 1}]}, project);
+  legacy.resolve({...noUsage, usage: {schema_version: 1, summary}});
+  await turn();
+  assert.equal(usage.textContent, "");
+  assert.equal(panel.open, false);
+  panel.open = true;
+  panel.dispatchEvent(new Event("toggle"));
+  requests.shift().resolve(noUsage);
+  await turn();
+  assert.equal(usage.textContent, "无用量记录");
 });
 
 test("unsent drafts are restored per scope and consumed only for the submitted value", async () => {

@@ -2667,6 +2667,49 @@ img.context-avatar { background:var(--bg-canvas); }
 #meeting-board { grid-area: board; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .board-workspace .room-context { grid-area: context; max-height: 42dvh; padding-block-end: var(--space-2); border: 0; }
 .board-workspace :is(.room-context-bar, .context-drawer) { width: 100%; max-width: none; }
+
+.disclosure.room-usage {
+  background: transparent;
+  border: 0;
+  padding: var(--space-1) 0;
+}
+.room-usage > summary {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.room-usage > summary::after { flex: none; }
+.room-seat-usage {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  border-top: 1px solid var(--line);
+  padding: var(--space-2) 0 0;
+  list-style: none;
+}
+.room-seat-usage > li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.room-budget-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--text-sm);
+}
+.room-budget-notice p { margin: 0; }
+.room-window-status { margin: var(--space-1) 0; font-size: var(--text-sm); }
+
 #studio-room-controls .room-context-bar { flex-wrap: wrap; }
 #room-chat { grid-area: chat; min-width: 0; min-height: 0; }
 .studio-room-views { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }

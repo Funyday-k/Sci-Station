@@ -408,6 +408,24 @@ html[lang="en"] .settings-nav-item[data-unsaved="true"]::after {
   font-size: var(--text-md);
 }
 
+.workspace-usage-card { padding: var(--space-4); }
+.workspace-usage-sessions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.workspace-usage-sessions dd {
+  margin: 0;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+#workspace-usage-status { margin: var(--space-2) 0 0; }
+#workspace-usage-status:empty { margin: 0; }
+
 .provider-list-row {
   align-items: flex-start;
 }

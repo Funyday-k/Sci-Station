@@ -2,6 +2,19 @@
           <section id="board-workspace" class="board-workspace" aria-label="会议工作区" hidden>
             <div class="room-context" id="chat-header" hidden>
               <div class="ai-reading-column">
+              <details id="room-usage" class="disclosure room-usage" hidden>
+                <summary id="room-usage-summary"></summary>
+                <div id="room-usage-detail"></div>
+                <ul id="room-seat-usage" class="room-seat-usage" role="list" hidden></ul>
+              </details>
+              <div id="run-continuous-budget-notice" class="room-budget-notice" hidden>
+                <div role="status">
+                  <strong id="run-continuous-budget-reason"></strong>
+                  <p data-en="Continuous Progress is paused. The next window starts when you continue.">持续推进已暂停。确认继续后将开始下一个窗口。</p>
+                </div>
+                <button id="run-continuous-resume" class="button secondary small" type="button" data-en="Continue next window">继续下一个窗口</button>
+              </div>
+              <p id="run-continuous-window-active" class="room-window-status quiet" role="status" tabindex="-1" data-en="Continuous Progress · Window active" hidden>持续推进 · 窗口运行中</p>
               <details id="studio-room-controls" class="disclosure ai-session-options">
                 <summary data-en="Seats &amp; rounds">席位与轮次</summary>
                 <div class="disclosure-body studio-room-options">
@@ -39,6 +52,7 @@
                   <label>验收条件（可选）<textarea id="run-continuous-criteria" rows="2" placeholder="达到什么结果后停止"></textarea></label>
                   <label>最多轮数<input id="run-continuous-max-rounds" type="number" min="1" max="60" step="1" value="12" required /></label>
                   <label>每几轮摘要<input id="run-continuous-summary-every" type="number" min="2" max="12" step="1" value="4" required /></label>
+                  <label><span data-en="Token budget per window (optional)">每个窗口的 Token 预算（可选）</span><input id="run-continuous-max-tokens-budget" type="number" min="1" max="9007199254740991" step="1" aria-describedby="run-continuous-budget-hint" data-l10n-placeholder="roundtableNoTokenLimit" placeholder="不限制" /><span id="run-continuous-budget-hint" class="quiet" data-en="The budget is checked after each round.">每轮结束后检查预算。</span></label>
                 </div></details>
               </div>
             </div>

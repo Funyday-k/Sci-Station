@@ -3,6 +3,8 @@ package usage
 import (
 	"encoding/json"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,14 +287,35 @@ func TestAttemptMergeAndPartialCoverage(t *testing.T) {
 	}
 
 	s := Summarize(append(merged, replay...))
+	wantCosts := []CurrencyTotal{
+		{Currency: "EUR", ReportedAttempts: 1},
+		{Currency: "USD", EstimatedAttempts: 1, EstimatedAmount: .00002, EstimatedRateRevisions: []string{RateRevision}},
+	}
 	if s.AttemptCount != 4 || s.TotalTokens != 10 || s.TokenCoveredAttempts != 2 ||
 		s.ReportedCostAttempts != 2 || s.EstimatedCostAttempts != 1 || s.CostCoveredAttempts != 2 || s.UnpricedAttempts != 1 ||
 		s.PromptTokens.Tokens != 19 || s.PromptTokens.CoveredAttempts != 3 ||
 		s.CacheReadTokens.Tokens != 0 || s.CacheReadTokens.CoveredAttempts != 1 ||
-		s.ReasoningTokens.CoveredAttempts != 0 || len(s.Costs) != 2 ||
-		s.Costs[0] != (CurrencyTotal{Currency: "EUR", ReportedAttempts: 1}) ||
-		s.Costs[1] != (CurrencyTotal{Currency: "USD", EstimatedAttempts: 1, EstimatedAmount: .00002}) {
+		s.ReasoningTokens.CoveredAttempts != 0 || !reflect.DeepEqual(s.Costs, wantCosts) {
 		t.Fatalf("summary = %+v", s)
+	}
+}
+
+func TestSummaryKeepsHistoricalRateRevisionsByCurrency(t *testing.T) {
+	amount := 0.01
+	record := func(id, currency, provenance, revision string) Attempt {
+		return Attempt{AttemptID: id, Cost: Cost{Currency: currency, Amount: &amount, Provenance: provenance, RateRevision: revision}}
+	}
+	summary := Summarize([]Attempt{
+		record("1", "USD", CostEstimated, "2026-12-03.1"),
+		record("2", "USD", CostEstimated, "2026-11-01.1"),
+		record("3", "USD", CostEstimated, "2026-12-03.1"),
+		record("4", "EUR", CostEstimated, "2026-11-15.2"),
+		record("5", "USD", CostReported, "ignored"),
+		record("5", "USD", CostEstimated, "duplicate"),
+	})
+	if len(summary.Costs) != 2 || !slices.Equal(summary.Costs[0].EstimatedRateRevisions, []string{"2026-11-15.2"}) ||
+		!slices.Equal(summary.Costs[1].EstimatedRateRevisions, []string{"2026-11-01.1", "2026-12-03.1"}) {
+		t.Fatalf("unexpected revisions in currency totals: %+v", summary.Costs)
 	}
 }
 

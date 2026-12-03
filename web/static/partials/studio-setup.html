@@ -81,6 +81,7 @@
                             <label><span data-en="Stop criteria (optional)">验收条件（可选）</span><textarea id="create-continuous-criteria" rows="2" placeholder="达到什么结果后停止"></textarea></label>
                             <label><span data-en="Max rounds">最多轮数</span><input id="create-continuous-max-rounds" type="number" min="1" max="60" step="1" value="12" required /></label>
                             <label><span data-en="Summarize every">每几轮摘要</span><input id="create-continuous-summary-every" type="number" min="2" max="12" step="1" value="4" required /></label>
+                            <label><span data-en="Token budget per window (optional)">每个窗口的 Token 预算（可选）</span><input id="create-continuous-max-tokens-budget" type="number" min="1" max="9007199254740991" step="1" aria-describedby="create-continuous-budget-hint" data-l10n-placeholder="roundtableNoTokenLimit" placeholder="不限制" /><span id="create-continuous-budget-hint" class="quiet" data-en="The budget is checked after each round.">每轮结束后检查预算。</span></label>
                           </div></details>
                         </div>
                       </div>

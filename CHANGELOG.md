@@ -16,6 +16,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
 
+- Review tokens and costs per turn in AI Lab, by seat in Roundtable, or across saved sessions in **Settings → Models & Providers**. Each view distinguishes reported charges, offline estimates and unpriced calls. Roundtable hosts can set a token budget and choose **Continue next window** after a budget pause.
+
 - AI Lab and Roundtable now save per-attempt token usage and reported or offline-estimated costs. The desktop API returns session, round, seat and workspace totals with measurement and pricing coverage. Continuous Progress accepts a soft token budget and pauses for host confirmation when a settled round reaches it or lacks the counts needed to evaluate it.
 
 - AI Lab and Roundtable can use workspace-configured OpenAI, Anthropic, Gemini, DeepSeek, Ollama, vLLM and custom compatible models. Explicit routes can rotate stored key slots and switch models before an answer starts. Existing direct profiles keep their model IDs and OS credentials. The standalone Magpie connection now requires opt-in.

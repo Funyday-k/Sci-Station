@@ -6,6 +6,7 @@ import {modelCapabilityBadges, modelOptions} from "../shared/model-catalog.js";
 import {SciStationReadReview} from "../shared/model-read-review.js";
 import {SciStationModules} from "../shared/research-modules.js";
 import {SciMarkdown} from "../shared/scientific-markdown.js";
+import {renderUsageSummary, usageRateRevisions} from "../shared/usage-format.js";
 import {SciShellLayout} from "../shell/shell-navigation.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
 import {
@@ -475,6 +476,14 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     $("lab-open").href = "/studio?" + new URLSearchParams(project.global ? {session: room.id} : {project: project.id, session: room.id});
     if (painted === room.updated_at) return;
     painted = room.updated_at;
+    const usage = room.usage?.schema_version === 1 ? room.usage.summary : null;
+    const usageFooter = $("lab-thread-usage");
+    usageFooter.hidden = !rounds.length && !usage;
+    if (!usageFooter.hidden) {
+      renderUsageSummary($("lab-thread-usage-summary"), usage, {
+        compact: true, totalsOnly: true, rateRevisions: usageRateRevisions(room, {summary: usage}),
+      });
+    }
     displaySources(room);
     $("lab-no-turns").hidden = Boolean(rounds.length);
     const timeline = $("lab-timeline");
@@ -691,6 +700,8 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if (project?.id !== id) return;
     retired = true; generation++; selectionEpoch++;
     clearTimeout(pollTimer); sources.stopFileUpload();
+    audit.show(null, null);
+    $("lab-thread-usage").hidden = true;
     questionDraft.retire(); replyDraft.retire(); resetComposition(); updateComposer();
   }
 
