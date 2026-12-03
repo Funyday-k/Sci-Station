@@ -23,12 +23,17 @@ import (
 type desktopHost struct {
 	desktopLifecycle
 	drained          atomic.Bool
+	appReady         atomic.Bool
+	webviewReady     atomic.Bool
 	windowDocument   webViewDocument // Windows main thread only
 	panelMu          sync.Mutex
 	app              *application.App
 	window           *application.WebviewWindow
 	roots            desktopRoots
 	session          rootSession
+	appearanceUpdate atomic.Uint64
+	appliedTheme     atomic.Uint32
+	menuDarkBrush    atomic.Uintptr
 	menuLanguage     atomic.Value
 	menuAvailability workspaceMenuAvailability // accessed on the main thread
 }
@@ -193,8 +198,7 @@ func (h *desktopHost) switchRoot(token uint64, open func() (*workspaceInstance, 
 
 func (h *desktopHost) presentRoot(next *workspaceInstance) {
 	h.installPickers(next.api)
-	title := h.roots.windowTitle(next)
-	application.InvokeAsync(func() { h.window.SetTitle(title); h.window.SetURL(next.address + "/resume") })
+	h.presentRootWindow(next, h.roots.windowTitle(next))
 }
 
 func (h *desktopHost) installPickers(host *apiServer) {
@@ -207,6 +211,7 @@ func (h *desktopHost) installPickers(host *apiServer) {
 		service.OnWorkspaceMenuChanged(func() { go h.refreshMenu() })
 	}
 	configureDesktopMaterials(h, host)
+	configureDesktopAppearance(h, host)
 	host.pickMu.Lock()
 	host.changeStorage = func(ctx context.Context, useDefault bool) (bool, error) {
 		return h.changeDataLocation(ctx, host, useDefault)
@@ -266,7 +271,7 @@ func (h *desktopHost) menu(language string, available workspaceMenuAvailability)
 	if h.menuLanguage.Load() == language && h.menuAvailability == available {
 		return
 	}
-	copy := func(key string) string { return interfaceText(language, key) }
+	copy := func(key string) string { return nativeMenuLabel(runtime.GOOS, language, key) }
 	app := h.app
 	menu := app.NewMenu()
 	menu.AddRole(application.AppMenu)
@@ -418,10 +423,7 @@ func (h *desktopHost) rename(expected *apiServer, name string) error {
 			if werr == nil {
 				h.session.active = welcome
 				h.installPickers(welcome.api)
-				application.InvokeAsync(func() {
-					h.window.SetTitle("Sci-Station")
-					h.window.SetURL(welcome.address + "/welcome")
-				})
+				h.presentWelcomeWindow(welcome)
 			}
 			moveErr = errors.Join(moveErr, openErr, werr)
 		}
@@ -466,6 +468,35 @@ func (instance *workspaceInstance) interfaceChoice() string {
 	}
 	if response.StatusCode == http.StatusOK && json.NewDecoder(response.Body).Decode(&value) == nil {
 		return value.Language
+	}
+	return "system"
+}
+
+func (instance *workspaceInstance) appearanceChoice() string {
+	if instance == nil {
+		return "system"
+	}
+	if instance.api != nil {
+		if instance.api.prefs != nil {
+			if value := instance.api.prefs.get().Appearance; value != "" {
+				return value
+			}
+		}
+		return "system"
+	}
+	if instance.address == "" {
+		return "system"
+	}
+	response, err := desktopLanguageClient.Get(instance.address + "/api/studio/settings")
+	if err != nil {
+		return "system"
+	}
+	defer response.Body.Close()
+	var value struct {
+		Appearance string `json:"appearance"`
+	}
+	if response.StatusCode == http.StatusOK && json.NewDecoder(response.Body).Decode(&value) == nil && value.Appearance != "" {
+		return value.Appearance
 	}
 	return "system"
 }

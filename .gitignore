@@ -4,6 +4,7 @@
 /*.zip
 /*.dmg
 /*.tar.gz
+*.syso
 /dist/
 /release/
 

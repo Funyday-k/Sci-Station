@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -131,26 +132,75 @@ func validatePrefs(p preferences, checkExecutables bool) error {
 		}
 		path := p.CLIPaths[seat]
 		if checkExecutables && path != "" {
-			if !filepath.IsAbs(path) || !cli.Discover(seat, path).Available {
-				return fmt.Errorf("%s 的 CLI 路径须指向已安装的可执行文件", seat)
-			}
-			name := filepath.Base(path)
-			if (seat == "codex" && name != "codex") || (seat == "cursor" && name != "cursor-agent" && name != "agent") {
+			if !validateOfficialCLIPath(seat, path) {
 				return fmt.Errorf("%s 路径的程序名不匹配", seat)
+			}
+			if !cli.Discover(seat, filepath.Clean(path)).Available {
+				return fmt.Errorf("%s 的 CLI 路径须指向已安装的可执行文件", seat)
 			}
 		}
 	}
 	return nil
 }
 
-func (s *settingsStore) update(raw map[string]json.RawMessage) error {
+func validateOfficialCLIPath(seat, path string) bool {
+	return validateOfficialCLIPathForOS(runtime.GOOS, seat, path)
+}
+
+func validateOfficialCLIPathForOS(goos, seat, path string) bool {
+	if path == "" || len(path) > 4096 || strings.ContainsAny(path, "\r\n\x00") || strings.TrimRight(path, `/\`) != path {
+		return false
+	}
+	var base string
+	if goos == "windows" {
+		if len(path) < 3 || !isASCIIAlpha(path[0]) || path[1] != ':' || (path[2] != '\\' && path[2] != '/') {
+			return false
+		}
+		// Reject NTFS alternate data streams and colons anywhere past the drive prefix.
+		if strings.ContainsRune(path[2:], ':') {
+			return false
+		}
+		idx := strings.LastIndexAny(path, `/\`)
+		if idx < 2 || idx+1 >= len(path) {
+			return false
+		}
+		base = strings.ToLower(path[idx+1:])
+		ext := filepath.Ext(base)
+		switch ext {
+		case ".exe", ".cmd", ".bat", ".com":
+			base = strings.TrimSuffix(base, ext)
+		default:
+			return false
+		}
+	} else {
+		if !strings.HasPrefix(path, "/") {
+			return false
+		}
+		idx := strings.LastIndexByte(path, '/')
+		if idx < 0 || idx+1 >= len(path) {
+			return false
+		}
+		base = path[idx+1:]
+	}
+	switch seat {
+	case "codex":
+		return base == "codex"
+	case "cursor":
+		return base == "cursor-agent" || base == "agent"
+	default:
+		return false
+	}
+}
+
+// update returns the new appearance only when this write changed it.
+func (s *settingsStore) update(raw map[string]json.RawMessage) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Deep copy maps before decoding patches, so failed updates cannot affect live turns.
 	existing, _ := json.Marshal(s.prefs)
 	var next preferences
 	if e := json.Unmarshal(existing, &next); e != nil {
-		return e
+		return "", e
 	}
 	allowed := map[string]bool{"models": true, "child_models": true, "cli_paths": true, "timeout": true,
 		"max_children": true, "max_steps": true, "magpie_port": true, "appearance": true,
@@ -158,17 +208,29 @@ func (s *settingsStore) update(raw map[string]json.RawMessage) error {
 	delete(raw, "cli_status")
 	for k, v := range raw {
 		if !allowed[k] || string(v) == "null" {
-			return fmt.Errorf("无效的设置项 %q", k)
+			return "", fmt.Errorf("无效的设置项 %q", k)
 		}
 	}
 	patch, _ := json.Marshal(raw)
 	if e := json.Unmarshal(patch, &next); e != nil {
-		return errors.New("设置格式有误")
+		return "", errors.New("设置格式有误")
 	}
 	if e := validatePrefs(next, true); e != nil {
-		return e
+		return "", e
 	}
-	return s.writeLocked(next)
+	for seat, path := range next.CLIPaths {
+		if path != "" {
+			next.CLIPaths[seat] = filepath.Clean(path)
+		}
+	}
+	previous := s.prefs.Appearance
+	if err := s.writeLocked(next); err != nil {
+		return "", err
+	}
+	if next.Appearance != previous {
+		return next.Appearance, nil
+	}
+	return "", nil
 }
 
 func (s *settingsStore) writeLocked(next preferences) error {

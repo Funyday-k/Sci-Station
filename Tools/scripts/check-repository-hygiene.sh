@@ -4,7 +4,7 @@ set -euo pipefail
 MAX_TRACKED_FILE_BYTES="${MAX_TRACKED_FILE_BYTES:-10485760}"
 failed=0
 
-forbidden_pattern='(^|/)(\.build|\.derivedData|DerivedData|build|Build|dist|release)(/|$)|\.(app|xcarchive|dSYM)(/|$)|\.(dmg|zip|tar\.gz)$'
+forbidden_pattern='(^|/)(\.build|\.derivedData|DerivedData|build|Build|dist|release)(/|$)|\.(app|xcarchive|dSYM)(/|$)|\.(dmg|zip|tar\.gz|syso)$'
 while IFS= read -r path; do
     [[ -z "$path" ]] && continue
     echo "Tracked generated artifact: $path" >&2

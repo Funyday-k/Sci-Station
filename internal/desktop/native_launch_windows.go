@@ -12,11 +12,14 @@ import (
 // configureNativeLaunch shows the real WebView2 window after its first
 // navigation. The window is created hidden so the shell does not flash an
 // empty frame. There is no second desktop server behind this window.
-func configureNativeLaunch(_ *application.App, window *application.WebviewWindow) {
+func (h *desktopHost) configureNativeLaunch(beforeShow func()) {
 	var first sync.Once
-	window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+	h.window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
 		first.Do(func() {
-			application.InvokeAsync(func() { window.Show().Focus() })
+			h.invokeWhileOpen(func() {
+				beforeShow()
+				h.window.Show().Focus()
+			})
 		})
 	})
 }

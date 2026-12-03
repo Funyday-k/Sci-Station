@@ -37,3 +37,21 @@ func interfaceText(language, key string) string {
 	}
 	return interfaceCatalog[key]["en"]
 }
+
+func nativeMenuLabel(goos, language, key string) string {
+	if goos == "windows" {
+		switch key {
+		case "revealWorkspace":
+			if language == "zh-Hans" {
+				return "在文件资源管理器中显示工作区"
+			}
+			return "Reveal Workspace in File Explorer"
+		case "menuRevealPaperInFinder":
+			if language == "zh-Hans" {
+				return "在文件资源管理器中显示论文"
+			}
+			return "Reveal Paper in File Explorer"
+		}
+	}
+	return interfaceText(language, key)
+}
