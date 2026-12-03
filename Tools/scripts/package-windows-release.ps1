@@ -12,6 +12,30 @@ $ScriptDirectory = $PSScriptRoot
 . (Join-Path $ScriptDirectory '../../packaging/windows/SciStationPath.ps1')
 $Root = Resolve-SciStationPath (Join-Path $ScriptDirectory '../..')
 
+function Open-SciStationExclusiveLock {
+    param(
+        [string]$Path,
+        [int]$TimeoutSeconds = 60
+    )
+
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ($true) {
+        try {
+            return [System.IO.File]::Open(
+                $Path,
+                [System.IO.FileMode]::OpenOrCreate,
+                [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None
+            )
+        } catch [System.IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw
+            }
+            Start-Sleep -Milliseconds 150
+        }
+    }
+}
+
 function Read-SciStationBuild {
     param([string]$Python, [string]$Verifier, [string]$Repository)
 
@@ -95,7 +119,8 @@ function Copy-InnoSetupPackage {
         [string]$Repository,
         [string]$Executable,
         [hashtable]$Build,
-        [string]$Destination
+        [string]$Destination,
+        [string]$StageDir
     )
 
     $pinPath = Join-Path $Repository 'packaging/windows/inno-setup.pin.json'
@@ -126,7 +151,7 @@ function Copy-InnoSetupPackage {
         return
     }
 
-    $stage = Join-Path $Destination 'installer-source'
+    $stage = $StageDir
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     Copy-Item -LiteralPath $Executable -Destination (Join-Path $stage 'Sci-Station.exe') -Force
     Copy-Item -LiteralPath (Join-Path $Repository 'packaging/windows/THIRD-PARTY-NOTICES.txt') -Destination $stage -Force
@@ -169,44 +194,95 @@ if ($env:SCI_STATION_RELEASE_BUILD_DIR) {
     $destination = Join-Path $Root '.tmp/windows-package'
 }
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
-$work = Join-Path $destination 'build'
-if (Test-Path -LiteralPath $work) {
-    Remove-Item -LiteralPath $work -Recurse -Force
-}
+$runId = [guid]::NewGuid().ToString('N')
+$work = Join-Path $destination "build-$runId"
+$installerStage = Join-Path $destination "installer-source-$runId"
 New-Item -ItemType Directory -Path $work | Out-Null
 
 $primary = Join-Path $work 'Sci-Station.exe'
 $repeat = Join-Path $work 'Sci-Station-rebuild.exe'
-Build-SciStationWindowsExe $primary $build['LDFLAGS']
-Build-SciStationWindowsExe $repeat $build['LDFLAGS']
-$primaryHash = (Get-FileHash -LiteralPath $primary -Algorithm SHA256).Hash
-$repeatHash = (Get-FileHash -LiteralPath $repeat -Algorithm SHA256).Hash
-if ($primaryHash -ne $repeatHash) {
-    [Console]::Error.WriteLine('Rebuilding from go.mod and the release metadata did not reproduce the executable.')
-    exit 1
-}
+$sysoGenerator = Join-Path $Root 'Tools/scripts/generate-windows-syso.py'
+$cmdDir = Join-Path $Root 'cmd/sci-station'
+$sysoPath = Join-Path $cmdDir 'zz_generated_windows_amd64.syso'
+$lockDir = Join-Path $Root '.tmp'
+New-Item -ItemType Directory -Force -Path $lockDir | Out-Null
+$lockPath = Join-Path $lockDir 'windows-syso.lock'
+$destLockPath = Join-Path $destination '.package-publish.lock'
+try {
+    $lockStream = $null
+    $createdSyso = $false
+    try {
+        $lockStream = Open-SciStationExclusiveLock -Path $lockPath
+        $existingSyso = @(Get-ChildItem -LiteralPath $cmdDir -Filter '*.syso' -Force -ErrorAction SilentlyContinue)
+        if ($existingSyso.Count -gt 0) {
+            [Console]::Error.WriteLine("Refusing to overwrite pre-existing Windows resource object in cmd/sci-station: $($existingSyso[0].Name)")
+            exit 1
+        }
+        & $python $sysoGenerator --root $Root --output $sysoPath --exclusive
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+            exit $code
+        }
+        $createdSyso = $true
+        Build-SciStationWindowsExe $primary $build['LDFLAGS']
+        & $python $sysoGenerator --root $Root --output $sysoPath
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+            exit $code
+        }
+        Build-SciStationWindowsExe $repeat $build['LDFLAGS']
+    } finally {
+        if ($createdSyso -and (Test-Path -LiteralPath $sysoPath)) {
+            Remove-Item -LiteralPath $sysoPath -Force
+        }
+        if ($null -ne $lockStream) {
+            $lockStream.Dispose()
+        }
+    }
+    $primaryHash = (Get-FileHash -LiteralPath $primary -Algorithm SHA256).Hash
+    $repeatHash = (Get-FileHash -LiteralPath $repeat -Algorithm SHA256).Hash
+    if ($primaryHash -ne $repeatHash) {
+        [Console]::Error.WriteLine('Rebuilding from go.mod and the release metadata did not reproduce the executable.')
+        exit 1
+    }
+    & $python $verifier --root $Root verify-resources --exe $primary
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        exit $code
+    }
 
-$assembled = & $python $verifier --root $Root assemble --exe $primary --dest $destination
-$code = $LASTEXITCODE
-if ($code -ne 0) {
-    exit $code
-}
-$lines = @($assembled)
-$zip = ($lines | Where-Object { $_ -like 'zip_path=*' } | Select-Object -Last 1)
-$zipHash = ($lines | Where-Object { $_ -like 'zip_checksum_path=*' } | Select-Object -Last 1)
-if (-not $zip -or -not $zipHash) {
-    [Console]::Error.WriteLine('The package assembler did not report the ZIP and SHA-256 file.')
-    exit 1
-}
-Write-Output $zip
-Write-Output $zipHash
+    $destLockStream = $null
+    try {
+        $destLockStream = Open-SciStationExclusiveLock -Path $destLockPath
+        $assembled = & $python $verifier --root $Root assemble --exe $primary --dest $destination
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+            exit $code
+        }
+        $lines = @($assembled)
+        $zip = ($lines | Where-Object { $_ -like 'zip_path=*' } | Select-Object -Last 1)
+        $zipHash = ($lines | Where-Object { $_ -like 'zip_checksum_path=*' } | Select-Object -Last 1)
+        if (-not $zip -or -not $zipHash) {
+            [Console]::Error.WriteLine('The package assembler did not report the ZIP and SHA-256 file.')
+            exit 1
+        }
+        Write-Output $zip
+        Write-Output $zipHash
 
-$installer = @(Copy-InnoSetupPackage $python $verifier $Root $primary $build $destination)
-$installer | ForEach-Object { Write-Output $_ }
-Remove-Item -LiteralPath $work -Recurse -Force
-$installerStage = Join-Path $destination 'installer-source'
-if (Test-Path -LiteralPath $installerStage) {
-    Remove-Item -LiteralPath $installerStage -Recurse -Force
+        $installer = @(Copy-InnoSetupPackage $python $verifier $Root $primary $build $destination $installerStage)
+        $installer | ForEach-Object { Write-Output $_ }
+    } finally {
+        if ($null -ne $destLockStream) {
+            $destLockStream.Dispose()
+        }
+    }
+} finally {
+    if (Test-Path -LiteralPath $work) {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+    if (Test-Path -LiteralPath $installerStage) {
+        Remove-Item -LiteralPath $installerStage -Recurse -Force
+    }
 }
 
 if ($env:GITHUB_OUTPUT) {

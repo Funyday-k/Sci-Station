@@ -29,34 +29,35 @@ import (
 )
 
 type apiServer struct {
-	labConnect      labConnectorAccess
-	cliEdits        cliEditAPI
-	navigation      workspaceNavigation
-	calendar        calendarBridge
-	workspaceDir    string
-	boundRootID     string
-	chooseWorkspace func(bool)
-	createWorkspace func(rootSetup) (bool, error)
-	forgetWorkspace func() error
-	renameWorkspace func(string) error
-	revealWorkspace func() error
-	changeStorage   func(context.Context, bool) (bool, error)
-	savePick        func(filename, extension string) (string, error)
-	saveDialog      sync.Mutex
-	plugins         *plugins.Store
-	pluginErr       error
-	desktop         bool
-	diag            diagnosticStore
-	prefs           *settingsStore
-	meetings        *meeting.Engine
-	research        *research.Service
-	selectedPaths   sync.Map
-	pickMu          sync.RWMutex
-	pick            func() (string, error)
-	projectAccess   sync.Once
-	materialActions *projectMaterialActions
-	minerCreds      *minerCredentials
-	mineru          mineru.Coordinator
+	labConnect          labConnectorAccess
+	cliEdits            cliEditAPI
+	navigation          workspaceNavigation
+	calendar            calendarBridge
+	workspaceDir        string
+	boundRootID         string
+	chooseWorkspace     func(bool)
+	createWorkspace     func(rootSetup) (bool, error)
+	forgetWorkspace     func() error
+	renameWorkspace     func(string) error
+	revealWorkspace     func() error
+	onAppearanceChanged func(string)
+	changeStorage       func(context.Context, bool) (bool, error)
+	savePick            func(filename, extension string) (string, error)
+	saveDialog          sync.Mutex
+	plugins             *plugins.Store
+	pluginErr           error
+	desktop             bool
+	diag                diagnosticStore
+	prefs               *settingsStore
+	meetings            *meeting.Engine
+	research            *research.Service
+	selectedPaths       sync.Map
+	pickMu              sync.RWMutex
+	pick                func() (string, error)
+	projectAccess       sync.Once
+	materialActions     *projectMaterialActions
+	minerCreds          *minerCredentials
+	mineru              mineru.Coordinator
 }
 
 func (a *apiServer) setPicker(p func() (string, error)) {
@@ -349,9 +350,18 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 			if !jsonBody(w, r, &patch) {
 				return
 			}
-			if err := a.prefs.update(patch); err != nil {
+			changedAppearance, err := a.prefs.update(patch)
+			if err != nil {
 				fail(w, err)
 				return
+			}
+			if changedAppearance != "" {
+				a.pickMu.RLock()
+				onAppearance := a.onAppearanceChanged
+				a.pickMu.RUnlock()
+				if onAppearance != nil {
+					onAppearance(changedAppearance)
+				}
 			}
 		} else if r.Method != "GET" {
 			reject(w, 405, "不支持这个操作")

@@ -3,10 +3,17 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func TestWindowCloseDrainsBeforeAllowingQuit(t *testing.T) {
@@ -74,5 +81,109 @@ func TestWindowsConfirmQuestionDoesNotBlockWhenDismissed(t *testing.T) {
 		onConfirm()
 	}) {
 		t.Fatal("context canceled while dialog was open must return false")
+	}
+}
+
+func TestWindowsAppIconAndThemeMapping(t *testing.T) {
+	icon := windowsAppIcon()
+	if len(icon) < 8 || !bytes.Equal(icon[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		t.Fatalf("windowsAppIcon did not return embedded PNG bytes (len=%d)", len(icon))
+	}
+	if got := windowsThemeForDarkMode(true); got != application.Dark {
+		t.Fatalf("dark theme = %v, want application.Dark", got)
+	}
+	if got := windowsThemeForDarkMode(false); got != application.Light {
+		t.Fatalf("light theme = %v, want application.Light", got)
+	}
+	darkBG := windowsBackgroundColour(true)
+	if darkBG.Red != 27 || darkBG.Green != 29 || darkBG.Blue != 33 {
+		t.Fatalf("dark background = %+v, want RGB(27,29,33)", darkBG)
+	}
+	lightBG := windowsBackgroundColour(false)
+	if lightBG.Red != 247 || lightBG.Green != 247 || lightBG.Blue != 248 {
+		t.Fatalf("light background = %+v, want RGB(247,247,248)", lightBG)
+	}
+}
+
+func TestWindowsAppearanceReadinessAndAttachedWorkspace(t *testing.T) {
+	// Appearance updates before App.Run marks appReady must be safe no-ops.
+	h := new(desktopHost)
+	api := &apiServer{}
+	staleAPI := &apiServer{}
+	h.window = new(application.WebviewWindow)
+	h.session.active = &workspaceInstance{api: api}
+	h.applyWindowAppearanceForAPI(api)
+	h.syncActiveWindowAppearance()
+
+	// A late settings callback from a previous workspace must not invalidate an
+	// active appearanceUpdate ticket.
+	h.appReady.Store(true)
+	h.appearanceUpdate.Store(7)
+	h.applyWindowAppearanceForAPI(staleAPI)
+	if got := h.appearanceUpdate.Load(); got != 7 {
+		t.Fatalf("stale workspace callback mutated appearanceUpdate ticket: got %d want 7", got)
+	}
+
+	// Recoverable Wails host errors must not close the workspace session or invoke
+	// the fatal startup error dialog.
+	closed := false
+	reported := 0
+	h.session.active = &workspaceInstance{api: api, close: func() { closed = true }}
+	h.handleWindowsHostError(errors.New("display enumeration failed"), func(error) { reported++ })
+	if closed || h.session.closed || reported != 0 {
+		t.Fatalf("recoverable error shut down workspace: closed=%v sessionClosed=%v reported=%d", closed, h.session.closed, reported)
+	}
+
+	// Even a WebView2 error after the first navigation completes must not kill the workspace.
+	h.webviewReady.Store(true)
+	h.handleWindowsHostError(errors.New("error calling Webview2Loader: late"), func(error) { reported++ })
+	if closed || h.session.closed || reported != 0 {
+		t.Fatalf("post-ready error shut down workspace: closed=%v sessionClosed=%v reported=%d", closed, h.session.closed, reported)
+	}
+
+	// A confirmed fatal WebView2 startup failure (including a raw COM HRESULT like
+	// E_FAIL 0x80004005 from controller creation) before first navigation must close
+	// the workspace and invoke the startup dialog reporter.
+	h.webviewReady.Store(false)
+	h.handleWindowsHostError(syscall.Errno(0x80004005), func(error) { reported++ })
+	if !closed || !h.session.closed || !h.closing.Load() || reported != 1 {
+		t.Fatalf("fatal COM HRESULT startup error did not shut down and report: closed=%v sessionClosed=%v reported=%d", closed, h.session.closed, reported)
+	}
+	// A settings read that finishes after shutdown must not enqueue on the
+	// destroyed Wails dispatcher. This fixture never starts one.
+	h.scheduleWindowsAppearance(h.appearanceUpdate.Load(), nil, "light")
+
+	// A Wails *application.FatalError (emitted by App.handleFatalError right before
+	// os.Exit(1)) must always shut down and report, even after webviewReady.
+	h2 := new(desktopHost)
+	closed2 := false
+	reported2 := 0
+	h2.webviewReady.Store(true)
+	h2.session.active = &workspaceInstance{api: api, close: func() { closed2 = true }}
+	h2.handleWindowsHostError(&application.FatalError{}, func(error) { reported2++ })
+	if !closed2 || !h2.session.closed || reported2 != 1 {
+		t.Fatalf("application.FatalError did not shut down and report: closed=%v sessionClosed=%v reported=%d", closed2, h2.session.closed, reported2)
+	}
+
+	// An attached headless workspace (api == nil) resolves live preference changes over HTTP.
+	var current atomic.Value
+	current.Store("dark")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/studio/settings" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"appearance":"` + current.Load().(string) + `"}`))
+	}))
+	defer srv.Close()
+
+	attached := &workspaceInstance{address: srv.URL}
+	if got := attached.appearanceChoice(); got != "dark" {
+		t.Fatalf("attached initial appearanceChoice = %q, want dark", got)
+	}
+	current.Store("light")
+	if got := attached.appearanceChoice(); got != "light" {
+		t.Fatalf("attached updated appearanceChoice = %q, want light", got)
 	}
 }

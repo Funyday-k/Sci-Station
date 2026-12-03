@@ -54,7 +54,9 @@ func executableInfo(path string) Info {
 		home, _ := os.UserHomeDir()
 		path = filepath.Join(home, path[2:])
 	}
-	if !strings.ContainsRune(path, os.PathSeparator) {
+	hasSeparator := strings.ContainsRune(path, os.PathSeparator) ||
+		(runtime.GOOS == "windows" && strings.ContainsRune(path, '/'))
+	if !hasSeparator {
 		for _, dir := range filepath.SplitList(clientPath()) {
 			if dir == "" {
 				continue

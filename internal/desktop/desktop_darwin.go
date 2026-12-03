@@ -79,6 +79,19 @@ func configureDesktopMaterials(h *desktopHost, host *apiServer) {
 	configureMaterialDesktop(host, h.app, h.window, &h.panelMu)
 }
 
+func configureDesktopAppearance(*desktopHost, *apiServer) {}
+
+func (h *desktopHost) presentRootWindow(next *workspaceInstance, title string) {
+	application.InvokeAsync(func() { h.window.SetTitle(title); h.window.SetURL(next.address + "/resume") })
+}
+
+func (h *desktopHost) presentWelcomeWindow(welcome *workspaceInstance) {
+	application.InvokeAsync(func() {
+		h.window.SetTitle("Sci-Station")
+		h.window.SetURL(welcome.address + "/welcome")
+	})
+}
+
 func revealWorkspaceDirectory(dir string) error {
 	return exec.Command("/usr/bin/open", "-R", dir).Run()
 }
