@@ -93,7 +93,10 @@
           <h1 class="settings-panel-title" data-l10n-text="settingsCategoryModels">模型与服务商</h1>
         </header>
         <section class="settings-section" id="provider-profiles" tabindex="-1" aria-labelledby="provider-heading">
-          <h2 id="provider-heading" data-en="Direct providers">直连服务商</h2>
+          <div class="provider-section-head">
+            <h2 id="provider-heading" data-en="Direct providers">直连服务商</h2>
+            <button id="provider-new" class="button primary small" type="button" data-en="Add provider" hidden disabled>添加服务商</button>
+          </div>
           <div id="provider-desktop-required" class="card card--compact">
             <p class="quiet" data-en="Open the Sci-Station desktop app to manage direct providers and their API keys.">请在 Sci-Station 桌面应用中管理直连服务商和 API 密钥。</p>
           </div>
@@ -102,76 +105,61 @@
             <div id="provider-empty" class="empty-row" hidden>
               <span class="empty-row__title" data-en="No direct providers yet">尚未添加直连服务商</span>
             </div>
-            <div class="settings-footer">
-              <button id="provider-retry" class="button secondary small" type="button" data-en="Reload providers" hidden>重新读取服务商</button>
-              <button id="provider-new" class="button secondary small" type="button" data-en="Add provider" disabled>添加服务商</button>
-            </div>
-            <details id="provider-editor" class="disclosure settings-advanced" hidden>
-              <summary data-en="Edit connection">编辑连接</summary>
-              <label class="setting-row" for="provider-name"><span data-en="Name">名称</span><input id="provider-name" maxlength="80"></label>
-              <label class="setting-row" for="provider-url"><span data-en="OpenAI-compatible API base URL">OpenAI 兼容 API 地址</span><input id="provider-url" type="url" maxlength="2048" placeholder="https://provider.example/v1" spellcheck="false"></label>
-              <label class="setting-row" for="provider-model"><span data-en="Server model ID">服务端模型 ID</span><input id="provider-model" maxlength="512" spellcheck="false"></label>
-              <label class="setting-row" for="provider-key"><span data-en="API key">API 密钥</span><input id="provider-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="provider-key-status"></label>
-              <p id="provider-key-status" class="settings-note"></p>
-              <details id="provider-advanced" class="disclosure">
-                <summary data-en="Advanced connection options">高级连接选项</summary>
-                <label class="setting-row" for="provider-temperature"><span data-en="Temperature">温度</span><input id="provider-temperature" type="number" min="0" max="2" step="any" value="0.2"></label>
-                <label class="setting-row" for="provider-max-tokens"><span data-en="Maximum output tokens">最大输出 Token</span><input id="provider-max-tokens" type="number" min="0" max="10000000" step="1"></label>
-                <label class="setting-row" for="provider-vision"><span data-en="Supports image inputs">支持图像输入</span><input id="provider-vision" type="checkbox" role="switch"></label>
-                <div class="settings-footer">
-                  <button id="provider-preset" class="button secondary small" type="button" data-en="Use DeepSeek preset">填入 DeepSeek 配置</button>
-                  <button id="provider-clear-key" class="button secondary small" type="button" data-en="Clear API key" hidden>清除 API 密钥</button>
-                  <button id="provider-remove" class="button secondary small" type="button" data-en="Remove provider" hidden>移除服务商</button>
-                </div>
+            <p id="provider-status" class="settings-note provider-feedback" role="status"></p>
+            <button id="provider-retry" class="button secondary small" type="button" data-en="Reload configuration" hidden>重新读取配置</button>
+            <div id="provider-options" class="provider-stack" hidden>
+              <details id="provider-routes" class="disclosure">
+                <summary data-en="Routing &amp; fallback order">路由与回退顺序</summary>
+                <fieldset id="provider-routing-fields" class="provider-stack provider-option-body">
+                  <div id="provider-route-list" class="provider-stack"></div>
+                  <div class="provider-actions">
+                    <button id="provider-routes-add" class="button secondary small" type="button" data-en="Add route">添加路由</button>
+                    <button id="provider-routes-save" class="button secondary small" type="button" data-en="Save routing">保存路由</button>
+                  </div>
+                </fieldset>
+                <p id="provider-routes-status" class="settings-note provider-feedback" role="status"></p>
               </details>
-              <div class="settings-footer">
-                <button id="provider-test" class="button secondary" type="button" data-en="Test connection">测试连接</button>
-                <button id="provider-save" class="button primary" type="button" data-en="Save connection">保存连接</button>
-              </div>
-            </details>
-            <p id="provider-status" class="settings-note" role="status" hidden></p>
-            <dialog id="provider-confirm" aria-labelledby="provider-confirm-title" aria-describedby="provider-confirm-message">
-              <header class="dialog-head">
-                <h3 id="provider-confirm-title" data-en="Confirm provider change">确认服务商变更</h3>
-                <button id="provider-confirm-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
-              </header>
-              <div class="dialog-body"><p id="provider-confirm-message"></p></div>
-              <footer class="dialog-footer">
-                <div class="dialog-footer-trailing">
-                  <button id="provider-cancel" class="button secondary" type="button" data-en="Cancel" autofocus>取消</button>
-                  <button id="provider-confirm-action" class="button danger" type="button" data-en="Confirm">确认</button>
+              <details id="provider-bridge" class="disclosure">
+                <summary data-en="External Magpie bridge">外部 Magpie 桥接</summary>
+                <fieldset id="provider-bridge-fields" class="provider-option-body">
+                  <label class="setting-row" for="provider-bridge-enabled"><span data-en="Enable local bridge">启用本机桥接</span><input id="provider-bridge-enabled" type="checkbox" role="switch" aria-controls="provider-bridge-address"></label>
+                  <div id="provider-bridge-address" class="setting-row" hidden>
+                    <label for="provider-bridge-port" data-en="Loopback address">本机回环地址</label>
+                    <span class="provider-bridge-address"><span id="provider-bridge-host">http://127.0.0.1:</span><input id="provider-bridge-port" type="number" min="1" max="65535" step="1" required aria-label="端口" data-en-aria-label="Port" aria-describedby="provider-bridge-host"></span>
+                  </div>
+                  <div class="provider-actions">
+                    <button id="provider-bridge-save" class="button secondary small" type="button" data-en="Apply">应用</button>
+                  </div>
+                </fieldset>
+                <p id="provider-bridge-status" class="settings-note provider-feedback" role="status"></p>
+                <div id="provider-bridge-integration" class="settings-card" hidden>
+                  <div class="model-source-row">
+                    <span class="client-logo" aria-hidden="true">
+                      <img src="/static/magpie-avatar.svg" alt="" width="24" height="24" />
+                    </span>
+                    <div class="model-source-name">
+                      <strong>Magpie</strong>
+                      <span id="magpie-connection" class="settings-status" role="status"><span data-en="Connecting…">正在连接…</span></span>
+                    </div>
+                    <button id="open-magpie" type="button" class="button secondary small" disabled data-en="Open Magpie">打开 Magpie</button>
+                  </div>
+                  <p id="magpie-connection-detail" class="settings-note" hidden></p>
+                  <details id="magpie-models" class="disclosure magpie-models" hidden>
+                    <summary><span data-en="Model catalog">模型目录</span> <span id="magpie-model-count"></span></summary>
+                    <ul id="magpie-model-list"></ul>
+                  </details>
+                  <div class="model-agent-row">
+                    <div class="model-source-name">
+                      <strong data-en="Roundtable Agent">圆桌 Agent</strong>
+                      <span id="magpie-agent-status" class="settings-status" role="status"><span data-en="Loading…">正在读取…</span></span>
+                    </div>
+                    <button id="register-magpie-agent" type="button" class="button secondary small" hidden data-en="Register">注册</button>
+                  </div>
+                  <p id="magpie-agent-detail" class="settings-note" hidden></p>
+                  <p class="settings-note" data-en="Choose a Sci-Station model in Magpie’s Agents page. The local gateway identifies requests by application.">在 Magpie 的 Agents 页面为 Sci-Station 选择模型。本机网关按应用标识记录请求，无需填写 API 密钥。</p>
                 </div>
-              </footer>
-            </dialog>
-          </div>
-        </section>
-        <section class="settings-section" aria-labelledby="model-source-heading">
-          <h2 id="model-source-heading" data-en="Local gateway">本机网关</h2>
-          <div class="settings-card">
-            <div class="model-source-row">
-              <span class="client-logo" aria-hidden="true">
-                <img src="/static/magpie-avatar.svg" alt="" width="24" height="24" />
-              </span>
-              <div class="model-source-name">
-                <strong>Magpie</strong>
-                <span id="magpie-connection" class="settings-status" role="status"><span data-en="Connecting…">正在连接…</span></span>
-              </div>
-              <button id="open-magpie" type="button" class="button secondary small" disabled data-en="Open Magpie">打开 Magpie</button>
+                </details>
             </div>
-            <p id="magpie-connection-detail" class="settings-note" hidden></p>
-            <details id="magpie-models" class="disclosure magpie-models" hidden>
-              <summary><span data-en="Model catalog">模型目录</span> <span id="magpie-model-count"></span></summary>
-              <ul id="magpie-model-list"></ul>
-            </details>
-            <div class="model-agent-row">
-              <div class="model-source-name">
-                <strong data-en="Roundtable Agent">圆桌 Agent</strong>
-                <span id="magpie-agent-status" class="settings-status" role="status"><span data-en="Loading…">正在读取…</span></span>
-              </div>
-              <button id="register-magpie-agent" type="button" class="button secondary small" hidden data-en="Register">注册</button>
-            </div>
-            <p id="magpie-agent-detail" class="settings-note" hidden></p>
-            <p class="settings-note" data-en="Choose a Sci-Station model in Magpie’s Agents page. The local gateway identifies requests by application.">在 Magpie 的 Agents 页面为 Sci-Station 选择模型。本机网关按应用标识记录请求，无需填写 API 密钥。</p>
           </div>
         </section>
       </section>
@@ -432,6 +420,92 @@
     </div>
   </div>
 </main>
+<dialog id="provider-editor" aria-labelledby="provider-editor-title">
+  <form id="provider-form" novalidate>
+    <header class="dialog-head">
+      <h2 id="provider-editor-title"></h2>
+      <button id="provider-editor-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
+    </header>
+    <div class="dialog-body provider-stack">
+      <fieldset id="provider-editor-fields" class="provider-stack">
+        <div class="provider-field-grid">
+          <label class="provider-field" for="provider-preset">
+            <span data-en="Provider preset">服务商预设</span>
+            <select id="provider-preset">
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="ollama">Ollama</option>
+              <option value="vllm">vLLM</option>
+              <option value="custom" data-en="Custom compatible">自定义兼容服务</option>
+            </select>
+          </label>
+          <label class="provider-field" for="provider-name"><span data-en="Display name">显示名称</span><input id="provider-name" maxlength="80" required autofocus></label>
+        </div>
+        <label class="provider-field" for="provider-url"><span data-en="API base URL">API 地址</span><input id="provider-url" type="url" maxlength="2048" spellcheck="false" required></label>
+        <label class="provider-toggle" for="provider-enabled"><span data-en="Enabled">已启用</span><input id="provider-enabled" type="checkbox" role="switch"></label>
+        <section class="provider-stack provider-editor-section" aria-labelledby="provider-models-title">
+          <div class="provider-section-head">
+            <h3 id="provider-models-title" data-en="Models">模型</h3>
+            <button id="provider-add-model" class="button secondary small" type="button" data-en="Add model">添加模型</button>
+          </div>
+          <div id="provider-model-list" class="provider-stack"></div>
+        </section>
+        <details id="provider-slot-details" class="disclosure">
+          <summary data-en="Key slots">密钥槽</summary>
+          <div class="provider-option-body provider-stack">
+            <p id="provider-slot-status" class="settings-note provider-feedback"></p>
+            <div id="provider-slot-list" class="provider-stack"></div>
+            <div class="provider-actions">
+              <button id="provider-add-slot" class="button secondary small" type="button" data-en="Add key slot">添加密钥槽</button>
+            </div>
+          </div>
+        </details>
+        <div class="provider-field-grid">
+          <label class="provider-field" for="provider-test-model"><span data-en="Model to test">测试模型</span><select id="provider-test-model"></select></label>
+          <label id="provider-test-slot-field" class="provider-field" for="provider-test-slot" hidden><span data-en="Use saved key slot">使用已保存的密钥槽</span><select id="provider-test-slot"></select></label>
+        </div>
+        <details class="disclosure">
+          <summary data-en="Temporary test key">临时测试密钥</summary>
+          <div class="provider-option-body">
+            <label class="provider-field" for="provider-test-key">
+              <span data-en="API key for this test">本次测试的 API 密钥</span>
+              <input id="provider-test-key" type="password" autocomplete="off" maxlength="4096" spellcheck="false" aria-describedby="provider-test-key-help">
+            </label>
+            <p id="provider-test-key-help" class="setting-help" data-en="This key is used for one connection test.">此密钥仅用于一次连接测试。</p>
+          </div>
+        </details>
+        <div class="provider-actions">
+          <button id="provider-test" class="button secondary small" type="button" data-en="Test connection">测试连接</button>
+        </div>
+      </fieldset>
+      <p id="provider-editor-status" class="settings-note provider-feedback" role="status"></p>
+      <button id="provider-editor-retry" class="button secondary small" type="button" data-en="Reload configuration" hidden>重新读取配置</button>
+    </div>
+    <footer class="dialog-footer">
+      <div class="dialog-footer-leading">
+        <button id="provider-remove" class="button danger" type="button" data-en="Remove provider" hidden>移除服务商</button>
+      </div>
+      <div class="dialog-footer-trailing">
+        <button id="provider-editor-cancel" class="button secondary" type="button" data-en="Close">关闭</button>
+        <button id="provider-save" class="button primary" type="submit" data-en="Save provider">保存服务商</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+<dialog id="provider-confirm" aria-labelledby="provider-confirm-title" aria-describedby="provider-confirm-message">
+  <header class="dialog-head">
+    <h2 id="provider-confirm-title" data-en="Confirm provider change">确认服务商变更</h2>
+    <button id="provider-confirm-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
+  </header>
+  <div class="dialog-body"><p id="provider-confirm-message"></p></div>
+  <footer class="dialog-footer">
+    <button id="provider-cancel" class="button secondary" type="button" data-en="Cancel" autofocus>取消</button>
+    <button id="provider-confirm-action" class="button danger" type="button" data-en="Confirm">确认</button>
+  </footer>
+</dialog>
+
 <dialog id="prompt-patch-review" class="prompt-patch-review" aria-labelledby="prompt-patch-title">
   <header class="dialog-head">
     <h2 id="prompt-patch-title" data-en="Review prompt changes">审核提示词修改</h2>

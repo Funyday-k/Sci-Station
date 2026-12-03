@@ -13,6 +13,17 @@ function label(value) {
   return names ? text(names[0], names[1]) : value;
 }
 
+function ordered(available) {
+  const offered = new Set((available || []).filter(value => typeof value === "string" && value));
+  return [...levels.keys()].filter(value => offered.has(value))
+    .concat([...offered].filter(value => !levels.has(value)));
+}
+
+function available(model) {
+  // Auto leaves request reasoning controls unset and is valid for any catalog model.
+  return model ? ordered(["auto", ...(model.efforts || [])]) : [];
+}
+
 function bind(input, output, onChange) {
   let values = [];
   let locked = false;
@@ -30,9 +41,7 @@ function bind(input, output, onChange) {
     input.disabled = locked || values.length < 2;
   }
   function setOptions(available, preferred) {
-    const offered = new Set((available || []).filter(value => typeof value === "string" && value));
-    values = [...levels.keys()].filter(value => offered.has(value));
-    for (const value of offered) if (!levels.has(value)) values.push(value);
+    values = ordered(available);
     const index = values.indexOf(preferred);
     input.max = String(Math.max(0, values.length - 1));
     input.value = String(Math.max(0, index));
@@ -57,4 +66,4 @@ function refreshLabels() {
   for (const input of document.querySelectorAll("input[data-model-effort]")) bound.get(input)?.();
 }
 
-export const SciModelEffort = Object.freeze({bind, label});
+export const SciModelEffort = Object.freeze({available, bind, label});

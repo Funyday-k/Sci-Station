@@ -2,6 +2,7 @@ import {SciStationI18n} from "../shared/interface-language.js";
 import {ScienceLabHandoff} from "../shared/lab-handoff.js";
 import {RoundtableMemberEditor} from "../shared/member-editor.js";
 import {SciModelEffort} from "../shared/model-effort.js";
+import {modelCapabilityBadges, modelOptions} from "../shared/model-catalog.js";
 import {SciStationReadReview} from "../shared/model-read-review.js";
 import {SciStationModules} from "../shared/research-modules.js";
 import {SciMarkdown} from "../shared/scientific-markdown.js";
@@ -301,19 +302,27 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
 
   function effortOptions() {
     const model = models.find(m => m.id === $("lab-model").value);
-    const effort = reasoning.setOptions(model?.efforts, effortChoices.get(model?.id));
+    const effort = reasoning.setOptions(SciModelEffort.available(model), effortChoices.get(model?.id));
     if (model && effort) effortChoices.set(model.id, effort);
     showModelLabel();
   }
 
   function showModelLabel() {
     const model = models.find(m => m.id === $("lab-model").value);
+    $("lab-model-capabilities").replaceChildren(...modelCapabilityBadges(model));
     $("lab-model-trigger-text").textContent = model?.label || model?.id || text("模型", "Model");
     $("lab-model-trigger").setAttribute("aria-label", [text("选择模型", "Choose model"), model?.label || model?.id].filter(Boolean).join(" · "));
   }
 
   function ensureModels() {
     if (!models.length) void loadModels().catch(() => {});
+  }
+
+  function paintModelOptions(selected) {
+    const picker = $("lab-model");
+    picker.replaceChildren(...modelOptions(models));
+    picker.value = models.some(item => item.id === selected) ? selected : defaultModel;
+    picker.disabled = !models.length;
   }
 
   function draftModelChoice() {
@@ -346,14 +355,11 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if (modelFlight) return modelFlight;
     $("lab-model-state").textContent = text("正在读取模型目录…", "Loading models…");
     modelFlight = (async () => {
-      const previous = $("lab-model").value;
       const catalog = await req(studio + "models");
+      const previous = $("lab-model").value;
       models = catalog.models || [];
       defaultModel = models.some(m => m.id === catalog.default_model) ? catalog.default_model : models[0]?.id || "";
-      $("lab-model").replaceChildren(...models.map(m => new Option(m.label || m.id, m.id)));
-      if (models.some(m => m.id === previous)) $("lab-model").value = previous;
-      else if (defaultModel) $("lab-model").value = defaultModel;
-      $("lab-model").disabled = !models.length;
+      paintModelOptions(previous);
       effortOptions();
       if (!models.length) throw Error(text("模型目录为空，请检查 AI 设置。", "No models available. Check AI settings."));
       $("lab-model-state").textContent = text("可用模型 · ", "Available models · ") + models.length;
@@ -653,10 +659,14 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     for (const id of ["lab-start", "lab-resume", "lab-stop", "lab-draft-trigger"]) {
       $(id).title = $(id).getAttribute("aria-label");
     }
+    paintModelOptions($("lab-model").value);
     displayHistory(); updateComposer(); showModelLabel();
     if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
   }
   drawLanguage(); window.addEventListener("sci:language", drawLanguage);
+  window.addEventListener("roundtable:models-changed", () => {
+    if (models.length || $("lab-model-dialog").open) void loadModels().catch(() => {});
+  });
 
   async function importTransfer(transfer, message) {
     if (retired || active || !project || project.id !== transfer.projectId ||

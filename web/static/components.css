@@ -445,6 +445,21 @@ dialog::backdrop {
   white-space: nowrap;
 }
 
+.model-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.model-capabilities:empty {
+  display: none;
+}
+
+.model-capabilities .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .status-badge--accent {
   background: var(--accent-soft);
   color: var(--accent);

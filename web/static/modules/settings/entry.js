@@ -17,7 +17,6 @@ function initializeSettings() {
   const restoreNavigation = initializeSettingsNav();
   initializeCalendarPreferences();
   initializePromptSettings();
-  initializeProviderProfiles();
   const preferences = $("appearance-preferences");
   const displayFields = {
     appearance: {control: $("setting-appearance"), apply: appearance.setMode, fallback: "system"},
@@ -51,6 +50,7 @@ function initializeSettings() {
     agent: null,
     agentAction: false,
     agentRequest: 0,
+    refreshPending: false,
   };
 
   const toolBudgetDefaults = {
@@ -193,7 +193,7 @@ function initializeSettings() {
       const result = await api("/models");
       if (request !== overview.modelRequest) return;
       const catalog = Array.isArray(result.models) ? result.models : [];
-      const models = catalog.filter((model) => !model.id.startsWith("sci-station-byok/"));
+      const models = catalog.filter((model) => model.id.startsWith("external-magpie/"));
       const list = $("magpie-model-list");
       list.replaceChildren();
       for (const model of models) {
@@ -216,7 +216,7 @@ function initializeSettings() {
         result.magpie_error ? text("目录暂不可用", "Catalog unavailable") : text("已连接", "Connected"),
         result.magpie_error ? "settings-warning" : "settings-ready",
       );
-      setNote("magpie-connection-detail", result.magpie_error || "");
+      setNote("magpie-connection-detail", result.magpie_error ? text("请检查外部 Magpie 是否在所设端口运行。", "Check that External Magpie is running at the configured port.") : "");
       $("magpie-model-count").textContent = text(`${models.length} 个模型`, `${models.length} models`);
       $("magpie-models").hidden = Boolean(result.magpie_error);
       const key = JSON.stringify([result.default_model, catalog]);
@@ -224,12 +224,12 @@ function initializeSettings() {
         overview.modelsKey = key;
         window.dispatchEvent(new Event("roundtable:models-changed"));
       }
-    } catch (error) {
+    } catch {
       if (request !== overview.modelRequest) return;
       $("magpie-models").hidden = true;
       $("magpie-model-list").replaceChildren();
       setStatus("magpie-connection", text("目录暂不可用", "Catalog unavailable"), "settings-warning");
-      setNote("magpie-connection-detail", error.message);
+      setNote("magpie-connection-detail", text("请检查外部 Magpie 是否在所设端口运行。", "Check that External Magpie is running at the configured port."));
       if (overview.modelsKey !== null) {
         overview.modelsKey = null;
         window.dispatchEvent(new Event("roundtable:models-changed"));
@@ -297,7 +297,7 @@ function initializeSettings() {
       overview.agentAction = false;
       renderMagpieAgent(overview.agent, errorMessage);
     }
-    if (!errorMessage && !action.action) await loadSettingsModels();
+    if (!errorMessage && !action.action && !$("provider-bridge-integration").hidden) await loadSettingsModels();
   }
 
   function renderClients(clients) {
@@ -362,14 +362,28 @@ function initializeSettings() {
 
   async function refreshOverview() {
     if (!["models", "ai"].includes(state.activeSection) || document.hidden || overview.loading || Date.now() - overview.checkedAt < 30000) return;
+    const bridge = $("provider-bridge-integration");
+    const tasks = state.activeSection === "ai" ? [loadClients()]
+      : bridge && !bridge.hidden ? [loadSettingsModels(), loadMagpieAgent()] : [];
+    if (!tasks.length) return;
     overview.loading = true;
+    overview.refreshPending = false;
     try {
-      await Promise.allSettled([loadSettingsModels(), loadMagpieAgent(), loadClients()]);
+      await Promise.allSettled(tasks);
     } finally {
       overview.loading = false;
-      overview.checkedAt = Date.now();
+      overview.checkedAt = overview.refreshPending ? 0 : Date.now();
+      if (overview.refreshPending) void refreshOverview();
     }
   }
+
+  window.addEventListener("scistation:provider-bridge-changed", () => {
+    overview.modelRequest++;
+    overview.agentRequest++;
+    overview.checkedAt = 0;
+    overview.refreshPending = true;
+    void refreshOverview();
+  });
 
   const pluginsUI = RoundtablePlugins.mount({ api });
 
@@ -461,6 +475,7 @@ function initializeSettings() {
     displayStatus();
     // Gateway and CLI statuses are generated in the active locale.
     overview.checkedAt = 0;
+    overview.refreshPending = true;
     void refreshOverview();
   });
 
@@ -513,6 +528,10 @@ function initializeSettings() {
 
   window.addEventListener("roundtable:settings-page", (event) => {
     const section = event.detail;
+    if (state.activeSection !== section) {
+      overview.checkedAt = 0;
+      overview.refreshPending = true;
+    }
     state.activeSection = section;
     updateBackToTable(section);
     if (section === "extensions") pluginsUI?.openMarket();
@@ -535,6 +554,7 @@ function initializeSettings() {
     }
   }
 
+  initializeProviderProfiles();
   void boot();
 }
 

@@ -1,5 +1,6 @@
 import {SciStationI18n} from "./interface-language.js";
 import {SciModelEffort} from "./model-effort.js";
+import {modelCapabilityBadges, modelOptions} from "./model-catalog.js";
 import {RoundtableIcons} from "./ui-icons.js";
 
 function canEdit(session) {
@@ -31,12 +32,16 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
   header.append(heading, dismiss);
   const body = element("div", "dialog-body member-editor-body");
   const modelField = element("div", "member-editor-field");
-  const modelLabel = element("label", "", "模型");
+  const modelLabel = element("label", "", SciStationI18n.text("模型", "Model"));
   const model = element("select");
   model.id = modelLabel.htmlFor = "member-editor-model";
-  modelField.append(modelLabel, model);
+  const capabilities = element("div", "model-capabilities");
+  capabilities.id = "member-editor-capabilities";
+  capabilities.setAttribute("aria-live", "polite");
+  model.setAttribute("aria-describedby", capabilities.id);
+  modelField.append(modelLabel, model, capabilities);
   const effortField = element("div", "member-editor-field");
-  const effortLabel = element("label", "", "思考程度");
+  const effortLabel = element("label", "", SciStationI18n.text("思考程度", "Reasoning effort"));
   const effortControl = element("div", "model-effort-control");
   const slider = element("input");
   slider.id = effortLabel.htmlFor = "member-editor-effort";
@@ -108,19 +113,21 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
   }
 
   function paintEfforts(desired) {
-    effort.setOptions(catalog.get(model.value)?.efforts, desired);
+    const entry = catalog.get(model.value);
+    effort.setOptions(SciModelEffort.available(entry), desired);
+    capabilities.replaceChildren(...modelCapabilityBadges(entry));
   }
 
-  function paintModels() {
-    const options = [...catalog.values()].map(item => new Option(
-      item.label && item.label !== item.id ? `${item.label} · ${item.id}` : item.id, item.id,
-    ));
+  function paintModels(selected = original.model, preferred = original.effort || "auto") {
+    const options = modelOptions(catalog.values(), item =>
+      item.label && item.label !== item.id ? `${item.label} · ${item.id}` : item.id);
     if (!catalog.has(original.model)) options.unshift(new Option(
-      original.model ? `${original.model}（当前型号）` : "选择可用模型", original.model,
+      original.model ? SciStationI18n.text(`${original.model}（当前型号）`, `${original.model} (current model)`)
+        : SciStationI18n.text("选择可用模型", "Choose an available model"), original.model,
     ));
     model.replaceChildren(...options);
-    model.value = original.model;
-    paintEfforts(original.effort || "auto");
+    model.value = selected;
+    paintEfforts(preferred);
     buttons();
   }
 
@@ -175,6 +182,11 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
     return true;
   }
 
+  window.addEventListener("sci:language", () => {
+    modelLabel.textContent = SciStationI18n.text("模型", "Model");
+    effortLabel.textContent = SciStationI18n.text("思考程度", "Reasoning effort");
+    if (dialog.open) paintModels(model.value, effort.value);
+  });
   model.addEventListener("change", () => {
     failure = "";
     paintEfforts(effort.value);

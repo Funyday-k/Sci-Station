@@ -232,7 +232,8 @@
 <dialog id="lab-model-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-model-heading">
   <header class="dialog-head"><h2 id="lab-model-heading" data-en="Model">模型</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
   <div class="dialog-body">
-    <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-state" disabled></select></label>
+    <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-capabilities lab-model-state" disabled></select></label>
+    <div id="lab-model-capabilities" class="model-capabilities" aria-live="polite"></div>
     <div class="actions"><button class="button secondary small" type="button" id="lab-models" data-en="Refresh model list">读取模型目录</button><span id="lab-model-state" class="hint" role="status"></span></div>
   </div>
   <footer class="dialog-footer">
