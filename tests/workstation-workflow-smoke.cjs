@@ -204,11 +204,20 @@ async function webkitDriver(dir) {
     return result.value;
   }
   const evaluate = (fn, arg) => send({
-    script: "(" + fn.toString() + ")(" + JSON.stringify(arg) + ")"
+    script: "return (" + fn.toString() + ")(" + JSON.stringify(arg) + ");"
   });
-  const navigate = url => evaluate(url => {
-    setTimeout(() => location.assign(url), 0);
-  }, url);
+  const navigate = async url => {
+    const navigation = await evaluate(url => {
+      const href = new URL(url, location.href).href;
+      setTimeout(() => location.assign(href), 0);
+      return {href, timeOrigin: performance.timeOrigin};
+    }, url);
+    // A reload or redirect replaces the document. A fragment jump can keep it.
+    await eventually(() => evaluate(({href, timeOrigin}) => {
+      const reachedFragment = href.includes("#") && location.href === href;
+      return document.readyState === "complete" && (performance.timeOrigin !== timeOrigin || reachedFragment);
+    }, navigation), "WKWebView navigation to " + navigation.href);
+  };
   const screenshot = async file => writeFile(file, Buffer.from(await send({capture: true}), "base64"));
   return {ui: domDriver(evaluate, navigate, screenshot),native:send, close: () => {}, quit: () => send({quit: true})};
 }
@@ -362,7 +371,8 @@ async function enterAndRun(app, ui, fixture, gateway) {
     layer.dispatchEvent(new KeyboardEvent("keyup", {bubbles: true, key: "Shift"}));
   }, locator);
   assert.equal((await ui.visible("#selectedText", quote)).text, quote);
-  const controlStyles = await ui.evaluate(() => {
+  const controlStyles = await ui.evaluate(async () => {
+    const {RoundtableAppearance} = await import("/static/modules/shared/appearance.js");
     const handoff = document.getElementById("handoff");
     const footerButton = document.getElementById("addHighlight");
     const comment = document.getElementById("comment");
@@ -371,7 +381,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
     document.body.append(sample);
     try {
       return ["light", "dark"].map(theme => {
-        window.RoundtableAppearance.setMode(theme);
+        RoundtableAppearance.setMode(theme);
         const primary = getComputedStyle(handoff), expected = getComputedStyle(sample);
         const footer = getComputedStyle(footerButton);
         return {
@@ -385,7 +395,7 @@ async function enterAndRun(app, ui, fixture, gateway) {
       });
     } finally {
       sample.remove();
-      window.RoundtableAppearance.restore();
+      RoundtableAppearance.restore();
     }
   });
   for (const {theme, ...styles} of controlStyles) {

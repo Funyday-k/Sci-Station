@@ -1,3 +1,4 @@
+import {SciMarkdown} from "../shared/scientific-markdown.js";
 const actionPath = "/api/research/tools/project-material";
 const groups = new Map([["code", "代码"], ["data", "数据"], ["figures", "图表"], ["outputs", "输出"]]);
 const nativeActions = new Map([
@@ -82,7 +83,7 @@ export function mountMaterials(E) {
   function markdownPreview(host, item, text) {
     const base = "https://project-material.invalid/" + item.path.split("/").map(enc).join("/");
     host.className = "markdown-body";
-    window.SciMarkdown.render(host, text, {
+    SciMarkdown.render(host, text, {
       breaks: false,
       allowHTML: true,
       resolveImage(raw) {

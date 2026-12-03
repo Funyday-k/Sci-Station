@@ -1,3 +1,5 @@
+import {SciContextRail} from "../shell/context-rail.js";
+import {SciWikiEditor} from "./wiki-editor.js";
 import {
   appendSnippetOptions,
   renderBacklinks,
@@ -7,7 +9,7 @@ import {
 } from "./wiki.js";
 
 export function createWikiForms(E, H, evidence) {
-  const wikiEditor = window.SciWikiEditor;
+  const wikiEditor = SciWikiEditor;
   const {state, $, el, fragment, enc, request, projectPath, refresh, button, link, empty, dialog, toast, reader, renderWikiMarkdown} = E;
   const {copy, field, input, area, option, select, split, value, formFooter, bindForm, done, getFormEpoch} = H;
   const {reviewedEvidence, projectSourceExcerpt, sourceExcerptView} = evidence;
@@ -269,7 +271,7 @@ export function createWikiForms(E, H, evidence) {
     if (token !== wikiRequest || !isCurrent() || state.project?.id !== owner) return;
     if (excerpt && excerpt.revision !== n.revision) throw Error("Wiki 页面已更新，请重新打开引用。");
     selectedWikiNote = n;
-    window.SciContextRail?.selectObject("note", n.id);
+    SciContextRail?.selectObject("note", n.id);
     const {frontmatter, body} = splitWikiBody(n.body);
     const noteURL = E.wikiURL(n.id, owner);
     const paperStatus = wikiPaperStatus(n);

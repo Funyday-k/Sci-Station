@@ -1,3 +1,5 @@
+import {SciEvidence} from "../shared/research-evidence.js";
+
 const states = {done: "完成", error: "失败", cancelled: "已取消", interrupted: "已中断", running: "运行中", pending: "等待"};
 const events = {
   round_started: "开始运行", round_finished: "结束运行", seat_started: "开始请求模型", seat_done: "已保存回答",
@@ -81,8 +83,8 @@ function render(data, project) {
   const sourceItems = data.sources.map(source => {
     const item = element("li", [source.id, source.title, sources[source.status], reads[source.read_status]].filter(Boolean).join(" · "));
     if (source.evidence) {
-      const link = element("a", window.SciEvidence.label(source.evidence));
-      link.href = window.SciEvidence.href(project.id, source.evidence);
+      const link = element("a", SciEvidence.label(source.evidence));
+      link.href = SciEvidence.href(project.id, source.evidence);
       item.append(document.createTextNode(" · "), link);
       if (source.evidence.sourceHash) item.append(element("code", source.evidence.sourceHash));
     }

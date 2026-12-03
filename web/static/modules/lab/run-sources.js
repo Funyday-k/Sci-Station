@@ -1,7 +1,11 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {SciPaperBodyPreview} from "../shared/paper-body-preview.js";
+import {selectedCitation, prepareQuestionSources, paperFromRun} from "./lab-run.js";
+
 const base = "/api/research/lab/sources/";
 const studio = "/api/studio/";
 const chars = text => Array.from(text);
-const text = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
+const {text} = SciStationI18n;
 
 export function createSourceController({
   $,
@@ -15,7 +19,6 @@ export function createSourceController({
   getGeneration,
   updateComposer,
 }) {
-  const labRun = () => window.SciLabRun;
   let records = [], preview = null, selected = [], searchState = null, previewSequence = 0;
   let importedMaterials = [], filePickerOwner = null, fileBatch = null;
 
@@ -95,13 +98,13 @@ export function createSourceController({
     }
     $("local-text").value = data.text; $("local-window").hidden = false;
     $("local-prev").hidden = !data.offset; $("local-next").hidden = !data.more;
-    window.SciPaperBodyPreview.renderFigures($("body-preview-figures"), data.figures, {
+    SciPaperBodyPreview.renderFigures($("body-preview-figures"), data.figures, {
       paper: data.id, hash: data.hash, select: figure => locateFigure(figure, data).catch(e => tell(e.message))
     });
   }
 
   async function locateFigure(figure, source) {
-    const format = window.SciPaperBodyPreview;
+    const format = SciPaperBodyPreview;
     let range = format.figureRange(figure, source);
     if (!range) {
       const expected = previewSequence + 1;
@@ -217,7 +220,7 @@ export function createSourceController({
   function addSelection() {
     if (!preview || selected.length >= 4) throw Error("每次最多选择四段原文。");
     if (selected.length + importedMaterials.length >= 12) throw Error(text("每次最多加入 12 份附件。", "Attach no more than 12 files or excerpts at a time."));
-    const area = $("local-text"), citation = labRun().selectedCitation(preview, area.selectionStart, area.selectionEnd);
+    const area = $("local-text"), citation = selectedCitation(preview, area.selectionStart, area.selectionEnd);
     if (selected.some(x => x.citation.kind === citation.kind && x.citation.id === citation.id && x.citation.page === citation.page && x.citation.offset === citation.offset))
       throw Error("此选段已加入。");
     selected.push({title: preview.title, citation}); displaySelected();
@@ -288,8 +291,8 @@ export function createSourceController({
     const project = getProject();
     if (!project || project.id !== projectId) throw Error("请先选择科研项目。");
     const token = getGeneration(), conversation = getActive(), inherited = importedMaterials.slice();
-    const result = await labRun().prepareQuestionSources(req, project, workflow, question, selected.map(x => x.citation), {
-      currentPaper: selected.some(x => ["paper", "paper-markdown"].includes(x.citation.kind)) ? "" : labRun().paperFromRun(room, projectId)
+    const result = await prepareQuestionSources(req, project, workflow, question, selected.map(x => x.citation), {
+      currentPaper: selected.some(x => ["paper", "paper-markdown"].includes(x.citation.kind)) ? "" : paperFromRun(room, projectId)
     });
     if (token !== getGeneration() || conversation !== getActive()) throw Error(text("当前对话已改变。", "The active chat changed."));
     if (!result) return null;

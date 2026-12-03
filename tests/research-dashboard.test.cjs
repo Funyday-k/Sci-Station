@@ -1,11 +1,23 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const test = require("node:test");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {createTestDocument, serialize} = require("./lib/research-dom-fixture.cjs");
-const dashboard = require("../web/static/research-dashboard.js");
+const dashboardModule = "modules/research/research-dashboard.js";
+let dashboard, navigation;
+test.before(async () => {
+  const [dashboardExports, navExports] = await Promise.all([
+    import("../web/static/modules/research/research-dashboard.js"),
+    import("../web/static/modules/shell/workspace-nav.js"),
+  ]);
+  dashboard = dashboardExports.SciStationDashboard;
+  navigation = navExports.SciStationNav;
+});
+
+function loadDashboard(localStorage) {
+  return loadESMInContext(dashboardModule, {document: createTestDocument(), URLSearchParams, localStorage}).SciStationDashboard;
+}
 
 function fixtureUI() {
   const document = createTestDocument();
@@ -30,7 +42,7 @@ function fixtureUI() {
     link: (label, href, kind = "button") => el("a", {class:kind, href}, label),
     panel: (title, body, actions) => el("section", {class:"panel"}, el("h2", {}, title), body, actions),
     paperRows: () => null, taskRows: items => fragment(items.map(t => el("span", {class:"task-row"}, t.title))), meetingRows: () => null,
-    viewURL: require("../web/static/workspace-nav.js").research, studio: String, fmtDate: String,
+    viewURL: navigation.research, studio: String, fmtDate: String,
     row: (_glyph, title, _meta, control) => append(control, [title]), rowAction: (action, id) => el("button", {"data-action":action, "data-id":id}),
     list: rows => fragment(rows), empty: label => el("p", {}, label), reader: String, toolsPage: String
   };
@@ -114,17 +126,10 @@ test("overview extracts research questions only from corresponding brief section
 
 test("Home and Overview render durable draft counts and keep widget order, size and visibility scoped to each root", async () => {
   const storage = new Map();
-  const window = {SciStationNav: {route: (path, params) => path + "?" + new URLSearchParams(params)}};
   const moduleIDs = ["projects","tasks","calendar","wiki","materials","paper-library","ai-lab"];
-  window.SciStationModules = {
-    load: async () => ({modules: moduleIDs.map(id => ({id,effective:true}))}),
-    isEnabled: require("../web/static/research-modules.js").isEnabled
-  };
-  const js = fs.readFileSync(require.resolve("../web/static/research-dashboard.js"), "utf8");
-  const browser = () => {
-    vm.runInNewContext(js, {window, localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}});
-    return window.SciStationDashboard;
-  };
+  const browser = () => loadDashboard({
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)
+  });
   const alpha = {id: "a", name: "Alpha"}, beta = {id: "b", name: "Beta"};
   const state = {projects: [alpha, beta], papers: [], tasks: [], meetings: [], notes: [], materials: []};
   const facts = {a: {noteCount: 0, gapCount: 0, artifactKinds: ["writing_revision"]}, b: {noteCount: 0, gapCount: 0, artifactKinds: []}};
@@ -138,7 +143,7 @@ test("Home and Overview render durable draft counts and keep widget order, size 
     "projects/a/reviews": reviews.filter(r => r.projectId === "a")})[url];
   const ui = fixtureUI();
   let app = browser();
-  const config = await window.SciStationModules.load();
+  const config = {modules: moduleIDs.map(id => ({id, effective: true}))};
   state.dashboardData = await app.load(request, null, config);
   const now = new Date(2026, 10, 25);
   const firstTree = app.markup(state, ui, now);
@@ -244,14 +249,8 @@ test("Home and Overview render durable draft counts and keep widget order, size 
 });
 
 test("Home deduplicates today's tasks between Today and Calendar while preserving other dates", () => {
-  const window = {SciStationNav: {route: (path, params) => path + "?" + new URLSearchParams(params)}};
   const moduleIDs = ["projects", "tasks", "calendar", "wiki", "materials", "paper-library", "ai-lab"];
-  window.SciStationModules = {
-    isEnabled: require("../web/static/research-modules.js").isEnabled
-  };
-  const js = fs.readFileSync(require.resolve("../web/static/research-dashboard.js"), "utf8");
-  vm.runInNewContext(js, {window, localStorage: {getItem: () => null, setItem: () => {}}});
-  const app = window.SciStationDashboard;
+  const app = loadDashboard({getItem: () => null, setItem() {}});
   const now = new Date(2026, 10, 25);
   const state = {
     projects: [{id: "p1", name: "Study"}],

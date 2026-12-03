@@ -730,11 +730,6 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
             localStorage.setItem("studio.appearance", theme);
             localStorage.setItem("studio.color-theme", colorTheme);
             localStorage.setItem("studio.text-size", "standard");
-            if (window.RoundtableAppearance) {
-              window.RoundtableAppearance.setMode(theme, true);
-              window.RoundtableAppearance.setColorTheme(colorTheme, true);
-              window.RoundtableAppearance.setTextSize("standard", true);
-            }
           },
           {theme: step.theme, colorTheme: step.colorTheme}
         );

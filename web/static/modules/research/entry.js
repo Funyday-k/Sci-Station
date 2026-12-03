@@ -1,4 +1,9 @@
 // Native ES module entry point for research workspace forms, materials, and library (#45, #79).
+import {initializeCitations} from "../shared/citation-panel.js";
+import {loadMarkdown} from "../shared/scientific-markdown.js";
+import {SciProjectEditor} from "../shell/project-editor.js";
+import {setResearchWorkspace} from "../shell/research-workspace.js";
+import {SciResearch as E} from "./workspace.js";
 import {createFormHelpers} from "./form-helpers.js";
 import {createPaperForms} from "./papers.js";
 import {createTaskMaterialForms} from "./tasks-materials.js";
@@ -7,7 +12,8 @@ import {createRemovalForms} from "./removals.js";
 import {mountMaterials} from "./materials.js";
 import {mountLibrary} from "./library.js";
 
-const E = window.SciResearch;
+setResearchWorkspace(E);
+initializeCitations();
 const {state, enc, request, projectPath, refresh, load, close, toast} = E;
 
 const H = createFormHelpers(E);
@@ -25,7 +31,7 @@ E.libraryForm = {field, input, area, select, bindForm, formFooter, done, value};
 E.formAction = async function(action, id) {
   if (action === "close-dialog") return close();
   if (state.loading || state.loadError) return;
-  if (action === "new-project" || action === "edit-project") return window.SciProjectEditor.open(action === "edit-project" ? (id || state.project?.id) : null);
+  if (action === "new-project" || action === "edit-project") return SciProjectEditor.open(action === "edit-project" ? (id || state.project?.id) : null);
   if (action === "new-paper") return paperForm(null, {focus: id === "pdf" ? "pdf" : "identifiers"});
   if (action === "edit-paper") {
     const p = state.papers.find(item => item.id === id);
@@ -62,7 +68,7 @@ E.formAction = async function(action, id) {
     return;
   }
   if (!state.project) {
-    window.SciProjectEditor.open(null);
+    SciProjectEditor.open(null);
     return;
   }
   const look = arr => arr.find(x => x.id === id);
@@ -109,4 +115,5 @@ E.formAction = async function(action, id) {
 
 mountMaterials(E);
 mountLibrary(E);
-E.start?.();
+// A missing optional vendor asset still leaves the plain-text renderer available.
+loadMarkdown({deferMath: true}).catch(() => {}).then(() => E.start());

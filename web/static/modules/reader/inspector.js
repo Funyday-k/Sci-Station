@@ -1,3 +1,4 @@
+import {SciContextRail} from "../shell/context-rail.js";
 import {apiRoot, button, by, errorText, fetchJSON, local, message, node, state, text} from "./state.js";
 import {activateSelected, hasAnnotationDraft, resetSelection} from "./selection.js";
 import {goPage, paintMarks, scrollToBox} from "./viewport.js";
@@ -8,7 +9,7 @@ export function showTab(notes) {
   by('notesTab').setAttribute('aria-selected', String(notes));
   by('annotPanel').hidden = notes;
   by('notesPanel').hidden = !notes;
-  window.SciContextRail?.show('inspector');
+  SciContextRail?.show('inspector');
 }
 
 export function focusInspector() {

@@ -1,3 +1,5 @@
+import {SciEvidence} from "../shared/research-evidence.js";
+
 const formats = {
   "related-work": {tag: "research-comparison", columns: [["theme", "主题"], ["claim", "比较结论"], ["conditions", "适用条件"]]},
   "gap-planning": {tag: "research-tasks", columns: [["title", "候选任务"], ["priority", "优先级"], ["reason", "依据"], ["acceptance", "完成标准"]]}
@@ -55,7 +57,7 @@ export function render(data) {
       const anchor = document.createElement("a");
       const evidence = ref.paperId ? {paperId: ref.paperId, page: ref.page, sourceHash: ref.fingerprint, selectionStart: ref.selectionStart,
         selectionEnd: ref.selectionEnd, ocr: ref.ocr, quote} : {source: {kind: ref.kind, projectId: ref.projectId, id: ref.id, offset: ref.offset, end: ref.end}, sourceHash: ref.sha256, quote};
-      anchor.href = window.SciEvidence.href(ref.projectId, evidence); anchor.textContent = "[" + id + "] " + (ref.title || "原文"); cell.append(anchor, document.createElement("br"));
+      anchor.href = SciEvidence.href(ref.projectId, evidence); anchor.textContent = "[" + id + "] " + (ref.title || "原文"); cell.append(anchor, document.createElement("br"));
     }
   }
   wrapper.className = "lab-artifact"; wrapper.append(table); return wrapper;

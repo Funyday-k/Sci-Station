@@ -19,12 +19,13 @@ test("claim links are tied to the inspected output and changed sources retain th
   const opened = [];
   const lab = loadESMInContext("modules/lab/evidence.js", {
     document: {createElement: element},
-    window: {SciEvidence: {href(project, evidence) {
+    URLSearchParams,
+  }, {mocks: {
+    "modules/shared/research-evidence.js": {SciEvidence: {href(project, evidence) {
       opened.push({project, evidence});
       return "/research?view=notes&note=fixture";
     }}},
-    URLSearchParams,
-  });
+  }});
   const source = {source: {offset: 0, end: 9}, sourceHash: "abc", quote: "原始内容 <span>"};
   const result = {
     claims: [{line: 2, text: "<script> never interpreted [S1] [S2] [S3]", status: "incomplete", references: ["S1", "S2", "S3"]}],

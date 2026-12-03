@@ -11,7 +11,7 @@ const {mkdir, mkdtemp, realpath, rm, writeFile} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const path = require("node:path");
 const {setTimeout: delay} = require("node:timers/promises");
-const {createSingle} = require("../web/static/lab-run.js");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {closeServer, eventually, localGateway, sourcePDF, enableExternalMagpieFixture, externalMagpieModel} = require("./workstation-workflow-smoke.cjs");
 
 const projects = "/api/research/projects";
@@ -104,6 +104,7 @@ async function readOriginal(app, paperID, bytes, hash) {
 }
 
 async function main() {
+  const {createSingle} = loadESMInContext("modules/lab/lab-run.js", {});
   const [argument, tempParent = tmpdir()] = process.argv.slice(2);
   assert.ok(argument && process.argv.length <= 4, "Specify the installed executable and optionally a temporary parent directory");
   const binary = await realpath(argument);

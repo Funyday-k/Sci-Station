@@ -33,8 +33,8 @@ int main(int argc, const char *argv[]) {
         [config.userContentController addScriptMessageHandler:fixture name:@"scientificFixture"];
         WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 820, 560) configuration:config];
         view.navigationDelegate = fixture;
-        NSURL *page = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]];
-        [view loadFileURL:page allowingReadAccessToURL:page.URLByDeletingLastPathComponent];
+        NSURL *page = [NSURL URLWithString:[NSString stringWithUTF8String:argv[1]]];
+        [view loadRequest:[NSURLRequest requestWithURL:page]];
 
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15];
         while (!fixture.completed && [deadline timeIntervalSinceNow] > 0)

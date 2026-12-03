@@ -2,7 +2,10 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const evidence = require("../web/static/research-evidence.js");
+let evidence;
+test.before(async () => {
+  ({SciEvidence: evidence} = await import("../web/static/modules/shared/research-evidence.js"));
+});
 
 test("Wiki and material citations keep their owning project and normalized offsets", () => {
   for (const [kind, view, key] of [["note", "notes", "note"], ["material", "materials", "material"]]) {

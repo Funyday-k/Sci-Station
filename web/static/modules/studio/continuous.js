@@ -8,7 +8,7 @@ const stateLabels = {
   completed: "本段持续推进已完成 · 等待主持人继续讨论或完成会议",
 };
 
-export function mountContinuous(prefix, storage = {}) {
+export function mountContinuous(prefix, settings = {}) {
   const $ = (id) => document.getElementById(id);
   const toggle = $(`${prefix}-continuous-enabled`);
   const options = $(`${prefix}-continuous-options`);
@@ -27,8 +27,8 @@ export function mountContinuous(prefix, storage = {}) {
   let draftKey = null;
   let sessionID = null;
   let session = null;
-  const getStorage = storage.storageGet || ((key) => localStorage.getItem(key));
-  const setStorage = storage.storageSet || ((key, value) => localStorage.setItem(key, value));
+  const getStorage = settings.storageGet || ((key) => localStorage.getItem(key));
+  const setStorage = settings.storageSet || ((key, value) => localStorage.setItem(key, value));
 
   function read() {
     return {
@@ -111,7 +111,7 @@ export function mountContinuous(prefix, storage = {}) {
     for (const item of items) {
       const row = document.createElement("li");
       const source = item.round && item.seat
-        ? `（第 ${item.round} 轮 · ${window.RoundtableIdentity?.seatName(item.seat, session) || item.seat}）`
+        ? `（第 ${item.round} 轮 · ${settings.seatName?.(item.seat, session) || item.seat}）`
         : "";
       row.append(document.createTextNode(`${item.text || ""}${source} `));
       if (item.round && item.seat) {
@@ -120,7 +120,7 @@ export function mountContinuous(prefix, storage = {}) {
         link.className = "continuous-source";
         link.textContent = "查看原话";
         link.addEventListener("click", () => {
-          const navigated = window.RoundtableReferences?.jump?.(Number(item.round), item.seat, item.model);
+          const navigated = settings.jump?.(Number(item.round), item.seat, item.model);
           if (!navigated) {
             const target = document.getElementById(`round-${item.round}-${item.seat}`);
             target?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -171,7 +171,7 @@ export function mountContinuous(prefix, storage = {}) {
     input.addEventListener(input === toggle ? "change" : "input", () => {
       paint();
       if (!isRun) saveDraft();
-      else if (input === toggle) storage.onToggle?.();
+      else if (input === toggle) settings.onToggle?.();
     });
     if (input !== toggle) {
       input.addEventListener("change", () => {
@@ -214,9 +214,4 @@ export function mountContinuous(prefix, storage = {}) {
     },
     isActive() { return isRun && session?.continuous?.status === "active" && !session?.continuous?.manual; },
   };
-}
-
-// Keep the existing cross-script seam for lazy studio-setup.js.
-if (typeof window !== "undefined") {
-  window.RoundtableContinuous = Object.freeze({ mount: mountContinuous });
 }

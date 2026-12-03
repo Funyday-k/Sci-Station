@@ -4,9 +4,8 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
-const source = fs.readFileSync(path.join(__dirname, "../web/static/provider-profiles.js"), "utf8");
 const template = fs.readFileSync(path.join(__dirname, "../web/static/settings.html"), "utf8");
 const profile = {
   id: "fixture-profile", name: "Fixture provider", base_url: "https://example.test/v1",
@@ -67,7 +66,7 @@ function mount(handle, initialProof = "fixture-credential-session") {
     addEventListener: (name, handler) => listeners.set(name, handler),
     dispatchEvent: event => events.push(event.type)
   };
-  vm.runInNewContext(source, {
+  const {initializeProviderProfiles} = loadESMInContext("modules/settings/provider-profiles.js", {
     document, window, Event,
     fetch: async (url, options) => {
       assert.equal(url, "/api/studio/provider-profiles");
@@ -82,6 +81,7 @@ function mount(handle, initialProof = "fixture-credential-session") {
       return {ok: !result.error, status: result.status, json: async () => result};
     }
   });
+  initializeProviderProfiles();
   return {
     calls, events, document, get, window, listeners,
     edit: () => get("list").querySelectorAll()[0].onclick(),

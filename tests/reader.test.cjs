@@ -2,12 +2,10 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
-const vm = require("node:vm");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 const html = readFileSync(join(__dirname, "../web/static/reader.html"), "utf8");
 const shellHTML = readFileSync(join(__dirname, "../web/static/workspace-shell.html"), "utf8");
-const railScript = readFileSync(join(__dirname, "../web/static/context-rail.js"), "utf8");
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
 class Element extends EventTarget {
@@ -54,20 +52,20 @@ async function mount(suffix = "", options = {}) {
   }
   const browser = new EventTarget();
   browser.getSelection = () => null;
-  browser.SciStationNav = {
+  let navigation = {
     update() {},
     command(key) {
       dispatchedCommands.push(key);
       return !browser.dispatchEvent(new CustomEvent("scistation:command", {detail: key, cancelable: true}));
     }
   };
-  browser.SciStationModules = {load:async()=>({}),isEnabled:()=>true};
+  let modules = {load: async () => ({}), isEnabled: () => true};
   const railActions = [];
   get("reader-inspector").hidden = true;
   get("notesPanel").hidden = true;
   get("readerMoreMenu").hidden = true;
   get("readerMoreButton").setAttribute("aria-expanded", "false");
-  browser.SciContextRail = {
+  let rail = {
     update() {},
     show(mode) { railActions.push(["show",mode]); get("reader-inspector").hidden = mode !== "inspector"; },
     toggle(mode) { railActions.push(["toggle",mode]); get("reader-inspector").hidden = !get("reader-inspector").hidden; },
@@ -77,7 +75,7 @@ async function mount(suffix = "", options = {}) {
   const body = {dataset: options.nativeWorkspace ? {nativeWorkspace: ""} : {}};
   const env = {
     document:{getElementById:get,createElement:()=>new Element(),createDocumentFragment:()=>new Element(),
-      createTextNode:text=>text, body, get activeElement(){ return activeElement; }},
+      createTextNode:text=>text, addEventListener() {}, body, get activeElement(){ return activeElement; }},
     getComputedStyle:()=>({paddingLeft:"8px"}),
     Image:class {async decode() {}},
     Option:class {constructor(text,value){this.text=text;this.value=value;}},
@@ -133,7 +131,7 @@ async function mount(suffix = "", options = {}) {
       return {ok:true,status:200,json:async()=>data};
     }
   };
-  const ctx = vm.createContext(env);
+  let layout;
   if (options.realRail) {
     env.document.body = new Element();
     env.document.body.dataset.workspaceSurface = "reader";
@@ -141,17 +139,17 @@ async function mount(suffix = "", options = {}) {
     env.document.getElementById = id => ids.get(id) || null;
     env.document.querySelectorAll = () => [];
     env.document.querySelector = () => null;
-    env.document.addEventListener = () => {};
     env.matchMedia = () => ({matches:false,addEventListener() {}});
-    browser.SciShellLayout = {
+    env.MutationObserver = class { observe() {} };
+    layout = {
       state:{mode:"hidden",panelPinned:false,width:360},
       request:async url => (await env.fetch(url, {method:"GET"})).json(),
-      async save(patch) { Object.assign(this.state, patch); browser.SciContextRail.update(); }
+      async save(patch) { Object.assign(this.state, patch); rail.update(); }
     };
-    browser.SciStationModules = {load:async()=>({}),isEnabled:()=>false};
-    browser.SciStationNav = {
+    modules = {load: async () => ({}), isEnabled: () => false};
+    navigation = {
       aiAvailable: () => true,
-      update() { browser.SciContextRail?.update(); },
+      update() { rail.update(); },
       route(path, params) { return path + "?" + new URLSearchParams(params); },
       commitURL(url) {
         route = String(url);
@@ -160,16 +158,26 @@ async function mount(suffix = "", options = {}) {
         this.update();
       }
     };
-    vm.runInContext(railScript, ctx);
-    browser.SciContextRail.update();
   }
-  loadESMInContext("modules/reader/entry.js", ctx);
+  const railPath = "modules/shell/context-rail.js";
+  const mocks = {
+    "modules/shell/workspace-nav.js": {SciStationNav: navigation},
+    "modules/shared/research-modules.js": {SciStationModules: modules},
+    "modules/shell/shell-navigation.js": {SciShellLayout: layout},
+  };
+  if (options.realRail) {
+    rail = loadESMInContext(railPath, env, {mocks}).initializeContextRail();
+  } else {
+    mocks[railPath] = {SciContextRail: rail, registerReaderContext() {}};
+  }
+  loadESMInContext("modules/reader/entry.js", env, {mocks});
+  const {readerContext} = loadESMInContext("modules/reader/viewport.js", env, {mocks});
   await nextTurn();
-  return {get,calls,memory,paper,browser,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
+  return {get,calls,memory,paper,browser,navigation,readerContext,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
 }
 
 test("editing an annotation on another PDF page keeps explicitly opened details visible", async () => {
-  const {get,browser,document,getRoute} = await mount("&page=2", {realRail:true});
+  const {get,readerContext,document,getRoute} = await mount("&page=2", {realRail:true});
   assert.equal(document.body.dataset.railMode, "hidden");
   get("reader-inspect").onclick({currentTarget:get("reader-inspect")});
   assert.equal(document.body.dataset.railMode, "inspector");
@@ -182,11 +190,11 @@ test("editing an annotation on another PDF page keeps explicitly opened details 
   assert.equal(get("reader-inspector").hidden, false);
   assert.equal(get("selectionBox").hidden, false);
   assert.equal(get("comment").focused, true);
-  assert.equal(browser.SciShellReader().quote, "Evidence");
+  assert.equal(readerContext().quote, "Evidence");
 });
 
 test("AI stays open with its frozen draft while the same PDF changes page and source anchor", async () => {
-  const {get,browser,document,memory} = await mount("&page=1", {realRail:true});
+  const {get,navigation,document,memory} = await mount("&page=1", {realRail:true});
   get("shell-assist").onclick({currentTarget:get("shell-assist")});
   get("rail-prompt").value = "Explain this paper's first-page argument.";
   get("rail-prompt").oninput();
@@ -195,7 +203,7 @@ test("AI stays open with its frozen draft while the same PDF changes page and so
   assert.equal(document.body.dataset.railMode, "ai");
   assert.equal(get("context-rail").hidden, false);
   const location = "http://localhost/reader?paper=P1&project=project&page=2&quote=Evidence&start=9&end=17&fingerprint=verified";
-  browser.SciStationNav.commitURL(location);
+  navigation.commitURL(location);
   assert.equal(document.body.dataset.railMode, "ai");
   assert.equal(get("rail-prompt").value, "Explain this paper's first-page argument.");
   const draft = JSON.parse(Array.from(memory.entries()).find(([key]) => key.startsWith("sci.shell.draft."))[1]);
@@ -235,30 +243,30 @@ test("reader panels still close across paper, project and surface boundaries", a
     "http://localhost/reader?paper=P1&project=another&page=1",
     "http://localhost/research?project=project&view=papers"
   ]) {
-    const {get,browser,document} = await mount("&page=1", {realRail:true});
+    const {get,navigation,document} = await mount("&page=1", {realRail:true});
     get("reader-inspect").onclick({currentTarget:get("reader-inspect")});
-    browser.SciStationNav.commitURL(destination);
+    navigation.commitURL(destination);
     assert.equal(document.body.dataset.railMode, "hidden", destination);
     assert.equal(get("reader-inspector").hidden, true, destination);
   }
 });
 
 test("non-reader navigation continues to dismiss unpinned panels on a query change", async () => {
-  const {get,browser,document} = await mount("", {realRail:true});
+  const {get,navigation,document} = await mount("", {realRail:true});
   document.body.dataset.workspaceSurface = "research";
-  browser.SciStationNav.commitURL("http://localhost/research?view=tasks&tab=list");
+  navigation.commitURL("http://localhost/research?view=tasks&tab=list");
   get("shell-assist").onclick({currentTarget:get("shell-assist")});
   assert.equal(document.body.dataset.railMode, "ai");
-  browser.SciStationNav.commitURL("http://localhost/research?view=tasks&tab=calendar");
+  navigation.commitURL("http://localhost/research?view=tasks&tab=calendar");
   assert.equal(document.body.dataset.railMode, "hidden");
 });
 
 test("the shell receives a Reader selection only for a loaded paper", async () => {
   const missing = await mount("", {missingPaper:true});
-  assert.equal(missing.browser.SciShellReader(), null);
+  assert.equal(missing.readerContext(), null);
   const loaded = await mount();
-  assert.equal(loaded.browser.SciShellReader().id, loaded.paper.id);
-  assert.equal(loaded.browser.SciShellReader().title, loaded.paper.title);
+  assert.equal(loaded.readerContext().id, loaded.paper.id);
+  assert.equal(loaded.readerContext().title, loaded.paper.title);
 });
 
 test("a stale paper fingerprint displays a warning and does not open the obsolete page anchor",async()=>{

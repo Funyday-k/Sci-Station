@@ -1,14 +1,7 @@
 {{define "head"}}
-<link rel="stylesheet" href="/static/settings.css" />
-<link rel="stylesheet" href="/static/reading-type.css" />
-<link rel="stylesheet" href="/static/research-modules.css" />
-<link rel="stylesheet" href="/static/plugin-market.css" />
-<script src="/static/settings-nav.js" defer></script>
-<script src="/static/plugin-market.js" defer></script>
-<script src="/static/calendar-preferences.js" defer></script>
-<script src="/static/prompt-settings.js" defer></script>
-<script src="/static/provider-profiles.js" defer></script>
-<script src="/static/settings.js" defer></script>
+<link rel="stylesheet" href="/static/settings.css">
+<link rel="stylesheet" href="/static/plugin-market.css">
+<script type="module" src="/static/modules/settings/entry.js"></script>
 {{end}}
 {{define "settingsSidebar"}}
 <nav class="settings-nav" aria-label="设置分类" data-en-aria-label="Settings categories" role="tablist" aria-orientation="vertical">

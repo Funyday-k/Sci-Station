@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
 
 const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
@@ -37,17 +36,17 @@ test("opening a Roundtable source replaces the anchor and keeps the history posi
   };
   const window = {addEventListener(){}};
   const document = {getElementById:()=>null,querySelector:()=>null,addEventListener(){}};
-  vm.runInNewContext(read("workspace-nav.js"), {window,document,history,location,URL,URLSearchParams});
   const { $ } = fakeDOM();
   const target = {id:"round-2-codex",isConnected:true,classList:{add(){}},focus(){}};
   let selectedTab = "opinions";
   let scrolled;
-  const { revealRoomTarget } = loadESMInContext("modules/studio/room.js", {
-    window,
-    location,
-    URL,
+  const sandbox = {
+    window, document, history, location, URL, URLSearchParams,
     requestAnimationFrame: callback => callback(),
-  });
+  };
+  const { initializeWorkspaceNav } = loadESMInContext("modules/shell/workspace-nav.js", sandbox);
+  initializeWorkspaceNav();
+  const { revealRoomTarget } = loadESMInContext("modules/studio/room.js", sandbox);
   revealRoomTarget(target, false, {
     $,
     state: { view: "table" },
@@ -108,11 +107,20 @@ function fakeDOM() {
   return { $, document: { createElement: node, createTextNode: text => Object.assign(node(), {textContent:text}), getElementById: $, querySelectorAll: () => [] } };
 }
 
-function continuous(window, document) {
-  vm.runInNewContext(read("ui-icons.js"), { window, document });
-  loadESMInContext("modules/studio/continuous.js", { window, document });
-  vm.runInNewContext(read("model-effort.js"), { window, document });
-  return window.RoundtableContinuous;
+function loadStudioSetup(document) {
+  const sandbox = {
+    window: {addEventListener() {}},
+    document,
+    Option: function(text, value) { this.text = text; this.value = value; },
+  };
+  const { RoundtableSetup } = loadESMInContext("modules/studio/studio-setup.js", sandbox, {mocks: {
+    "modules/studio/seating-plan.js": {
+      RoundtableSeating: {mount: () => ({render() {}, highlight() {}, reveal() {}})},
+    },
+  }});
+  const { mountContinuous } = loadESMInContext("modules/studio/continuous.js", sandbox);
+  const { RoundtableIcons } = loadESMInContext("modules/shared/ui-icons.js", sandbox);
+  return { RoundtableSetup, mountContinuous, RoundtableIcons };
 }
 
 function inputLimit(document) {
@@ -125,10 +133,12 @@ test("lazy document review follows the latest requested revision even when the s
   const waits = [], shown = [];
   const state = {selected:"meeting", session:{id:"meeting"}, view:"table", filePanelOpen:true};
   const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", {
-    document: { activeElement: null },
+    document: {activeElement: null, querySelector: () => null},
     CustomEvent: class {},
-    window: { SciShellLayout: { loadViewAssets: () => new Promise(resolve => waits.push(resolve)) }, dispatchEvent() {} },
-  });
+    window: {dispatchEvent() {}},
+  }, {mocks: {
+    "modules/studio/styles.js": {loadStudioStyle: () => new Promise(resolve => waits.push(resolve))},
+  }});
   const { openChanges: open } = createFilesReviewController({
     $,
     state,
@@ -151,22 +161,84 @@ test("lazy document review follows the latest requested revision even when the s
   assert.deepEqual(shown, ["second", "first"]);
 });
 
+test("document review starts the module worker with the normalized patch", async () => {
+  const { $, document } = fakeDOM();
+  document.createDocumentFragment = () => document.createElement("fragment");
+  $("review-unit").querySelectorAll = () => [];
+  const workers = [];
+  const sandbox = {
+    document, URL, URLSearchParams,
+    Worker: class {
+      constructor(url, options) {
+        this.url = url;
+        this.options = options;
+        workers.push(this);
+      }
+      postMessage(message) { this.message = message; }
+    },
+  };
+  const { createStudioState } = loadESMInContext("modules/studio/state.js", sandbox);
+  const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", sandbox);
+  const state = createStudioState();
+  state.selected = "meeting";
+  state.session = {id: state.selected};
+  const change = {path: "paper.md", before: "old", after: "new", revision: "revision"};
+  const diff = "@@ -1 +1 @@\n-old\n+new\n";
+  const files = createFilesReviewController({
+    $, state, allChanges: () => [change], api: async () => ({diff}),
+  });
+
+  files.showDiff(change);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(workers.length, 1);
+  assert.match(workers[0].url.pathname, /\/modules\/studio\/review-worker\.js$/);
+  assert.equal(workers[0].options.type, "module");
+  assert.equal(workers[0].message.path, change.path);
+  assert.equal(workers[0].message.diff, diff);
+});
+
+test("a failed lazy module request retries at a fresh URL and concurrent opens share the result", async () => {
+  const {retryableImport} = loadESMInContext("modules/shared/assets.js", {});
+  const attempts = [];
+  const module = {mount() {}};
+  const open = retryableImport(suffix => {
+    attempts.push("./feature.js" + suffix);
+    return suffix ? Promise.resolve(module) : Promise.reject(Error("offline"));
+  });
+
+  const first = open();
+  assert.equal(open(), first);
+  await assert.rejects(first, error => error.cause.message === "offline");
+  const retry = open();
+  assert.equal(open(), retry);
+  assert.equal(await retry, module);
+  assert.equal(open(), retry);
+  assert.deepEqual(attempts, ["./feature.js", "./feature.js?retry=1"]);
+});
+
 test("notice retries the failed Studio resource in the current room without reconnecting or clearing its draft", async () => {
   const { $ } = fakeDOM();
   const state = {selected:"meeting", session:{id:"meeting"}, view:"table"};
   const features = [], opened = [], attachments = ["fixture.pdf"];
   const failed = new Set(["files", "plugins"]);
   let reconnects = 0;
-  const window = {
-    SciShellLayout:{async loadViewAssets(feature) {
+  const stylesheetFeature = new Map([["studio-diff.css", "files"], ["plugin-market.css", "plugins"]]);
+  const ctx = {
+    window: {dispatchEvent() {}},
+    document: {activeElement: null, querySelector: () => null},
+    CustomEvent: class {},
+  };
+  const { createNoticeController } = loadESMInContext("modules/studio/state.js", ctx, {mocks: {
+    "modules/studio/styles.js": {async loadStudioStyle(path) {
+      const feature = stylesheetFeature.get(path);
+      assert.ok(feature, path);
       features.push(feature);
       if (failed.delete(feature)) throw Error("offline");
     }},
-    RoundtablePlugins:{mount:()=>({updateSession(){}, openTools:()=>opened.push("plugins")})},
-    dispatchEvent(){},
-  };
-  const ctx = vm.createContext({ window, document: { activeElement: null }, CustomEvent: class {} });
-  const { createNoticeController } = loadESMInContext("modules/studio/state.js", ctx);
+    "modules/shared/plugin-market.js": {
+      RoundtablePlugins: {mount: () => ({updateSession() {}, openTools: () => opened.push("plugins")})},
+    },
+  }});
   const { createFilesReviewController } = loadESMInContext("modules/studio/files-review.js", ctx);
   const { createIntegrationsController } = loadESMInContext("modules/studio/integrations.js", ctx);
   const boot = () => { reconnects++; $("run-note").value = ""; attachments.length = 0; };
@@ -260,11 +332,6 @@ test("Roundtable defaults to no project and honors only explicit project selecti
 
 test("project switching restores only that project's draft and drops legacy path and agenda values", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
     [one.id]: {
       project: "/old-mismatched-path",
@@ -275,10 +342,8 @@ test("project switching restores only that project's draft and drops legacy path
     },
     [two.id]: { topic: "second project draft", members: [null] },
   })]]);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: key => draftStore.get(key),
@@ -311,9 +376,7 @@ test("project switching restores only that project's draft and drops legacy path
 
 test("Roundtable topics, attachments and continuous setup are scoped to the current folder generation", async () => {
   const { $, document } = fakeDOM();
-  const window = {addEventListener() {},RoundtableSeating:{mount:()=>({render() {}})}};
-  continuous(window,document);
-  vm.runInNewContext(read("studio-setup.js"),{window,document,Option:function(text,value) {this.text=text;this.value=value;}});
+  const { RoundtableSetup } = loadStudioSetup(document);
   const key="studio.setup-drafts.v1", config="studio.continuous-drafts.v1";
   const store = new Map([
     [key,JSON.stringify({p:{topic:"Old folder topic",materials:[{id:"old-file",name:"Old folder file"}]},other:{topic:"Other project's topic"}})],
@@ -321,7 +384,7 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   ]);
   let attachments=[];
   const materials={set:items=>{attachments=items || [];},reset:()=>{attachments=[];},ready:()=>attachments,busy:()=>false,failed:()=>false};
-  const mount=()=>window.RoundtableSetup.mount({
+  const mount=()=>RoundtableSetup.mount({
     api:async()=>({models:[{id:"test",efforts:[]}],default_model:"test"}),assetFor:()=>"",materials,
     storageGet:key=>store.get(key),storageSet:(key,value)=>store.set(key,value),
   });
@@ -355,12 +418,10 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
 
 test("registered project setup migrates once and global drafts remain isolated by workspace", async () => {
   const { $, document } = fakeDOM();
-  const window = { addEventListener() {}, RoundtableSeating: { mount: () => ({ render() {} }) } };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {window, document, Option: function(text,value) { this.text=text; this.value=value; }});
+  const { RoundtableSetup } = loadStudioSetup(document);
   const key = "studio.setup-drafts.v1";
   const store = new Map([[key, JSON.stringify({p:{topic:"Legacy project"}, "@global":{topic:"Unknown workspace"}})]]);
-  const setup = window.RoundtableSetup.mount({
+  const setup = RoundtableSetup.mount({
     api: async () => ({models:[]}), assetFor: () => "", storageGet:key => store.get(key), storageSet:(key,value) => store.set(key,value),
   });
   const globalProject = {id:"@global", global:true};
@@ -400,24 +461,23 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   const directoryCalls=[], events=[];
   const location=new URL("http://fixture.test/lab?project=p&run=old&fromRoundtable=1");
   location.replace=url=>{location.href=url;};
-  const window={addEventListener() {},dispatchEvent:event=>events.push(event),SciProjectSidebar:{refresh:async()=>{}},
-    SciStationNav:{projectBadge:()=>"",isSettings:()=>false},
-    SciShellLayout:{request:async(route,method,body)=>{
-      if(route === "/api/health") return {workspace:"local"};
-      if(route.endsWith("/pick-project")) {picks++;return {path:chosen};}
-      if(route.endsWith("/directory")) {
-        directoryCalls.push(plain(body));
-        if(project.conversationResetPending) {
-          assert.deepEqual(plain(body),{revision:project.revision,path:project.path,resetConversations:true});
-          project={...project,conversationResetPending:false};
-        } else if(body.path!==project.path) {
-          if(!body.resetConversations)throw Object.assign(Error("Needs confirmation"),{status:409,code:"confirmation_required"});
-          project={...project,path:body.path,revision:project.revision+1,conversationGeneration:1,conversationResetPending:true};
-          throw Object.assign(Error("Cleanup needs retry"),{status:503,code:"reset_pending"});
-        } else project={...project,revision:project.revision+1,conversationGeneration:0};
-      } else if(method==="PATCH") project={...project,name:body.name,revision:project.revision+1};
-      return project;
-    }}};
+  const window = {addEventListener() {}, dispatchEvent: event => events.push(event)};
+  const request = async (route, method, body) => {
+  if(route === "/api/health") return {workspace:"local"};
+  if(route.endsWith("/pick-project")) {picks++;return {path:chosen};}
+  if(route.endsWith("/directory")) {
+    directoryCalls.push(plain(body));
+    if(project.conversationResetPending) {
+      assert.deepEqual(plain(body),{revision:project.revision,path:project.path,resetConversations:true});
+      project={...project,conversationResetPending:false};
+    } else if(body.path!==project.path) {
+      if(!body.resetConversations)throw Object.assign(Error("Needs confirmation"),{status:409,code:"confirmation_required"});
+      project={...project,path:body.path,revision:project.revision+1,conversationGeneration:1,conversationResetPending:true};
+      throw Object.assign(Error("Cleanup needs retry"),{status:503,code:"reset_pending"});
+    } else project={...project,revision:project.revision+1,conversationGeneration:0};
+  } else if(method==="PATCH") project={...project,name:body.name,revision:project.revision+1};
+  return project;
+  };
   const webStorage=items=>Object.defineProperties({...items},{
     getItem:{value:function(key) {return this[key] || null;}},
     setItem:{value:function(key,value) {this[key]=String(value);}},
@@ -427,10 +487,16 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   const ownDraft="sci-station.lab-mode-draft.v1:p::fixture", otherDraft="sci-station.lab-mode-draft.v1:other::fixture";
   const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p|local":{},"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
   const sessionStorage=webStorage({[ownDraft]:"{}",[otherDraft]:"{}",[transfer]:JSON.stringify({projectId:"p"})});
-  vm.runInNewContext(read("project-editor.js"),{window,document,URL,location,localStorage,sessionStorage,
-    CustomEvent:class {constructor(type,{detail}) {this.type=type;this.detail=detail;}},
-  });
-  const open=()=>window.SciProjectEditor.open("p"), select=()=>editor.querySelector("[data-folder]").onclick();
+  const {initializeProjectEditor} = loadESMInContext("modules/shell/project-editor.js", {
+    window, document, URL, location, localStorage, sessionStorage,
+    CustomEvent: class {constructor(type, {detail}) {this.type = type; this.detail = detail;}},
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {request}},
+    "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {projectBadge: () => "", isSettings: () => false}},
+  }});
+  const projectEditor = initializeProjectEditor();
+  const open = () => projectEditor.open("p"), select = () => editor.querySelector("[data-folder]").onclick();
   await open();
   fields.get("name").value="Renamed fixture";
   form.onsubmit({preventDefault() {}});
@@ -484,12 +550,8 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
 
 test("the draft seat slider sends the chosen catalog level and resets it when the model changes", async () => {
   const { $, document } = fakeDOM();
-  const window = { addEventListener() {}, RoundtableSeating: { mount: () => ({ render() {} }) } };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({
       models: [{id:"first", efforts:["auto", "high", "low"]}, {id:"second", efforts:["auto"]}],
       default_model: "first",
@@ -536,14 +598,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const rail = $("member-source-rail");
   // HTMLCollection is array-like, without Array.find and Array.filter.
   rail.replaceChildren = (...children) => { rail.children = {...children, length: children.length}; };
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {}, highlight() {}, reveal() {} }) },
-  };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
+  const { RoundtableSetup, RoundtableIcons } = loadStudioSetup(document);
   const catalogModels = [
     { id: "claude-sonnet-5.5", label: "Claude Sonnet 5.5", source: "group", efforts: ["auto"] },
     { id: "codex/gpt-6.2-astra", label: "GPT-6.2-Astra", source: "codex", efforts: ["auto", "high"] },
@@ -552,9 +607,9 @@ test("setup orders presets first, centers Add model until a seat is added, group
   ];
   let subagentsEnabled = true;
   const storage = new Map();
-  const setup = window.RoundtableSetup.mount({
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: catalogModels, default_model: "" }),
-    assetFor: src => window.RoundtableIcons.sourceMark(src),
+    assetFor: src => RoundtableIcons.sourceMark(src),
     storageGet: key => storage.get(key),
     storageSet: (key, value) => storage.set(key, value),
     subagentsEnabled: () => subagentsEnabled,
@@ -625,11 +680,6 @@ test("setup orders presets first, centers Add model until a seat is added, group
 
 test("project attachments and a named chief survive switching drafts", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
     [one.id]: {
       topic: "@Second · 席位 2，请起草议程",
@@ -644,11 +694,9 @@ test("project attachments and a named chief survive switching drafts", async () 
     busy() { return uploading; },
     failed() { return failed; },
   };
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const { resolveMention } = loadESMInContext("modules/studio/seat-mention.js", { window, document });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const { resolveMention } = loadESMInContext("modules/studio/seat-mention.js", { document });
+  const setup = RoundtableSetup.mount({
     api: async () => ({
       models: [{id:"first", label:"First", efforts:[]}, {id:"second", label:"Second", efforts:["high"]}],
       default_model: "first",
@@ -689,15 +737,8 @@ test("project attachments and a named chief survive switching drafts", async () 
 
 test("setup shows read-only discussion in every preset and no project directories in the global scope", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  continuous(window, document);
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: () => "",
@@ -794,16 +835,9 @@ test("create refuses a stale path and retains the current draft on a request fai
 
 test("continuous settings persist in drafts and survive all four meeting mode changes", async () => {
   const { $, document } = fakeDOM();
-  const window = {
-    addEventListener() {},
-    RoundtableSeating: { mount: () => ({ render() {} }) },
-  };
-  const continuousAPI = continuous(window, document);
   const draftStore = new Map();
-  vm.runInNewContext(read("studio-setup.js"), {
-    window, document, Option: function(text, value) { this.text = text; this.value = value; },
-  });
-  const setup = window.RoundtableSetup.mount({
+  const { RoundtableSetup, mountContinuous } = loadStudioSetup(document);
+  const setup = RoundtableSetup.mount({
     api: async () => ({ models: [{ id: "test", label: "Test", source: "sample", efforts: [] }], default_model: "test" }),
     assetFor: () => "",
     storageGet: key => draftStore.get(key),
@@ -842,7 +876,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   assert.equal($("create-continuous-enabled").checked, true);
   assert.equal($("create-continuous-max-rounds").value, "6");
 
-  const runContinuous = continuousAPI.mount("run");
+  const runContinuous = mountContinuous("run");
   runContinuous.update({
     id: "session", topic: "Meeting topic", status: "ready",
     continuous: {status:"paused", config:{goal:"", criteria:"Keep the boundary evidence", max_rounds:8, summary_every:4}},
@@ -942,7 +976,7 @@ test("missing recalled rooms clear selection and transient reads keep retry and 
   const { $, document } = fakeDOM();
   const noop = () => {};
   const location = new URL("http://localhost/studio?project=one");
-  const window = {SciStationNav:{route:() => "/studio?project=one&new=1"}};
+  const window = {};
   const scope = {id:"one",name:"One"};
   const ctx = {window,document,location,URL,clearTimeout,Option:function(text,value){this.text=text;this.value=value;}};
   const {createSessionFlowController} = loadESMInContext("modules/studio/session-flow.js",ctx);
@@ -950,9 +984,8 @@ test("missing recalled rooms clear selection and transient reads keep retry and 
   const state = createStudioState();
   state.workspace = "root";
   state.sessions = [{id:"lost",project_id:scope.id}];
-  window.RoundtableChildren={close:noop};
   const errors=[], remembered=[];
-  const empty={reset:noop,close:noop,suspend:noop,update:noop,updateSession:noop,open:noop,showRulesFor:noop,available:() => [scope]};
+  const empty={reset:noop,close:noop,clear:noop,setSession:noop,suspend:noop,update:noop,updateSession:noop,open:noop,showRulesFor:noop,available:() => [scope]};
   let responseCode=404;
   const flow = createSessionFlowController({
     $,state,api:async()=>{throw Object.assign(Error("Unreadable room"),{status:responseCode});},
@@ -960,8 +993,9 @@ test("missing recalled rooms clear selection and transient reads keep retry and 
     layout:{clearBoard:noop,resetRoomDisclosures:noop,switchView:noop,renderHeading:noop},
     files:{closeChanges:noop,resetFiles:noop}, rounds:{renderSeats:noop},history:{renderHistory:noop},
     recovery:{reveal:noop}, scienceMeeting:{update:noop},
-    getSetup:()=>empty,getProjects:()=>empty,getReportUI:()=>empty,getPluginsUI:()=>empty,
-    getBoard:()=>empty,getContinuousUI:()=>empty,getCreateCommands:()=>empty,getRunMaterials:()=>empty,
+    getSetup:()=>empty,getProjects:()=>empty,getPluginsUI:()=>empty,
+    getRoom:()=>({board:empty,reportUI:empty,children:empty,agenda:empty,cliEdit:empty,readReview:empty}),
+    getContinuousUI:()=>empty,getRunMaterials:()=>empty,getCreateCommands:()=>empty,
     rememberSelection:id=>remembered.push(id),
   });
   await flow.openSession("lost",{rememberedScope:scope.id});

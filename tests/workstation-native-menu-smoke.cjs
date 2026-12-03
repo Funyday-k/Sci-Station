@@ -76,7 +76,11 @@ async function main() {
     await waitRoute("/research", {view: "tasks", tab: "calendar", project: null});
     await invoke("All projects");
     await waitRoute("/research", {view: "projects", project: null});
-    await eventually(() => ui.evaluate(() => window.SciStationNav?.aiAvailable()), "global AI is ready");
+    const waitForAI = projectId => eventually(() => ui.evaluate(async id => {
+      const {SciStationNav} = await import("/static/modules/shell/workspace-nav.js");
+      return SciStationNav.aiAvailable(id);
+    }, projectId), projectId ? "project AI is ready" : "global AI is ready");
+    await waitForAI("");
     assert.ok(await browser.native({chatMenu: true}));
     await waitRoute("/lab", {project: null});
     await invoke("AI", "Roundtable");
@@ -84,12 +88,11 @@ async function main() {
 
     const project = await app.request("/api/research/projects", "POST", {name: "Native menu fixture"}, 201);
     const projectRoute = `/research?project=${project.id}`;
-    const waitForProjectAI = () => eventually(() => ui.evaluate(id => window.SciStationNav?.aiAvailable(id), project.id), "project AI is ready");
     await ui.navigate(app.origin + projectRoute);
-    await waitForProjectAI();
+    await waitForAI(project.id);
     await invoke("AI", "Roundtable");
     await waitRoute("/studio", {project: project.id});
-    await waitForProjectAI();
+    await waitForAI(project.id);
     assert.ok(await browser.native({chatMenu: true}));
     await waitRoute("/lab", {project: project.id});
 

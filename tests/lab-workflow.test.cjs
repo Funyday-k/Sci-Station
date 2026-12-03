@@ -1,35 +1,37 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
-const {compose} = require("../web/static/lab-handoff.js");
+const handoffPath = "modules/shared/lab-handoff.js";
+const {ScienceLabHandoff: {compose, retainExcerpt}} = loadESMInContext(handoffPath, {});
+const {selectedCitation, ownsRun} = loadESMInContext("modules/lab/lab-run.js", {});
 
 test("mode transfers are isolated by destination, workspace, project and folder generation",()=>{
-  const {writeModeTransfer,readModeTransfer,clearModeTransfer,scopeOwnsModeSource}=require("../web/static/lab-handoff.js");
-  const cache=new Map(), previous=global.sessionStorage;
-  global.sessionStorage={getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value),removeItem:key=>cache.delete(key)};
-  try {
-    const draft={workspace:"isolated-root",projectId:"physics",sourceSessionId:"a".repeat(32),context:"Review the existing calibration.",
-      materials:[{id:"b".repeat(32),name:"Original excerpt"}]};
-    writeModeTransfer("single",draft);
-    assert.deepEqual(readModeTransfer("single",draft),draft);
-    assert.equal(readModeTransfer("roundtable",draft),null);
-    assert.equal(readModeTransfer("single",{...draft,projectId:""}),null);
-    assert.equal(readModeTransfer("single",{...draft,workspace:"other-root"}),null);
-    assert.equal(readModeTransfer("single",{...draft,projectGeneration:1}),null);
-    const rebound={...draft,sourceSessionId:"",projectGeneration:1,context:"Question from the newly bound folder."};
-    writeModeTransfer("single",rebound);
-    assert.equal(readModeTransfer("single",draft),null);
-    assert.deepEqual(readModeTransfer("single",rebound),rebound);
-    assert.throws(()=>writeModeTransfer("single",{...draft,materials:[{id:"../file",name:"Other file"}]}));
-    const shortDraft = {...draft, sourceSessionId:"", context:"Review before sending."};
-    writeModeTransfer("roundtable", shortDraft);
-    assert.deepEqual(readModeTransfer("roundtable", shortDraft), shortDraft);
-    assert.throws(() => writeModeTransfer("roundtable", {...shortDraft, context:"α".repeat(2401)}));
-    assert.ok(scopeOwnsModeSource({project_id:"physics",project:"/fixture/physics"},"physics"));
-    assert.ok(!scopeOwnsModeSource({project:"/fixture/other"},""));
-    clearModeTransfer("single");
-    assert.equal(readModeTransfer("single",draft),null);
-  } finally {global.sessionStorage=previous;}
+  const cache = new Map();
+  const {ScienceLabHandoff: {writeModeTransfer, readModeTransfer, clearModeTransfer, scopeOwnsModeSource}} =
+    loadESMInContext(handoffPath, {
+      sessionStorage: {getItem: key => cache.get(key), setItem: (key, value) => cache.set(key, value), removeItem: key => cache.delete(key)},
+    });
+  const draft={workspace:"isolated-root",projectId:"physics",sourceSessionId:"a".repeat(32),context:"Review the existing calibration.",
+    materials:[{id:"b".repeat(32),name:"Original excerpt"}]};
+  writeModeTransfer("single",draft);
+  assert.deepEqual(structuredClone(readModeTransfer("single",draft)),draft);
+  assert.equal(readModeTransfer("roundtable",draft),null);
+  assert.equal(readModeTransfer("single",{...draft,projectId:""}),null);
+  assert.equal(readModeTransfer("single",{...draft,workspace:"other-root"}),null);
+  assert.equal(readModeTransfer("single",{...draft,projectGeneration:1}),null);
+  const rebound={...draft,sourceSessionId:"",projectGeneration:1,context:"Question from the newly bound folder."};
+  writeModeTransfer("single",rebound);
+  assert.equal(readModeTransfer("single",draft),null);
+  assert.deepEqual(structuredClone(readModeTransfer("single",rebound)),rebound);
+  assert.throws(()=>writeModeTransfer("single",{...draft,materials:[{id:"../file",name:"Other file"}]}));
+  const shortDraft = {...draft, sourceSessionId:"", context:"Review before sending."};
+  writeModeTransfer("roundtable", shortDraft);
+  assert.deepEqual(structuredClone(readModeTransfer("roundtable", shortDraft)), shortDraft);
+  assert.throws(() => writeModeTransfer("roundtable", {...shortDraft, context:"α".repeat(2401)}));
+  assert.ok(scopeOwnsModeSource({project_id:"physics",project:"/fixture/physics"},"physics"));
+  assert.ok(!scopeOwnsModeSource({project:"/fixture/other"},""));
+  clearModeTransfer("single");
+  assert.equal(readModeTransfer("single",draft),null);
 });
 const setup = {projectId:"p1",sessionId:"",title:"复核",prompt:"检查近似。",mode:"review",seats:1,question:"验证边界条件。"};
 test("workflows preserve source provenance and Unicode limits",()=>{
@@ -37,16 +39,14 @@ test("workflows preserve source provenance and Unicode limits",()=>{
  assert.match(text,/urn:paper:one/);assert.match(text,/验证边界/);assert.throws(()=>compose({...setup,prompt:"a".repeat(6600)}));
 });
 test("project text selections retain the PDF page, digest and Unicode location",()=>{
- const {selectedCitation,ownsRun}=require("../web/static/lab-run.js");
  const input={kind:"paper",id:"paper-original",text:"😀  选段 α. ",page:4,offset:8,hash:"e".repeat(64)};
  const c=selectedCitation(input,2,10);
- assert.deepEqual(c,{kind:"paper",id:input.id,page:4,hash:input.hash,quote:"选段 α.",offset:11});
+ assert.deepEqual(structuredClone(c),{kind:"paper",id:input.id,page:4,hash:input.hash,quote:"选段 α.",offset:11});
  assert.throws(()=>selectedCitation(input,2,4));
  assert.ok(ownsRun({project_id:"p1",seats:["seat-1"]},{id:"p1"}));
  assert.ok(!ownsRun({project_id:"p2",seats:["seat-1"]},{id:"p1"}));
 });
 test("global runs use an explicit scope and never match a legacy directory session",()=>{
- const {ownsRun}=require("../web/static/lab-run.js");
  assert.doesNotThrow(()=>compose({...setup,projectId:"",scope:"global"}));
  assert.throws(()=>compose({...setup,projectId:""}));
  assert.ok(ownsRun({project:"",seats:["seat-1"]},{id:"",global:true}));
@@ -135,7 +135,6 @@ test("formal workflows identify structured scientific artifacts with turn-visibl
 });
 
 test("a selected MCP excerpt carries the exact one-time consent into its project run",()=>{
-  const {retainExcerpt}=require("../web/static/lab-handoff.js");
   const receipt={projectId:setup.projectId,connection:"papers",operation:"tools/call",id:"1".repeat(64),
     configHash:"2".repeat(64),argumentsHash:"3".repeat(64),time:"2026-10-25T08:30:00Z"};
   const resource={kind:"mcp-resource",projectId:setup.projectId,server:"MCP · papers",uri:"mcp-tool:papers/find",
@@ -144,7 +143,7 @@ test("a selected MCP excerpt carries the exact one-time consent into its project
   for(const value of [receipt.id,receipt.configHash,receipt.argumentsHash,receipt.operation,resource.excerpt])assert.ok(topic.includes(value));
   assert.throws(()=>compose({...setup,resource:{...resource,receipt:{...receipt,projectId:"another"}}}),/同意记录/);
   const retained=retainExcerpt({...resource,token:"connector fixture token",receipt:{...receipt,arguments:{private:true}}},setup.projectId);
-  assert.deepEqual(retained,resource);
+  assert.deepEqual(structuredClone(retained),resource);
   assert.throws(()=>retainExcerpt(resource,"another"));
 });
 

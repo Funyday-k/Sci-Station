@@ -1,5 +1,8 @@
 // Composer command menu and command builder for Roundtable studio (#45, #79).
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 export function mountCommandMenu({ root, button, commands } = {}) {
   if (!root || !button || !root.contains(button) || typeof commands !== "function") {
     throw new TypeError("RoundtableCommands.mount requires a root containing button and a commands callback");
@@ -21,7 +24,7 @@ export function mountCommandMenu({ root, button, commands } = {}) {
   button.setAttribute("aria-expanded", "false");
   if (!button.hasAttribute("aria-label") && !button.getAttribute("title")) button.setAttribute("aria-label", "输入工具");
   if (!button.querySelector("svg") && !button.textContent.trim()) {
-    const plus = window.RoundtableIcons?.iconNode?.("plus");
+    const plus = RoundtableIcons.iconNode("plus");
     if (plus) button.replaceChildren(plus);
   }
 
@@ -78,7 +81,7 @@ export function mountCommandMenu({ root, button, commands } = {}) {
       const iconWrap = document.createElement("span");
       iconWrap.className = "roundtable-commands-icon";
       iconWrap.setAttribute("aria-hidden", "true");
-      const svg = window.RoundtableIcons?.iconNode?.(item.icon);
+      const svg = RoundtableIcons.iconNode(item.icon);
       if (svg) iconWrap.append(svg);
       row.append(iconWrap);
       const label = document.createElement("span");
@@ -195,7 +198,7 @@ export function mountComposerCommands({
   $,
   mountMenu = mountCommandMenu,
 }) {
-  const t = (zh, en) => globalThis.window?.SciStationI18n?.text(zh, en) ?? zh;
+  const t = SciStationI18n.text;
   const runComposer = prefix === "run";
   return mountMenu({
     root,

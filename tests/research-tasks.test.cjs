@@ -1,10 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
-const navigation = require("../web/static/workspace-nav.js");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
 
 function researchUI() {
@@ -16,28 +13,25 @@ function researchUI() {
   };
   Object.assign(document, {
     getElementById: id => id === "dashboard-view" ? null : element(id),
+    querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener() {}
   });
   const context = {
     document,
-    window: {
-      SciStationNav: {...navigation, update() {}},
-      RoundtableIcons: {iconNode: () => null},
-      addEventListener() {}
-    },
+    window: {addEventListener() {}},
     location: new URL("http://localhost/research"),
     URL,
     URLSearchParams,
     FormData,
     fetch: () => new Promise(() => {}),
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/static/research.js"), "utf8"), context);
-  return {
-    ui: context.window.SciResearch,
-    element,
-    context
+  const mocks = {
+    "modules/shared/ui-icons.js": {RoundtableIcons: {iconNode: () => null}},
+    "modules/shared/scientific-markdown.js": {SciMarkdown: {}, async loadMarkdown() {}},
   };
+  const {SciResearch: ui} = loadESMInContext("modules/research/workspace.js", context, {mocks});
+  return {ui, element, context, mocks};
 }
 
 test("project calendar includes each day of a reading range and shows local due time on the final day", () => {
@@ -78,7 +72,8 @@ test("project calendar includes each day of a reading range and shows local due 
 test("task editor preserves archived project membership, multiple papers and revision", async () => {
   const {
     ui,
-    context
+    context,
+    mocks
   } = researchUI();
   const task = {
     id: "task",
@@ -153,9 +148,7 @@ test("task editor preserves archived project membership, multiple papers and rev
     }
   });
   ui.start = () => {};
-  const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/static/research-evidence.js"), "utf8"), context);
-  loadESMInContext("modules/research/entry.js", context);
+  loadESMInContext("modules/research/entry.js", context, {mocks});
   await ui.formAction("edit-task", "task");
   const descendants = node => [node, ...node.children.flatMap(descendants)];
   const nodes = descendants(dialogForm);

@@ -1,5 +1,8 @@
 // Room layout, responsive chat/board panel, drawers, heading, and view switching (#79).
 
+import { SciContextRail } from "../shell/context-rail.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
 import { statusText } from "./state.js";
 
 export const contextDrawers = {
@@ -33,9 +36,9 @@ export function createRoomLayoutController(deps) {
   function resetRoomDisclosures() {
     showRoomDrawer();
     $("studio-room-controls").open = false;
-    deps.getMeetingActions()?.close();
+    deps.getRoom()?.meetingActions.close();
     deps.getRunCommands().close();
-    window.RoundtableOpinions?.close({ restoreFocus: false });
+    deps.getRoom()?.reportUI.closeOpinions();
     deps.getSeatMention().setContext();
   }
 
@@ -74,7 +77,7 @@ export function createRoomLayoutController(deps) {
     $("rail-to-board").hidden = !published;
     $("room-chat-toggle").hidden = !published;
     $("room-chat-toggle").setAttribute("aria-expanded", String(showChat));
-    const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+    const text = SciStationI18n.text;
     const label = showChat ? text("打开议题板", "Open meeting board") : text("打开会议对话", "Open conversation");
     $("room-chat-toggle").title = label;
     $("room-chat-toggle").setAttribute("aria-label", label);
@@ -88,7 +91,7 @@ export function createRoomLayoutController(deps) {
 
   function openRoomTab(tab, { focus = false } = {}) {
     deps.closeChanges(false);
-    window.RoundtableChildren?.close({ restoreFocus: false });
+    deps.getRoom()?.children.close({ restoreFocus: false });
     setRoomTab(tab);
     setChatVisible(true);
     if (focus) {
@@ -97,19 +100,19 @@ export function createRoomLayoutController(deps) {
   }
 
   function clearBoard() {
-    deps.getBoardPresence()?.stop();
-    deps.getBoard()?.clear();
+    deps.getRoom()?.boardPresence.stop();
+    deps.getRoom()?.board.clear();
     boardSourceOpener = null;
     $("board-workspace").hidden = true;
     $("setup-view").hidden = !state.draftOpen;
     setRoomTab("chat");
     setChatVisible(true);
-    window.SciContextRail?.update?.();
+    SciContextRail.update();
   }
 
   function returnToBoard() {
     setChatVisible(false);
-    deps.getBoard().focusTrigger(boardSourceOpener);
+    deps.getRoom()?.board.focusTrigger(boardSourceOpener);
     boardSourceOpener = null;
   }
 
@@ -153,7 +156,7 @@ export function createRoomLayoutController(deps) {
 
   function renderHeading() {
     const projectName = deps.getProjects().available().find((project) => project.id === state.activeProject)?.name;
-    const text = (zh, en) => window.SciStationI18n?.text(zh, en) ?? zh;
+    const text = SciStationI18n.text;
     const title = state.selected ? identity.sessionTitle(identity.currentSummary()) : text("新建圆桌", "New Roundtable");
     $("ai-session-title").textContent = title;
     $("ai-session-scope").textContent = projectName || state.session?.project ||
@@ -171,7 +174,7 @@ export function createRoomLayoutController(deps) {
     $("meeting-mode-status").hidden = !inMeeting;
     $("session-status").hidden = !state.session || state.session.status === "ready";
     document.title = `${title} · ${text("工作圆桌", "Roundtable")}`;
-    window.SciContextRail?.update?.();
+    SciContextRail.update();
   }
 
   function switchView(view) {
@@ -185,7 +188,7 @@ export function createRoomLayoutController(deps) {
     state.view = "table";
     const viewURL = new URL(location.href);
     viewURL.searchParams.delete("view");
-    if (!deps.isRestoringRoute()) window.SciStationNav.commitURL(viewURL, "push");
+    if (!deps.isRestoringRoute()) SciStationNav.commitURL(viewURL, "push");
     $("table-view").hidden = false;
     deps.syncBoardPresence();
     if (state.session) deps.schedulePoll();
@@ -193,27 +196,19 @@ export function createRoomLayoutController(deps) {
     renderHeading();
   }
 
-  function installGlobals() {
-    if (typeof window === "undefined") return;
-    window.RoundtableRoomPanel = Object.freeze({
-      openTab: openRoomTab,
-      setTab: setRoomTab,
-      activeTab: () => roomTab,
-    });
-    window.SciShellMeeting = () => {
-      const active = state.view === "table" && state.session && state.session.id === state.selected ? state.session : null;
-      if (!active) return null;
-      const seats = identity.sessionMembers(active).map((member) => identity.seatName(member)).filter(Boolean);
-      return {
-        id: active.id,
-        project: active.project_id || "",
-        title: identity.sessionTitle(active),
-        topic: active.topic || "",
-        mode: $("meeting-mode-label")?.textContent?.trim() || "",
-        access: $("meeting-mode-access")?.textContent?.trim() || "",
-        status: statusText(active.status),
-        seats,
-      };
+  function meetingContext() {
+    const active = state.view === "table" && state.session && state.session.id === state.selected ? state.session : null;
+    if (!active) return null;
+    const seats = identity.sessionMembers(active).map((member) => identity.seatName(member)).filter(Boolean);
+    return {
+      id: active.id,
+      project: active.project_id || "",
+      title: identity.sessionTitle(active),
+      topic: active.topic || "",
+      mode: $("meeting-mode-label")?.textContent?.trim() || "",
+      access: $("meeting-mode-access")?.textContent?.trim() || "",
+      status: statusText(active.status),
+      seats,
     };
   }
 
@@ -254,7 +249,7 @@ export function createRoomLayoutController(deps) {
     }).observe(chatScroll);
     $("room-chat-toggle").addEventListener("click", () => {
       deps.closeChanges(false);
-      window.RoundtableChildren?.close({ restoreFocus: false });
+      deps.getRoom()?.children.close({ restoreFocus: false });
       setChatVisible(!chatVisible);
       if (chatVisible) {
         if (roomTab === "opinions") $("meeting-opinions").focus();
@@ -277,7 +272,7 @@ export function createRoomLayoutController(deps) {
     restoreChatPosition,
     renderHeading,
     switchView,
-    installGlobals,
+    meetingContext,
     bindLayoutListeners,
     setBoardSourceOpener(opener) { boardSourceOpener = opener; },
   };

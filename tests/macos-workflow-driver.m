@@ -180,7 +180,8 @@ static void pollRequest(NSString *mailbox) {
         lastID = requestID;
         if ([script isKindOfClass:NSString.class]) {
             working = YES;
-            [webView evaluateJavaScript:script completionHandler:^(id value, NSError *error) {
+            [webView callAsyncJavaScript:script arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld
+                       completionHandler:^(id value, NSError *error) {
                 respond(responseFile, requestID, value, error.localizedDescription);
                 working = NO;
             }];
@@ -269,7 +270,7 @@ static void pollRequest(NSString *mailbox) {
                 [NSApp terminate:nil];
             });
         } else {
-            respond(responseFile, requestID, nil, @"Expected a JavaScript expression, capture:true, or quit:true");
+            respond(responseFile, requestID, nil, @"Expected a JavaScript function body or a native smoke command");
         }
     }];
 }

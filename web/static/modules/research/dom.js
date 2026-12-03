@@ -1,4 +1,5 @@
 // Shared pure-DOM helpers for research workspace forms (#45).
+import {RoundtableIcons} from "../shared/ui-icons.js";
 
 export function createActionButton(label, action, options = {}) {
   const { id = "", kind = "button", glyph = "", title = "", iconOnly = false } = options;
@@ -10,7 +11,7 @@ export function createActionButton(label, action, options = {}) {
   if (title || iconOnly) button.title = title || label;
   if (iconOnly) button.setAttribute("aria-label", title || label);
   if (glyph) {
-    const svg = window.RoundtableIcons?.iconNode?.(glyph);
+    const svg = RoundtableIcons.iconNode(glyph);
     if (svg) button.append(svg);
   }
   if (!iconOnly) button.append(document.createTextNode(String(label ?? "")));

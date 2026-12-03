@@ -1,7 +1,10 @@
 // Pure DOM rendering helpers for Roundtable studio (#45). Zero innerHTML sinks.
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 export function iconNode(name) {
-  return window.RoundtableIcons?.iconNode?.(name) || null;
+  return RoundtableIcons.iconNode(name) || null;
 }
 
 export function setIcon(node, name) {
@@ -59,7 +62,7 @@ export function buildHostMessageArticle({ label, at, automatic }) {
   const header = document.createElement("header");
   header.className = "message-header";
   const strong = document.createElement("strong");
-  strong.textContent = label || (window.SciStationI18n?.text("你", "You") ?? "你");
+  strong.textContent = label || SciStationI18n.text("你", "You");
   header.append(strong);
   const time = messageTimeNode(at);
   if (time) header.append(time);

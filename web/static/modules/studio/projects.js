@@ -1,5 +1,8 @@
 // Project rail and rule-import dialogs for Roundtable studio (#79).
 
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+
 const maxProjectSelections = 12;
 
 const element = (tag, className, text) => {
@@ -14,7 +17,7 @@ const iconButton = (glyph, label, className = "") => {
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
-  const svg = window.RoundtableIcons?.iconNode?.(glyph);
+  const svg = RoundtableIcons.iconNode(glyph);
   if (svg) button.replaceChildren(svg);
   return button;
 };
@@ -443,7 +446,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
     rulesButton.hidden = !Number.isInteger(project?.rule_count);
     if (rulesButton.hidden) return;
     rulesButton.dataset.projectRules = project.path;
-    rulesButton.title = window.SciStationI18n?.text("项目规则", "Project rules") ?? "项目规则";
+    rulesButton.title = SciStationI18n.text("项目规则", "Project rules");
     rulesButton.setAttribute("aria-label", rulesButton.title);
   }
   return { available, load, showRulesFor };

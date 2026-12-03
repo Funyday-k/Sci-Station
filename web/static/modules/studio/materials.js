@@ -472,8 +472,3 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
     setDisabled,
   };
 }
-
-// Keep the existing cross-script seam for lazy meeting-board.js.
-if (typeof window !== "undefined") {
-  window.RoundtableMaterials = { mount: mountMaterials, canPreview, originalHref, downloadOriginal };
-}

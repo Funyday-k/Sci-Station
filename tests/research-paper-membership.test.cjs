@@ -2,9 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const vm = require("node:vm");
 const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
-const {runStaticScriptInContext} = require("./lib/esm-vm-loader.cjs");
+const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 function descendants(node) {
   return [node, ...Array.from(node.children || []).flatMap(descendants)];
@@ -23,14 +22,14 @@ function loadLibrary(ui, globals = {}) {
       return elements.get(id);
     },
   }, globals.document);
-  const window = {addEventListener() {}, SciStationNav: {projectNames: {}, setHistoryGuard() {}}, ...globals.window};
-  const ctx = vm.createContext({...globals, document, window});
-  runStaticScriptInContext("ui-icons.js", ctx);
-  runStaticScriptInContext("research.js", ctx);
-  const rendering = window.SciResearch;
+  const sandbox = {...globals, document, window: {addEventListener() {}, ...globals.window}};
+  const mocks = {
+    "modules/research/workspace.js": {SciResearch: ui},
+    "modules/shared/scientific-markdown.js": {SciMarkdown: {}, async loadMarkdown() {}},
+  };
+  const rendering = loadESMInContext("modules/research/workspace-ui.js", sandbox, {mocks});
   for (const key of ["el", "fragment", "button", "link", "detailButton", "empty"]) ui[key] ??= rendering[key];
-  window.SciResearch = ui;
-  runStaticScriptInContext("modules/research/entry.js", ctx);
+  loadESMInContext("modules/research/entry.js", sandbox, {mocks});
 }
 
 test("Space previews the selected local PDF and preserves input, checkbox, dialog and Reader behavior", () => {
@@ -52,7 +51,7 @@ test("Space previews the selected local PDF and preserves input, checkbox, dialo
     },
   };
   loadLibrary(ui, {
-    window: {SciResearch: ui, addEventListener: (type, handler) => { windowEvents[type] = handler; }},
+    window: {addEventListener: (type, handler) => { windowEvents[type] = handler; }},
     document: {
       addEventListener: (type, handler) => { documentEvents[type] = handler; },
       querySelector: selector => selector === "dialog[open]" && dialogOpen ? {} : null,
@@ -91,7 +90,7 @@ test("the native paper removal command acts on the current library scope", () =>
   const documentEvents = {}, windowEvents = {}, actions = [];
   const ui = {state: {view: "papers", query: "", papers: [paper]}, render() {}, toast: assert.fail};
   loadLibrary(ui, {
-    window: {SciResearch: ui, addEventListener: (type, handler) => { windowEvents[type] = handler; }},
+    window: {addEventListener: (type, handler) => { windowEvents[type] = handler; }},
     document: {addEventListener: (type, handler) => { documentEvents[type] = handler; }, querySelector: () => null},
   });
   ui.formAction = (action, id) => actions.push([action, id]);

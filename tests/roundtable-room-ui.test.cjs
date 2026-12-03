@@ -134,40 +134,27 @@ test("global Ask AI context rail scopes to the active Roundtable meeting", () =>
   const body = new Element("body");
   body.dataset.workspaceSurface = "studio";
   const storage = new Map();
-  const windowObj = {
-    SciShellLayout: {
-      state: { mode: "hidden", panelPinned: false, width: 360 },
-      request: async (url) => {
-        if (url === "/api/research/projects/proj1") return { id: "proj1", name: "Quantum Study", conversationGeneration: 2 };
-        if (url === "/api/studio/models") return { models: [], default_model: "" };
-        return {};
-      },
-      save: async () => {},
-      loadAsset: async () => {},
-    },
-    SciStationNav: {
-      aiAvailable: () => true,
-      isSettings: () => false,
-      route: (p, q) => p + "?" + new URLSearchParams(q || {}),
-    },
-    SciStationModules: {
-      load: async () => ({}),
-      isEnabled: () => true,
-    },
-    SciShellMeeting: () => ({
-      id: "sess42",
-      project: "proj1",
-      title: "QEC Decoder Review",
-      topic: "Compare surface-code decoders on bias noise.",
-      mode: "方案评审",
-      access: "只读",
-      status: "就绪",
-      seats: ["席位 1", "席位 2"],
-    }),
-    addEventListener() {},
+  const meeting = {
+    id: "sess42",
+    project: "proj1",
+    title: "QEC Decoder Review",
+    topic: "Compare surface-code decoders on bias noise.",
+    mode: "方案评审",
+    access: "只读",
+    status: "就绪",
+    seats: ["席位 1", "席位 2"],
   };
-  const ctx = vm.createContext({
-    window: windowObj,
+  const layout = {
+    state: { mode: "hidden", panelPinned: false, width: 360 },
+    request: async (url) => {
+      if (url === "/api/research/projects/proj1") return { id: "proj1", name: "Quantum Study", conversationGeneration: 2 };
+      if (url === "/api/studio/models") return { models: [], default_model: "" };
+      return {};
+    },
+    save: async () => {},
+  };
+  const { initializeContextRail, registerMeetingContext } = loadESMInContext("modules/shell/context-rail.js", {
+    window: {addEventListener() {}},
     document: {
       body,
       title: "QEC Decoder Review · 工作圆桌",
@@ -192,9 +179,20 @@ test("global Ask AI context rail scopes to the active Roundtable meeting", () =>
     setTimeout,
     clearTimeout,
     innerWidth: 1400,
-  });
-  vm.runInContext(fs.readFileSync(path.join(root, "web/static/context-rail.js"), "utf8"), ctx);
-  windowObj.SciContextRail.toggle("ai", nodes.get("shell-assist"));
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: layout},
+    "modules/shell/workspace-nav.js": {SciStationNav: {
+      aiAvailable: () => true,
+      isSettings: () => false,
+      route: (p, q) => p + "?" + new URLSearchParams(q || {}),
+    }},
+    "modules/shared/research-modules.js": {SciStationModules: {
+      load: async () => ({}),
+      isEnabled: () => true,
+    }},
+  }});
+  registerMeetingContext(() => meeting);
+  initializeContextRail().toggle("ai", nodes.get("shell-assist"));
   assert.equal(nodes.get("context-rail").hidden, false);
   assert.equal(nodes.get("rail-ai").hidden, false);
   assert.match(nodes.get("rail-context").textContent, /QEC Decoder Review/);
