@@ -507,7 +507,10 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
         article.append(heading, body);
         if (structured) article.append(renderArtifacts(structured));
         if (!project.global && room.status !== "running" && turn.status === "done" && !turn.error && turn.text?.trim()) {
-          article.append(evidenceInspection({room: room.id, project: project.id, output: "round-" + round.number + "-" + turn.seat, req}));
+          const owner = project;
+          article.append(evidenceInspection({room: room.id, project: owner, model: turn.model,
+            output: "round-" + round.number + "-" + turn.seat, req,
+            isCurrent: () => project === owner && active === room.id}));
         }
         turns.push(article);
       }

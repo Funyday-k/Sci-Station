@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,7 +39,11 @@ func checkKnowledgeWorkspace(ctx context.Context) error {
 // KnowledgeAccess applies the research service's current authority at every
 // check and read. The requesting context belongs to the active workspace.
 func (s *Service) KnowledgeAccess(ctx context.Context, project string) knowledge.Access {
-	access := s.knowledgeAccessLocked(ctx, project)
+	return s.knowledgeAccess(ctx, project, false)
+}
+
+func (s *Service) knowledgeAccess(ctx context.Context, project string, documentsOnly bool) knowledge.Access {
+	access := s.knowledgeAccessLocked(ctx, project, documentsOnly)
 	return knowledge.Access{
 		Context: ctx, Project: project,
 		Check: func() error {
@@ -72,7 +77,7 @@ func (s *Service) KnowledgeAccess(ctx context.Context, project string) knowledge
 // knowledgeAccessLocked is for callers already holding the research lock.
 // These callbacks must never be passed to a repository operation holding its
 // own mutex when other repository callers obtain the research lock from it.
-func (s *Service) knowledgeAccessLocked(ctx context.Context, project string) knowledge.Access {
+func (s *Service) knowledgeAccessLocked(ctx context.Context, project string, documentsOnly bool) knowledge.Access {
 	return knowledge.Access{
 		Context: ctx, Project: project,
 		Check: func() error {
@@ -89,7 +94,7 @@ func (s *Service) knowledgeAccessLocked(ctx context.Context, project string) kno
 		},
 		AuthorizeSource: func(source knowledge.Source) error {
 			return s.withKnowledgeScope(ctx, project, func(scope knowledgeScope) error {
-				_, err := s.withKnowledgeSource(scope, source, nil)
+				_, err := s.withKnowledgeSource(scope, source, documentsOnly, nil)
 				return err
 			})
 		},
@@ -97,7 +102,7 @@ func (s *Service) knowledgeAccessLocked(ctx context.Context, project string) kno
 			var binding string
 			err := s.withKnowledgeScope(ctx, project, func(scope knowledgeScope) error {
 				var err error
-				binding, err = s.withKnowledgeSource(scope, source, nil)
+				binding, err = s.withKnowledgeSource(scope, source, documentsOnly, nil)
 				if err != nil || binding != "" {
 					return err
 				}
@@ -112,7 +117,7 @@ func (s *Service) knowledgeAccessLocked(ctx context.Context, project string) kno
 		ReadSource: func(source knowledge.Source) ([]byte, error) {
 			var data []byte
 			err := s.withKnowledgeScope(ctx, project, func(scope knowledgeScope) error {
-				_, err := s.withKnowledgeSource(scope, source, func(root *os.Root, path string) error {
+				_, err := s.withKnowledgeSource(scope, source, documentsOnly, func(root *os.Root, path string) error {
 					limit := int64(maxPaperBody)
 					if source.Representation == "pdf" {
 						limit = maxPaperPDF
@@ -200,13 +205,16 @@ func (s *Service) withKnowledgeScope(ctx context.Context, project string, use fu
 	return err
 }
 
-func (s *Service) withKnowledgeSource(scope knowledgeScope, source knowledge.Source, read func(*os.Root, string) error) (string, error) {
+func (s *Service) withKnowledgeSource(scope knowledgeScope, source knowledge.Source, documentsOnly bool, read func(*os.Root, string) error) (string, error) {
 	if !fs.ValidPath(source.Path) || source.Path == "." ||
 		strings.ContainsAny(source.Path, "\\:\x00") {
 		return "", knowledge.ErrHidden
 	}
 	if source.Representation == "pdf" && !scope.modules.effective("pdf-reader", scope.project.ID) {
 		return "", knowledge.ErrHidden
+	}
+	if documentsOnly && !knowledgeDocumentType(source) {
+		return "", knowledge.ErrInvalid
 	}
 	top, rest, _ := strings.Cut(source.Path, "/")
 	switch top {
@@ -217,10 +225,19 @@ func (s *Service) withKnowledgeSource(scope knowledgeScope, source knowledge.Sou
 		if !s.isManaged(scope.project) || id != scope.project.ID || relative == "" || source.PaperID != "" {
 			return "", knowledge.ErrHidden
 		}
-		return "", withKnowledgeEvidence(scope.directory, relative, false, read)
+		if documentsOnly && !workspace.VisibleProjectPath(relative) {
+			return "", knowledge.ErrHidden
+		}
+		return "", withKnowledgeEvidence(scope.directory, relative, false, documentsOnly, read)
 	default:
 		return "", knowledge.ErrHidden
 	}
+}
+
+func knowledgeDocumentType(source knowledge.Source) bool {
+	ext := strings.ToLower(path.Ext(source.Path))
+	return source.Representation == "markdown" && (ext == ".md" || ext == ".markdown") ||
+		source.Representation == "pdf" && ext == ".pdf"
 }
 
 func (s *Service) withKnowledgePaperSource(scope knowledgeScope, source knowledge.Source, relative string, read func(*os.Root, string) error) (string, error) {
@@ -281,15 +298,15 @@ func (s *Service) withKnowledgePaperSource(scope knowledgeScope, source knowledg
 		}
 		obsolete = paper.Markdown == nil || name != paper.ID+"-"+paper.Markdown.BlobID+".md"
 	}
-	if err := withKnowledgeEvidence(root, relative, obsolete, read); err != nil {
+	if err := withKnowledgeEvidence(root, relative, obsolete, false, read); err != nil {
 		return "", err
 	}
 	// Library writes advance this revision when they change membership.
 	return "paper:" + paper.ID + ":" + strconv.Itoa(paper.Revision), nil
 }
 
-func withKnowledgeEvidence(root *os.Root, path string, obsolete bool, read func(*os.Root, string) error) error {
-	parent, name, err := knowledgeEvidenceParent(root, path)
+func withKnowledgeEvidence(root *os.Root, path string, obsolete, documentsOnly bool, read func(*os.Root, string) error) error {
+	parent, name, err := knowledgeEvidenceParent(root, path, documentsOnly)
 	if parent != nil {
 		defer parent.Close()
 	}
@@ -318,7 +335,7 @@ func withKnowledgeEvidence(root *os.Root, path string, obsolete bool, read func(
 
 // Each lookup is relative to a pinned directory. Inspect links explicitly
 // to distinguish denied paths from an authorized but unreadable file.
-func knowledgeEvidenceParent(root *os.Root, path string) (*os.Root, string, error) {
+func knowledgeEvidenceParent(root *os.Root, path string, documentsOnly bool) (*os.Root, string, error) {
 	parent, err := root.OpenRoot(".")
 	if err != nil {
 		return nil, "", err
@@ -348,6 +365,11 @@ func knowledgeEvidenceParent(root *os.Root, path string) (*os.Root, string, erro
 			}
 			parent.Close()
 			return nil, "", err
+		}
+		if documentsOnly && workspace.HasWorkspaceMarker(next, ".") {
+			next.Close()
+			parent.Close()
+			return nil, "", knowledge.ErrHidden
 		}
 		parent.Close()
 		parent, path = next, remaining

@@ -3,8 +3,6 @@ package knowledge
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"time"
@@ -44,34 +42,41 @@ func Evaluate(source Source, read func(Source) ([]byte, error)) (string, error) 
 }
 
 func evaluate(ctx context.Context, source Source, read func(Source) ([]byte, error)) (string, error) {
+	_, health, _, err := loadSource(ctx, source, read, false)
+	return health, err
+}
+
+// loadSource retains bytes only when the current file matches the supplied
+// binding and its locator resolves. A draft can explicitly request a binding.
+func loadSource(ctx context.Context, source Source, read func(Source) ([]byte, error), bind bool) ([]byte, string, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, "", "", err
 	}
 	data, err := read(source)
 	switch {
 	case errors.Is(err, ErrAccess), errors.Is(err, ErrHidden),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return "", err
+		return nil, "", "", err
 	case errors.Is(err, fs.ErrNotExist):
-		return "missing", nil
+		return nil, "missing", "", nil
 	case err != nil:
-		return "unreadable", nil
+		return nil, "unreadable", "", nil
 	}
-	digest := sha256.Sum256(data)
-	if hex.EncodeToString(digest[:]) != source.SHA256 {
-		return "changed", nil
+	digest := ByteDigest(data)
+	if (!bind || source.SHA256 != "") && digest != source.SHA256 {
+		return nil, "changed", "", nil
 	}
 	valid := source.Locator.resolves(ctx, source.Representation, data)
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, "", "", err
 	}
 	if !valid {
-		return "invalidLocator", nil
+		return nil, "invalidLocator", "", nil
 	}
-	return "fresh", nil
+	return data, "fresh", digest, nil
 }
 
 func (loc Locator) resolves(ctx context.Context, representation string, data []byte) bool {

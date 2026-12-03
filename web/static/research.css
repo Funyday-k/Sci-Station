@@ -1220,6 +1220,7 @@ kbd {
 
 .graph-entries > li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 5px 16px
@@ -1248,6 +1249,19 @@ kbd {
 .graph-source-status {
   margin-inline-start: 8px;
   color: var(--ink-muted)
+}
+
+.graph-knowledge-node {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.graph-knowledge-issues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .project-choice {
@@ -1882,4 +1896,238 @@ h1 > .project-badge {
   .dashboard-widget .row { flex-wrap: wrap; gap: 6px 8px; }
   .dashboard-widget .row-main { flex: 1 1 min(60%, 8rem); }
   .dashboard-widget .row .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+/* Layout for Knowledge records and the workspace dialog's knowledge forms. */
+.knowledge-pane {
+  container-type: inline-size;
+}
+
+.knowledge-pane :is(h2, h3),
+.knowledge-dialog h3 {
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-pane h2 { font-size: var(--text-lg); }
+.knowledge-pane h3,
+.knowledge-dialog h3 { font-size: var(--text-md); }
+
+.knowledge-layout {
+  display: grid;
+  grid-template-columns: minmax(216px, .75fr) minmax(0, 1.25fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.knowledge-layout > * { min-width: 0; }
+
+.knowledge-inline,
+.knowledge-between {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.knowledge-between {
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-4);
+}
+
+.knowledge-stack,
+.knowledge-section,
+.knowledge-card-head {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.knowledge-card-head,
+.knowledge-section { padding: var(--space-4); }
+.knowledge-pane .knowledge-section { border-block-start: 1px solid var(--line); }
+
+.knowledge-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-block-end: 1px solid var(--line);
+}
+
+.knowledge-tabs > .button { flex: 1 1 0; min-width: 0; }
+.knowledge-tabs > [aria-selected="true"] { color: var(--accent); background: var(--accent-soft); }
+
+.knowledge-list,
+.knowledge-related,
+.knowledge-history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.knowledge-list > li + li,
+.knowledge-related > li + li,
+.knowledge-history > li + li { border-block-start: 1px solid var(--line); }
+
+.knowledge-related > li,
+.knowledge-history > li { padding-block: var(--space-2); }
+
+.knowledge-record.button {
+  width: 100%;
+  display: grid;
+  justify-content: stretch;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink-primary);
+  text-align: start;
+  white-space: normal;
+}
+
+.knowledge-record[aria-current="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.knowledge-record:focus-visible { outline-offset: -2px; }
+
+.knowledge-record-title {
+  color: var(--ink-strong);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-pane :is(.badge, .status-badge),
+.knowledge-dialog :is(.badge, .status-badge) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.knowledge-more { position: relative; }
+.knowledge-more > summary { list-style: none; }
+.knowledge-more > summary::-webkit-details-marker { display: none; }
+.knowledge-more > .menu {
+  position: absolute;
+  inset-inline-end: 0;
+  min-width: max-content;
+}
+
+.knowledge-pane :has(.knowledge-more[open]).card { overflow: visible; }
+
+.knowledge-prose,
+.knowledge-passage,
+.knowledge-exact {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-prose { max-width: 72ch; }
+
+.knowledge-passage {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--border-control);
+  background: var(--bg-subtle);
+}
+
+.knowledge-exact {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 24em;
+  overflow: auto;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.knowledge-pane :is(code, pre),
+.knowledge-dialog :is(code, pre) {
+  font-family: var(--workspace-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-pane .knowledge-disclosure > .knowledge-stack,
+.knowledge-dialog .knowledge-disclosure > .knowledge-stack { margin-block-start: var(--space-2); }
+
+.knowledge-muted {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-warning { color: var(--warning); }
+
+.knowledge-alert {
+  margin-block-end: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-dialog-alert {
+  margin-block: var(--space-3) 0;
+}
+
+.knowledge-dialog-alert:empty { display: none; }
+
+.knowledge-source + .knowledge-source { margin-block-start: var(--space-2); }
+
+.knowledge-dialog .knowledge-section { padding: var(--space-2) 0; }
+.knowledge-dialog .knowledge-between { margin-block-end: 0; }
+
+.knowledge-dialog .knowledge-form-controls {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  gap: var(--space-3);
+}
+
+.knowledge-source-editor {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.knowledge-source-editor > legend {
+  padding-inline: var(--space-1);
+  font-weight: 600;
+}
+
+.knowledge-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.knowledge-field > :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-md);
+}
+
+.knowledge-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.knowledge-pane .button,
+.knowledge-dialog .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 580px) {
+  .knowledge-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container dialog (max-width: 360px) {
+  .knowledge-pair { grid-template-columns: minmax(0, 1fr); }
 }

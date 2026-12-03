@@ -39,6 +39,14 @@ func TestKnowledgeResponseRechecksRevokedSources(t *testing.T) {
 	if err != nil || len(recoveries) != 2 {
 		t.Fatalf("recoveries before grant change: %+v, %v", recoveries, err)
 	}
+	passageAccess, publishPassage := s.KnowledgePassageResponseAccess(ctx, project.ID)
+	passage, err := PreviewKnowledgeSource(passageAccess, knowledge.Source{
+		Representation: "markdown", Path: "library/markdown/" + paper.ID + "-" + paper.Markdown.BlobID + ".md",
+		Locator: knowledge.Locator{StartLine: 2, EndLine: 2},
+	})
+	if err != nil || passage.Health != "fresh" || passage.Text != "A protected source statement.\n" {
+		t.Fatalf("passage before grant change: %+v, %v", passage, err)
+	}
 	metadata := paper.PaperMetadata
 	metadata.ProjectIDs = []string{other.ID}
 	if _, err := s.papers.update(paper.ID, paper.Revision, metadata); err != nil {
@@ -47,7 +55,7 @@ func TestKnowledgeResponseRechecksRevokedSources(t *testing.T) {
 	if err := initialAccess.Check(); err != nil {
 		t.Fatalf("the project grant should still be usable: %v", err)
 	}
-	for _, publish := range []func(func()) error{publishList, publishRecovery} {
+	for _, publish := range []func(func()) error{publishList, publishRecovery, publishPassage} {
 		if err := publish(func() { t.Error("response contained a previously authorized source") }); !errors.Is(err, knowledge.ErrHidden) {
 			t.Fatalf("response after grant revocation: %v", err)
 		}

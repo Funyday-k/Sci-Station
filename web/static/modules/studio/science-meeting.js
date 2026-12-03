@@ -4,7 +4,10 @@
 
 import { SciStationI18n } from "../shared/interface-language.js";
 
+import {bindClaimAction, knowledgeClaim, pdfKnowledgeSource, selectionWithin, sourceBindingHint, startKnowledgeHandoff} from "../shared/knowledge-entry.js";
 import { SciEvidence } from "../shared/research-evidence.js";
+
+const {text: local} = SciStationI18n;
 
 const marker = "Sci-Station · 论文原文摘录 v1\n";
 const taskTarget = "@task";
@@ -66,7 +69,7 @@ export function paperHref(source) {
 export function outputs(session) {
   const items = [];
   if (session?.report?.status === "ready" && session.report.markdown?.trim()) {
-    items.push({ key: "report", label: "会议定稿报告", text: session.report.markdown });
+    items.push({ key: "report", label: "会议定稿报告", text: session.report.markdown, model: session.report.author_model });
   }
   const rounds = session?.rounds || [];
   const published = session?.status === "running" ? rounds.slice(0, -1) : rounds;
@@ -79,6 +82,7 @@ export function outputs(session) {
         seat: turn.seat,
         label: "第 " + round.number + " 轮 · " + (turn.model_label || turn.model || turn.seat),
         text: turn.text,
+        model: turn.model,
       });
     }
   }
@@ -104,6 +108,22 @@ export function sources(session, projectId, throughRound) {
     seen.add(item.excerpt);
     return [source];
   });
+}
+
+export async function roundtableClaimDraft(session, project, output, statement, request) {
+  const item = outputs(session).find(row => row.key === output);
+  if (session?.project_id !== project || !item || (item.key !== "report" && !item.round)) return null;
+  // A meeting's PDF attachments are context. Link a shared excerpt only when
+  // the outcome the user selected actually quotes it.
+  const normalized = value => value.replace(/\s+/g, " ").trim();
+  const selected = normalized(statement);
+  const matching = sources(session, project, item.round).filter(ref => selected.includes(normalized(ref.quote)));
+  const verified = await Promise.allSettled(matching.map(ref => pdfKnowledgeSource(project, {
+    ...ref, sourceHash: ref.fingerprint,
+  }, request)));
+  const bound = verified.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
+  return knowledgeClaim({statement, origin: "model", tool: "roundtable", model: item.model, sources: bound,
+    sourceHint: !bound.length || bound.length < matching.length ? sourceBindingHint() : undefined});
 }
 
 export function createScienceMeeting() {
@@ -142,7 +162,7 @@ export function createScienceMeeting() {
   let projects = [];
   let session = null;
   let project = null;
-  let btnOpen;
+  let btnOpen, reportClaimAction;
   let ui;
   let currentDraft = null;
   let fetchedReviewLink = false;
@@ -182,7 +202,37 @@ export function createScienceMeeting() {
       show();
     }
     renderReportSources();
+    renderReportClaim();
     if (currentDraft && (currentDraft.sessionId !== session?.id || currentDraft.projectId !== project?.id)) ui?.dialog.close();
+  }
+
+  function handoffMeetingClaim(output, statement, isCurrent) {
+    const snapshot = session, owner = project;
+    if (!snapshot || !owner) return;
+    if (!statement?.trim()) throw new Error(local("请先选中会议输出中的声明。", "Select the claim in the meeting output first."));
+    return startKnowledgeHandoff({project: owner,
+      isCurrent: () => project?.id === owner.id && session?.id === snapshot.id && isCurrent(),
+      build: (id, req) => roundtableClaimDraft(snapshot, id, output, statement, req),
+    });
+  }
+
+  function renderReportClaim() {
+    const action = byId("meeting-report-draft-claim");
+    if (!action) return;
+    action.hidden = !project || session?.report?.status !== "ready" || !session.report.markdown?.trim();
+    if (reportClaimAction === action) return;
+    reportClaimAction = action;
+    const report = byId("meeting-report-content"), dialog = byId("meeting-report-dialog");
+    bindClaimAction(action, () => {
+      const version = session?.report?.markdown;
+      return handoffMeetingClaim("report", selectionWithin(report),
+        () => dialog.open && session?.report?.status === "ready" && session.report.markdown === version);
+    }, value => {
+      const status = byId("meeting-report-error");
+      if (!status || !dialog.open) return;
+      status.textContent = value;
+      status.hidden = false;
+    }, report);
   }
 
   function renderReportSources() {
@@ -342,8 +392,22 @@ export function createScienceMeeting() {
     const actions = elem("div");
     actions.className = "dialog-footer-trailing";
     const prepare = btn("提交审核", "button primary");
+    const draftClaim = btn(local("起草声明", "Draft Claim"), "button ghost");
+    const leading = elem("div");
+    leading.className = "dialog-footer-leading";
+    leading.append(draftClaim);
+    draftClaim.hidden = true;
+    bindClaimAction(draftClaim, () => {
+      const draft = currentDraft, key = output.value;
+      const statement = body.value.slice(body.selectionStart, body.selectionEnd);
+      const original = draft?.items.find(item => item.key === key)?.text;
+      if (statement && !original?.replace(/\r\n?/g, "\n").includes(statement)) {
+        throw new Error(local("请选中已发布的会议原文。", "Select text from the published meeting output."));
+      }
+      return handoffMeetingClaim(key, statement, () => currentDraft === draft && dialog.open && output.value === key);
+    }, value => { if (dialog.open) status.textContent = value; });
     actions.append(cancel, prepare);
-    footer.append(actions);
+    footer.append(leading, actions);
     form.append(field("会议输出", output), field("保存位置", target), field("标题", title), field("待审正文", body));
     const reviews = elem("section");
     reviews.setAttribute("aria-label", "科研笔记与任务审核");
@@ -363,7 +427,7 @@ export function createScienceMeeting() {
     output.addEventListener("change", () => { selectOutput(); edit(); });
     target.addEventListener("change", () => selectTarget().then(edit));
     form.addEventListener("submit", (event) => { event.preventDefault(); });
-    ui = { dialog, contextLine, evidence, form, status, body, title, output, target, accept: prepare, reviews };
+    ui = { dialog, contextLine, evidence, form, status, body, title, output, target, accept: prepare, draftClaim, reviews };
     return ui;
   }
 
@@ -401,6 +465,7 @@ export function createScienceMeeting() {
     d.output.replaceChildren(...rows.map((row) => option(row.key, row.label)));
     d.target.replaceChildren(option("", "新建项目笔记"), option(taskTarget, "新建项目任务"));
     d.form.hidden = d.accept.hidden = !rows.length;
+    d.draftClaim.hidden = true;
     d.title.disabled = false;
     d.status.textContent = rows.length ? "" : "议程和公开发言会在此显示。";
     d.accept.disabled = true;
@@ -453,6 +518,7 @@ export function createScienceMeeting() {
     const selected = currentDraft?.items.find((item) => item.key === ui.output.value);
     if (!selected) return;
     ui.body.value = selected.text;
+    ui.draftClaim.hidden = selected.key !== "report" && !selected.round;
     if (!ui.target.value || ui.target.value === taskTarget) {
       ui.title.value = short(selected.title || ((session.title || session.topic) + " · " + selected.label), 180);
     }

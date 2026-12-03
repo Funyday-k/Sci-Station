@@ -242,3 +242,33 @@ test("INSPIRE seed parsing admits published record IDs and encodes repeated seed
   assert.equal(offline.has("online"), false);
   assert.equal(query(inspire.lookupPath("/graph/citations", ["local"], true)).get("online"), "1");
 });
+
+test("reviewed graph records link to their scoped details and show stale endpoint evidence", async () => {
+  const {ui, elements} = mount();
+  await tick();
+  const claim = (id, label, statuses) => ({id, label, kind:"claim", knowledge:{status:"accepted", sources:statuses.map(health => ({health}))}});
+  const source = claim("A +/", "Flux <3%", ["fresh", "changed", "changed", "missing"]);
+  const target = claim("B", "Calibrated signal", ["changed", "unreadable", "invalidLocator"]);
+  const note = {id:"note", label:"Legacy note", kind:"note"};
+  const relation = {kind:"supports", source:source.id, target:target.id, knowledge:{status:"accepted", id:"link/A"}};
+  const legacy = {kind:"related", source:note.id, target:source.id, id:"legacy-relation"};
+  ui.state.graph = {nodes:[source, target, note], edges:[legacy, relation]};
+  ui.render();
+  const all = descendants(elements.main);
+  const recordLinks = all.filter(node => node.localName === "a" && query(node.getAttribute("href")).has("record"));
+  assert.ok(recordLinks.every(node => query(node.getAttribute("href")).get("project") === "A"));
+  assert.ok(recordLinks.every(node => query(node.getAttribute("href")).get("view") === "knowledge"));
+  assert.ok(recordLinks.some(node => query(node.getAttribute("href")).get("record") === source.id && node.textContent === source.label));
+  assert.ok(recordLinks.some(node => query(node.getAttribute("href")).get("record") === relation.knowledge.id && node.textContent === "支持"));
+
+  const edges = all.filter(node => node.classList.contains("graph-edge"));
+  const health = container => descendants(container).map(node => node.dataset.knowledgeSourceHealth).filter(Boolean);
+  assert.deepEqual(health(edges[0]), []);
+  assert.deepEqual(health(edges[1]), ["changed", "missing", "unreadable", "invalidLocator"]);
+  assert.deepEqual(all.filter(node => node.dataset.action === "remove-relation").map(node => node.dataset.id), [legacy.id]);
+  const entries = all.find(node => node.classList.contains("graph-entries"));
+  assert.deepEqual(entries.children.map(health), [["changed", "missing"], ["changed", "unreadable", "invalidLocator"], []]);
+  assert.ok(all.some(node => node.localName === "option" && node.getAttribute("value") === "claim"));
+  assert.ok(all.some(node => node.localName === "path" && node.hasAttribute("stroke-dasharray")));
+  assert.ok(all.some(node => node.localName === "rect" && node.hasAttribute("stroke-dasharray")));
+});

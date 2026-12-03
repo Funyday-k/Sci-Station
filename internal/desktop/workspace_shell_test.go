@@ -264,6 +264,31 @@ func TestWorkspaceRouteRecoveryKeepsCalendarDate(t *testing.T) {
 	}
 }
 
+func TestKnowledgeRouteResumesOnlyScopedRecords(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	project := scienceWorkflowDecode[research.Project](t, navigationRequest(t, api, "POST",
+		"/api/research/projects", `{"name":"Knowledge route fixture"}`, 201).Body.Bytes())
+	const id = "ced46de0-8533-45f0-926d-5339886ed132"
+	base := "/research?view=knowledge&project=" + project.ID
+	link, err := workspaceLocation(base + "&record=" + id + "&claim=one-time-handoff")
+	if err != nil || link.Query().Get("record") != id || link.Query().Has("claim") {
+		t.Fatalf("unexpected saved knowledge link: %v (%v)", link, err)
+	}
+	for _, route := range []string{"/research?view=knowledge&record=" + id, base + "&record=invalid", base + "&record=" + id + "&record=" + id} {
+		clean, err := workspaceLocation(route)
+		if err != nil || clean.Query().Has("record") {
+			t.Fatalf("unexpected record in %v (%v)", clean, err)
+		}
+	}
+	navigationRequest(t, api, "GET", base+"&record="+id, "", 200)
+	modules := "/api/research/modules?project=" + project.ID
+	config := scienceWorkflowDecode[struct{ Revision string }](t, navigationRequest(t, api, "GET", modules, "", 200).Body.Bytes())
+	navigationRequest(t, api, "PATCH", modules, `{"action":"set","id":"citation-graph","enabled":false,"revision":"`+config.Revision+`"}`, 200)
+	if dest := navigationRequest(t, api, "GET", base+"&record="+id, "", 307).Header().Get("Location"); dest != researchFallback(project.ID) {
+		t.Fatal(dest)
+	}
+}
+
 func TestWorkspaceResolutionFallsBackBeforeDomainLoads(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	projectResp := navigationRequest(t, api, "POST", "/api/research/projects", `{"name":"Navigation fixture"}`, 201)

@@ -1,10 +1,17 @@
+import {SciStationI18n} from "../shared/interface-language.js";
+import {claimSourceIssues, isReviewedClaim, issueBadges, issueLabel, relationSourceIssues} from "./knowledge-projection.js";
+
+const {text} = SciStationI18n;
 const nodeKinds = {
   note: "笔记", paper: "论文", task: "任务", reference: "外部引文",
-  meeting: "会议", method: "方法", missing: "来源已移除"
+  meeting: "会议", method: "方法", missing: "来源已移除",
+  get claim() { return text("声明", "Claim"); }
 };
 const edgeKinds = {
-  wikilink: "双链", cites: "引用", "possible-cites": "疑似引用", reading: "阅读", supports: "支持", contradicts: "矛盾",
-  extends: "扩展", uses: "使用方法", related: "相关", evidence: "证据", paper: "关联论文"
+  wikilink: "双链", cites: "引用", "possible-cites": "疑似引用", reading: "阅读", contradicts: "矛盾",
+  extends: "扩展", uses: "使用方法", evidence: "证据", paper: "关联论文",
+  get supports() { return text("支持", "Supports"); },
+  get related() { return text("相关", "Related"); }
 };
 const statuses = {
   missing: "来源不可用", changed: "原件已变更", unversioned: "未保存原件指纹"
@@ -137,7 +144,9 @@ function graphDiagram(result, keys, el) {
   if (result.hops) {
     for (const [id, hop] of Object.entries(result.hops)) add(id, hop);
   } else {
-    const focus = result.edges[0].source;
+    const priority = result.edges.find(edge => relationSourceIssues(edge, keys).length) ||
+      result.edges.find(edge => edge.knowledge?.status === "accepted");
+    const focus = (priority || result.edges[0]).source;
     add(focus, 0);
     for (const edge of result.edges) {
       if (edge.source === focus && edge.target !== focus) add(edge.target, 1);
@@ -158,32 +167,45 @@ function graphDiagram(result, keys, el) {
     node.append(...children);
     return node;
   };
-  const svg = svgElement("svg", {width, height, viewBox:`0 0 ${width} ${height}`, role:"img", "aria-label":"部分关联预览"});
+  const svg = svgElement("svg", {width, height, viewBox:`0 0 ${width} ${height}`, role:"img",
+    "aria-label":text("部分关联预览", "Preview of selected connections")});
   for (const edge of result.edges) {
     const source = points.get(edge.source), target = points.get(edge.target);
     if (!source || !target || source.x === target.x) continue;
     const left = source.x < target.x ? source : target, right = left === source ? target : source;
     const mid = (left.x + 184 + right.x) / 2;
-    svg.append(svgElement("path", {d:`M${left.x + 184} ${left.y} C${mid} ${left.y} ${mid} ${right.y} ${right.x} ${right.y}`}));
+    const line = svgElement("path", {d:`M${left.x + 184} ${left.y} C${mid} ${left.y} ${mid} ${right.y} ${right.x} ${right.y}`});
+    const issues = relationSourceIssues(edge, keys);
+    if (issues.length) {
+      line.setAttribute("stroke-dasharray", "4 3");
+      line.append(svgElement("title", {}, issues.map(issueLabel).join(" · ")));
+    }
+    svg.append(line);
   }
   for (const [id, {x, y}] of points) {
-    const label = keys.get(id)?.label || id;
+    const node = keys.get(id);
+    const label = node?.label || id;
     const chars = [...label], excerpt = chars.length > 16 ? chars.slice(0, 16).join("") + "…" : label;
-    svg.append(svgElement("g", {}, svgElement("title", {}, label),
-      svgElement("rect", {x, y:y - 16, width:184, height:32, rx:7}),
+    const issues = claimSourceIssues(node);
+    const box = svgElement("rect", {x, y:y - 16, width:184, height:32, rx:7});
+    if (issues.length) box.setAttribute("stroke-dasharray", "4 3");
+    svg.append(svgElement("g", {}, svgElement("title", {}, [label, ...issues.map(issueLabel)].join(" · ")), box,
       svgElement("text", {x:x + 10, y:y + 4}, excerpt)));
   }
   wrapper.append(svg);
   return wrapper;
 }
 
-function graphView({graph, result, project, query, error, pending, workflow, citationPanel}, ui) {
+function graphView({graph, result, project, query, error, pending, rebuilding, workflow, citationPanel}, ui) {
   const {el, fragment, button, heading, panel, empty, link} = ui;
   const nodes = graph.nodes || [];
   const keys = new Map([...nodes, ...result.nodes].map(node => [node.id, node]));
   const allEntries = Object.fromEntries(nodes.map(node => [node.id, node.label + " · " + (nodeKinds[node.kind] || node.kind)]));
+  const knowledgeLink = (label, record) => link(label, ui.route("/research", {project:project.id, view:"knowledge", record}),
+    "action-link graph-knowledge-node");
   const nodeButton = id => {
     const node = keys.get(id);
+    if (isReviewedClaim(node)) return knowledgeLink(node.label, id);
     return node ? button(node.label, "graph-open", {id, kind:"button ghost small"}) : id;
   };
   const select = (label, name, none, entries) => {
@@ -191,9 +213,12 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
     return el("label", {}, label + " ", el("select", {id:"graph-" + name, name},
       none ? option("", none) : null, Object.entries(entries).map(([value, title]) => option(value, title))));
   };
-  const actions = fragment(button("重新生成", "graph-rebuild"),
+  const rebuild = button(rebuilding ? text("正在重新生成知识投影…", "Rebuilding knowledge projection…") :
+    text("重新生成知识投影", "Rebuild knowledge projection"), "graph-rebuild");
+  rebuild.disabled = Boolean(rebuilding);
+  const actions = fragment(rebuild,
     nodes.length > 1 ? button("新增关系", "new-relation", {glyph:"plus", kind:"button primary"}) : null);
-  const out = fragment(heading("知识关联", project.name, actions),
+  const out = fragment(heading(text("知识关联", "Knowledge Graph"), project.name, actions),
     error ? el("p", {class:"status", role:"alert"}, error) : null);
   const workflowPanel = graphWorkflowPanel(nodes, workflow, ui, nodeButton);
   if (!nodes.length) return fragment(out, panel("项目图谱", empty("暂无可关联的条目", "添加论文、笔记或任务后即可查看项目关系。")), workflowPanel, citationPanel);
@@ -251,16 +276,21 @@ function graphView({graph, result, project, query, error, pending, workflow, cit
       occurrence.quote ? el("blockquote", {}, occurrence.quote) : null, candidates);
   };
   const relations = (result.edges || []).map(edge => {
+    const issues = relationSourceIssues(edge, keys);
+    const kind = edgeKinds[edge.kind] || edge.kind;
+    const reviewed = edge.knowledge?.status === "accepted";
     const details = edge.occurrences?.length ? el("details", {class:"graph-occurrences"},
       el("summary", {}, edge.occurrences.length + " 处来源"), el("ol", {}, edge.occurrences.map(item => renderOccurrence(edge, item)))) : null;
     return el("div", {class:"graph-edge"}, el("div", {class:"relation"}, nodeButton(edge.source),
-      el("span", {class:"tag"}, edgeKinds[edge.kind] || edge.kind), nodeButton(edge.target),
-      edge.id ? button("移除", "remove-relation", {id:edge.id, kind:"button danger small"}) : null),
+      reviewed ? knowledgeLink(kind, edge.knowledge.id) : el("span", {class:"tag"}, kind), nodeButton(edge.target),
+      edge.id && !reviewed ? button("移除", "remove-relation", {id:edge.id, kind:"button danger small"}) : null),
+      issues.length ? el("div", {class:"graph-status graph-knowledge-issues"}, issueBadges(issues, el)) : null,
       edge.label ? el("p", {class:"graph-status"}, edge.label) : null, details);
   });
   out.append(panel("关系 · " + relations.length, relations.length ? fragment(relations) : empty("当前范围内暂无关联")),
     panel("条目 · " + result.nodes.length, result.nodes.length ? el("ul", {class:"graph-entries"},
-      result.nodes.map(node => el("li", {}, nodeButton(node.id), el("span", {class:"tag"}, nodeKinds[node.kind] || node.kind)))) : empty("暂无条目")));
+      result.nodes.map(node => el("li", {}, nodeButton(node.id), el("span", {class:"tag"}, nodeKinds[node.kind] || node.kind),
+        issueBadges(claimSourceIssues(node), el)))) : empty("暂无条目")));
   return out;
 }
 

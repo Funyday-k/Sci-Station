@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"scistation.local/desktop/internal/knowledge"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/workspace"
 	"scistation.local/desktop/web"
@@ -218,6 +219,9 @@ func routeModule(path, view, tab string) string {
 		}
 		return "recommendation"
 	case "/research":
+		if view == "knowledge" {
+			return "citation-graph"
+		}
 		if view == "meetings" {
 			return "ai-lab"
 		}
@@ -246,6 +250,11 @@ func workspaceLocation(raw string) (*url.URL, error) {
 	q := u.Query()
 	for key := range q {
 		switch key {
+		case "record":
+			if u.Path != "/research" || q.Get("view") != "knowledge" || q.Get("project") == "" ||
+				len(q[key]) != 1 || !knowledge.ValidUUID(q.Get(key)) {
+				q.Del(key)
+			}
 		case "date":
 			value := q.Get(key)
 			date, err := time.Parse(time.DateOnly, value)

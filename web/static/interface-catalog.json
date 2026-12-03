@@ -12,6 +12,7 @@
   "routePapers": {"en": "Papers", "zh-Hans": "论文"},
   "routeMaterials": {"en": "Materials", "zh-Hans": "材料"},
   "routeGraph": {"en": "Graph", "zh-Hans": "图谱"},
+  "routeKnowledge": {"en": "Knowledge", "zh-Hans": "知识库"},
   "routeTasks": {"en": "Tasks", "zh-Hans": "任务"},
   "routeOverview": {"en": "Overview", "zh-Hans": "概览"},
   "roundtableTopicPlaceholder": {"en": "What should we discuss? Type @ to choose the chair.", "zh-Hans": "讨论什么问题？输入 @ 可指定首席。"},
