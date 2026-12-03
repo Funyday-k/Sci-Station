@@ -50,6 +50,7 @@ The desktop listener serves the routes below under `/api/research/knowledge/`. E
 | `GET records/{id}/history/{revision}` | Read a specific accepted revision. |
 | `GET records/{id}/review-parents` | List authorized accepted revisions to choose from when the primary or its review metadata needs recovery. |
 | `GET lookup` | Query `alias` and return all visible matching candidates. |
+| `POST sources/preview` | Read one authorized local Markdown line range or PDF page. Send the source's `representation`, `path`, `locator` and optional `paper_id`. Include its saved `sha256` to check the original binding, or omit it to capture a digest for a draft. The response includes `health`, the matching digest and available passage text (up to 32 KiB). A changed source returns its health alone. |
 | `POST drafts` | Pass `operation_id`, `format` (`markdown` or `yaml`) and `raw`. Omit `expected_byte_sha256` when creating a draft. Supply the loaded byte digest when editing. |
 | `POST review/preview` | Pass `operation_id`, `id` and `expected_byte_sha256` to get the exact proposal and its review digest. Supply `parent_revision_id` when explicitly selecting a historical parent for recovery. |
 | `POST review/accept` | Pass the same `operation_id`, `id` and `expected_byte_sha256`, plus the preview's `payload_sha256` and the human `reviewer`. |

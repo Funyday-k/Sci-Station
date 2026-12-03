@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- The project Knowledge panel opens claim drafts from Reader, AI Lab and Roundtable. Review the statement, its conditions and local evidence before accepting a claim or relation. The panel includes revision history, archive and restore actions, and interrupted-write recovery. Project Overview and Graph flag accepted claims and relations with stale evidence.
+
 - **Models & Providers** now lets you configure provider presets, models, OS-stored key slots, fallback order and the optional local Magpie bridge. Chat and Roundtable group models by provider and show their vision support and available reasoning levels.
 
 - Standardize buttons, preference switches and dialogs across the workstation. Chat and sidebar Ask now show the exact paper excerpts before sending them to the selected model. Switching conversations or projects dismisses the pending review. Windows confirmation dialogs use native Yes/No buttons with the requested action in the title.

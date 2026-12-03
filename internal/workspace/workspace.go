@@ -104,15 +104,24 @@ func cleanPath(path string) (string, error) {
 	if path == "" || filepath.IsAbs(path) || strings.ContainsAny(path, "\\\x00\r\n") {
 		return "", invalid("file path must be relative to the selected project")
 	}
-	for _, part := range strings.Split(path, "/") {
-		if part == "" || part == "." || part == ".." || !allowedPart(part) {
-			return "", invalid("file path contains a hidden, excluded or unsafe component")
-		}
+	if !VisibleProjectPath(path) {
+		return "", invalid("file path contains a hidden, excluded or unsafe component")
 	}
 	if !editableName(filepath.Base(path)) {
 		return "", invalid("unsupported text file type")
 	}
 	return path, nil
+}
+
+// VisibleProjectPath applies the project browser's name exclusions to each
+// slash-delimited component. This check does not open or authorize the path.
+func VisibleProjectPath(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if !allowedPart(part) {
+			return false
+		}
+	}
+	return !strings.ContainsAny(path, "\\\r\n")
 }
 
 // OpenProject pins the validated directory. The caller owns the returned handle.
@@ -182,7 +191,9 @@ func openDirectory(absolute string, createMode fs.FileMode) (*os.Root, error) {
 	return next, nil
 }
 
-func nestedResearchRoot(root *os.Root, path string) bool {
+// HasWorkspaceMarker reports whether a directory belongs to a separate
+// workspace. An unreadable marker also prevents browsing across the boundary.
+func HasWorkspaceMarker(root *os.Root, path string) bool {
 	for _, marker := range []string{RootMarker, ".sci-station"} {
 		if _, err := root.Lstat(filepath.Join(path, marker)); !errors.Is(err, fs.ErrNotExist) {
 			return true
@@ -206,7 +217,7 @@ func checkPath(root *os.Root, path string, allowMissing bool) error {
 		if platformfs.IsLink(info) {
 			return invalid("symbolic links are not editable")
 		}
-		if info.IsDir() && nestedResearchRoot(root, strings.Join(parts[:i+1], "/")) {
+		if info.IsDir() && HasWorkspaceMarker(root, strings.Join(parts[:i+1], "/")) {
 			return invalid("workspace records belong to a separate root")
 		}
 		if i < len(parts)-1 && !info.IsDir() {
@@ -346,7 +357,7 @@ func CatalogAt(root *os.Root) ([]string, error) {
 			return nil
 		}
 		if entry.IsDir() {
-			if nestedResearchRoot(root, path) {
+			if HasWorkspaceMarker(root, path) {
 				return fs.SkipDir
 			}
 			return nil

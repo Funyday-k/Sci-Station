@@ -6,7 +6,7 @@ import {SciContextRail, registerReaderContext} from "../shell/context-rail.js";
 import {apiRoot, button, by, errorText, fetchJSON, flushPosition, inputs, local, message, node, paperID, place, projectID, rememberPosition, sourceNotice, state, text} from "./state.js";
 import {activateSelected, boxBetween, collectSelection, hasAnnotationDraft, relativePoint, resetSelection, setRegionMode, updateSelectionLabels} from "./selection.js";
 import {applyBrowserZoom, applyZoom, displayEmpty, focusWord, goPage, paintMarks, quoteRange, readerContext, scrollToBox, updatePageControls} from "./viewport.js";
-import {applyPaperSnapshot, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
+import {applyPaperSnapshot, bindReaderClaimActions, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
 import {finishHandoff, openHandoff, submitHandoff, updateMeetings, verifyExcerpt} from "./handoff.js";
 import {advanceFind, findText, showFind} from "./search.js";
 
@@ -258,6 +258,7 @@ by('reloadAnnotations').onclick = async () => {
   }
 };
 by('saveNotes').onclick = saveNote;
+bindReaderClaimActions();
 by('reloadNote').onclick = async () => {
   try {
     applyPaperSnapshot(await fetchJSON(apiRoot), {replaceNote: true});

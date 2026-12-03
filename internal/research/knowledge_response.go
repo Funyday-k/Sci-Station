@@ -10,7 +10,17 @@ import (
 // request. Publish rechecks them while cooperating grant changes are excluded.
 // Repository calls must finish before invoking publish.
 func (s *Service) KnowledgeResponseAccess(ctx context.Context, project string) (access knowledge.Access, publish func(func()) error) {
-	access = s.KnowledgeAccess(ctx, project)
+	return s.knowledgeResponseAccess(ctx, project, false)
+}
+
+// KnowledgePassageResponseAccess only exposes supported document passages.
+// It applies the same restricted scope again before serializing the response.
+func (s *Service) KnowledgePassageResponseAccess(ctx context.Context, project string) (access knowledge.Access, publish func(func()) error) {
+	return s.knowledgeResponseAccess(ctx, project, true)
+}
+
+func (s *Service) knowledgeResponseAccess(ctx context.Context, project string, documentsOnly bool) (access knowledge.Access, publish func(func()) error) {
+	access = s.knowledgeAccess(ctx, project, documentsOnly)
 	authorize, read := access.AuthorizeSource, access.ReadSource
 	sources := make(map[knowledge.Source]struct{})
 	access.AuthorizeSource = func(source knowledge.Source) error {
@@ -30,7 +40,7 @@ func (s *Service) KnowledgeResponseAccess(ctx context.Context, project string) (
 	return access, func(write func()) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		current := s.knowledgeAccessLocked(ctx, project)
+		current := s.knowledgeAccessLocked(ctx, project, documentsOnly)
 		if err := current.Check(); err != nil {
 			return err
 		}

@@ -500,6 +500,40 @@ test("global tasks act on the owning project and reload the global calendar", as
   assert.equal(ui.state.project,null);
 });
 
+test("rebuilding a knowledge projection posts once and cannot refresh the next project", async () => {
+  const pending = Promise.withResolvers();
+  const endpoint = "/api/research/knowledge/rebuild?project=A";
+  const {ui, calls, listeners} = mountResearch("/research?view=graph&project=A", [], url =>
+    url === endpoint ? pending.promise : undefined);
+  await new Promise(resolve => setImmediate(resolve));
+  const control = {dataset: {action: "graph-rebuild"}, hasAttribute: () => false};
+  const click = () => listeners.click({target: {closest: () => control}});
+  const first = click();
+  await click();
+  const rebuilds = calls.filter(call => call.url === endpoint);
+  assert.equal(rebuilds.length, 1);
+  assert.equal(rebuilds[0].init.method, "POST");
+  assert.equal(rebuilds[0].init.headers["X-Roundtable"], "1");
+  assert.deepEqual(JSON.parse(rebuilds[0].init.body), {});
+  await ui.load("B", "tasks");
+  const count = calls.length;
+  pending.resolve(Response.json({records: 1}));
+  await first;
+  assert.equal(calls.length, count);
+  assert.equal(ui.state.project.id, "B");
+  assert.equal(ui.state.view, "tasks");
+});
+
+test("opening Knowledge without an active project makes no knowledge requests", async () => {
+  const {ui, calls, elements} = mountResearch("/research?view=knowledge");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.state.project, null);
+  assert.equal(findChild(elements.main, node => node.getAttribute("id") === "knowledge-panel"), null);
+  await ui.load("missing", "knowledge");
+  assert.equal(ui.state.view, "projects");
+  assert.equal(calls.some(call => call.url.startsWith("/api/research/knowledge/")), false);
+});
+
 test("canonical and saved calendar routes open the month in the requested project", async () => {
   for (const route of [navigation.research("calendar", "A"), "/research?view=tasks&project=A&calendar=1"]) {
     const {ui, elements, listeners} = mountResearch(route);

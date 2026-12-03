@@ -3,6 +3,7 @@ import {SciStationModules} from "../shared/research-modules.js";
 import {RoundtableIcons} from "../shared/ui-icons.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
 import {SciMarkdown} from "../shared/scientific-markdown.js";
+import {claimSourceIssues, isReviewedClaim, issueBadges, relationSourceIssues} from "./knowledge-projection.js";
 const text = (zh, en) => SciStationI18n?.text(zh, en) ?? zh;
 const local = (key, zh, en) => SciStationI18n?.message?.(key) ?? text(zh, en);
 const locale = () => SciStationI18n?.language || "zh-Hans";
@@ -206,21 +207,33 @@ function save(board) {
 
 async function load(request, projectID, modules) {
   const project = projectID ? encodeURIComponent(projectID) : "";
-  const [workspace, [facts, reviews]] = await Promise.all([
+  const showKnowledge = project && SciStationModules.isEnabled(modules, "citation-graph");
+  const [workspace, [facts, reviews, projection]] = await Promise.all([
     request("/api/workspace"),
     Promise.allSettled([
       request("dashboard/projects" + (project ? "?project=" + project : "")),
-      enabled(modules, "ai-lab") ? request(project ? "projects/" + project + "/reviews" : "reviews") : []
+      enabled(modules, "ai-lab") ? request(project ? "projects/" + project + "/reviews" : "reviews") : [],
+      showKnowledge ? request("projects/" + project + "/graph?nodeKind=claim") : null
     ])
   ]);
-  return {workspace, facts: facts.value, reviews: reviews.value, modules,
-    failures: {facts: facts.status === "rejected", reviews: reviews.status === "rejected"}};
+  const knowledge = projection.value ? summarizeKnowledge(projectID, projection.value) : null;
+  return {workspace, facts: facts.value, reviews: reviews.value, modules, knowledge,
+    failures: {facts: facts.status === "rejected", reviews: reviews.status === "rejected", knowledge: projection.status === "rejected"}};
+}
+
+function summarizeKnowledge(projectID, {nodes = [], edges = []}) {
+  const claims = nodes.filter(isReviewedClaim);
+  const byID = new Map(claims.map(node => [node.id, node]));
+  const affectedClaims = claims.map(node => ({id: node.id, label: node.label, issues: claimSourceIssues(node)}))
+    .filter(claim => claim.issues.length);
+  const affectedRelations = edges.filter(edge => relationSourceIssues(edge, byID).length).length;
+  return {projectID, claimCount: claims.length, affectedClaims, affectedRelations};
 }
 
 function markup(state, ui, now = new Date()) {
   const {el, fragment, heading, button, link, panel, paperRows, taskRows, meetingRows, viewURL, studio, fmtDate, row, rowAction, list} = ui;
   const project = state.project;
-  const {facts, reviews, modules, failures = {}} = state.dashboardData || {};
+  const {facts, reviews, modules, knowledge, failures = {}} = state.dashboardData || {};
   const descriptors = project ? projectWidgets : homeWidgets;
   const board = preference(state, descriptors);
   const isEnabled = id => enabled(modules, id);
@@ -242,7 +255,8 @@ function markup(state, ui, now = new Date()) {
   const groupedMetrics = (...metrics) => metrics.some(Boolean) ? el("div", {class:"dashboard-stats"}, metrics.filter(Boolean)) : null;
   const unavailable = [
     failures.facts && text("项目统计", "Project statistics"),
-    failures.reviews && text("审核队列", "Review queue")
+    failures.reviews && text("审核队列", "Review queue"),
+    project && failures.knowledge && text("知识证据", "Knowledge evidence")
   ].filter(Boolean);
   const warning = unavailable.length ? el("div", {class:"dashboard-load-warning", role:"alert"},
     panel(text("部分数据加载失败", "Some dashboard data could not be loaded"), message(unavailable.join(text("、", ", "))),
@@ -353,7 +367,26 @@ function markup(state, ui, now = new Date()) {
   }
   return el("div", {id:"dashboard-view"},
     heading(title, project ? project.description : dateHeading, fragment(projectActions, edit), project),
-    warning, gallery, widgets);
+    warning, project && knowledge?.projectID === project.id && knowledge.claimCount ? knowledgeEvidence() : null,
+    gallery, widgets);
+
+  function knowledgeEvidence() {
+    const {affectedClaims, affectedRelations} = knowledge;
+    const count = affectedClaims.length;
+    const affected = count || affectedRelations;
+    const badge = (label, kind) => el("span", {class:"status-badge status-badge--" + kind}, label);
+    const counts = el("div", {class:"dashboard-summary-row"},
+      count ? badge(text(`${count} 条声明的来源需核对`, `${count} ${count === 1 ? "claim" : "claims"} with evidence to check`), "warning") : null,
+      affectedRelations ? badge(text(`${affectedRelations} 条关系受影响`, `${affectedRelations} affected ${affectedRelations === 1 ? "relation" : "relations"}`), "warning") : null,
+      affected ? null : badge(text("来源有效", "Sources fresh"), "success"));
+    const evidence = count ? el("ul", {class:"dashboard-questions"}, affectedClaims.slice(0, 3).map(claim =>
+      el("li", {}, el("div", {class:"dashboard-summary-row"},
+        link(claim.label, url("/research", {project:project.id, view:"knowledge", record:claim.id}), "action-link graph-knowledge-node"),
+        issueBadges(claim.issues, el))))) : message(text("已接受声明的来源均有效。", "All accepted claims have fresh sources."));
+    return el("div", {class:"dashboard-overview-summary", "data-knowledge-evidence":""},
+      el("article", {class:"dashboard-widget"}, styledPanel("secondary", text("知识证据", "Knowledge evidence"),
+        fragment(evidence, dashboardNav(text("打开知识库", "Open Knowledge"), "knowledge")), counts)));
+  }
 
   function projectQuickAdd(id) {
     const destinations = {

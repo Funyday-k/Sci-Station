@@ -6,6 +6,7 @@ export function resetSelection() {
   state.editingAnnotation = null;
   by('selectionBox').hidden = true;
   by('handoff').disabled = true;
+  updateClaimSelection();
   by('addHighlight').disabled = true;
   by('comment').value = '';
   SciContextRail?.update();
@@ -14,6 +15,11 @@ export function resetSelection() {
 export function hasAnnotationDraft() {
   return Boolean(state.selection && (by('comment').value !== (state.selection.note || '') ||
       by('kind').value !== (state.selection.kind || 'highlight')));
+}
+
+function updateClaimSelection() {
+  const action = by('draftClaimSelection');
+  if (action) action.disabled = !state.selection?.selected_text;
 }
 
 export function updateSelectionLabels() {
@@ -33,6 +39,7 @@ export function activateSelected(value, editing = false, revision = 0) {
   by('selectedText').textContent = value.selected_text || `${pageLabel(value.page)} · ${text('已选原文区域', 'Selected region')}`;
   by('selectionBox').hidden = false;
   by('handoff').disabled = !value.selected_text;
+  updateClaimSelection();
   by('addHighlight').disabled = false;
   by('comment').value = value.note || '';
   by('kind').value = value.kind || 'highlight';

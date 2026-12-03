@@ -8,11 +8,23 @@ import {SciShellLayout} from "../shell/shell-navigation.js";
 import {SciResearchGraph} from "./research-graph.js";
 import {SciInspireGraph} from "./research-inspire-graph.js";
 import {SciStationDashboard} from "./research-dashboard.js";
+import {createKnowledgeUI} from "./knowledge.js";
+import {consumeKnowledgeHandoff} from "../shared/knowledge-entry.js";
 import {byId, enc, navigation, text, local, names, statusLabel, projectBadge, state, request, projectPath, taskPath, studio, reader, toolsPage, viewURL, wikiURL, fmtDate, bytes, scopedPapers, byRecent} from "./workspace-state.js";
 import {toast, el, fragment, dialog, close, button, link, empty, panel, list, heading, row, rowAction, detailButton} from "./workspace-ui.js";
 import {taskPriorityLabels, closedTask, taskOnDate, taskTagNames, taskTagColors, taskTagChip, updateNav, projectDirectory, dashboardUI, meetingRows, wikiResults, wikiPage, orderedLibraryPapers, libraryResults, publicLibrary, projectNeeded, taskPage} from "./workspace-views.js";
 
 let navEpoch = 0, failedLoad;
+let knowledgeUI, knowledgeMount, rebuildingGraph;
+
+function rememberKnowledgeRecord(id) {
+  if (state.view !== "knowledge" || state.loading || !state.project) return;
+  const url = new URL(location.href);
+  if (url.searchParams.get("project") !== state.project.id || url.searchParams.has("claim")) return;
+  if (id) url.searchParams.set("record", id);
+  else url.searchParams.delete("record");
+  navigation.commitURL(url);
+}
 
 function syncLoadPresentation() {
   byId("main").setAttribute("aria-busy", String(state.loading));
@@ -56,7 +68,16 @@ function render() {
       .map(m => row("file", m.name, bytes(m.size) + " · " + fmtDate(m.updatedAt), rowAction("read-material", m.id))))
       : empty("暂无材料", "在这里保存与项目相关的图表、数据、代码或补充文件。")));
   } else if (state.view === "graph") out = graphView();
+  else if (state.view === "knowledge") out = el("section", {id: "knowledge-panel", "aria-label": names.knowledge});
   byId("main").replaceChildren(fragment(out));
+  if (state.view === "knowledge" && state.project) {
+    const firstMount = !knowledgeMount;
+    knowledgeUI ??= createKnowledgeUI({onSelect: rememberKnowledgeRecord});
+    const recordID = firstMount ? new URL(location.href).searchParams.get("record") : null;
+    knowledgeMount = Promise.resolve(knowledgeUI.mount(out, state.project.id, {recordID, papers: scopedPapers()}));
+    const isCurrent = currentView();
+    knowledgeMount.catch(error => { if (isCurrent()) toast(error.message); });
+  }
   SciContextRail?.update();
   const dashboardRoot = byId("dashboard-view");
   if (dashboardRoot) SciStationDashboard.mount(dashboardRoot, state, render, toast);
@@ -71,6 +92,7 @@ function graphView() {
     query: state.graphQuery || SciResearchGraph.defaultQuery,
     error: state.graphError,
     pending: state.graphPending,
+    rebuilding: Boolean(rebuildingGraph),
     workflow: state.graphWorkflow,
     citationPanel: SciInspireGraph.renderPanel({...state.inspire, papers: scopedPapers()}, {el, fragment, button, panel})
   }, {el, fragment, button, heading, panel, empty, link, route: navigation.route});
@@ -180,6 +202,11 @@ function currentView() {
 async function load(projectId, view, options = {}) {
   const {historyMode = "replace", calendar: requestedCalendar, afterLoad} = options;
   const token = ++navEpoch;
+  if (knowledgeMount) {
+    knowledgeMount = null;
+    knowledgeUI.unmount();
+  }
+  rebuildingGraph = null;
   let targetView = Object.hasOwn(names, view) ? view : "overview";
   const scope = state.projects.find(project => project.id === projectId)?.name;
   const title = targetView === "overview" && !projectId ? local("routeHome", "首页", "Home") : names[targetView];
@@ -292,6 +319,34 @@ function refresh() {
   return load(state.project?.id, state.view, {
     historyMode: "replace"
   });
+}
+
+async function rebuildGraph() {
+  if (state.view !== "graph" || !state.project || rebuildingGraph) return;
+  const project = state.project.id;
+  const isCurrent = currentView();
+  const operation = {};
+  rebuildingGraph = operation;
+  render();
+  try {
+    await request("knowledge/rebuild?project=" + enc(project), {method: "POST", body: {}});
+    if (!isCurrent()) return;
+    const query = state.graphQuery;
+    const workflow = state.graphWorkflow?.query;
+    if (!await refresh()) return;
+    const stillOnGraph = currentView();
+    if (query && !state.graphError) {
+      const ids = new Set(state.graph.nodes.map(node => node.id));
+      if ((!query.focus || ids.has(query.focus)) && (!query.target || ids.has(query.target))) await applyGraphQuery(query);
+    }
+    if (workflow && stillOnGraph()) await applyGraphWorkflow(workflow);
+    if (stillOnGraph() && !state.graphError) toast(text("已重建知识图谱投影", "Knowledge projection rebuilt"));
+  } finally {
+    if (rebuildingGraph === operation) {
+      rebuildingGraph = null;
+      if (isCurrent()) render();
+    }
+  }
 }
 
 function renderWikiMarkdown(host, source, links = {}) {
@@ -508,17 +563,8 @@ document.addEventListener("click", async ev => {
     } else if (action === "reload") await refresh();
     else if (action === "inspire-online" || action === "inspire-local") await applyInspire(action === "inspire-online");
     else if (action === "inspire-seed-add" || action === "inspire-seed-remove") await changeCitationSeeds(action, id);
-    else if (action === "graph-rebuild") {
-      const query = state.graphQuery;
-      const workflow = state.graphWorkflow?.query;
-      const project = state.project?.id;
-      if (!await refresh()) return;
-      if (query && !state.graphError && state.project?.id === project && state.view === "graph") {
-        const ids = new Set(state.graph.nodes.map(node => node.id));
-        if ((!query.focus || ids.has(query.focus)) && (!query.target || ids.has(query.target))) await applyGraphQuery(query);
-      }
-      if (workflow && state.project?.id === project && state.view === "graph") await applyGraphWorkflow(workflow);
-    } else if (action === "graph-occurrence") {
+    else if (action === "graph-rebuild") await rebuildGraph();
+    else if (action === "graph-occurrence") {
       const edge = (state.graphResult || state.graph).edges.find(edge => edge.occurrences?.some(item => item.id === id));
       const occurrence = edge?.occurrences.find(item => item.id === id);
       if (occurrence?.source === "wikilink") {
@@ -638,6 +684,21 @@ async function route() {
       await SciResearch.formAction?.("edit-task", task);
     }
     if (state.project?.id !== project) return;
+    if (state.view === "knowledge" && state.project && u.searchParams.has("claim")) {
+      const token = u.searchParams.get("claim");
+      u.searchParams.delete("claim");
+      navigation.commitURL(u);
+      try {
+        await knowledgeMount;
+        if (!isCurrent()) return;
+        const draft = await consumeKnowledgeHandoff({project: state.project, token, isCurrent});
+        if (isCurrent() && draft) knowledgeUI.openDraft(draft);
+        else if (isCurrent()) toast(text("此草稿交接已失效，请重新选择来源。", "This draft handoff has expired. Select the source again."));
+      } catch (error) {
+        if (isCurrent()) toast(error.message);
+      }
+      return;
+    }
     const note = u.searchParams.get("note"), material = u.searchParams.get("material");
     const citation = SciEvidence.locator(u.searchParams);
     try {

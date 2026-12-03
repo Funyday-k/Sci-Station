@@ -101,7 +101,7 @@ func (s *Service) withKnowledgeProjection(ctx context.Context, project string, u
 }
 
 func (s *Service) useKnowledgeProjectionLocked(ctx context.Context, project, binding string, entries []knowledge.Entry, use func(*graphKnowledgeProjection)) error {
-	access := s.knowledgeAccessLocked(ctx, project)
+	access := s.knowledgeAccessLocked(ctx, project, false)
 	if err := recheckGraphBinding(access, binding); err != nil {
 		return err
 	}

@@ -16,7 +16,7 @@ export function initializeProjectSidebar(openEditor) {
   const nav = SciStationNav, layout = SciShellLayout;
   const tree = document.getElementById("projectnav"), menu = document.getElementById("project-row-menu");
   const {text} = SciStationI18n;
-  const glyphs = {overview:"dashboard",papers:"book",notes:"file",tasks:"agenda",materials:"folder",graph:"subagent",
+  const glyphs = {overview:"dashboard",papers:"book",notes:"file",tasks:"agenda",materials:"folder",knowledge:"book",graph:"subagent",
     code:"file",data:"folder",experiments:"tools",writing:"file",theory:"book",calendar:"agenda",recommendations:"search",lab:"model"};
   const configs = new Map(), pending = new Map();
   let projects = [], signature = "", menuTarget = null, listVersion = 0;

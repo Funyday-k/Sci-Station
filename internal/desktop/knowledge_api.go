@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"scistation.local/desktop/internal/knowledge"
+	"scistation.local/desktop/internal/research"
 )
 
 const knowledgeAPIPath = "/api/research/knowledge/"
@@ -77,20 +78,22 @@ type knowledgeRouteAccess struct {
 	publish func(func()) error
 }
 
+type knowledgeResponseAccess func(context.Context, string) (knowledge.Access, func(func()) error)
+
 func (a *apiServer) knowledgeRoutes() http.Handler {
 	if a.research == nil {
 		return http.NotFoundHandler()
 	}
 	mux := http.NewServeMux()
 	repo := a.research.KnowledgeRepository()
-	route := func(method, path string, handler func(http.ResponseWriter, *http.Request, knowledgeRouteAccess)) {
+	routeWith := func(accessFor knowledgeResponseAccess, method, path string, handler func(http.ResponseWriter, *http.Request, knowledgeRouteAccess)) {
 		mux.HandleFunc(method+" "+knowledgeAPIPath+path, func(w http.ResponseWriter, r *http.Request) {
 			projects := r.URL.Query()["project"]
 			if len(projects) != 1 || strings.TrimSpace(projects[0]) == "" {
 				reject(w, http.StatusBadRequest, "请选择一个科研项目 / Select one research project")
 				return
 			}
-			access, publish := a.research.KnowledgeResponseAccess(r.Context(), projects[0])
+			access, publish := accessFor(r.Context(), projects[0])
 			if err := access.Check(); err != nil {
 				respondKnowledgeError(w, err)
 				return
@@ -98,6 +101,17 @@ func (a *apiServer) knowledgeRoutes() http.Handler {
 			handler(w, r, knowledgeRouteAccess{Access: access, publish: publish})
 		})
 	}
+	route := func(method, path string, handler func(http.ResponseWriter, *http.Request, knowledgeRouteAccess)) {
+		routeWith(a.research.KnowledgeResponseAccess, method, path, handler)
+	}
+	routeWith(a.research.KnowledgePassageResponseAccess, http.MethodPost, "sources/preview", func(w http.ResponseWriter, r *http.Request, access knowledgeRouteAccess) {
+		var source knowledge.Source
+		if !jsonBody(w, r, &source) {
+			return
+		}
+		preview, err := research.PreviewKnowledgeSource(access.Access, source)
+		respondKnowledge(w, access, http.StatusOK, preview, err)
+	})
 	route(http.MethodGet, "records", func(w http.ResponseWriter, _ *http.Request, access knowledgeRouteAccess) {
 		rows, err := repo.List(access.Access)
 		respondKnowledge(w, access, http.StatusOK, knowledgeRows(rows), err)

@@ -284,3 +284,47 @@ test("Home deduplicates today's tasks between Today and Calendar while preservin
   const [, pickedAgenda] = picked.split('<div class="dashboard-calendar-agenda">');
   assert.match(pickedAgenda, /Draft appendix/);
 });
+
+test("Overview reports reviewed evidence health in the requested project", async () => {
+  const app = loadDashboard({getItem: () => null});
+  const ui = fixtureUI();
+  const alpha = {id: "A&local", name: "Solar"}, beta = {id: "B", name: "Lensing"};
+  const modules = {modules:[{id:"citation-graph", effective:true}]};
+  const calls = [];
+  const claim = (id, label, health, status = "accepted") => ({id, label, kind:"claim", knowledge:{status, sources:[{health}]}});
+  const request = async path => {
+    calls.push(path);
+    if (path === "/api/workspace") return {id:"knowledge-overview"};
+    if (path.startsWith("dashboard/projects")) return {};
+    if (path === "projects/A%26local/graph?nodeKind=claim") return {
+      nodes:[claim("claim A", "Detector drift <3%", "changed"), claim("claim B", "Calibration", "fresh"),
+        claim("draft", "Unreviewed claim", "unreadable", "draft")],
+      edges:[{source:"claim A", target:"claim B", kind:"supports", knowledge:{id:"relation", status:"accepted"}}]
+    };
+    if (path === "projects/B/graph?nodeKind=claim") return {nodes:[claim("claim C", "Lens model", "fresh")], edges:[]};
+    throw new Error(path);
+  };
+  const state = {projects:[alpha, beta], papers:[], tasks:[], meetings:[], notes:[], materials:[], project:alpha};
+  state.dashboardData = await app.load(request, alpha.id, modules);
+  const overview = () => serialize(app.markup(state, ui));
+  assert.match(overview(), /1 条声明的来源需核对/);
+  assert.match(overview(), /1 条关系受影响/);
+  assert.match(overview(), /project=A%26local&amp;view=knowledge&amp;record=claim\+A/);
+  assert.match(overview(), /Detector drift &lt;3%.*data-knowledge-source-health="changed">来源已变更/s);
+  assert.doesNotMatch(overview(), /Unreviewed claim|data-knowledge-source-health="fresh"/);
+
+  state.project = beta;
+  assert.doesNotMatch(overview(), /Detector drift|data-knowledge-evidence/);
+  state.dashboardData = await app.load(request, beta.id, modules);
+  assert.match(overview(), /已接受声明的来源均有效/);
+  assert.doesNotMatch(overview(), /Detector drift|data-knowledge-source-health=/);
+
+  state.dashboardData = await app.load(path => path.includes("/graph?") ? Promise.reject(Error("Offline")) : request(path), beta.id, modules);
+  assert.match(overview(), /部分数据加载失败.*知识证据/s);
+  assert.doesNotMatch(overview(), /已接受声明的来源均有效/);
+
+  const graphQueries = calls.filter(path => path.includes("/graph?"));
+  await app.load(request, beta.id, {modules:[{id:"citation-graph", effective:false}]});
+  await app.load(request, null, modules);
+  assert.deepEqual(calls.filter(path => path.includes("/graph?")), graphQueries);
+});

@@ -26,6 +26,7 @@ const projectNames = {
   get tasks() { return local("routeTasks", "任务", "Tasks"); },
   get materials() { return local("routeMaterials", "材料", "Materials"); },
   get graph() { return local("routeGraph", "图谱", "Graph"); },
+  get knowledge() { return local("routeKnowledge", "知识库", "Knowledge"); },
   get meetings() { return local("roundtable", "圆桌", "Roundtable"); },
   get code() { return label("代码", "Code"); },
   get data() { return label("数据", "Data"); },
@@ -148,7 +149,7 @@ function destinations(url) {
   ].map(([key,name,href]) => ({key,name,href,active:active===key}));
 }
 const globalSections={library:"paper-library",calendar:"calendar",lab:"ai-lab"};
-const viewModules={overview:"projects",papers:"paper-library",notes:"wiki",tasks:"tasks",calendar:"calendar",materials:"materials",graph:"citation-graph",recommendations:"recommendation",lab:"ai-lab",meetings:"ai-lab",code:"code",data:"datasets",experiments:"experiments",writing:"writing",theory:"theory-notes"};
+const viewModules={overview:"projects",papers:"paper-library",notes:"wiki",tasks:"tasks",calendar:"calendar",materials:"materials",knowledge:"citation-graph",graph:"citation-graph",recommendations:"recommendation",lab:"ai-lab",meetings:"ai-lab",code:"code",data:"datasets",experiments:"experiments",writing:"writing",theory:"theory-notes"};
 function enabled(config, id) {
   return !id || (!config && id !== "ai-lab") || config?.modules?.some(module=>module.id===id && module.effective === true) === true;
 }
