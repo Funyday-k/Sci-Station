@@ -2,6 +2,7 @@ import { retryableImport } from "../shared/assets.js";
 import { SciStationNav } from "./workspace-nav.js";
 import { SciShellLayout } from "./shell-navigation.js";
 import { SciStationI18n } from "../shared/interface-language.js";
+import { adaptPlatformCopy } from "../shared/platform.js";
 import { SciStationModules } from "../shared/research-modules.js";
 import { researchWorkspace } from "./research-workspace.js";
 import { loadMarkdown, SciMarkdown } from "../shared/scientific-markdown.js";
@@ -235,7 +236,7 @@ export function initializeContextRail() {
       if(c.project)items.push(anchor(text("项目概览","Project overview"),routeLink(c,"overview")));
       if(c.path==="/research" && (c.view==="projects" || c.project))items.push(button(text("新建项目","New project"),()=>SciStationNav.command("newProject")));
       if(c.view==="tasks")items.push(anchor(text("全部任务","All tasks"),"/research?view=tasks"));
-      if(document.body.dataset.nativeWorkspace !== undefined)items.push(button(text("在 Finder 中显示工作区","Reveal workspace"),()=>SciStationNav.command("revealWorkspace")));
+      if(document.body.dataset.nativeWorkspace !== undefined)items.push(button(adaptPlatformCopy(text("在 Finder 中显示工作区","Reveal Workspace in Finder"), SciStationI18n.language),()=>SciStationNav.command("revealWorkspace")));
     }
     node("rail-inspect").replaceChildren(...items);
   }

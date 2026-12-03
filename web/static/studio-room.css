@@ -1444,7 +1444,7 @@ img.context-avatar { background:var(--bg-canvas); }
 #progress-drawer .continuous-checkpoint ul { max-height:10rem; overflow:auto; }
 
 .conversation-pane .composer { padding:7px 20px 10px; border:0; }
-.mention-insert { background:transparent; color:var(--ink-muted); border:0; border-radius: var(--radius-sm); font:600 17px/1 system-ui; padding:3px 7px; min-height:27px; }
+.mention-insert { background:transparent; color:var(--ink-muted); border:0; border-radius: var(--radius-sm); font:600 var(--text-lg)/1 var(--workspace-font); padding:3px 7px; min-height:27px; }
 .mention-insert:hover { color:var(--accent); background:var(--accent-soft); }
 .conversation-pane .latest-message { bottom:112px; }
 @container (max-width: 800px){
@@ -2564,7 +2564,7 @@ img.context-avatar { background:var(--bg-canvas); }
 .science-meeting-dialog { width: 580px; }
 .science-meeting-dialog h3 {font-size: var(--text-md);margin:16px 0 8px;}
 .science-meeting-dialog .science-context {opacity:.68;font-size: var(--text-sm);margin:6px 0 12px;}
-.science-meeting-dialog details {padding:8px 0;border-bottom:1px solid color-mix(in srgb, CanvasText 14%, transparent);}
+.science-meeting-dialog details {padding:8px 0;border-bottom:1px solid var(--line);}
 .science-meeting-dialog summary {cursor:pointer;font-size: var(--text-sm);}
 .science-meeting-dialog blockquote {margin:10px 0;padding:3px 12px;border-left: 3px solid var(--accent);white-space:pre-wrap;}
 .science-meeting-dialog .dialog-body a {color:var(--accent);}
@@ -2604,7 +2604,7 @@ img.context-avatar { background:var(--bg-canvas); }
 #cli-edit-capabilities { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-muted); }
 #cli-edit-proposal { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 13px; }
 #cli-edit-changes section { margin: 10px 0 12px; }
-#cli-edit-changes h4 { font: 600 13px ui-monospace, monospace; margin: 0 0 4px; overflow-wrap: anywhere; }
+#cli-edit-changes h4 { font: 600 var(--text-sm) var(--workspace-mono); margin: 0 0 4px; overflow-wrap: anywhere; }
 #cli-edit-status {
   margin: 14px 0 0;
   font-size: var(--text-sm);

@@ -2,6 +2,7 @@
 
 import { RoundtableIcons } from "../shared/ui-icons.js";
 import { SciStationI18n } from "../shared/interface-language.js";
+import { adaptPlatformCopy } from "../shared/platform.js";
 import { sessionProjectKey } from "./projects.js";
 import { setIcon } from "./dom.js";
 import { cleanTitle, historyId } from "./state.js";
@@ -109,7 +110,7 @@ export function createHistoryController(deps) {
       if (!$("project-dialog").open) showProjectPath(summary || { project: path }, opener);
       $("project-dialog-path").focus({ preventScroll: true });
       $("project-dialog-path").select();
-      $("project-copy-status").textContent = "路径已选中，请按 ⌘C 复制。";
+      $("project-copy-status").textContent = adaptPlatformCopy("路径已选中，请按 ⌘C 复制。");
     }
   }
 

@@ -1,6 +1,6 @@
 /* Field and result layouts are local to the science tools. */
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--ink-muted); background: var(--bg-canvas); font: var(--text-md)/1.55 var(--workspace-font); }
+body { margin: 0; color: var(--ink-primary); background: var(--bg-canvas); font: var(--text-md)/1.55 var(--workspace-font); }
 .tools-navigation nav { display: grid; gap: 3px; }
 .frame a { color: var(--accent); }
 .bar,
@@ -14,12 +14,14 @@ body { margin: 0; color: var(--ink-muted); background: var(--bg-canvas); font: v
 
 h2 {
   font-size: var(--text-lg);
+  color: var(--ink-strong);
   margin: 12px 0
 }
 
 label {
   display: block;
   font-weight: 550;
+  color: var(--ink-primary);
   margin: 10px 0 5px
 }
 
@@ -30,9 +32,9 @@ label {
 
 .workspace-page :is(input, select, textarea):not([role="switch"]) {
   font: inherit;
-  color: var(--ink-muted);
-  background: var(--bg-canvas);
-  border: 1px solid var(--line);
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   padding: 8px 11px
 }
@@ -49,8 +51,10 @@ label {
 form {
   padding: 15px 20px;
   margin-bottom: 16px;
+  background: var(--bg-surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg)}
+  border-radius: var(--radius-md);
+}
 
 .panel>select {
   max-width: 100%
@@ -94,12 +98,24 @@ details>summary {
 
 
 #markdown {
-  font-family: ui-monospace, monospace
+  font-family: var(--workspace-mono);
 }
 
 #bodyFull,
 #bodyLocator {
   margin-block-start: var(--space-3);
+}
+
+#bodyLocatorText {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-family: var(--workspace-mono);
+  font-size: var(--text-sm);
+  line-height: 1.65;
 }
 
 #bodyRendered {

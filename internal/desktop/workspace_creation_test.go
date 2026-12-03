@@ -56,7 +56,7 @@ func TestWorkspaceWelcomeServesSharedAppearanceAndSetupAssets(t *testing.T) {
 	if !bytes.Contains(page, []byte(`<script type="module" src="`+entry+`"></script>`)) {
 		t.Fatal("welcome HTML does not load its native ES module entry")
 	}
-	for _, path := range []string{entry, "/static/modules/shared/appearance.js", "/static/modules/shell/workspace-setup.js"} {
+	for _, path := range []string{entry, "/static/modules/shared/appearance.js", "/static/modules/shared/platform.js", "/static/modules/shell/workspace-setup.js"} {
 		embedded, err := web.Assets.ReadFile(strings.TrimPrefix(path, "/"))
 		if err != nil {
 			t.Fatal(err)

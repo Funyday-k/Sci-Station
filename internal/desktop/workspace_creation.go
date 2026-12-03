@@ -243,7 +243,7 @@ func (a *apiServer) workspaceWelcomeHandler(port int, language, message string) 
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_ = page.Execute(w, struct{ Language, Message string }{language, message})
-		case "/static/modules/welcome/entry.js", "/static/modules/shared/appearance.js", "/static/modules/shell/workspace-setup.js",
+		case "/static/modules/welcome/entry.js", "/static/modules/shared/appearance.js", "/static/modules/shared/platform.js", "/static/modules/shell/workspace-setup.js",
 			"/static/workspace-welcome.css", "/static/roundtable-mark.png",
 			"/api/workspace", "/api/workspace/templates", "/api/workspace/open", "/api/workspace/setup", "/api/workspace/forget",
 			"/api/workspace/default-storage", "/api/workspace/choose-storage":

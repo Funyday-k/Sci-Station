@@ -246,6 +246,7 @@ a:hover {
   max-width:1050px;
   aspect-ratio:1/1.3;
   background:white;
+  color-scheme:light;
   box-shadow: var(--shadow-md);
   overflow:hidden;
 }
@@ -270,6 +271,7 @@ a:hover {
   color:transparent;
   cursor:text;
   line-height:1;
+  mix-blend-mode:multiply;
 }
 
 .text-layer span {
@@ -283,7 +285,7 @@ a:hover {
 }
 
 .text-layer span::selection {
-  background:rgba(68,137,223,.48);
+  background:var(--reader-selection);
   color:transparent;
 }
 

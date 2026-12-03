@@ -3,6 +3,7 @@
 import { loadStudioStyle } from "./styles.js";
 import { renderDiffContent } from "./diff.js";
 import { closedFileCatalog } from "./rounds.js";
+import { adaptPlatformCopy } from "../shared/platform.js";
 
 export const normalizeNewlines = (text) => String(text).replace(/\r\n|\r/g, "\n");
 
@@ -622,7 +623,7 @@ export function createFilesReviewController(deps) {
         $("file-editor").hidden = false;
         $("file-editor").focus({ preventScroll: true });
         $("file-editor").select();
-        $("file-change-text").textContent = "草稿已选中，请按 ⌘C 复制。";
+        $("file-change-text").textContent = adaptPlatformCopy("草稿已选中，请按 ⌘C 复制。");
       }
       $("file-change-notice").hidden = false;
     });

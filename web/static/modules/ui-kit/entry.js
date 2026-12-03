@@ -1,6 +1,8 @@
 import { initializeIcons } from "../shared/ui-icons.js";
+import { applyPlatformAttributes } from "../shared/platform.js";
 
 initializeIcons();
+applyPlatformAttributes();
 
 const EFFORT_LABELS = ["auto", "low", "medium", "high"];
 const root = document.documentElement;
@@ -59,10 +61,17 @@ function applyLocale(locale) {
   root.lang = isEn ? "en" : "zh-CN";
   const key = isEn ? "en" : "zh";
   const ariaKey = isEn ? "enAriaLabel" : "zhAriaLabel";
+  const labelKey = isEn ? "enLabel" : "zhLabel";
   for (const el of document.querySelectorAll("[data-zh][data-en]")) {
     const value = el.dataset[key];
     if (typeof value === "string") {
       el.textContent = value;
+    }
+  }
+  for (const el of document.querySelectorAll("[data-zh-label][data-en-label]")) {
+    const label = el.dataset[labelKey];
+    if (typeof label === "string") {
+      el.setAttribute("label", label);
     }
   }
   for (const el of document.querySelectorAll("[data-zh-aria-label][data-en-aria-label]")) {
@@ -71,6 +80,7 @@ function applyLocale(locale) {
       el.setAttribute("aria-label", label);
     }
   }
+  applyPlatformAttributes(document, undefined, isEn ? "en" : "zh-Hans");
 }
 
 function announceSwitchChange(target) {
