@@ -70,26 +70,26 @@ export async function prepareQuestionSources(req, project, workflow, question, c
 }
 
 export function recordedSource(material, project, index) {
-  const text = material.excerpt || "", split = text.indexOf("\n\n"), headerEnd = text.indexOf("\n");
-  if ((!text.startsWith("Sci-Station · 论文原文摘录 v1\n") && !text.startsWith("Sci-Station · 项目原文摘录 v1\n")) || split < 0) return null;
+  const excerpt = material.excerpt || "", split = excerpt.indexOf("\n\n"), headerEnd = excerpt.indexOf("\n");
+  if ((!excerpt.startsWith("Sci-Station · 论文原文摘录 v1\n") && !excerpt.startsWith("Sci-Station · 项目原文摘录 v1\n")) || split < 0) return null;
   let ref;
-  try { ref = JSON.parse(text.slice(headerEnd + 1, split)); } catch { return null; }
+  try { ref = JSON.parse(excerpt.slice(headerEnd + 1, split)); } catch { return null; }
   if (ref.projectId !== project) return null;
-  const id = "S" + (index + 1), title = ref.title || material.name, quote = text.slice(split + 2);
+  const id = "S" + (index + 1), title = ref.title || material.name, quote = excerpt.slice(split + 2);
   if (ref.paperId && Number.isInteger(ref.page)) {
     const query = new URLSearchParams({project, paper: ref.paperId, page: ref.page, fingerprint: ref.fingerprint, quote});
     if (Number.isInteger(ref.selectionStart) && Number.isInteger(ref.selectionEnd)) {
       query.set("start", ref.selectionStart); query.set("end", ref.selectionEnd);
     }
     if (ref.ocr) query.set("ocr", "1");
-    return {id, title, quote, paper: ref.paperId, href: "/reader?" + query, label: "打开原文第 " + ref.page + " 页"};
+    return {id, title, quote, paper: ref.paperId, href: "/reader?" + query, label: text(`PDF 第 ${ref.page} 页`, `PDF p. ${ref.page}`)};
   }
   if (["note", "material", "paper-markdown"].includes(ref.kind) && Number.isSafeInteger(ref.offset)) {
     const evidence = {sourceHash: ref.sha256, source: {projectId: project, kind: ref.kind, id: ref.id,
       offset: ref.offset, end: ref.end ?? ref.offset + chars(quote).length}};
-    const where = ref.lineStart ? [ref.heading, "L" + ref.lineStart + (ref.lineEnd !== ref.lineStart ? "–" + ref.lineEnd : "")].filter(Boolean).join(" · ") : "";
+    const where = ref.lineStart ? [ref.heading, "L" + ref.lineStart + (ref.lineEnd > ref.lineStart ? "–" + ref.lineEnd : "")].filter(Boolean).join(" · ") : "";
     return {id, title, quote, paper: ref.kind === "paper-markdown" ? ref.id : "",
-      href: SciEvidence.href(project, evidence), label: where ? "打开原文 · " + where : SciEvidence.label(evidence)};
+      href: SciEvidence.href(project, evidence), label: where ? text("原文 · ", "Source · ") + where : text(SciEvidence.label(evidence), "Open source")};
   }
   return null;
 }

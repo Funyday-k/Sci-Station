@@ -28,6 +28,9 @@ const {
   eventually,
   sourcePDF,
 } = require("./workstation-workflow-smoke.cjs");
+const {
+  CONTENT_SCREENS, contentModelResponses, seedContentFixtures, contentRoute, waitForContent, checkContentLayout,
+} = require("./workbench-content-baselines.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 
@@ -86,7 +89,7 @@ function buildCapturePlan() {
   for (const viewport of VIEWPORTS) {
     for (const locale of LOCALES) {
       for (const theme of THEMES) {
-        for (const screen of SCREENS) {
+        const add = (screen, colorTheme, content = false) => {
           plan.push({
             screen: screen.id,
             label: screen.label,
@@ -96,24 +99,15 @@ function buildCapturePlan() {
             locale: locale.name,
             apiLocale: locale.apiValue,
             theme,
-            colorTheme: DEFAULT_COLOR_THEME,
-            file: `${screen.id}__${viewport.name}__${locale.name}__${theme}__${DEFAULT_COLOR_THEME}.png`,
-          });
-        }
-        for (const colorTheme of COLOR_THEMES) {
-          if (colorTheme === DEFAULT_COLOR_THEME) continue;
-          plan.push({
-            screen: "home",
-            label: "Home",
-            viewport: viewport.name,
-            width: viewport.width,
-            height: viewport.height,
-            locale: locale.name,
-            apiLocale: locale.apiValue,
-            theme,
             colorTheme,
-            file: `home__${viewport.name}__${locale.name}__${theme}__${colorTheme}.png`,
+            content,
+            file: `${screen.id}__${viewport.name}__${locale.name}__${theme}__${colorTheme}.png`,
           });
+        };
+        for (const screen of SCREENS) add(screen, DEFAULT_COLOR_THEME);
+        for (const colorTheme of COLOR_THEMES) {
+          if (colorTheme !== DEFAULT_COLOR_THEME) add(SCREENS[0], colorTheme);
+          for (const screen of CONTENT_SCREENS) add(screen, colorTheme, true);
         }
       }
     }
@@ -466,11 +460,12 @@ async function waitForScreenReady(session, step, fixtures) {
   await eventually(
     () =>
       session.evaluate(
-        ({screen, apiLocale, theme, colorTheme, paperTitle}) => {
+        ({screen, apiLocale, theme, colorTheme, paperTitle, content}) => {
           const root = document.documentElement;
           if (root.lang !== apiLocale) return false;
           if (root.dataset.theme !== theme) return false;
           if (root.dataset.colorTheme !== colorTheme) return false;
+          if (content) return true;
           if (screen === "home" || screen === "project-overview") {
             const main = document.querySelector("#main");
             return Boolean(main && main.getAttribute("aria-busy") === "false" && main.textContent.trim().length > 0);
@@ -502,6 +497,7 @@ async function waitForScreenReady(session, step, fixtures) {
         },
         {
           screen: step.screen,
+          content: step.content,
           apiLocale: step.apiLocale,
           theme: step.theme,
           colorTheme: step.colorTheme,
@@ -748,11 +744,23 @@ async function checkGeneratedControlContracts(session, origin, fixtures) {
   await assertRenderedControlContracts(session, "#run-materials", ["dialog"]);
 }
 
+async function setCaptureAppearance(host, session, {theme, colorTheme}) {
+  const settings = {appearance: theme, color_theme: colorTheme, text_size: "standard"};
+  // Studio restores server preferences after the page has applied its localStorage cache.
+  await host.request("/api/studio/settings", "POST", settings, 200);
+  await session.evaluate(({appearance, color_theme, text_size}) => {
+    localStorage.setItem("studio.appearance", appearance);
+    localStorage.setItem("studio.color-theme", color_theme);
+    localStorage.setItem("studio.text-size", text_size);
+  }, settings);
+}
+
 async function captureVisualBaselines(binary, outputDir, plan, readerComparison) {
   await mkdir(outputDir, {recursive: true});
 
   const base = await mkdtemp(path.join(await realpath(tmpdir()), "sci-visual-baselines-"));
-  const gateway = await localGateway();
+  const contentBaseline = plan.some(step => step.content);
+  const gateway = await localGateway(contentBaseline ? {responseFor: contentModelResponses()} : undefined);
   let host;
   let session;
   try {
@@ -769,6 +777,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
 
     host = await launch(binary, port, dataDir, env, "serve");
     const fixtures = await seedSyntheticFixtures(host, plan);
+    if (contentBaseline) fixtures.content = await seedContentFixtures(host, fixtures);
     const playwright = tryLoadPlaywright();
     session = playwright
       ? await openPlaywrightSession(playwright, host.origin)
@@ -795,21 +804,18 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       }
       if (currentTheme !== step.theme || currentColorTheme !== step.colorTheme) {
         await session.emulateMedia(step.theme);
-        await session.evaluate(
-          ({theme, colorTheme}) => {
-            localStorage.setItem("studio.appearance", theme);
-            localStorage.setItem("studio.color-theme", colorTheme);
-            localStorage.setItem("studio.text-size", "standard");
-          },
-          {theme: step.theme, colorTheme: step.colorTheme}
-        );
+        await setCaptureAppearance(host, session, step);
         currentTheme = step.theme;
         currentColorTheme = step.colorTheme;
       }
 
-      const route = screenRoute(step.screen, fixtures);
+      const route = step.content ? contentRoute(step.screen, fixtures) : screenRoute(step.screen, fixtures);
       await session.goto(host.origin + route);
       await waitForScreenReady(session, step, fixtures);
+      if (step.content) {
+        await waitForContent(session, step);
+        await checkContentLayout(session, step);
+      }
       if (step.screen === "reader" && readerComparison !== "historical") await checkReaderRows(session, step);
       if (step.screen === "roundtable-room" && step.width === 1380 && step.theme === "light" && step.locale === "zh") {
         await checkRoomMotion(session, step.theme);
@@ -882,6 +888,13 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       if (readerComparison && isReaderComparisonView(step)) readerGeometry = await measureReader(session);
 
       const dest = path.join(outputDir, step.file);
+      const appearance = await session.evaluate(() => {
+        const {lang, dataset: {theme, colorTheme, textSize}} = document.documentElement;
+        return {lang, theme, colorTheme, textSize};
+      });
+      assert.deepEqual(appearance, {
+        lang: step.apiLocale, theme: step.theme, colorTheme: step.colorTheme, textSize: "standard",
+      }, `Rendered appearance before capture: ${step.file}`);
       await session.screenshot(dest);
       if (step.screen === "reader" && readerComparison !== "historical") await checkReaderMenuFocus(session, step);
       manifestEntries.push({
@@ -1038,7 +1051,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
           generatedAt: new Date().toISOString(),
           count: manifestEntries.length,
           viewports: VIEWPORTS,
-          screens: SCREENS,
+          screens: contentBaseline ? [...SCREENS, ...CONTENT_SCREENS.map(({id, label}) => ({id, label}))] : SCREENS,
           entries: manifestEntries,
           readerGeometry,
         },
@@ -1102,10 +1115,12 @@ module.exports = {
   THEMES,
   COLOR_THEMES,
   SCREENS,
+  CONTENT_SCREENS,
   buildCapturePlan,
   resolveOutputDir,
   resolveChromeBinary,
   seedSyntheticFixtures,
+  setCaptureAppearance,
   runVisualBaselines,
 };
 

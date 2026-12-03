@@ -94,7 +94,7 @@ function linkSources(root, session, identity, navigate, changes = null) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      if (parent.closest("a, button, code, pre, .katex") || (!report && !parent.closest(".message-body")))
+      if (parent.closest("a, button, code, pre, .katex, .scientific-equation, .scientific-inline-math") || (!report && !parent.closest(".message-body")))
         return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
@@ -110,7 +110,7 @@ function linkSources(root, session, identity, navigate, changes = null) {
       if (!source || source.boardNote?.contains(node)) continue;
       fragment ||= document.createDocumentFragment();
       fragment.append(value.slice(start, match.index));
-      const button = element("button", "button ghost small meeting-citation", match[0]);
+      const button = element("button", "button ghost small provenance-link meeting-citation", match[0]);
       button.type = "button";
       button.setAttribute("aria-label", `${match[0]} · 查看${source.label}`);
       button.addEventListener("click", () => {
@@ -136,7 +136,7 @@ function foldCitationAppendix(content) {
     node.tagName === "H4" && node.textContent.trim() === "引用原文",
   );
   if (!heading) return;
-  const details = element("details", "meeting-report-citations");
+  const details = element("details", "disclosure disclosure--quiet meeting-report-citations");
   const summary = element("summary", "", heading.textContent);
   const body = element("div", "meeting-report-citations-body");
   while (heading.nextElementSibling && !/^H[1-4]$/.test(heading.nextElementSibling.tagName))
@@ -178,7 +178,7 @@ function renderPoint(point, session, identity, jump, isExpanded) {
   const sourceButton = source => {
     const { round, turn } = source;
     const author = historicalName(identity, turn, round, session);
-    const button = element("button", "button ghost small meeting-citation", `${author} · 第 ${round} 轮 ↗`);
+    const button = element("button", "button ghost small provenance-link meeting-citation", `${author} · 第 ${round} 轮 ↗`);
     button.type = "button";
     button.dataset.citation = `${round}:${turn.seat}:${turn.model || ""}`;
     button.setAttribute("aria-label", `查看 ${author} 第 ${round} 轮发言`);

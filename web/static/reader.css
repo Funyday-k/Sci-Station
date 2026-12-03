@@ -383,14 +383,15 @@ h3 {
   padding-top:0;
 }
 
-.ann-card blockquote, #selectedText, #handoffQuote {
-  margin:9px 0;
-  padding:3px 9px;
-  border-left: 3px solid var(--warning);
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  max-height:150px;
-  overflow:auto;
+.ann-card blockquote,
+#selectedText,
+#handoffQuote {
+  max-inline-size: var(--reading-measure);
+  max-block-size: 150px;
+  margin: var(--space-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
 }
 
 #handoffQuote {

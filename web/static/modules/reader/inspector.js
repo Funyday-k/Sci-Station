@@ -81,7 +81,7 @@ export function renderAnn() {
       await goPage(a.page);
       if (state.currentPage === a.page)
         scrollToBox(a.rects?.[0]);
-    }, 'action-link where'));
+    }, 'button ghost small provenance-link where'));
     actions.append(button('编辑', async () => {
       if (hasAnnotationDraft()) {
         message(text('先保存或取消当前批注草稿。', 'Save or cancel the current annotation draft first.'));
@@ -113,7 +113,7 @@ export function renderAnn() {
     actions.append(remove);
     card.append(actions);
     if (a.selected_text)
-      card.append(node('blockquote', a.selected_text));
+      card.append(node('blockquote', a.selected_text, 'provenance-rail'));
     else if (a.rects?.length)
       card.append(node('p', '原文区域', 'muted'));
     if (a.note)

@@ -5,6 +5,21 @@ const handoffPath = "modules/shared/lab-handoff.js";
 const {ScienceLabHandoff: {compose, retainExcerpt}} = loadESMInContext(handoffPath, {});
 const {selectedCitation, ownsRun} = loadESMInContext("modules/lab/lab-run.js", {});
 
+test("saved PDF and Markdown excerpts retain their addressable page and line labels", () => {
+  const {recordedSource} = loadESMInContext("modules/lab/lab-run.js", {URLSearchParams});
+  const saved = (ref, index) => recordedSource({
+    excerpt: "Sci-Station · 项目原文摘录 v1\n" + JSON.stringify({projectId: "p1", ...ref}) + "\n\nSample text"
+  }, "p1", index);
+  const page = saved({paperId: "paper", page: 4, selectionStart: 12, selectionEnd: 23}, 0);
+  assert.equal(page.id, "S1");
+  assert.match(page.label, /4/);
+  assert.match(page.href, /^\/reader\?.*page=4.*start=12&end=23/);
+  const line = saved({kind: "paper-markdown", id: "paper", sha256: "saved", lineStart: 3, offset: 2}, 1);
+  assert.equal(line.id, "S2");
+  assert.match(line.label, /L3$/);
+  assert.match(line.href, /^\/tools\?.*fingerprint=saved&offset=2&end=13/);
+});
+
 test("mode transfers are isolated by destination, workspace, project and folder generation",()=>{
   const cache = new Map();
   const {ScienceLabHandoff: {writeModeTransfer, readModeTransfer, clearModeTransfer, scopeOwnsModeSource}} =
@@ -217,4 +232,65 @@ test("plugin catalog navigates directly for route-only entries and keeps inline 
   panel.open("discovery");
   assert.equal(panel.active(), "directory");
   assert.equal(focused, discoveryCard);
+});
+
+
+test("a settled Lab turn lazily displays only its recorded tool events", async () => {
+  function node() {
+    return {
+      open: false, children: [], options: [], events: new Map(), dataset: {},
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      setAttribute() {},
+      addEventListener(type, listener) { this.events.set(type, listener); }
+    };
+  }
+  const controls = new Map();
+  const {mount} = loadESMInContext("modules/lab/run-audit.js", {
+    URLSearchParams, window: new EventTarget(),
+    document: {
+      createElement: node,
+      getElementById(id) {
+        if (!controls.has(id)) controls.set(id, node());
+        return controls.get(id);
+      }
+    }
+  });
+  const calls = [];
+  const panel = mount({
+    scopeQuery: project => new URLSearchParams({project: project.id}),
+    req: async url => {
+      calls.push(url);
+      return {timeline: [
+        {kind: "seat_started"},
+        {kind: "read", at: "2026-12-03T02:00:00Z", detail: "calibration.md"}
+      ]};
+    }
+  });
+  const project = {id: "p1"};
+  const room = {id: "r1", events: [{type: "read", round: 2}]};
+  assert.equal(panel.timeline(room, project, {number: 1, turns: [{status: "done"}]}), null);
+  assert.equal(panel.timeline(room, project, {number: 2, turns: [{status: "running"}]}), null);
+  const round = {number: 2, turns: [{status: "done"}]};
+  const disclosure = panel.timeline(room, project, round);
+  assert.equal(disclosure.open, false);
+  assert.equal(disclosure.children[0].dataset.labFocusKey, "timeline-2");
+  assert.equal(panel.timeline(room, project, round), disclosure);
+  await disclosure.events.get("toggle")();
+  assert.deepEqual(calls, []);
+  disclosure.open = true;
+  await disclosure.events.get("toggle")();
+  assert.deepEqual(calls, ["/api/research/lab/runs/r1?project=p1&round=2"]);
+  assert.equal(disclosure.children[2].children.length, 1);
+  const [entry] = disclosure.children[2].children;
+  assert.equal(entry.dataset.eventKind, "read");
+  assert.equal(entry.children[0].dateTime, "2026-12-03T02:00:00Z");
+  assert.match(entry.children[1].textContent, /calibration[.]md/);
+  await disclosure.events.get("toggle")();
+  assert.equal(calls.length, 1);
+  panel.show(null, null);
+  const reopened = panel.timeline(room, project, round);
+  assert.notEqual(reopened, disclosure);
+  assert.equal(reopened.open, false);
+  assert.equal(calls.length, 1);
 });

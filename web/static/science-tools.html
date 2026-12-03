@@ -89,14 +89,17 @@
         <div class="panel"><label for="paper">文献库论文</label><select id="paper" aria-describedby="bodyState"></select>
           <p id="bodyState" role="status" aria-live="polite"></p>
           <div class="line"><label for="bodyFile">已获得的论文正文（.md 或 .markdown）</label><input id="bodyFile" type="file" accept=".md,.markdown"><button id="importBody" class="button secondary" type="button">导入论文正文</button><button id="existingBody" hidden class="button secondary" type="button">查看已存正文</button></div>
-          <div id="bodyLocator" hidden><p id="bodyLocatorStatus" role="status" aria-live="polite"></p><pre id="bodyLocatorText" class="paper-body-excerpt"></pre>
+          <div id="bodyLocator" class="provenance-rail" hidden><p id="bodyLocatorStatus" role="status" aria-live="polite"></p><pre id="bodyLocatorText" class="paper-body-excerpt"></pre>
             <div id="bodyLocatorFigures" class="paper-body-figures" hidden></div></div>
-          <details id="bodyFull" hidden><summary>论文正文预览</summary>
+          <details id="bodyFull" class="disclosure disclosure--quiet" hidden><summary id="bodyPreviewTitle" data-en="Paper body preview">论文正文预览</summary>
             <div id="bodyQuality"></div>
-            <div id="bodyFigures" class="paper-body-figures" hidden></div>
             <p id="bodyPreviewLimit" hidden>排版预览显示开头 120,000 个字符。下方可查看 Markdown 全文。</p>
-            <div id="bodyRendered" class="paper-body-rendered"></div>
-            <details><summary>查看 Markdown 全文</summary><pre id="bodyFullText" class="paper-body-raw"></pre></details>
+            <div id="bodyRendered" class="paper-body-rendered" role="region" aria-labelledby="bodyPreviewTitle" tabindex="0"></div>
+            <details id="bodyFigureList" class="disclosure disclosure--quiet" hidden>
+              <summary data-en="Figure references">图片引用</summary>
+              <div id="bodyFigures" class="paper-body-figures"></div>
+            </details>
+            <details class="disclosure disclosure--quiet"><summary data-en="View full Markdown">查看 Markdown 全文</summary><pre id="bodyFullText" class="paper-body-raw"></pre></details>
           </details>
           <div class="bar">
             <h2>本地文本</h2><button id="local" class="button secondary" type="button">提取为 Markdown</button>

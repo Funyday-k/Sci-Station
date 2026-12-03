@@ -6,7 +6,7 @@ const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 
 function element(tag) {
   return {
-    tag, textContent: "", childNodes: [],
+    tag, textContent: "", childNodes: [], dataset: {},
     append(...nodes) { this.childNodes.push(...nodes); }
   };
 }
@@ -43,4 +43,53 @@ test("claim links are tied to the inspected output and changed sources retain th
   assert.deepEqual(opened, [{project: "project", evidence: source}]);
   assert.equal(lab.sourceLocation(source), "字符 1–9");
   assert.equal(lab.sourceLocation({page: 2, selectionStart: 0, selectionEnd: 3}), "第 2 页 · 页内位置 0–3");
+});
+
+
+test("inline citation chips reveal only recorded sources available to that turn", () => {
+  const eligible = {SHOW_TEXT: 4, FILTER_REJECT: 2, FILTER_ACCEPT: 1};
+  function textNode(nodeValue, ignore = false) {
+    return {
+      parentElement: {closest: () => ignore},
+      nodeValue,
+      replaceWith(fragment) { this.replacement = fragment.childNodes; }
+    };
+  }
+  const body = textNode("Use [S1] alongside [S2] and [S3]. Revisit [S1].");
+  const code = textNode("[S1]", true);
+  const details = {open: false};
+  const rail = {
+    focus() { this.focused = true; },
+    scrollIntoView({block}) { this.alignment = block; },
+    closest: () => details
+  };
+  const {linkRecordedSources} = loadESMInContext("modules/lab/evidence.js", {
+    NodeFilter: eligible,
+    document: {
+      createElement: tag => Object.assign(element(tag), {
+        setAttribute() {},
+        addEventListener(_, click) { this.click = click; }
+      }),
+      createDocumentFragment: () => element("fragment"),
+      createTreeWalker(_, __, {acceptNode}) {
+        const nodes = [body, code].filter(node => acceptNode(node) === eligible.FILTER_ACCEPT);
+        return {nextNode() { return (this.currentNode = nodes.shift()); }};
+      },
+      getElementById(id) { return id === "lab-source-S1" ? rail : null; }
+    }
+  });
+  const sources = new Map([
+    ["S1", {id: "S1", title: "First source", round: 1}],
+    ["S2", {id: "S2", title: "Later source", round: 3}]
+  ]);
+  linkRecordedSources({}, sources, 2);
+  const [before, link, after, secondLink, end] = body.replacement;
+  assert.deepEqual([before, link.textContent, link.href, after, end], ["Use ", "[S1]", "#lab-source-S1", " alongside [S2] and [S3]. Revisit ", "."]);
+  assert.equal(link.dataset.labFocusKey, "cite-2-S1-1");
+  assert.equal(secondLink.dataset.labFocusKey, "cite-2-S1-2");
+  assert.equal(code.replacement, undefined);
+  link.click({preventDefault() {}});
+  assert.equal(details.open, true);
+  assert.equal(rail.focused, true);
+  assert.equal(rail.alignment, "nearest");
 });

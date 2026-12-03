@@ -198,7 +198,6 @@ a {
   max-height: 250px;
   overflow: auto;
 }
-.host-message { flex-direction: row-reverse; }
 .turn-error {
   color: var(--danger);
   padding: 10px 0 0;

@@ -71,7 +71,7 @@ async function closeServer(server) {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-async function localGateway({reasoningLevels = {}} = {}) {
+async function localGateway({reasoningLevels = {}, responseFor} = {}) {
   const calls = [], errors = [];
   const server = await listen(async (req, res) => {
     const send = (status, value) => {
@@ -99,9 +99,11 @@ async function localGateway({reasoningLevels = {}} = {}) {
       const kind = prompt.startsWith("AGENDA DRAFT REQUEST") ? "agenda"
         : prompt.startsWith("TITLE REQUEST:") ? "title" : "statement";
       calls.push({model: input.model, prompt, kind});
-      const content = kind === "title" ? "Verify the cited source" : JSON.stringify(kind === "agenda"
+      const fallback = kind === "agenda"
         ? {agenda: [{title: "Verify the cited source", kind: "discussion"}]}
-        : {action: "say", text: statements[seat]});
+        : {action: "say", text: statements[seat]};
+      const content = kind === "title" ? "Verify the cited source" :
+        JSON.stringify(responseFor?.({prompt, kind, seat}) ?? fallback);
       send(200, {model: input.model, choices: [{finish_reason: "stop", message: {content}}]});
     } catch (error) {
       errors.push(String(error));

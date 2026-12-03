@@ -53,7 +53,9 @@ test("run audit refreshes the final usage and clears prior rounds and threads", 
     costs: [{currency: "USD", estimated_attempts: 1, estimated_amount: 0.012, estimated_rate_revisions: ["fixture-rate"]}],
   };
   const project = {id: "", global: true};
-  const room = {id: "one", status: "running", updated_at: "a", rounds: [{number: 1}, {number: 2}]};
+  const room = {id: "one", status: "running", updated_at: "a", rounds: [{number: 1}, {number: 2}],
+    events: [{round: 2, type: "read"}]};
+  const timeline = [{kind: "read", detail: "calibration.md", at: "2026-12-03T02:00:00Z"}];
   const turn = () => new Promise(resolve => setImmediate(resolve));
 
   audit.show(room, project);
@@ -63,7 +65,7 @@ test("run audit refreshes the final usage and clears prior rounds and threads", 
   const pending = requests.shift();
   assert.match(pending.url, /runs\/one\?scope=global&round=2/);
   audit.show({...room, status: "ready", updated_at: "b"}, project);
-  requests.shift().resolve({...noUsage, usage: {schema_version: 1, summary}});
+  requests.shift().resolve({...noUsage, timeline, usage: {schema_version: 1, summary}});
   await turn();
   assert.match(usage.textContent, /Recorded tokens 1,200.*Input 1,000.*Cache read 200.*Reasoning 60.*Output 200.*Offline estimate/);
   const estimate = usage.children[0].children.find(item => item.getAttribute("data-usage-metric") === "estimated-USD");
@@ -72,10 +74,24 @@ test("run audit refreshes the final usage and clears prior rounds and threads", 
   await turn();
   assert.match(usage.textContent, /1,200/);
 
+  const round = room.rounds[1];
+  const tools = audit.timeline(room, project, round);
+  tools.open = true;
+  tools.dispatchEvent(new Event("toggle"));
+  requests.shift().resolve({timeline});
+  await turn();
+  const content = nodes.get("lab-audit-content");
+  assert.match(tools.textContent, /Tool timeline · 1.*Read project file/);
+  assert.match(content.textContent, /Read project file/);
+
   language = "zh-Hans";
   window.dispatchEvent(new Event("sci:language"));
   assert.match(usage.textContent, /缓存读取 200.*离线估算/);
   assert.equal(select.options[0].textContent, "第 2 轮");
+  assert.equal(audit.timeline(room, project, round), tools);
+  assert.equal(tools.open, true);
+  assert.match(tools.textContent, /工具记录 · 1 个事件.*读取项目文件/);
+  assert.match(content.textContent, /读取项目文件/);
   assert.equal(requests.length, 0);
 
   select.value = "1";

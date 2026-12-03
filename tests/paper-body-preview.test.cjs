@@ -29,3 +29,29 @@ test("figure captions preserve original Unicode offsets in the selection field",
   assert.equal(figureRange({citeStart:18,citeEnd:46}, source), null);
   assert.equal(figureRange({citeStart:28,citeEnd:47}, source), null);
 });
+
+test("indexed figures keep their caption visible and load only when disclosed", () => {
+  const {createTestDocument} = require("./lib/research-dom-fixture.cjs");
+  const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
+  const document = createTestDocument();
+  const {SciPaperBodyPreview} = loadESMInContext("modules/shared/paper-body-preview.js", {document});
+  const paper = "1".repeat(32), hash = "2".repeat(64), assetId = "3".repeat(64);
+  const figure = {line: 12, label: "Figure 1. <Line profile>", reference: "images/a.png", assetId};
+  const host = document.createElement("div");
+  let selected;
+  SciPaperBodyPreview.renderFigures(host, [figure], {paper, hash, select: value => { selected = value; }});
+  const [preview, locator] = host.firstElementChild.firstElementChild.children;
+  const [caption, details] = preview.children;
+  assert.equal(preview.localName, "figure");
+  assert.equal(caption.localName, "figcaption");
+  assert.equal(caption.textContent, figure.label);
+  assert.equal(details.firstElementChild.textContent, "第 12 行 · images/a.png");
+  assert.equal(details.children.length, 1);
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  const image = details.children[1];
+  assert.equal(image.localName, "img");
+  assert.equal(image.src, figureURL(paper, hash, assetId));
+  locator.onclick();
+  assert.equal(selected, figure);
+});

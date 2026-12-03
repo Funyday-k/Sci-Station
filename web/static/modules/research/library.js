@@ -227,7 +227,7 @@ export function mountLibrary(E) {
           const marks = [
             paper.core_project_ids?.includes(projectID) && text("核心文献", "Core paper"),
             paper.project_links?.[projectID]?.is_pinned && text("已置顶", "Pinned")
-          ].filter(Boolean).map(mark => el("span", {class: "tag status-tag"}, mark));
+          ].filter(Boolean).map(mark => el("span", {}, mark));
           return el("th", {scope: "row"}, E.link(paper.title, E.reader(paper.id), "library-paper-title"),
             marks.length > 0 && el("div", {class: "library-paper-marks"}, marks));
         }

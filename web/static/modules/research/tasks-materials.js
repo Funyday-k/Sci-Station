@@ -11,10 +11,11 @@ export function createTaskMaterialForms(E, H) {
     if (!entries?.length) return "";
     return el("section", {class: "task-evidence"}, el("h3", {}, "原文证据"), entries.map(e => {
       const href = SciEvidence.href(owner, e);
-      const citation = href ? link(SciEvidence.label(e), href, "bare") : "";
+      const citation = href ? link(SciEvidence.label(e), href, "provenance-link") : "";
       const meeting = e.meetingId ? link("来源会议", "/studio?project=" + enc(e.source?.projectId ?? owner) +
-        "&session=" + enc(e.meetingId), "bare") : "";
-      return fragment(el("blockquote", {}, e.quote), el("div", {class: "actions"}, citation, meeting));
+        "&session=" + enc(e.meetingId), "provenance-link") : "";
+      return el("div", {class: "provenance-rail"},
+        el("blockquote", {}, e.quote), el("div", {class: "actions"}, citation, meeting));
     }));
   }
 
@@ -23,7 +24,7 @@ export function createTaskMaterialForms(E, H) {
   }
 
   function sourceExcerptView(excerpt) {
-    return el("section", {class: "wiki-occurrence", "aria-label": "引用所在原文"},
+    return el("section", {class: "wiki-occurrence provenance-rail", "aria-label": "引用所在原文"},
       el("p", {class: "form-help"}, "第 ", excerpt.line, " 行 · 第 ", excerpt.column, " 列"),
       el("pre", {}, excerpt.before, el("mark", {}, excerpt.quote), excerpt.after));
   }

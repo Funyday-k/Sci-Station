@@ -308,6 +308,7 @@ function translateStudioActions() {
   if (state.session) {
     layout.paintChatLayout();
     state.roundsKey = "";
+    rounds.renderSeats();
     rounds.renderRounds();
     rounds.updateControls();
   }
