@@ -3,6 +3,7 @@
 import { SciMarkdown } from "../shared/scientific-markdown.js";
 import { SciModelEffort } from "../shared/model-effort.js";
 import { SciStationI18n } from "../shared/interface-language.js";
+import { isBudgetPaused } from "./continuous.js";
 import {
   buildHostMessageArticle,
   buildTurnMessageArticle,
@@ -10,6 +11,7 @@ import {
   setSeatChildrenButtonContent,
   setTurnChildrenButtonContent,
 } from "./dom.js";
+import { renderRoomUsage } from "./room.js";
 import { decodeReference, paperHref } from "./science-meeting.js";
 import { detailText, sessionWorking, statusText } from "./state.js";
 
@@ -624,15 +626,33 @@ export function createRoundsController(deps) {
     }
   }
 
+  function budgetContinuationPending() {
+    return isBudgetPaused(state.session) && $("run-continuous-enabled").checked;
+  }
+
   function paintDiscussionControls() {
     const choice = discussionChoice();
-    const preset = discussionPresets[choice.preset];
-    const phase = choice.preset === "work" ? "work" : choice.phases[choice.preset];
-    $("run-preset").value = choice.preset;
-    $("run-phase-field").hidden = choice.preset === "work";
-    const phaseKey = choice.preset + ":" + phase;
+    const running = sessionWorking(state.session);
+    const closed = state.session?.status === "closed";
+    const continuous = state.session?.continuous;
+    const budgetPaused = budgetContinuationPending();
+    const active = continuous?.status === "active" && !continuous.manual;
+    const locked = Boolean(state.writing || state.rebinding || running || closed || budgetPaused || active);
+    const previous = latestRound();
+    const current = (budgetPaused || active) && previous ? roundDiscussion(previous) : null;
+    const selectedPreset = current?.preset ?? choice.preset;
+    const preset = discussionPresets[selectedPreset];
+    const t = SciStationI18n.text;
+    const automaticPhase = budgetPaused && selectedPreset !== "work" ? t("由持续推进选择", "Chosen by Continuous Progress") : "";
+    const phase = automaticPhase ? "" : selectedPreset === "work" ? "work" : current?.phase ?? choice.phases[selectedPreset];
+    $("run-preset").disabled = locked;
+    $("run-phase").disabled = locked;
+    $("run-preset").value = selectedPreset;
+    $("run-phase-field").hidden = selectedPreset === "work";
+    const phaseKey = selectedPreset + ":" + phase + ":" + automaticPhase;
     if ($("run-phase").dataset.phaseKey !== phaseKey) {
-      $("run-phase").replaceChildren(...Object.entries(preset.phases).map(([value, label]) => {
+      const phases = automaticPhase ? [["", automaticPhase]] : Object.entries(preset.phases);
+      $("run-phase").replaceChildren(...phases.map(([value, label]) => {
         const option = document.createElement("option");
         option.value = value;
         option.textContent = label;
@@ -642,13 +662,10 @@ export function createRoundsController(deps) {
       $("run-phase").dataset.phaseKey = phaseKey;
     }
     const chief = identity.sessionMembers()[0];
-    const t = SciStationI18n.text;
     $("run-note").placeholder = phase === "synthesis" && chief
       ? t(`默认由首席 ${identity.seatName(chief.id)} 汇总，输入 @ 可点名其他席位…`, `Chair ${identity.seatName(chief.id)} will summarize. Type @ to choose a different seat…`)
       : t("发送消息，输入 @ 点名席位…", "Write a message. Type @ to mention a seat…");
-    const running = sessionWorking(state.session);
-    const closed = state.session?.status === "closed";
-    const shown = (running || closed) && latestRound() ? roundDiscussion(latestRound()) : choice;
+    const shown = current || ((running || closed) && previous ? roundDiscussion(previous) : choice);
     $("meeting-mode-label").textContent = discussionPresets[shown.preset].label;
     $("meeting-mode-access").textContent = "只读";
     $("round-settings").hidden = Boolean(closed);
@@ -658,6 +675,7 @@ export function createRoundsController(deps) {
     const runMaterials = deps.getRunMaterials();
     $("run-submit").disabled = state.writing || sessionWorking(state.session) || !state.session ||
       state.session.status === "closed" || state.session.agenda_draft_status === "drafting" ||
+      budgetContinuationPending() ||
       runMaterials.busy() || runMaterials.failed();
   }
 
@@ -673,7 +691,8 @@ export function createRoundsController(deps) {
     const seatMention = deps.getSeatMention();
     reportUI.setBusy(state.writing);
     continuousUI.update(state.session);
-    continuousUI.setBusy(state.writing);
+    continuousUI.setBusy(state.writing || state.rebinding);
+    renderRoomUsage($, state.session, identity.seatName);
     paintRunSubmit();
     paintSeatAvailability();
     const runLocked = state.writing || running || !state.session || state.session.status === "closed";
@@ -681,8 +700,6 @@ export function createRoundsController(deps) {
     runMaterials.setDisabled(runLocked);
     if (runLocked) runCommands.close();
     if (state.writing || running) seatMention.setContext();
-    $("run-preset").disabled = state.writing || running;
-    $("run-phase").disabled = state.writing || running;
     paintDiscussionControls();
     paintTextLimit("run-note");
     $("run-note").disabled = state.writing || running;
@@ -697,8 +714,10 @@ export function createRoundsController(deps) {
     progressButton.textContent = state.session?.continuous?.manual ? "推进记录" : progressNames[continuousStatus] || "推进记录";
     if (progressButton.hidden && !$("progress-drawer").hidden) deps.showRoomDrawer();
     const t = SciStationI18n.text;
+    const budgetPaused = budgetContinuationPending();
     const label = state.writing ? t("正在发送…", "Sending…") : continuousRequest
       ? continuousStatus === "completed" ? t("再次发起持续推进", "Restart continuous rounds")
+        : budgetPaused ? t("请确认继续下一个预算窗口", "Confirm continuation in the next budget window")
         : continuousStatus === "paused" ? t("继续推进", "Resume continuous rounds") : t("开始持续推进", "Start continuous rounds")
       : state.session?.rounds?.length ? t("发送", "Send") : t("开始", "Start");
     $("run-submit").title = label;

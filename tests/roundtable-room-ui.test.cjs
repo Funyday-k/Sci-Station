@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
+const { createTestDocument } = require("./lib/research-dom-fixture.cjs");
 
 const root = path.join(__dirname, "..");
 
@@ -26,6 +27,8 @@ test("Roundtable markup uses one page bar, removes separate opinions toggle, and
   const contextBar = html.slice(contextBarStart, contextBarEnd);
   assert.match(html, /{{template "aiConversationHeading" \.}}/);
   assert.match(html, /<details id="studio-room-controls"/);
+  assert.ok(html.indexOf('id="room-usage"') < html.indexOf('id="studio-room-controls"'));
+  assert.ok(html.indexOf('id="run-continuous-budget-notice"') < html.indexOf('id="studio-room-controls"'));
   assert.match(contextBar, /id="participants-toggle"/);
   assert.match(contextBar, /id="agenda-toggle"/);
   assert.match(contextBar, /id="table-center-state"/);
@@ -44,6 +47,58 @@ test("Roundtable markup uses one page bar, removes separate opinions toggle, and
   assert.match(panel, /id="room-panel-chat"[^>]*role="tabpanel"/);
   assert.match(panel, /id="meeting-opinions"[^>]*role="tabpanel"/);
   assert.match(html, /id="opinions-toggle-count"/);
+});
+
+test("Roundtable usage opens seat rollups in session order and preserves missing history", () => {
+  const document = createTestDocument();
+  const elements = new Map([
+    ["room-usage", document.createElement("details")],
+    ["room-usage-summary", document.createElement("summary")],
+    ["room-usage-detail", document.createElement("div")],
+    ["room-seat-usage", document.createElement("ul")],
+  ]);
+  const $ = id => elements.get(id);
+  const { renderRoomUsage } = loadESMInContext("modules/studio/room.js", { document });
+  const outline = $("room-usage-summary"), detail = $("room-usage-detail"), seats = $("room-seat-usage");
+  const disclosure = $("room-usage");
+  const seatName = name => `<${name}>`;
+  function open() {
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event("toggle"));
+  }
+  const session = {id:"recorded", seats:["reviewer", "chair", "unused"], usage:{schema_version:1}};
+  const cost = {currency:"USD", estimated_attempts:1, estimated_amount:0.012, estimated_rate_revisions:["sample-2026"]};
+  session.usage.summary = {attempt_count:2, token_covered_attempts:2, token_coverage_gaps:1, total_tokens:2500, costs:[cost]};
+  session.usage.by_seat = {
+    chair:{attempt_count:1, token_covered_attempts:1, total_tokens:1500, costs:[cost]},
+    reviewer:{attempt_count:1, token_covered_attempts:1, total_tokens:1000},
+  };
+  renderRoomUsage($, session, seatName);
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.open, false);
+  assert.match(outline.textContent, /2,500 Token/);
+  assert.match(outline.textContent, /Token 记录不完整/);
+  assert.equal(seats.children.length, 0);
+  open();
+  assert.deepEqual(seats.children.map(row => row.firstElementChild.textContent), ["<reviewer>", "<chair>"]);
+  assert.match(seats.innerHTML, /&lt;reviewer&gt;/);
+  assert.match(detail.innerHTML, /sample-2026/);
+  assert.match(seats.children[1].innerHTML, /1,500/);
+  assert.match(seats.children[1].innerHTML, /sample-2026/);
+  renderRoomUsage($, {id:"partial", seats:["chair"], usage:{schema_version:1, summary:{
+    attempt_count:1, token_covered_attempts:0, token_coverage_gaps:1, total_tokens:0,
+    prompt_tokens:{covered_attempts:1, tokens:450},
+  }}}, seatName);
+  assert.match(outline.textContent, /Token 总量未知.*Token 记录不完整/);
+  open();
+  assert.match(detail.textContent, /输入 450/);
+  renderRoomUsage($, {id:"legacy", seats:["chair"]}, seatName);
+  assert.equal(disclosure.open, false);
+  assert.match(outline.textContent, /无用量记录/);
+  open();
+  assert.equal(seats.hidden, true);
+  assert.match(detail.textContent, /无用量记录/);
+  assert.doesNotMatch(detail.textContent, /0/);
 });
 
 test("the meeting report footer uses one primary action for finishing and retrying", async () => {

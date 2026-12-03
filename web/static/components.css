@@ -480,6 +480,54 @@ dialog::backdrop {
   color: var(--danger);
 }
 
+.usage-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.usage-summary--compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.usage-summary-metric {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.usage-summary-value {
+  display: block;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-summary--compact .usage-summary-value {
+  display: inline;
+}
+
+.usage-summary-status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.usage-summary-status .status-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* ── 9. Menu, drawer, disclosure ── */
 .menu {
   display: grid;

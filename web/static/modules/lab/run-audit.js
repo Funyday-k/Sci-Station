@@ -1,4 +1,10 @@
 import {SciEvidence} from "../shared/research-evidence.js";
+import {SciStationI18n} from "../shared/interface-language.js";
+import {renderUsageSummary, usageRateRevisions} from "../shared/usage-format.js";
+
+const {text} = SciStationI18n;
+const roundLabel = round => text(`第 ${round} 轮`, `Turn ${round}`);
+const loadingLabel = () => text("正在读取运行记录…", "Loading run history…");
 
 const states = {done: "完成", error: "失败", cancelled: "已取消", interrupted: "已中断", running: "运行中", pending: "等待"};
 const events = {
@@ -104,27 +110,44 @@ function render(data, project) {
 export function mount({req, scopeQuery}) {
   const $ = id => document.getElementById(id);
   const panel = $("lab-run-audit"), select = $("lab-audit-round"), status = $("lab-audit-status"), content = $("lab-audit-content");
-  let currentRoom, currentProject, last = "", key = "", token = 0;
+  const usage = $("lab-audit-usage");
+  let currentRoom, currentProject, last = "", key = "", token = 0, inspection = null, loading = false;
+
+  function drawUsage() {
+    if (!inspection) return;
+    const summary = inspection.usage?.schema_version === 1 ? inspection.usage.summary : null;
+    const round = currentRoom.rounds.find(item => String(item.number) === select.value);
+    renderUsageSummary(usage, summary, {rateRevisions: usageRateRevisions(round, {summary})});
+  }
+
   async function load() {
     const round = select.value, room = currentRoom;
     if (!panel.open || !room || !round) return;
-    const refresh = room.status === "running" && round === last ? room.updated_at : "settled";
-    const next = `${room.id}/${round}/${refresh}`;
+    const record = room.rounds.find(item => String(item.number) === round);
+    const refresh = round === last ? room.updated_at : record?.turns?.[0]?.finished_at;
+    const next = JSON.stringify([room.id, round, refresh, record?.usage?.summary]);
     if (key === next) return;
     key = next;
     const generation = ++token;
     const project = currentProject;
-    status.textContent = "正在读取运行记录…";
+    inspection = null;
+    loading = true;
+    status.textContent = loadingLabel();
+    usage.replaceChildren();
     content.replaceChildren();
     try {
       const data = await req(runURL(room, project, scopeQuery, round));
       if (generation !== token) return;
+      inspection = data;
+      drawUsage();
       content.replaceChildren(...render(data, project));
       status.textContent = "";
     } catch (error) {
       if (generation !== token) return;
       key = "";
       status.textContent = error.message;
+    } finally {
+      if (generation === token) loading = false;
     }
   }
   function show(room, project) {
@@ -132,6 +155,9 @@ export function mount({req, scopeQuery}) {
       token++;
       key = last = "";
       panel.open = false;
+      inspection = null;
+      loading = false;
+      usage.replaceChildren();
       content.replaceChildren();
       status.textContent = "";
     }
@@ -142,7 +168,7 @@ export function mount({req, scopeQuery}) {
     const latest = String(rounds.at(-1)?.number || "");
     if (latest !== last || !select.options.length) {
       const selected = select.value;
-      select.replaceChildren(...rounds.slice().reverse().map(r => new Option(`第 ${r.number} 轮`, String(r.number))));
+      select.replaceChildren(...rounds.slice().reverse().map(r => new Option(roundLabel(r.number), String(r.number))));
       select.value = last && selected !== last && rounds.some(r => String(r.number) === selected) ? selected : latest;
       last = latest;
     }
@@ -150,5 +176,10 @@ export function mount({req, scopeQuery}) {
   }
   panel.addEventListener("toggle", load);
   select.addEventListener("change", load);
+  window.addEventListener("sci:language", () => {
+    for (const option of select.options) option.textContent = roundLabel(option.value);
+    if (loading) status.textContent = loadingLabel();
+    drawUsage();
+  });
   return {show};
 }

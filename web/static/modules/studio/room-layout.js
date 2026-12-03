@@ -36,6 +36,7 @@ export function createRoomLayoutController(deps) {
   function resetRoomDisclosures() {
     showRoomDrawer();
     $("studio-room-controls").open = false;
+    $("room-usage").open = false;
     deps.getRoom()?.meetingActions.close();
     deps.getRunCommands().close();
     deps.getRoom()?.reportUI.closeOpinions();

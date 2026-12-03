@@ -52,10 +52,16 @@
         <div id="lab-turns"></div>
         <p id="lab-no-turns" class="hint" hidden data-en="This chat was saved before an answer was available.">此对话已保存，尚无回答。</p>
         <button type="button" class="button secondary small" id="lab-retry" hidden>重试本轮</button>
+        <footer id="lab-thread-usage" class="lab-thread-usage" hidden>
+          <strong data-en="Session usage">会话用量</strong>
+          <div id="lab-thread-usage-summary"></div>
+        </footer>
         <details id="lab-citations" class="lab-disclosure" hidden><summary data-en="Sources cited in this chat">对话引用的原文</summary><div id="lab-citation-items"></div></details>
         <details id="lab-run-audit" class="lab-disclosure" hidden><summary data-en="Run history">运行回顾</summary>
           <label><span data-en="Turn">查看轮次</span><select id="lab-audit-round"></select></label>
-          <p id="lab-audit-status" class="hint" role="status"></p><div id="lab-audit-content"></div>
+          <p id="lab-audit-status" class="hint" role="status"></p>
+          <div id="lab-audit-usage"></div>
+          <div id="lab-audit-content"></div>
         </details>
       </div>
     </div>
