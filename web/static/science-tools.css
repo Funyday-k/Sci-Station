@@ -97,6 +97,21 @@ details>summary {
   font-family: ui-monospace, monospace
 }
 
+#bodyFull,
+#bodyLocator {
+  margin-block-start: var(--space-3);
+}
+
+#bodyRendered {
+  margin-block: var(--space-4);
+}
+
+#bodyQuality,
+#bodyPreviewLimit {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
 #eventList p {
   margin: 7px 0
 }

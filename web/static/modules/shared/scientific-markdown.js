@@ -130,7 +130,8 @@ function makeFragment(source, {headingShift = 0, breaks = true, allowHTML = fals
       /** @this {{parser: {parseInline(tokens: unknown[]): string}}} */
       heading(token) {
         const depth = Math.min(6, token.depth + headingShift);
-        return `<h${depth}>${this.parser.parseInline(token.tokens)}</h${depth}>\n`;
+        // Preserve the author's visual hierarchy when embedding a document below shell headings.
+        return `<h${depth} class="scientific-heading-${token.depth}">${this.parser.parseInline(token.tokens)}</h${depth}>\n`;
       },
       image(token) {
         if (resolveImage) return false;
@@ -149,6 +150,14 @@ function makeFragment(source, {headingShift = 0, breaks = true, allowHTML = fals
       "script", "video", "audio", "source", "link"],
     FORBID_ATTR:["style", "srcset", "action", "formaction", "ping"],
   });
+  // Keep the table semantics intact while wide columns scroll inside the prose.
+  for (const table of fragment.querySelectorAll("table")) {
+    const scroll = document.createElement("div");
+    scroll.className = "scientific-table";
+    scroll.tabIndex = 0;
+    table.replaceWith(scroll);
+    scroll.append(table);
+  }
   for (const image of fragment.querySelectorAll("img")) {
     const target = resolveImage?.(image.getAttribute("src") || "");
     if (typeof target === "string" && target.startsWith("/api/research/")) {
@@ -172,6 +181,7 @@ function makeFragment(source, {headingShift = 0, breaks = true, allowHTML = fals
     const token = expressions[Number(placeholder.dataset.sciExpression)];
     placeholder.removeAttribute("data-sci-expression");
     if (!token) continue;
+    placeholder.classList.add(token.display ? "scientific-equation" : "scientific-inline-math");
     placeholder.textContent = token.raw.trim();
     if (window.katex && mathStylesReady) renderExpression(placeholder, token);
     else pending.push([placeholder, token]);

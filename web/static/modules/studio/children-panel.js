@@ -1,17 +1,22 @@
 import { RoundtableIcons } from "../shared/ui-icons.js";
+import { SciStationI18n } from "../shared/interface-language.js";
 
 export function mountChildrenPanel(identity) {
   const state = { session: null, seat: null, round: null, selected: "", opener: null, openerID: "", visible: false, items: [], signature: "", detailSignature: "", scroll: new Map() };
   let panel, list, detail, title, count, closeButton;
 
+  const {text} = SciStationI18n;
   const labels = {
-    pending: "等待执行",
-    active: "正在执行",
-    complete: "已完成",
-    failed: "执行失败",
-    interrupted: "已中断",
-    unknown: "状态未记录",
+    pending: ["等待执行", "Waiting"],
+    active: ["正在执行", "Running"],
+    complete: ["已完成", "Completed"],
+    failed: ["执行失败", "Failed"],
+    interrupted: ["已中断", "Interrupted"],
+    unknown: ["状态未记录", "Unknown"],
   };
+  const roundLabel = round => text(`第 ${round} 轮`, `Round ${round}`);
+  const taskLabel = task => task || text("未记录任务内容", "Task not recorded");
+
   const seatName = (seat) => identity.seatName(seat, state.session);
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -48,7 +53,10 @@ export function mountChildrenPanel(identity) {
     }
     const label = ["active", "pending", "complete", "failed", "interrupted", "unknown"]
       .filter(status => counts.has(status))
-      .map(status => `${counts.get(status)} 个${labels[status]}`).join(" · ");
+      .map(status => {
+        const count = counts.get(status), [zh, en] = labels[status];
+        return text(`${count} 个${zh}`, `${count} ${en.toLowerCase()}`);
+      }).join(" · ");
     const state = ["active", "pending", "failed", "interrupted", "unknown", "complete"]
       .find(status => counts.has(status)) || "empty";
     return { label, state };
@@ -56,7 +64,7 @@ export function mountChildrenPanel(identity) {
 
   function displayName(child) {
     return [child.name, child.nickname, child.display_name]
-      .find(value => typeof value === "string" && value.trim()) || "子代理";
+      .find(value => typeof value === "string" && value.trim()) || text("子代理", "Child agent");
   }
 
   function avatar(child) {
@@ -77,7 +85,7 @@ export function mountChildrenPanel(identity) {
   }
 
   function statusBadge(child) {
-    const badge = el("span", "children-status", labels[child.displayStatus]);
+    const badge = el("span", "children-status", text(...labels[child.displayStatus]));
     badge.dataset.childStatus = child.displayStatus;
     return badge;
   }
@@ -91,15 +99,15 @@ export function mountChildrenPanel(identity) {
     panel.setAttribute("aria-labelledby", "children-panel-title");
     const header = el("header", "children-panel-heading");
     const heading = el("div", "children-panel-heading-copy");
-    title = el("h2", "", "子代理"); title.id = "children-panel-title";
+    title = el("h2"); title.id = "children-panel-title";
     count = el("span", "children-panel-count"); count.setAttribute("aria-live", "polite");
     heading.append(title, count);
-    closeButton = el("button", "btn-icon children-panel-close"); closeButton.type = "button"; closeButton.setAttribute("aria-label", "关闭子代理面板"); closeButton.title = "关闭 · Esc";
+    closeButton = el("button", "btn-icon children-panel-close"); closeButton.type = "button";
     const closeSvg = RoundtableIcons.iconNode("close"); if (closeSvg) closeButton.replaceChildren(closeSvg);
     closeButton.addEventListener("click", () => close()); header.append(heading, closeButton);
-    list = el("nav", "children-task-list"); list.setAttribute("aria-label", "选择子代理");
+    list = el("nav", "children-task-list");
     detail = el("section", "children-task-detail"); detail.id = "children-task-detail";
-    detail.tabIndex = 0; detail.setAttribute("aria-label", "子代理任务与报告");
+    detail.tabIndex = 0;
     panel.append(header, list, detail); host.append(panel);
     list.addEventListener("keydown", (event) => {
       const buttons = [...list.querySelectorAll("button[data-child-key]")];
@@ -146,39 +154,41 @@ export function mountChildrenPanel(identity) {
   }
 
   function missingReport(child) {
-    if (child.displayStatus === "complete") return "这项任务没有保存报告正文。";
-    if (child.displayStatus === "interrupted") return "任务中断，未收到完整报告。";
-    if (child.displayStatus === "failed") return "任务失败，未收到完整报告。";
-    return "报告将在任务完成后显示。";
+    if (child.displayStatus === "complete") return text("这项任务没有保存报告正文。", "No report was saved for this task.");
+    if (child.displayStatus === "interrupted") return text("任务中断，未收到完整报告。", "The task was interrupted before the report was complete.");
+    if (child.displayStatus === "failed") return text("任务失败，未收到完整报告。", "The task failed before the report was complete.");
+    return text("报告将在任务完成后显示。", "The report will appear when the task finishes.");
   }
 
   function renderDetail() {
     const child = state.items.find((item) => item.key === state.selected);
-    const signature = JSON.stringify(child || null); if (signature === state.detailSignature) return;
+    const signature = JSON.stringify([SciStationI18n.language, child || null]); if (signature === state.detailSignature) return;
     const sameSelection = detail.dataset.childKey === state.selected;
     const oldScroll = sameSelection ? detail.scrollTop : state.scroll.get(state.selected) || 0;
     state.detailSignature = signature; detail.dataset.childKey = state.selected; detail.replaceChildren();
-    if (!child) { detail.append(el("p", "children-empty", "这个范围内暂无子代理。")); return; }
+    if (!child) { detail.append(el("p", "children-empty", text("这个范围内暂无子代理。", "No child agents in this selection."))); return; }
     const byline = el("div", "children-detail-byline");
     byline.dataset.childStatus = child.displayStatus;
     const identity = el("div", "children-detail-identity");
-    const model = el("span", "children-model", child.model || "未记录型号");
+    const model = el("span", "children-model", child.model || text("未记录型号", "Model not recorded"));
     identity.append(el("strong", "", child.name), model);
     byline.append(avatar(child), identity, statusBadge(child)); detail.append(byline);
-    const meta = el("div", "children-detail-meta", `${child.owner} · 第 ${child.round} 轮`);
-    detail.append(meta, el("h3", "", "任务"), el("p", "children-task-text", child.task || "未记录任务内容"));
-    detail.append(el("h3", "", "报告"));
+    const meta = el("div", "children-detail-meta", `${child.owner} · ${roundLabel(child.round)}`);
+    detail.append(meta, el("h3", "", text("任务", "Task")), el("p", "children-task-text", taskLabel(child.task)));
+    detail.append(el("h3", "", text("报告", "Report")));
     detail.append(child.text ? el("div", "children-report", child.text) : el("p", "children-empty", missingReport(child)));
     const reason = errorText(child);
     if (reason) {
       const error = el("div", "children-task-error");
       error.dataset.childStatus = child.displayStatus;
-      error.append(el("strong", "", child.displayStatus === "interrupted" ? "中断原因" : "失败原因"), el("p", "", reason));
+      error.append(el("strong", "", child.displayStatus === "interrupted" ? text("中断原因", "Interruption reason") : text("失败原因", "Failure reason")), el("p", "", reason));
       detail.append(error);
     }
     const timestamp = child.finished_at || child.started_at;
     if (timestamp && !Number.isNaN(new Date(timestamp).getTime())) {
-      const time = el("time", "children-time", `${child.finished_at ? "结束" : "开始"} · ${new Date(timestamp).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`);
+      const label = child.finished_at ? text("结束", "Finished") : text("开始", "Started");
+      const date = new Date(timestamp).toLocaleString(SciStationI18n.language, {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+      const time = el("time", "children-time", `${label} · ${date}`);
       time.dateTime = timestamp; detail.append(time);
     }
     detail.scrollTop = oldScroll;
@@ -191,9 +201,9 @@ export function mountChildrenPanel(identity) {
     const identity = el("span", "children-option-identity");
     const copy = el("span", "children-option-name");
     copy.append(el("strong", "", child.name), el("span", "children-option-context",
-      state.seat ? `第 ${child.round} 轮` : `${child.owner} · 第 ${child.round} 轮`));
+      state.seat ? roundLabel(child.round) : `${child.owner} · ${roundLabel(child.round)}`));
     identity.append(avatar(child), copy, statusBadge(child));
-    const task = el("span", "children-option-task", child.task || "未记录任务内容");
+    const task = el("span", "children-option-task", taskLabel(child.task));
     button.append(identity, task); button.addEventListener("click", () => select(child.key));
     return button;
   }
@@ -201,12 +211,17 @@ export function mountChildrenPanel(identity) {
   function render() {
     if (!state.visible || !ensurePanel()) return;
     const items = children(state.session); state.items = items;
-    title.textContent = `${state.seat ? `${seatName(state.seat)} · ` : ""}子代理`;
+    title.textContent = [state.seat && seatName(state.seat), text("子代理", "Child agents")].filter(Boolean).join(" · ");
+    closeButton.setAttribute("aria-label", text("关闭子代理面板", "Close child agents panel"));
+    closeButton.title = text("关闭 · Esc", "Close · Esc");
+    list.setAttribute("aria-label", text("选择子代理", "Select a child agent"));
+    detail.setAttribute("aria-label", text("子代理任务与报告", "Child agent task and report"));
     const active = items.filter(child => child.displayStatus === "active").length;
-    const countLabel = [state.round !== null ? `第 ${state.round} 轮` : "", `${items.length} 个子代理`,
-      active ? `${active} 个正在执行` : ""].filter(Boolean).join(" · ");
+    const total = text(`${items.length} 个子代理`, `${items.length} child ${items.length === 1 ? "agent" : "agents"}`);
+    const countLabel = [state.round !== null ? roundLabel(state.round) : "", total,
+      active ? text(`${active} 个正在执行`, `${active} running`) : ""].filter(Boolean).join(" · ");
     if (count.textContent !== countLabel) count.textContent = countLabel;
-    const signature = JSON.stringify([state.seat, items.map(({key, seat, round, owner, name, task, model, displayStatus}) => ({key, seat, round, owner, name, task, model, displayStatus}))]);
+    const signature = JSON.stringify([SciStationI18n.language, state.seat, items.map(({key, seat, round, owner, name, task, model, displayStatus}) => ({key, seat, round, owner, name, task, model, displayStatus}))]);
     if (state.signature !== signature) {
       const scroll = list.scrollTop, focus = list.contains(document.activeElement) ? document.activeElement.dataset.childKey : "";
       state.signature = signature; list.replaceChildren(...items.map(optionFor)); list.hidden = !items.length;
@@ -257,6 +272,7 @@ export function mountChildrenPanel(identity) {
   }
 
   window.addEventListener("roundtable:sidepanel-open", (event) => { if (event.detail === "review" || event.detail === "opinions") close({ restoreFocus: false }); });
+  window.addEventListener("sci:language", render);
   document.addEventListener("keydown", (event) => { if (state.visible && event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); } });
   return { open, close, update, summary };
 }

@@ -16,7 +16,7 @@ import {
 import {lastSession, rememberSession} from "../ai-session.js";
 import {canRetry, mount as mountRunAudit, retry as retryRunAudit} from "./run-audit.js";
 import {projectRows, render as renderArtifacts} from "./artifacts.js";
-import {inspection as evidenceInspection} from "./evidence.js";
+import {inspection as evidenceInspection, linkRecordedSources} from "./evidence.js";
 import {createSourceController} from "./run-sources.js";
 
 const studio = "/api/studio/";
@@ -93,6 +93,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
       visibleRoom = null;
       painted = ""; scrollOnOpen = Boolean(id);
       audit.show(null, null);
+      $("lab-citations").open = false;
       $("lab-result").hidden = true;
       void replyDraft.select(null);
     }
@@ -255,6 +256,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     resetComposition();
     painted = ""; $("lab-thread-actions").open = false;
     audit.show(null, null);
+    $("lab-citations").open = false;
     void questionDraft.select(project);
     void replyDraft.select(null);
     $("lab-thread-search").value = ""; $("lab-show-archived").checked = false;
@@ -423,28 +425,53 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   }
 
   function displaySources(room) {
-    const entries = [];
+    const entries = [], recorded = new Map();
     for (const [index, material] of (room.materials || []).entries()) {
       const source = recordedSource(material, project?.id, index);
       if (!source) continue;
-      const entry = document.createElement("div"), title = document.createElement("h3");
+      recorded.set(source.id, {...source, round: material.added_round || 0});
+      const entry = document.createElement("section"), title = document.createElement("h3");
       const quote = document.createElement("blockquote"), link = document.createElement("a");
-      entry.className = "ai-source";
-      title.textContent = source.id + " · " + source.title; quote.textContent = source.quote;
-      link.href = source.href; link.textContent = source.label;
+      entry.className = "ai-source provenance-rail";
+      entry.id = "lab-source-" + source.id;
+      entry.dataset.labFocusKey = entry.id;
+      entry.tabIndex = -1;
+      title.textContent = `[${source.id}] · ${source.title}`;
+      quote.textContent = source.quote;
+      link.href = source.href;
+      link.textContent = source.label;
+      link.className = "provenance-link";
+      link.dataset.labFocusKey = entry.id + "-locator";
       entry.append(title, quote, link);
       entries.push(entry);
     }
-    $("lab-citation-items").replaceChildren(...entries); $("lab-citations").hidden = !entries.length;
+    $("lab-citation-items").replaceChildren(...entries);
+    $("lab-citations").hidden = !entries.length;
+    return recorded;
   }
 
-  function userMessage(value, initial = false) {
+  function messageHeader(name, at) {
+    const header = document.createElement("header"), heading = document.createElement("h3");
+    header.className = "lab-turn-header";
+    heading.textContent = name;
+    header.append(heading);
+    const date = new Date(at || "");
+    if (!Number.isNaN(date.getTime())) {
+      const timestamp = document.createElement("time");
+      timestamp.dateTime = at;
+      timestamp.title = date.toLocaleString(SciStationI18n.language);
+      timestamp.textContent = date.toLocaleTimeString(SciStationI18n.language, {hour: "2-digit", minute: "2-digit"});
+      header.append(timestamp);
+    }
+    return header;
+  }
+
+  function userMessage(value, at, initial = false) {
     const body = messageText(value, initial);
     if (!body) return null;
-    const article = document.createElement("article"), heading = document.createElement("h3"), message = document.createElement("p");
-    article.className = "ai-message ai-message-user lab-turn-user";
-    heading.textContent = text("你", "You");
-    article.append(heading, message);
+    const article = document.createElement("article"), message = document.createElement("p");
+    article.className = "ai-message lab-turn-user";
+    article.append(messageHeader(text("你", "You"), at), message);
     const origin = body.match(/(?:^|\n)Source Roundtable: (\/studio\?[^\n ]+)\s*$/);
     if (origin) {
       const query = new URL(origin[1], location.origin).searchParams;
@@ -462,6 +489,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   function renderRun(room) {
     if (!ownsRun(room, project) || active !== room.id) return;
     if ((room.lab_thread?.revision || 0) < (visibleRoom?.lab_thread?.revision || 0)) return;
+    const sameRoom = visibleRoom?.id === room.id;
     visibleRoom = room;
     if (recentRooms.has(room.id)) recentRooms.set(room.id, room);
     const rounds = room.rounds || [];
@@ -476,6 +504,11 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     $("lab-open").href = "/studio?" + new URLSearchParams(project.global ? {session: room.id} : {project: project.id, session: room.id});
     if (painted === room.updated_at) return;
     painted = room.updated_at;
+    const timeline = $("lab-timeline");
+    const focused = document.activeElement;
+    const focusKey = sameRoom && timeline.contains(focused) ? focused.dataset.labFocusKey : "";
+    const focusTop = focusKey ? focused.getBoundingClientRect().top : 0;
+    const atEnd = scrollOnOpen || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
     const usage = room.usage?.schema_version === 1 ? room.usage.summary : null;
     const usageFooter = $("lab-thread-usage");
     usageFooter.hidden = !rounds.length && !usage;
@@ -484,28 +517,42 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
         compact: true, totalsOnly: true, rateRevisions: usageRateRevisions(room, {summary: usage}),
       });
     }
-    displaySources(room);
+    const recorded = displaySources(room);
     $("lab-no-turns").hidden = Boolean(rounds.length);
-    const timeline = $("lab-timeline");
-    const atEnd = scrollOnOpen || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
     const turns = [];
-    const first = userMessage(room.topic, true); if (first) turns.push(first);
+    const first = userMessage(room.topic, room.created_at, true);
+    if (first) turns.push(first);
     for (const round of rounds) {
-      if (round.note && !round.lab_run?.retry_of_round) { const note = userMessage(round.note); if (note) turns.push(note); }
+      if (round.note && !round.lab_run?.retry_of_round) {
+        const note = userMessage(round.note, round.created_at);
+        if (note) turns.push(note);
+      }
       for (const turn of round.turns || []) {
-        const article = document.createElement("article"), heading = document.createElement("h3");
+        const article = document.createElement("article");
         article.className = "ai-message lab-turn-answer";
-        heading.textContent = [turn.model_label || turn.model || turn.seat, turn.status !== "done" ? statusText(turn.status) : ""].filter(Boolean).join(" · ");
-        if (round.lab_run?.retry_of_round) heading.textContent += text(` · 重试第 ${round.lab_run.retry_of_round} 轮`, ` · Retry of turn ${round.lab_run.retry_of_round}`);
+        const header = messageHeader(turn.model_label || turn.model || turn.seat, turn.finished_at || turn.started_at);
+        const meta = [
+          turn.status !== "done" ? statusText(turn.status) : "",
+          round.lab_run?.retry_of_round ? text(`重试第 ${round.lab_run.retry_of_round} 轮`, `Retry of turn ${round.lab_run.retry_of_round}`) : ""
+        ].filter(Boolean);
+        if (meta.length) {
+          const label = document.createElement("span");
+          label.className = "lab-turn-meta";
+          label.textContent = meta.join(" · ");
+          header.append(label);
+        }
         const structured = turn.status === "done" && projectRows(room.topic, turn.text, room.materials || [], round.number, existingTasks, project.id);
         const body = document.createElement(turn.error ? "p" : "div");
         if (turn.error) body.textContent = turn.error;
         else if (turn.text) {
           SciMarkdown.render(body, structured && !structured.error ? structured.narrative : turn.text, {headingShift: 3, cache: turn.status !== "running"});
-          heading.append(SciMarkdown.copyButton(turn.text));
+          linkRecordedSources(body, recorded, round.number);
+          header.append(SciMarkdown.copyButton(turn.text));
         }
-        article.append(heading, body);
+        article.append(header, body);
         if (structured) article.append(renderArtifacts(structured));
+        const timeline = audit.timeline(room, project, round);
+        if (timeline) article.append(timeline);
         if (!project.global && room.status !== "running" && turn.status === "done" && !turn.error && turn.text?.trim()) {
           const owner = project;
           article.append(evidenceInspection({room: room.id, project: owner, model: turn.model,
@@ -517,7 +564,21 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     }
     $("lab-turns").replaceChildren(...turns);
     audit.show(room, project);
-    if (atEnd) requestAnimationFrame(() => { if (active === room.id) timeline.scrollTop = timeline.scrollHeight; });
+    if (focusKey) {
+      const target = timeline.querySelector(`[data-lab-focus-key="${CSS.escape(focusKey)}"]`);
+      if (target) {
+        target.focus({preventScroll: true});
+        timeline.scrollTop += target.getBoundingClientRect().top - focusTop;
+      }
+    } else if (atEnd) {
+      const selection = selectionEpoch;
+      requestAnimationFrame(() => {
+        const focused = document.activeElement;
+        if (selection === selectionEpoch && active === room.id && !(timeline.contains(focused) && focused.dataset.labFocusKey)) {
+          timeline.scrollTop = timeline.scrollHeight;
+        }
+      });
+    }
     scrollOnOpen = false;
   }
 

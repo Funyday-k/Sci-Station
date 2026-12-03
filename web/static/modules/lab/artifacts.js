@@ -57,8 +57,14 @@ export function render(data) {
       const anchor = document.createElement("a");
       const evidence = ref.paperId ? {paperId: ref.paperId, page: ref.page, sourceHash: ref.fingerprint, selectionStart: ref.selectionStart,
         selectionEnd: ref.selectionEnd, ocr: ref.ocr, quote} : {source: {kind: ref.kind, projectId: ref.projectId, id: ref.id, offset: ref.offset, end: ref.end}, sourceHash: ref.sha256, quote};
-      anchor.href = SciEvidence.href(ref.projectId, evidence); anchor.textContent = "[" + id + "] " + (ref.title || "原文"); cell.append(anchor, document.createElement("br"));
+      anchor.href = SciEvidence.href(ref.projectId, evidence);
+      anchor.className = "provenance-link";
+      anchor.textContent = "[" + id + "] " + (ref.title || "原文");
+      cell.append(anchor, document.createElement("br"));
     }
   }
-  wrapper.className = "lab-artifact"; wrapper.append(table); return wrapper;
+  wrapper.className = "lab-artifact scientific-content";
+  wrapper.tabIndex = 0;
+  wrapper.append(table);
+  return wrapper;
 }

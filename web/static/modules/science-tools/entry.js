@@ -406,6 +406,8 @@ function initActions() {
     const figures = body.quality.figures;
     format.quality($("bodyQuality"), body.quality);
     format.renderFigures($("bodyFigures"), figures, {paper:p.id, hash:body.hash});
+    $("bodyFigureList").hidden = $("bodyFigures").hidden;
+    $("bodyFigureList").open = false;
     const limit = 120000;
     const cut = body.markdown.codePointAt(limit - 1) > 0xffff ? limit + 1 : limit;
     $("bodyPreviewLimit").hidden = body.markdown.length <= cut;

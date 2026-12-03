@@ -71,10 +71,13 @@ function renderFigures(host, figures, {paper, hash, select} = {}) {
     const title = "第 " + figure.line + " 行 · " + label + (label === figure.reference ? "" : " · " + figure.reference);
     const url = figureURL(paper, hash, figure.assetId);
     if (url) {
+      const preview = element("figure");
+      if (label !== figure.reference) preview.append(element("figcaption", label));
       const details = element("details");
-      details.append(element("summary", title));
+      details.className = "disclosure disclosure--quiet";
+      details.append(element("summary", "第 " + figure.line + " 行 · " + figure.reference));
       details.addEventListener("toggle", () => {
-        if (!details.open || details.childElementCount !== 1) return;
+        if (!details.open || details.children.length !== 1) return;
         const image = element("img");
         image.alt = label;
         image.loading = "lazy";
@@ -82,7 +85,8 @@ function renderFigures(host, figures, {paper, hash, select} = {}) {
         image.src = url;
         details.append(image);
       });
-      row.append(details);
+      preview.append(details);
+      row.append(preview);
     } else {
       const status = figure.assetId ? "已找到本地附件" : "缺少可用的本地附件";
       row.append(element("p", title + " · " + status));

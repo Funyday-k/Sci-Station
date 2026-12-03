@@ -46,6 +46,49 @@ export async function labClaimDraft(project, claim, result, model, request) {
     sourceHint: !sources.length || sources.length < references.length ? sourceBindingHint() : undefined});
 }
 
+export function linkRecordedSources(host, sources, round) {
+  if (!sources.size) return;
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.parentElement.closest("a, button, code, pre, .katex, .scientific-equation, .scientific-inline-math")
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  });
+  const replacements = [], occurrences = new Map();
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const value = node.nodeValue;
+    let start = 0, fragment;
+    for (const match of value.matchAll(/\[(S[1-9]\d*)\]/g)) {
+      const source = sources.get(match[1]);
+      if (!source || source.round > round) continue;
+      fragment ||= document.createDocumentFragment();
+      fragment.append(value.slice(start, match.index));
+      const link = element("a", match[0]);
+      const occurrence = (occurrences.get(source.id) || 0) + 1;
+      occurrences.set(source.id, occurrence);
+      link.className = "provenance-link";
+      link.dataset.labFocusKey = `cite-${round}-${source.id}-${occurrence}`;
+      link.href = "#" + sourceAnchor("lab-source", source.id);
+      link.setAttribute("aria-label", `${match[0]} · ${source.title}`);
+      link.addEventListener("click", event => {
+        const target = document.getElementById(sourceAnchor("lab-source", source.id));
+        const details = target?.closest("details");
+        if (!details) return;
+        event.preventDefault();
+        details.open = true;
+        target.focus();
+        target.scrollIntoView({block: "nearest"});
+      });
+      fragment.append(link);
+      start = match.index + match[0].length;
+    }
+    if (fragment) {
+      fragment.append(value.slice(start));
+      replacements.push([node, fragment]);
+    }
+  }
+  for (const [node, fragment] of replacements) node.replaceWith(fragment);
+}
+
 export function render({project, prefix, onDraft, reportError}, result) {
   const boundary = element("p", "此检查核对引用、原文版本和文字位置。声明是否得到科学支持，仍需逐条人工判断。");
   const items = [boundary];
@@ -75,7 +118,8 @@ export function render({project, prefix, onDraft, reportError}, result) {
           links.append(element("span", id + " · 此轮未找到来源"));
           continue;
         }
-        const link = element("a", id);
+        const link = element("a", "[" + id + "]");
+        link.className = "provenance-link";
         link.href = "#" + sourceAnchor(prefix, id);
         links.append(link);
       }
@@ -97,7 +141,7 @@ export function render({project, prefix, onDraft, reportError}, result) {
     const e = ref.evidence;
     const section = element("section");
     section.id = sourceAnchor(prefix, ref.id);
-    section.className = "lab-evidence-source";
+    section.className = "provenance-rail lab-evidence-source";
     section.append(element("h5", ref.id + " · " + (ref.title || "来源")), element("p", sourceStatus[ref.status] || ref.status));
     if (e) {
       section.append(element("blockquote", e.quote), element("p", sourceLocation(e)), element("code", e.sourceHash));
@@ -105,6 +149,7 @@ export function render({project, prefix, onDraft, reportError}, result) {
       if (href) {
         const link = element("a", "打开原文位置");
         link.href = href;
+        link.className = "provenance-link";
         section.append(link);
       }
     }
@@ -115,20 +160,20 @@ export function render({project, prefix, onDraft, reportError}, result) {
 
 export function inspection({room, project, output, model, req, isCurrent}) {
   const details = element("details");
-  details.className = "lab-evidence-inspection";
-  const refresh = element("button", "重新检查");
+  details.className = "disclosure disclosure--quiet lab-evidence-inspection";
+  const refresh = element("button", text("重新检查", "Check again"));
   refresh.type = "button";
   refresh.className = "button ghost small";
   const message = element("p");
   message.setAttribute("role", "status");
   const body = element("div");
-  details.append(element("summary", "证据检查"), refresh, message, body);
+  details.append(element("summary", text("证据检查", "Evidence check")), refresh, message, body);
   let started = false;
   const current = () => details.isConnected && isCurrent();
   async function check() {
     const query = new URLSearchParams({project: project.id, output});
     refresh.disabled = true;
-    message.textContent = "正在核对记录的原文…";
+    message.textContent = text("正在核对记录的原文…", "Checking recorded sources…");
     body.replaceChildren();
     try {
       const result = await req("/api/research/lab/evidence/" + encodeURIComponent(room) + "?" + query);

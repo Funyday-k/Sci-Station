@@ -275,14 +275,15 @@ export function createRoundsController(deps) {
         (item.turns || []).filter((t) => t.seat === id).flatMap((t) => t.children || [])
       ));
       const summary = deps.getRoom()?.children.summary(tasks);
-      const key = JSON.stringify([tasks.length, summary]);
+      const key = JSON.stringify([SciStationI18n.language, tasks.length, summary]);
       if (state.seatKeys[id] !== key) {
         state.seatKeys[id] = key;
         const button = $(`children-open-${id}-all`);
         setSeatChildrenButtonContent(button, tasks.length);
         button.dataset.childEntryState = summary?.state || (tasks.length ? "complete" : "empty");
-        button.setAttribute("aria-label", `${identity.seatName(id)} 的子代理${summary?.label ? `，${summary.label}` : ""}`);
-        button.title = summary?.label || "查看该席位的子代理";
+        const label = SciStationI18n.text(`${identity.seatName(id)} 的子代理`, `Child agents for ${identity.seatName(id)}`);
+        button.setAttribute("aria-label", [label, summary?.label].filter(Boolean).join(" · "));
+        button.title = summary?.label || SciStationI18n.text("查看该席位的子代理", "View child agents for this seat");
       }
     }
     paintSeatAvailability();
@@ -311,9 +312,10 @@ export function createRoundsController(deps) {
       const source = decodeReference(item.excerpt);
       if (!source || !source.projectId || source.projectId !== state.session.project_id) continue;
       const cite = document.createElement("div");
-      cite.className = "ai-source";
+      cite.className = "ai-source provenance-rail";
       const link = document.createElement("a");
       link.href = paperHref(source);
+      link.className = "provenance-link";
       const page = SciStationI18n.text(`第 ${source.page} 页`, `p. ${source.page}`);
       link.textContent = [source.title, page].filter(Boolean).join(" · ");
       cite.append(link);
@@ -444,30 +446,28 @@ export function createRoundsController(deps) {
         if (children.length) {
           const button = document.createElement("button");
           button.type = "button";
-          button.className = "button secondary small child-entry";
+          button.className = "button ghost small child-entry";
           setTurnChildrenButtonContent(button, children.length);
           button.id = `children-open-${turn.seat}-${round.number}`;
           const childSummary = deps.getRoom()?.children.summary(children);
           button.setAttribute("aria-controls", "children-panel");
           button.setAttribute("aria-haspopup", "dialog");
           button.setAttribute("aria-expanded", "false");
-          if (childSummary) {
-            button.dataset.childEntryState = childSummary.state;
-            button.title = childSummary.label;
-          }
+          if (childSummary) button.dataset.childEntryState = childSummary.state;
+          button.title = childSummary?.label || SciStationI18n.text("查看本轮子代理", "View child agents for this turn");
           button.addEventListener("click", () => openChildren({ seat: turn.seat, round: round.number, opener: button }));
           article.querySelector(".message-content").append(button);
         }
         if (changes.length || events.length || turn.error) {
           const details = document.createElement("details");
-          details.className = "message-work";
+          details.className = "disclosure disclosure--quiet message-work";
           details.dataset.key = `${round.number}-${turn.seat}-work`;
           details.open = openDetails.has(details.dataset.key);
           const summary = document.createElement("summary");
           summary.textContent = [
-            changes.length ? `${changes.length} 次修改` : "",
-            events.length ? "工具记录" : "",
-            turn.error ? "查看错误" : "",
+            changes.length ? SciStationI18n.text(`${changes.length} 次修改`, `${changes.length} file edits`) : "",
+            events.length ? SciStationI18n.text(`工具记录 · ${events.length}`, `Tool timeline · ${events.length}`) : "",
+            turn.error ? SciStationI18n.text("查看错误", "View error") : "",
           ].filter(Boolean).join(" · ");
           details.append(summary);
           const inner = document.createElement("div");
@@ -480,7 +480,7 @@ export function createRoundsController(deps) {
           }
           if (events.length) {
             const heading = document.createElement("h4");
-            heading.textContent = "工具记录";
+            heading.textContent = SciStationI18n.text("工具记录", "Tool events");
             inner.append(heading);
             for (const event of events) {
               const line = document.createElement("div");
@@ -491,7 +491,7 @@ export function createRoundsController(deps) {
           }
           if (changes.length) {
             const heading = document.createElement("h4");
-            heading.textContent = "文件改动";
+            heading.textContent = SciStationI18n.text("文件改动", "File edits");
             inner.append(heading);
             for (const [changeIndex, change] of changes.entries()) {
               const button = document.createElement("button");

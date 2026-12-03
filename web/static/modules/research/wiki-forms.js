@@ -152,7 +152,7 @@ export function createWikiForms(E, H, evidence) {
             fragment(el("div", {class: "split"},
                        field("标题", input("title", n?.title, {required: true, maxlength: "240", autofocus: true})),
                        namespace),
-              el("details", {class: "wiki-page-properties"},
+              el("details", {class: "wiki-page-properties disclosure disclosure--quiet"},
                 el("summary", {}, E.local?.("wikiPageProperties", "页面属性", "Page properties") ?? "页面属性"),
                 field("别名",
                   area("aliases", n?.aliases?.join("\n"),
@@ -245,7 +245,7 @@ export function createWikiForms(E, H, evidence) {
     const source = count && at === locator.text ?
       fragment(glyphs.slice(0, start).join(""), el("mark", {}, at), glyphs.slice(start + count).join("")) :
       excerpt;
-    return el("section", {class: "wiki-occurrence", "aria-label": "引用所在原文"},
+    return el("section", {class: "wiki-occurrence provenance-rail", "aria-label": "引用所在原文"},
       el("p", {class: "form-help"}, "第 ", locator.line, " 行 · 第 ", start + 1, " 列"), el("pre", {}, source));
   }
 
@@ -290,9 +290,11 @@ export function createWikiForms(E, H, evidence) {
             "",
           paperLink),
         wikiPaperNotice(n), excerpt ? sourceExcerptView(excerpt) : noteOccurrence(n, locator),
-        frontmatter ? el("details", {class: "wiki-frontmatter"}, el("summary", {}, "Markdown 元数据"),
+        frontmatter ? el("details", {class: "wiki-frontmatter disclosure disclosure--quiet"},
+                        el("summary", {}, copy("Markdown 元数据", "Markdown metadata")),
                         el("div", {id: "wiki-metadata", "aria-live": "polite"}),
-                        el("details", {}, el("summary", {}, "原始 YAML"), el("pre", {}, frontmatter))) :
+                        el("details", {class: "disclosure disclosure--quiet"},
+                          el("summary", {}, copy("原始 YAML", "Raw YAML")), el("pre", {}, frontmatter))) :
                       "",
         el("article", {class: "note-preview", id: "note-preview"}),
         el("p", {class: "form-help", id: "wiki-link-status", role: "status"}), reviewedEvidence(n.evidence, owner),

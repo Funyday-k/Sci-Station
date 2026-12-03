@@ -365,7 +365,7 @@ function renderWikiMarkdown(host, source, links = {}) {
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
-    if (node.parentElement?.closest("code,pre,a,.katex")) continue;
+    if (node.parentElement?.closest("code,pre,a,.katex,.scientific-equation,.scientific-inline-math")) continue;
     const str = node.textContent,
       re = /\[\[([^\[\]\n|#]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]/g;
     let match, pos = 0;

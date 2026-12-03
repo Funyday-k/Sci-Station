@@ -610,6 +610,48 @@ button:where([role="menuitem"], [role="option"]):hover:not(:disabled) {
   margin-bottom: var(--space-3);
 }
 
+/* In a reading column the disclosure belongs to the turn or source it describes. */
+.disclosure.disclosure--quiet {
+  min-inline-size: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+}
+.disclosure--quiet > summary {
+  justify-content: flex-start;
+  color: var(--ink-muted);
+}
+.disclosure--quiet[open] > summary { margin-bottom: var(--space-2); }
+
+.provenance-rail {
+  min-inline-size: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.provenance-link, .button.provenance-link {
+  display: inline;
+  max-inline-size: 100%;
+  min-height: 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: var(--text-sm)/1.5 var(--workspace-font);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.provenance-link:focus-visible, .disclosure--quiet > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* ── 10. Diff view ── */
 .diff-view {
   margin: var(--space-2) 0 0;
@@ -731,7 +773,8 @@ button:where([role="menuitem"], [role="option"]):hover:not(:disabled) {
 
 /* Both AI modes use the same measure and gutters for messages and input. */
 .ai-reading-column {
-  width: min(100%, 760px);
+  width: min(100%, calc(var(--reading-measure) + 2 * clamp(var(--space-3), 3vw, var(--space-8))));
+  font-size: var(--text-lg);
   min-width: 0;
   box-sizing: border-box;
   margin-inline: auto;
@@ -757,15 +800,6 @@ button:where([role="menuitem"], [role="option"]):hover:not(:disabled) {
   font-size: var(--text-md);
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.ai-message-user {
-  width: fit-content;
-  max-width: min(94%, 65ch);
-  margin-inline-start: auto;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  white-space: pre-wrap;
 }
 .ai-source {
   color: var(--ink-muted);

@@ -371,3 +371,20 @@ test("ordinary mode navigation keeps drafts in their room and guards uploads wit
   state.loadingSession=false;
   assert.equal(leave(),true,"a failed deep link must allow switching mode");
 });
+
+
+test("child agent summaries localize state without changing its precedence", () => {
+  let english = true;
+  const children = [
+    {status: "running"}, {status: "done"}, {status: "error", error: "context canceled"}
+  ];
+  const {mountChildrenPanel} = loadESMInContext("modules/studio/children-panel.js", {
+    document: {addEventListener() {}}, window: {addEventListener() {}}
+  }, {mocks: {
+    "modules/shared/interface-language.js": {SciStationI18n: {text: (zh, en) => english ? en : zh}}
+  }});
+  const panel = mountChildrenPanel({});
+  assert.deepEqual({...panel.summary(children)}, {label: "1 running · 1 completed · 1 interrupted", state: "active"});
+  english = false;
+  assert.deepEqual({...panel.summary(children)}, {label: "1 个正在执行 · 1 个已完成 · 1 个已中断", state: "active"});
+});

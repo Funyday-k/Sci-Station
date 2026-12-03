@@ -13,7 +13,7 @@ const runFixture = promisify(execFile);
 const styles = "reading.css";
 const markdownModule = "modules/shared/scientific-markdown.js";
 const dependencies = new Set([
-  styles, markdownModule, "modules/shared/assets.js", "modules/shared/interface-language.js",
+  "tokens.css", styles, markdownModule, "modules/shared/assets.js", "modules/shared/interface-language.js",
   "research-vendor/marked.min.js", "research-vendor/dompurify.min.js",
   "research-vendor/katex.min.js", "research-vendor/katex.min.css",
 ]);
@@ -79,6 +79,7 @@ test("WKWebView renders bundled math and Markdown offline while preserving raw c
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "sci-station-markdown-"));
   const fixtureHTML = '<!doctype html><html><head><meta charset="utf-8">' +
+    '<link rel="stylesheet" href="/static/tokens.css">' +
     '<link rel="stylesheet" href="/static/' + styles + '">' +
     '<script type="module" src="/fixture.js"></script></head><body><main id="output"></main></body></html>';
   const fixtureJS = `
@@ -100,6 +101,13 @@ import {loadMarkdown, SciMarkdown} from "/static/${markdownModule}";
   ensure(host.querySelector("pre code")?.textContent.trim() === "print('partial')", "open code fences stay readable");
   SciMarkdown.render(host, ${JSON.stringify(String.raw`$\href{https://example.invalid/math}{x}$`)});
   ensure(!host.querySelector("a[href]"), "KaTeX trust must stay disabled");
+  for (const shift of [1, 2, 3]) {
+    SciMarkdown.render(host, "# Title\\n\\n## Section", {headingShift:shift});
+    const [title, section] = host.children;
+    ensure(title.tagName === "H" + (shift + 1) && section.tagName === "H" + (shift + 2), "embedded section levels");
+    ensure(parseFloat(getComputedStyle(title).fontSize) > parseFloat(getComputedStyle(section).fontSize),
+      "embedded headings keep their visual hierarchy");
+  }
   SciMarkdown.render(host, raw, {headingShift:2, cache:true});
   ensure(host.querySelector("h4")?.textContent === "Capture", "heading hierarchy");
   ensure(host.querySelectorAll(".katex").length === 4, "four rendered expressions");
@@ -117,6 +125,26 @@ import {loadMarkdown, SciMarkdown} from "/static/${markdownModule}";
   ensure(Array.from(document.fonts).some(font => font.status === "loaded" && font.family.startsWith("KaTeX")),
     "bundled KaTeX fonts loaded");
   ensure(performance.getEntriesByType("resource").every(entry => new URL(entry.name).origin === location.origin), "offline resources");
+  // Exercise actual Marked, KaTeX and CSS with columns narrower than each block.
+  const firstMeasure = host.getBoundingClientRect().width;
+  const ruler = document.createElement("div");
+  ruler.style.cssText = "position:absolute;width:72ch";
+  host.append(ruler);
+  ensure(Math.abs(firstMeasure - ruler.getBoundingClientRect().width) < 1, "document reading measure");
+  host.style.width = "240px";
+  const wide = "spectrum".repeat(24);
+  const rows = ["| Column | Measurement |", "| --- | --- |", "| nm | " + wide + " |"];
+  const wideMarkdown = ["$$" + Array(40).fill("x").join("+") + "$$", "", ...rows, "", "~~~", wide, "~~~"].join("\\n");
+  SciMarkdown.render(host, wideMarkdown, {cache:true});
+  for (const selector of [".scientific-table", ".scientific-equation", "pre"]) {
+    const block = host.querySelector(selector);
+    ensure(block && block.scrollWidth > block.clientWidth, selector + " scrolls locally");
+    block.scrollLeft = 32;
+    ensure(block.scrollLeft > 0, selector + " can reveal clipped content");
+  }
+  ensure(host.scrollWidth === host.clientWidth, "wide math, table and code stay inside the prose");
+  ensure(host.querySelector("table th") && host.querySelector(".scientific-table").tabIndex === 0,
+    "scrollable GFM table retains headings and keyboard access");
   let copied;
   Object.defineProperty(navigator, "clipboard", {value:{async writeText(value) {copied = value;}}});
   const copy = SciMarkdown.copyButton(raw);

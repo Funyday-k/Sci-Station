@@ -1,26 +1,118 @@
-/* Scientific Markdown and paper body previews. */
-.scientific-content .katex-display {
-  overflow: auto hidden;
-  padding-block: .22em;
+/* One reading measure for scientific documents, answers and meeting reports. */
+.scientific-content {
+  min-inline-size: 0;
+  max-inline-size: var(--reading-measure);
+  font: var(--text-lg)/1.65 var(--workspace-font);
+  color: var(--ink-primary);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.scientific-content table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
+.scientific-content :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: var(--space-6) var(--space-2);
+  color: var(--ink-strong);
+  font-weight: 600;
+  line-height: 1.3;
 }
 
-.scientific-content th,
-.scientific-content td {
-  border: 1px solid var(--line);
-  padding: .36em .65em;
+.scientific-content :is(h3, h4, h5, h6) { font-size: var(--text-lg); }
+.scientific-content h1, .scientific-content .scientific-heading-1 { font-size: var(--text-2xl); }
+.scientific-content h2, .scientific-content .scientific-heading-2 { font-size: var(--text-xl); }
+.scientific-content :is(.scientific-heading-4, .scientific-heading-5, .scientific-heading-6) {
+  margin-block-start: var(--space-4);
+  font-size: var(--text-md);
+}
+
+.scientific-content :is(p, ul, ol, pre, blockquote, figure, .scientific-table, .scientific-equation) {
+  margin: 0 0 var(--space-4);
+}
+
+.scientific-content p { color: inherit; }
+.scientific-content a:not(.provenance-link) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.scientific-content :is(ul, ol) { padding-inline-start: var(--space-6); }
+.scientific-content li + li { margin-block-start: var(--space-1); }
+.scientific-content li > :is(ul, ol) { margin-block: var(--space-1) 0; }
+
+.scientific-content blockquote {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: var(--space-4);
+  color: var(--ink-muted);
+}
+
+.scientific-content :is(pre, code) { font-family: var(--workspace-mono); }
+.scientific-content :not(pre) > code {
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
 }
 
 .scientific-content pre {
-  overflow: auto;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: var(--text-md);
+  line-height: 1.5;
   white-space: pre;
+  overflow-wrap: normal;
 }
+
+.scientific-content .scientific-equation,
+.scientific-content .scientific-table {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.scientific-content .scientific-equation {
+  padding-block: var(--space-2);
+}
+
+.scientific-content .katex-display {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  margin: 0;
+}
+
+.scientific-content table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.scientific-content :is(th, td) {
+  border-block-end: 1px solid var(--line);
+  padding: var(--space-2) var(--space-3);
+  vertical-align: baseline;
+  overflow-wrap: normal;
+}
+
+.scientific-content th { color: var(--ink-strong); background: var(--bg-subtle); }
+.scientific-content :is(th, td):not([align]) { text-align: start; }
+.scientific-content img, .paper-body-figures img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: min(40rem, 66vh);
+  object-fit: contain;
+}
+
+.scientific-content :is(caption, figcaption), .paper-body-figures figcaption {
+  margin-block: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  text-align: start;
+}
+
+.scientific-content > :first-child { margin-block-start: 0; }
+.scientific-content > :last-child,
+.scientific-content blockquote > :last-child { margin-block-end: 0; }
 
 .scientific-copy {
   flex: none;
@@ -36,21 +128,15 @@
   opacity: 0;
 }
 
-.paper-body-figures img,
-.paper-body-rendered img {
-  display: block;
-  max-inline-size: 100%;
-  max-block-size: min(40rem, 66vh);
-  object-fit: contain;
-  margin-block: .6rem;
+.paper-body-figures ul {
+  padding: 0;
+  list-style: none;
 }
 
-.paper-body-figures ul {
-  padding-inline-start: 1.35em;
-}
+.paper-body-figures figure { margin: var(--space-3) 0; }
 
 .paper-body-figures li {
-  margin-block: .5rem;
+  margin-block: var(--space-2);
   overflow-wrap: anywhere;
 }
 

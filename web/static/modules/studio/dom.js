@@ -38,8 +38,8 @@ export function messageTimeNode(value) {
   const time = document.createElement("time");
   time.className = "message-time";
   time.setAttribute("datetime", String(value));
-  time.title = date.toLocaleString("zh-CN");
-  time.textContent = date.toLocaleTimeString("zh-CN", {
+  time.title = date.toLocaleString(SciStationI18n.language);
+  time.textContent = date.toLocaleTimeString(SciStationI18n.language, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -48,7 +48,7 @@ export function messageTimeNode(value) {
 
 export function buildHostMessageArticle({ label, at, automatic }) {
   const article = document.createElement("article");
-  article.className = "message host-message ai-message ai-message-user";
+  article.className = "message host-message ai-message";
 
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
@@ -83,8 +83,12 @@ export function buildTurnMessageArticle({ speaker, showModel, turn, progress, ro
   const header = document.createElement("header");
   header.className = "message-header";
   const strong = document.createElement("strong");
-  strong.textContent = [speaker.label, showModel && speaker.model, roundLabel].filter(Boolean).join(" · ");
+  strong.textContent = speaker.label;
   header.append(strong);
+  const meta = document.createElement("span");
+  meta.className = "message-meta";
+  meta.textContent = [showModel && speaker.model, roundLabel].filter(Boolean).join(" · ");
+  header.append(meta);
 
   const time = messageTimeNode(turn.finished_at || turn.started_at);
   if (time) header.append(time);
@@ -126,7 +130,7 @@ export function setSeatChildrenButtonContent(button, count) {
   const svg = iconNode("subagent");
   if (svg) nodes.push(svg);
   const label = document.createElement("span");
-  label.textContent = `子代理${count ? ` ${count}` : ""}`;
+  label.textContent = SciStationI18n.text("子代理", "Child agents") + (count ? ` · ${count}` : "");
   nodes.push(label);
   button.replaceChildren(...nodes);
 }
@@ -135,7 +139,7 @@ export function setTurnChildrenButtonContent(button, count) {
   const nodes = [];
   const svg = iconNode("subagent");
   if (svg) nodes.push(svg);
-  nodes.push(document.createTextNode(`子代理 ${count}`));
+  nodes.push(document.createTextNode(SciStationI18n.text(`子代理 · ${count}`, `Child agents · ${count}`)));
   button.replaceChildren(...nodes);
 }
 
