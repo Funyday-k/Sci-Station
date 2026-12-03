@@ -31,6 +31,7 @@ $script:ActiveWindowProcess = $null
 $script:ActiveWindowHandle = [IntPtr]::Zero
 $script:ActiveWindowJob = [IntPtr]::Zero
 $script:ActiveOrphanProcessHandle = [IntPtr]::Zero
+$script:UnconfirmedHelperExit = $false
 
 function Stop-PackagedProcessTree {
     param(
@@ -100,6 +101,10 @@ function Stop-PackagedProcessTree {
         }
         if ($TargetProcess -and $rootExited) {
             try { $TargetProcess.Dispose() } catch {}
+            if ($script:ActiveWindowProcess -and [object]::ReferenceEquals($script:ActiveWindowProcess, $TargetProcess)) {
+                $script:ActiveWindowProcess = $null
+                $script:ActiveWindowHandle = [IntPtr]::Zero
+            }
         }
     }
     return $drained
@@ -1424,6 +1429,9 @@ try {
         --metadata $evidenceMetaPath
     $evidenceExit = $LASTEXITCODE
     if ($evidenceExit -ne 0) {
+        if ($evidenceExit -eq 86) {
+            $script:UnconfirmedHelperExit = $true
+        }
         Write-SmokeFailure "READ-001 evidence writeback checks failed with exit $evidenceExit." $evidenceExit
     }
     if (-not (Test-Path -LiteralPath $evidenceMetaPath)) {
@@ -1500,9 +1508,9 @@ try {
         if ($exitCode -eq 0) { $exitCode = 1 }
     }
     # WebView2 closes its per-profile cache handles after the GUI process exits.
-    # Never delete the disposable profile if any Job Object or unassigned process
-    # still has not confirmed exit.
-    if (-not $drainedFinal) {
+    # Never delete the disposable profile if any Job Object, unassigned process,
+    # or helper serve process still has not confirmed exit.
+    if (-not $drainedFinal -or $script:UnconfirmedHelperExit) {
         if ($profileRoot -and (Test-Path -LiteralPath $profileRoot)) {
             [Console]::Error.WriteLine("Skipped deleting isolated profile ${profileRoot} because packaged process exit was not confirmed.")
         }

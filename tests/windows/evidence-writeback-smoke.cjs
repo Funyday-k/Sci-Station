@@ -33,6 +33,7 @@ const sessionsRoute = "/api/studio/sessions";
 
 const UPSTREAM_MODEL_ID = "fixture/first";
 const MODEL_ID = externalMagpieModel(UPSTREAM_MODEL_ID);
+const UNCONFIRMED_PROCESS_EXIT_CODE = 86;
 const PROJECT_NAME = "Windows evidence smoke project";
 const PRIMARY_PAPER_TITLE = "Windows Markdown Evidence Fixture";
 const STALE_PAPER_TITLE = "Windows Stale Markdown Fixture";
@@ -205,7 +206,7 @@ async function startEvidenceGateway() {
   return {server, port: server.address().port, calls, errors};
 }
 
-async function withWorkstation(binary, dataDir, env, exercise) {
+async function withWorkstation(binary, dataDir, env, exercise, lifecycle = null) {
   const child = spawn(binary, ["serve", "-data-dir", dataDir], {
     env, windowsHide: true, stdio: ["ignore", "ignore", "pipe"]
   });
@@ -256,8 +257,8 @@ async function withWorkstation(binary, dataDir, env, exercise) {
     throw error;
   } finally {
     let stopError = null;
+    let stopped = Boolean(exitedState);
     try {
-      let stopped = Boolean(exitedState);
       if (!stopped && !child.pid) {
         // Spawn failed (e.g. EMFILE/ENOENT/EACCES) before a child PID existed,
         // so no process is running and 'exit' will never fire.
@@ -309,6 +310,12 @@ async function withWorkstation(binary, dataDir, env, exercise) {
     } catch (error) {
       if (!stopError) stopError = error;
     } finally {
+      if (!stopped && child.pid) {
+        if (lifecycle) lifecycle.unconfirmedChildExit = true;
+        if (!stopError) stopError = spawnError || Error("Workstation failed to stop");
+        if (stopError && typeof stopError === "object") stopError.unconfirmedProcessExit = true;
+        if (failure && typeof failure === "object") failure.unconfirmedProcessExit = true;
+      }
       child.stderr?.destroy();
       child.unref();
     }
@@ -451,6 +458,7 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
   let registry = validatedRegistry;
   let gateway = null;
   let primaryError = null;
+  const lifecycle = {unconfirmedChildExit: false};
   try {
     scratch = await mkdtemp(path.join(tempParent, "sci-evidence-smoke-"));
     if (!dataDir) dataDir = path.join(scratch, "workstation");
@@ -636,7 +644,7 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
         staleOp,
         note: savedNote
       };
-    });
+    }, lifecycle);
 
     // Outcome 4 (API restart persistence): restart the executable against the same dataDir & registry.
     const callsBeforeRestart = gateway.calls.length;
@@ -665,7 +673,7 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
       assert.equal(gateway.calls.length, callsBeforeRestart, "restart verification must not invoke the model again");
       assert.deepEqual(gateway.errors, []);
       console.log("PASS READ-001 restart retained workspace ID, review decisions, note evidence, exact rune offsets, and stale conflict");
-    });
+    }, lifecycle);
 
     const summary = {
       workspace: seeded.workspace,
@@ -692,6 +700,9 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
     return summary;
   } catch (error) {
     primaryError = error;
+    if (lifecycle.unconfirmedChildExit && primaryError && typeof primaryError === "object") {
+      primaryError.unconfirmedProcessExit = true;
+    }
     throw error;
   } finally {
     const cleanupErrors = [];
@@ -704,11 +715,16 @@ async function runSmoke({binaryArg, dataDirArg, registryArg, tempParentArg, meta
     }
     // When dataDir/registry are not preserved, both live inside scratch, so
     // removing scratch sequentially avoids concurrent parent/child rm races on NTFS.
+    // Never delete scratch if a spawned serve process still has not confirmed exit.
     if (scratch) {
-      try {
-        await rm(scratch, {recursive: true, force: true, maxRetries: 3});
-      } catch (err) {
-        cleanupErrors.push(err);
+      if (lifecycle.unconfirmedChildExit) {
+        console.error(`Skipped deleting ${scratch} because packaged serve process exit was not confirmed.`);
+      } else {
+        try {
+          await rm(scratch, {recursive: true, force: true, maxRetries: 3});
+        } catch (err) {
+          cleanupErrors.push(err);
+        }
       }
     }
     if (cleanupErrors.length > 0) {
@@ -785,7 +801,14 @@ function parseCLIArgs(argv) {
   return parsed;
 }
 
-module.exports = {assertIsolatedSubpath, buildEvidenceFixture, parseCLIArgs, runSmoke, verifyNativeWindowRoute};
+module.exports = {
+  UNCONFIRMED_PROCESS_EXIT_CODE,
+  assertIsolatedSubpath,
+  buildEvidenceFixture,
+  parseCLIArgs,
+  runSmoke,
+  verifyNativeWindowRoute
+};
 
 if (require.main === module) {
   const args = parseCLIArgs(process.argv.slice(2));
@@ -794,6 +817,6 @@ if (require.main === module) {
     : runSmoke(args);
   action.catch(error => {
     console.error(error);
-    process.exitCode = 1;
+    process.exitCode = error?.unconfirmedProcessExit ? UNCONFIRMED_PROCESS_EXIT_CODE : 1;
   });
 }
