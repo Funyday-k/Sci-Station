@@ -210,6 +210,8 @@ func (a *apiServer) serve(port int) http.Handler {
 			reject(w, http.StatusForbidden, "请从本机工作区发起操作 / Use the local workspace")
 		case strings.HasPrefix(path, "/api/research/") && a.research != nil:
 			a.research.ServeHTTP(w, r)
+		case path == "/api/settings/provider-profiles":
+			a.manageProviderProfiles(w, r)
 		case strings.HasPrefix(path, "/api/studio/"):
 			a.studio(w, r)
 		case strings.HasPrefix(path, "/api/"):

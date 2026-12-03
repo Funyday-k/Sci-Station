@@ -16,7 +16,7 @@ import (
 )
 
 const legacyProviderAPI = "/api/studio/provider-profiles"
-const versionedProviderAPI = legacyProviderAPI + "?version=2"
+const versionedProviderAPI = "/api/settings/provider-profiles?version=2"
 
 func providerAPIRequests(t *testing.T, prefs *settingsStore) func(string, any, bool, int) []byte {
 	t.Helper()
@@ -69,6 +69,10 @@ func TestProviderConfigAPIVersionAndCredentialStatus(t *testing.T) {
 	request(versionedProviderAPI, nil, false, http.StatusForbidden)
 	request(legacyProviderAPI+"?version=3", nil, true, http.StatusBadRequest)
 	initial := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
+	legacyV2 := scienceWorkflowDecode[providerConfigView](t, request(legacyProviderAPI+"?version=2", nil, true, http.StatusOK))
+	if legacyV2.Revision != initial.Revision || legacyV2.Version != initial.Version {
+		t.Fatal("provider API aliases returned different snapshots")
+	}
 	if initial.Version != gateway.ProviderConfigVersion || initial.Revision == "" || len(initial.Profiles) != 0 || initial.ExternalMagpie.Enabled {
 		t.Fatal("new configuration has no valid disabled-by-default snapshot")
 	}

@@ -1,5 +1,6 @@
 import { RoundtableIcons } from "../shared/ui-icons.js";
 import { SciModelEffort } from "../shared/model-effort.js";
+import { groupModels, modelCapabilityBadges, modelSource, sourceTitle } from "../shared/model-catalog.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { mountContinuous } from "./continuous.js";
 import { RoundtableSeating } from "./seating-plan.js";
@@ -11,58 +12,25 @@ const presetDefs = [
   ["prioritize", "优先级排序", "Prioritize", "比较标准，排列次序", "Compare criteria and rank items", '<circle cx="12" cy="10" r="2"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="30" r="2"/><path d="M19 10h48M19 20h34M19 30h18m39-22v23m-5-5 5 5 5-5"/>'],
   ["forum", "多方权衡", "Trade-offs", "比较立场，保留分歧", "Compare stances and keep disagreements", '<path d="m22 10 20 7m-20 13 20-7m-1-15 4 6m7 6 17-2m-18 6 14 7"/><circle cx="17" cy="8" r="5"/><circle cx="17" cy="32" r="5"/><circle cx="38" cy="6" r="3"/><circle cx="47" cy="20" r="6"/><circle cx="75" cy="17" r="5"/><circle cx="70" cy="33" r="3"/>'],
 ];
-const sourceNames = {
-  group: ["路由组", "Routing"],
-  codex: ["Codex", "Codex"],
-  cursor: ["Cursor", "Cursor"],
-  antigravity: ["Antigravity", "Antigravity"],
-  claude: ["Claude", "Claude"],
-  anthropic: ["Anthropic", "Anthropic"],
-  gemini: ["Gemini", "Gemini"],
-  google: ["Google", "Google"],
-  openai: ["OpenAI", "OpenAI"],
-  "openai-compatible": ["兼容接口", "Compatible"],
-  copilot: ["Copilot", "Copilot"],
-  github: ["GitHub", "GitHub"],
-  opencode: ["OpenCode", "OpenCode"],
-  qwen: ["Qwen", "Qwen"],
-  alibaba: ["Qwen", "Qwen"],
-  kimi: ["Kimi", "Kimi"],
-  moonshot: ["Kimi", "Kimi"],
-  aider: ["Aider", "Aider"],
-  pi: ["Pi", "Pi"],
-  amp: ["Amp", "Amp"],
-  droid: ["Droid", "Droid"],
-  magpie: ["Magpie", "Magpie"],
-};
-const effortName = (value) => SciModelEffort.label(value);
-const text = SciStationI18n.text;
-// Auto uses the provider default and is valid for every available model.
-const availableEfforts = model => model ? ["auto", ...(model.efforts || [])] : [];
+const effortName = value => SciModelEffort.label(value);
+const {text} = SciStationI18n;
 const make = (tag, className, copy) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (copy !== undefined) node.textContent = copy;
   return node;
 };
-function modelSource(model) {
-  if (!model) return "";
-  if (model.source) return String(model.source);
-  const id = String(model.id || "");
-  return id.includes("/") ? id.split("/")[0] : "";
-}
-function sourceTitle(source) {
-  if (!source) return text("全部来源", "All providers");
-  const key = String(source).toLowerCase();
-  if (Object.hasOwn(sourceNames, key)) return text(sourceNames[key][0], sourceNames[key][1]);
-  return String(source);
-}
-function sourceHeading(source) {
-  if (!source) return text("模型", "MODELS");
-  const key = String(source).toLowerCase();
-  if (key === "group") return text("路由组", "ROUTING");
-  if (key === "openai-compatible") return text("兼容接口", "COMPATIBLE");
-  return sourceTitle(source).toUpperCase();
+
+function modelOptionDetails(model) {
+  const details = make("span", "model-option-details");
+  details.append(make("strong", "", model.label || model.id));
+  const badges = modelCapabilityBadges(model);
+  if (badges.length) {
+    const capabilities = make("span", "model-capabilities");
+    capabilities.append(...badges);
+    details.append(capabilities);
+  }
+  return details;
 }
 
 function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange, subagentsEnabled = () => true}) {
@@ -327,7 +295,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     if (!member || !candidate) return;
     const index = members.indexOf(member);
     if (index < 0) return;
-    const efforts = availableEfforts(candidate);
+    const efforts = SciModelEffort.available(candidate);
     member.model = candidate.id;
     member.label = candidate.label;
     member.source = candidate.source;
@@ -404,7 +372,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
         selectEffort(value);
         resetEffort?.remove();
       });
-      const selected = effort.setOptions(availableEfforts(model), member.effort);
+      const selected = effort.setOptions(SciModelEffort.available(model), member.effort);
       control.append(slider, output);
       level.append(levelLabel, control);
       let resetEffort;
@@ -509,17 +477,9 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       return (!activeSource || src === activeSource) &&
         (!query || [model.id, model.label, src, sourceTitle(src)].join(" ").toLocaleLowerCase().includes(query));
     });
-    const groups = new Map();
-    for (const model of results) {
-      const src = modelSource(model);
-      if (!groups.has(src)) groups.set(src, []);
-      groups.get(src).push(model);
-    }
     const nodes = [];
-    for (const [src, items] of groups) {
-      if (src) {
-        nodes.push(make("div", "directory-group-heading", sourceHeading(src)));
-      }
+    for (const [src, items] of groupModels(results)) {
+      if (src) nodes.push(make("h3", "directory-group-heading", sourceTitle(src)));
       for (const model of items) {
         if (editingMember) {
           const btn = make("button", "button ghost model-option model-option-single");
@@ -529,8 +489,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
           btn.classList.toggle("is-selected", current);
           btn.setAttribute("aria-pressed", String(current));
           btn.title = model.id;
-          btn.append(modelIcon(src, model), make("strong", "", model.label || model.id));
-          if (src && !activeSource) btn.append(make("span", "model-source", sourceTitle(src)));
+          btn.append(modelIcon(src, model), modelOptionDetails(model));
           const check = make("span", "model-option-check");
           check.setAttribute("aria-hidden", "true");
           const checkSvg = current ? RoundtableIcons.iconNode("check") : null;
@@ -555,8 +514,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
           check.setAttribute("aria-hidden", "true");
           const checkSvg = RoundtableIcons.iconNode("check");
           if (checkSvg) check.append(checkSvg);
-          label.append(input, modelIcon(src, model), make("strong", "", model.label || model.id));
-          if (src && !activeSource) label.append(make("span", "model-source", sourceTitle(src)));
+          label.append(input, modelIcon(src, model), modelOptionDetails(model));
           label.append(check);
           label.title = model.id;
           nodes.push(label);

@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- **Models & Providers** now lets you configure provider presets, models, OS-stored key slots, fallback order and the optional local Magpie bridge. Chat and Roundtable group models by provider and show their vision support and available reasoning levels.
+
 - Standardize buttons, preference switches and dialogs across the workstation. Chat and sidebar Ask now show the exact paper excerpts before sending them to the selected model. Switching conversations or projects dismisses the pending review. Windows confirmation dialogs use native Yes/No buttons with the requested action in the title.
 
 - The research API can save, review, archive and restore source-backed claims and their relationships. Project graphs show accepted revisions with current evidence health. Save conflicts and interrupted writes retain recovery copies for inspection.

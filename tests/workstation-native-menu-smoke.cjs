@@ -142,6 +142,7 @@ async function main() {
     await ui.set("#provider-max-tokens", "1024");
     await ui.click("#provider-save");
     await ui.visible("#provider-list button[data-provider-edit]");
+    await ui.click("#provider-editor-cancel");
 
     await ui.navigate(app.origin + "/research");
     await ui.navigate(app.origin + "/settings?section=models");
@@ -151,7 +152,11 @@ async function main() {
     await ui.visible("#provider-profiles");
     assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
     await ui.click("#provider-list button[data-provider-edit]");
+    if (!await ui.evaluate(() => document.getElementById("provider-slot-details").open)) {
+      await ui.click("#provider-slot-details > summary");
+    }
     await ui.visible("#provider-key:enabled");
+    assert.equal((await ui.visible("#provider-key")).value, "");
     assert.equal((await ui.visible("#provider-name")).value, "Menu smoke provider");
     assert.equal((await ui.visible("#provider-model")).value, "fixture-model");
     console.log("PASS Settings saved a direct provider and reloaded it with API key controls enabled.");

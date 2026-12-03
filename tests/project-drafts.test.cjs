@@ -553,7 +553,10 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   const { RoundtableSetup } = loadStudioSetup(document);
   const setup = RoundtableSetup.mount({
     api: async () => ({
-      models: [{id:"first", efforts:["auto", "high", "low"]}, {id:"second", efforts:["auto"]}],
+      models: [
+        {id: "first", source: "openai", input_modalities: ["text", "image"], efforts: ["auto", "high", "low"]},
+        {id: "second", source: "ollama", input_modalities: ["text"], efforts: ["auto"]},
+      ],
       default_model: "first",
     }),
     assetFor: () => "",
@@ -572,8 +575,15 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
 
   const picker = row().children.find(node => node.className === "chosen-identity").children[0];
   picker.listeners.click();
-  const secondOption = $("member-options").children.find(node => node.dataset?.modelId === "second");
-  secondOption.listeners.click();
+  const directoryRows = $("member-options").children;
+  const headings = directoryRows.filter(node => node.className === "directory-group-heading");
+  assert.deepEqual(headings.map(node => node.textContent), ["OpenAI", "Ollama"]);
+  const option = id => directoryRows.find(node => node.dataset?.modelId === id);
+  const capabilities = button => button.children.find(node => node.className === "model-option-details")
+    .children.find(node => node.className === "model-capabilities");
+  assert.deepEqual(capabilities(option("first")).children.map(node => node.textContent), ["图像输入", "思考程度：低、高"]);
+  assert.equal(capabilities(option("second")), undefined);
+  option("second").listeners.click();
   assert.equal(slider().max, "0");
   assert.equal(slider().disabled, true);
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
