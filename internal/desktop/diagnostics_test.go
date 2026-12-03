@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -118,7 +119,6 @@ func diagnosticTestServer(t *testing.T, port int, codex, cursor string) *apiServ
 		t.Fatal(err)
 	}
 	configureExternalMagpieFixture(t, prefs, port, true)
-	prefs.prefs.CodexTransport = "magpie"
 	prefs.prefs.CLIPaths = map[string]string{"codex": codex, "cursor": cursor}
 	return &apiServer{prefs: prefs}
 }
@@ -178,7 +178,7 @@ func TestDiagnosticsCacheHasNoActiveActions(t *testing.T) {
 			t.Fatalf("missing scope boundary: %#v", source)
 		}
 	}
-	if result.Sources["magpie"].ModelsCount != 3 || len(result.Sources["magpie"].Models) != 2 || result.Sources["magpie"].ModelAvailable == nil || !*result.Sources["magpie"].ModelAvailable {
+	if result.Sources["magpie"].ModelsCount != 3 || !slices.Equal(result.Sources["magpie"].Models, []string{"codex/gpt-6.2-sol", "codex/new-model", "cursor/composer-2.5"}) {
 		t.Fatal("catalog was not actually checked")
 	}
 	if count.Load() != 2 {
@@ -205,18 +205,18 @@ func TestDiagnosticsPreviewDoesNotSaveAndChangedConfigInvalidates(t *testing.T) 
 	a := diagnosticTestServer(t, port, codex, cursor)
 	_ = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"all"}`))
 	result := diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"codex","models":{"codex":"new-model"}}`))
-	if !result.Preview || result.Sources["magpie"].Model != "codex/new-model" || result.Sources["cursor"].State != "ready" {
-		t.Fatal("preview result or matching cached cursor was lost")
+	if !result.Preview || result.Sources["codex"].Model != "new-model" || result.Sources["cursor"].State != "ready" || result.Sources["magpie"].State != "ready" {
+		t.Fatal("CLI preview result or matching cached sources were lost")
 	}
 	if a.prefs.get().Models["codex"] != "gpt-6.2-sol" {
 		t.Fatal("preview mutated live settings")
 	}
 	result = diagnosticDecode(t, diagnosticDo(t, a, "GET", ""))
-	if result.Sources["magpie"].State != "unchecked" || len(result.Sources["magpie"].Models) != 0 || result.Sources["codex"].State != "unchecked" {
+	if result.Sources["magpie"].State != "ready" || result.Sources["codex"].State != "unchecked" {
 		t.Fatal("preview state was presented as current saved connection")
 	}
-	if count.Load() != 4 {
-		t.Fatal("GET must not check changed config")
+	if count.Load() != 2 {
+		t.Fatal("CLI preview or GET probed the Magpie bridge")
 	}
 	configureExternalMagpieFixture(t, a.prefs, port%65535+1, true)
 	result = diagnosticDecode(t, diagnosticDo(t, a, "GET", ""))
@@ -228,8 +228,16 @@ func TestDiagnosticsPreviewDoesNotSaveAndChangedConfigInvalidates(t *testing.T) 
 func TestDiagnosticsUsesOnlyEnabledConfiguredExternalMagpie(t *testing.T) {
 	port, requests := diagnosticFakeGateway(t)
 	otherPort, otherRequests := diagnosticFakeGateway(t)
-	a := diagnosticTestServer(t, port, "", "")
-	a.prefs.prefs.MagpiePort = otherPort
+	dir := t.TempDir()
+	legacySettings := fmt.Sprintf(`{"magpie_port":%d,"codex_transport":"magpie"}`, otherPort)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(legacySettings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := openSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &apiServer{prefs: prefs}
 	configureExternalMagpieFixture(t, a.prefs, port, false)
 	result := diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"magpie"}`))
 	if result.Sources["magpie"].State != "disabled" || requests.Load() != 0 || otherRequests.Load() != 0 {
@@ -240,9 +248,11 @@ func TestDiagnosticsUsesOnlyEnabledConfiguredExternalMagpie(t *testing.T) {
 	if result.Sources["magpie"].State != "ready" || result.Sources["magpie"].Port != port || requests.Load() != 2 || otherRequests.Load() != 0 {
 		t.Fatal("diagnostics did not use the configured port", result.Sources["magpie"])
 	}
-	override := fmt.Sprintf(`{"target":"magpie","magpie_port":%d}`, otherPort)
-	if w := diagnosticDo(t, a, "POST", override); w.Code != 400 || requests.Load() != 2 || otherRequests.Load() != 0 {
-		t.Fatalf("a preview overrode the configured port: %d", w.Code)
+	for _, overridePort := range []int{port, otherPort} {
+		override := fmt.Sprintf(`{"target":"magpie","magpie_port":%d}`, overridePort)
+		if w := diagnosticDo(t, a, "POST", override); w.Code != 400 || requests.Load() != 2 || otherRequests.Load() != 0 {
+			t.Fatalf("diagnostics accepted retired port input: %d", w.Code)
+		}
 	}
 	configureExternalMagpieFixture(t, a.prefs, port, false)
 	result = diagnosticDecode(t, diagnosticDo(t, a, "GET", ""))
@@ -271,6 +281,7 @@ func TestDiagnosticsHTTPProtectionAndInputValidation(t *testing.T) {
 		{"null", "POST", "null", "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"multiple", "POST", "{} {}", "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"port", "POST", `{"magpie_port":0}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
+		{"transport", "POST", `{"codex_transport":"direct"}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"executable", "POST", `{"cli_paths":{"codex":"/bin/sh"}}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"too large", "POST", `{"target":"` + strings.Repeat("x", 70000) + `"}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
 	} {
@@ -297,19 +308,17 @@ func TestDiagnosticsGatewayIdentityCatalogAndRedirect(t *testing.T) {
 	for _, tc := range []struct {
 		name, hello, catalog string
 		want                 string
-		model                string
 	}{
-		{"wrong identity", `{"name":"other","version":"1.2.3"}`, `{"data":[{"id":"codex/gpt-6.2-sol"}]}`, "error", "gpt-6.2-sol"},
-		{"empty catalog", `{"name":"magpie","version":"1.2.3"}`, `{"data":[]}`, "warning", "gpt-6.2-sol"},
-		{"missing model", `{"name":"magpie","version":"1.2.3"}`, `{"data":[{"id":"codex/other"}]}`, "warning", "gpt-6.2-sol"},
-		{"duplicate model", `{"name":"magpie","version":"1.2.3"}`, `{"data":[{"id":"codex/gpt-6.2-sol"},{"id":"codex/gpt-6.2-sol"}]}`, "ready", "gpt-6.2-sol"},
-		{"routing aliases", `{"name":"magpie","version":"1.2.3"}`, `{"data":[{"id":"coder"},{"id":"my routing group"},{"id":"cursor/composer-2.5"},{"id":"codex/gpt-6.2-sol"},{"id":"codex/gpt-6.2-sol"}]}`, "ready", "gpt-6.2-sol"},
-		{"bad version", `{"name":"magpie","version":"alice@example.invalid SECRET_TOKEN"}`, `{"data":[{"id":"codex/gpt-6.2-sol"}]}`, "warning", "gpt-6.2-sol"},
+		{"wrong identity", `{"name":"other","version":"1.2.3"}`, `{"data":[{"id":"codex/gpt-6.2-sol"}]}`, "error"},
+		{"empty catalog", `{"name":"magpie","version":"1.2.3"}`, `{"data":[]}`, "warning"},
+		{"routing aliases", `{"name":"magpie","version":"1.2.3"}`, `{"data":[{"id":"coder"},{"id":"my routing group"},{"id":"cursor/composer-2.5"},{"id":"codex/gpt-6.2-sol"},{"id":"codex/gpt-6.2-sol"}]}`, "ready"},
+		{"bad version", `{"name":"magpie","version":"alice@example.invalid SECRET_TOKEN"}`, `{"data":[{"id":"codex/gpt-6.2-sol"}]}`, "warning"},
+		{"invalid entries", `{"name":"magpie","version":"1.2.3"}`, `{"data":[{"id":"route/ok"},{"id":"line\nbreak"},{"id":""}]}`, "warning"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			count := 0
+			var count atomic.Int32
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				count++
+				count.Add(1)
 				if r.URL.Path == "/api/hello" {
 					fmt.Fprint(w, tc.hello)
 				} else {
@@ -319,7 +328,7 @@ func TestDiagnosticsGatewayIdentityCatalogAndRedirect(t *testing.T) {
 			defer s.Close()
 			u, _ := url.Parse(s.URL)
 			port, _ := strconv.Atoi(u.Port())
-			result := diagnoseMagpie(context.Background(), port, tc.model)
+			result := diagnoseMagpie(context.Background(), port)
 			if result.State != tc.want {
 				t.Fatalf("%#v", result)
 			}
@@ -327,13 +336,16 @@ func TestDiagnosticsGatewayIdentityCatalogAndRedirect(t *testing.T) {
 			if strings.Contains(string(data), "SECRET_TOKEN") || strings.Contains(string(data), "alice@") {
 				t.Fatal("version leaked raw data")
 			}
-			if tc.name == "wrong identity" && count != 1 {
+			if tc.name == "wrong identity" && count.Load() != 1 {
 				t.Fatal("queried catalog of an unverified service")
 			}
 			if tc.name == "routing aliases" {
-				if result.ModelsCount != 4 || len(result.Models) != 1 || result.Models[0] != "codex/gpt-6.2-sol" {
-					t.Fatalf("routing groups/duplicates affected gateway or seat suggestions: %#v", result)
+				if result.ModelsCount != 4 || !slices.Equal(result.Models, []string{"coder", "my routing group", "cursor/composer-2.5", "codex/gpt-6.2-sol"}) {
+					t.Fatalf("routing groups or duplicate IDs distorted gateway catalog: %#v", result)
 				}
+			}
+			if tc.name == "invalid entries" && (result.ModelsCount != 1 || !slices.Equal(result.Models, []string{"route/ok"})) {
+				t.Fatalf("invalid IDs were returned: %#v", result)
 			}
 		})
 	}
@@ -344,27 +356,23 @@ func TestDiagnosticsGatewayIdentityCatalogAndRedirect(t *testing.T) {
 	defer redirect.Close()
 	u, _ := url.Parse(redirect.URL)
 	port, _ := strconv.Atoi(u.Port())
-	result := diagnoseMagpie(context.Background(), port, "gpt-6.2-sol")
+	result := diagnoseMagpie(context.Background(), port)
 	if result.State != "error" || forwarded.Load() != 0 {
 		t.Fatal("diagnostic followed a redirect beyond its gateway")
 	}
 }
 
 func TestDiagnosticsLoginMeaningAndNoInference(t *testing.T) {
-	port, _ := diagnosticFakeGateway(t)
+	port, count := diagnosticFakeGateway(t)
 	codex, cursor := diagnosticFakePrograms(t)
 	a := diagnosticTestServer(t, port, codex, cursor)
 	a.prefs.prefs.CLIPaths["codex"] = diagnosticFakeCLI(t, "codex", `case "$*" in '--version') echo 'codex-cli 0.170.0';; 'login status') echo 'Not logged in SECRET_TOKEN' >&2; exit 1;; *) exit 99;; esac`)
 	result := diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"codex"}`))
-	if result.Sources["codex"].State != "ready" || result.Sources["codex"].LoginState != "not_logged_in" {
-		t.Fatal("Magpie path incorrectly required direct Codex login")
-	}
-	result = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"codex","codex_transport":"direct"}`))
-	if result.Sources["codex"].State != "error" {
-		t.Fatal("direct path accepted missing login")
+	if result.Sources["codex"].State != "error" || result.Sources["codex"].LoginState != "not_logged_in" || count.Load() != 0 {
+		t.Fatal("Codex CLI accepted missing login or probed Magpie")
 	}
 	a.prefs.prefs.CLIPaths["codex"] = diagnosticFakeCLI(t, "codex", `case "$*" in '--version') echo 'codex-cli 0.170.0';; 'login status') echo 'API key configured - SECRET_TOKEN' >&2;; *) exit 99;; esac`)
-	result = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"codex","codex_transport":"direct"}`))
+	result = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"codex"}`))
 	if result.Sources["codex"].State != "warning" || result.Sources["codex"].AuthMethod != "api_key" {
 		t.Fatal("API-key login was described as subscription-ready")
 	}
@@ -426,25 +434,16 @@ func TestDiagnosticsMissingUnknownAndUnauthenticated(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsGatewayConnectionAndSelectedModelAreSeparate(t *testing.T) {
+func TestDiagnosticsMagpieConnectionAndCLIPreviewAreIndependent(t *testing.T) {
 	port, _ := diagnosticFakeGateway(t)
 	codex, cursor := diagnosticFakePrograms(t)
 	a := diagnosticTestServer(t, port, codex, cursor)
 	result := diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"all","models":{"codex":"not-listed"}}`))
 	gateway := result.Sources["magpie"]
-	if gateway.State != "warning" || gateway.ModelAvailable == nil || *gateway.ModelAvailable || len(gateway.Models) != 2 || gateway.ModelsCount != 3 {
-		t.Fatalf("connected gateway was conflated with missing model: %#v", gateway)
+	if gateway.State != "ready" || gateway.Model != "" || len(gateway.Models) != 3 || gateway.ModelsCount != 3 {
+		t.Fatalf("CLI model preview influenced external Magpie status: %#v", gateway)
 	}
-	if result.Sources["codex"].State != "error" {
-		t.Fatal("Codex Magpie route accepted a missing requested model")
-	}
-	for _, id := range gateway.Models {
-		if !strings.HasPrefix(id, "codex/") {
-			t.Fatalf("another seat's model was suggested: %q", id)
-		}
-	}
-	result = diagnosticDecode(t, diagnosticDo(t, a, "POST", `{"target":"all","codex_transport":"direct","models":{"codex":"not-listed"}}`))
-	if result.Sources["magpie"].State != "warning" || result.Sources["codex"].State != "ready" {
-		t.Fatal("direct Codex auth incorrectly depended on gateway model membership")
+	if result.Sources["codex"].State != "ready" || result.Sources["codex"].Model != "not-listed" {
+		t.Fatal("Codex CLI diagnostics depended on gateway catalog")
 	}
 }

@@ -133,7 +133,7 @@ func (s *Service) changeProjectDirectory(id string, in directoryChange) (Project
 		s.mu.Unlock()
 		return Project{}, fmt.Errorf("%w: 内容已改变，请重新加载", workspace.ErrConflict)
 	}
-	if s.isManaged(d.Project) {
+	if d.Project.ManagedDirectory {
 		s.mu.Unlock()
 		return Project{}, fmt.Errorf("%w: 受管项目目录由工作区管理", os.ErrInvalid)
 	}

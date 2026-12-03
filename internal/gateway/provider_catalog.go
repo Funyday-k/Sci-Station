@@ -104,7 +104,7 @@ var defaultProviderCapabilities = map[[3]string]presetCapabilities{
 }
 
 // NormalizeProviderConfig checks all IDs and endpoints before returning an
-// independent copy. The desktop migrates earlier versions before calling it.
+// independent copy.
 func NormalizeProviderConfig(c ProviderConfig) (ProviderConfig, error) {
 	if c.Version != ProviderConfigVersion {
 		return ProviderConfig{}, errors.New("不支持的模型提供方配置版本")
@@ -144,7 +144,7 @@ func NormalizeProviderConfig(c ProviderConfig) (ProviderConfig, error) {
 	routeIDs := make(map[string]bool, len(c.Routes))
 	for i, route := range c.Routes {
 		if !validProviderConfigID(route.ID, true) || modelIDs[route.ID] ||
-			routeIDs[route.ID] || strings.HasPrefix(route.ID, compatibleModelPrefix) {
+			routeIDs[route.ID] {
 			return ProviderConfig{}, errors.New("路由 ID 无效或重复")
 		}
 		routeIDs[route.ID] = true
@@ -255,8 +255,7 @@ func normalizeProviderEndpoint(raw string) (string, bool, error) {
 }
 
 func normalizeProviderCatalogModel(p ProviderProfile, preset providerPreset, m ProviderModel) (ProviderModel, error) {
-	if !validProviderConfigID(m.ID, true) ||
-		(strings.HasPrefix(m.ID, compatibleModelPrefix) && (p.Kind != "custom" || m.ID != compatibleModelPrefix+p.ID)) {
+	if !validProviderConfigID(m.ID, true) {
 		return m, errors.New("模型 ID 无效")
 	}
 	m.Model = strings.TrimSpace(m.Model)
@@ -413,9 +412,6 @@ func (c ProviderConfig) CatalogModels() []Model {
 			source, label := p.Kind, p.Name+" · "+m.Model
 			if p.Kind == "custom" {
 				source = "openai-compatible"
-			}
-			if strings.HasPrefix(m.ID, compatibleModelPrefix) {
-				label = p.Name
 			}
 			entry := Model{
 				ID: m.ID, Source: source, Label: label, ProfileID: p.ID,

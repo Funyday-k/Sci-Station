@@ -7,11 +7,8 @@ import { setIcon } from "./dom.js";
 import { cleanTitle, historyId } from "./state.js";
 
 export function scopedRoundtables(sessions, scope) {
+  if (!scope) return [];
   return sessions.filter((session) => session.conversation_mode === "roundtable" && sessionProjectKey(session) === scope);
-}
-
-export function archivedRoundtables(sessions) {
-  return sessions.filter((session) => session.conversation_mode === "roundtable" && !session.project_id && session.project);
 }
 
 export function createHistoryController(deps) {
@@ -125,23 +122,6 @@ export function createHistoryController(deps) {
     ]);
     if (key === state.historyKey) return;
     state.historyKey = key;
-    const archive = $("studio-legacy-archive");
-    const legacy = archivedRoundtables(state.sessions);
-    archive.hidden = !legacy.length;
-    archive.querySelector("ul").replaceChildren(...legacy.map((item) => {
-      const li = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = "/studio?session=" + encodeURIComponent(item.id);
-      link.textContent = identity.sessionTitle(item);
-      if (item.id === state.selected) link.setAttribute("aria-current", "page");
-      link.addEventListener("click", (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        deps.openSession(item.id);
-      });
-      li.append(link);
-      return li;
-    }));
     const rows = [];
     for (const session of scopedRoundtables(state.sessions, state.activeProject)) {
       const row = document.createElement("div");

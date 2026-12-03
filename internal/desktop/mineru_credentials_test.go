@@ -69,7 +69,7 @@ func TestMinerUKeychainLifecycleAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	settingsPath := filepath.Join(dir, "settings.json")
-	baseline := []byte(`{"magpie_port":3425,"unknown_field":{"preserve":true}}`)
+	baseline := []byte(`{"timeout":180,"unknown_field":{"preserve":true}}`)
 	if err = os.WriteFile(settingsPath, baseline, 0600); err != nil {
 		t.Fatal(err)
 	}

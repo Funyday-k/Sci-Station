@@ -157,7 +157,7 @@ export function initializeProjectEditor() {
         if(!drafts || typeof drafts!=="object" || Array.isArray(drafts)) continue;
         const expired=Object.keys(drafts).filter(key=>{
           const [scope, owner]=key.split("|");
-          return (!owner || (workspace && owner===encodeURIComponent(workspace))) && oldScope(scope);
+          return workspace && owner===encodeURIComponent(workspace) && oldScope(scope);
         });
         if(expired.length) {
           for(const scope of expired) delete drafts[scope];

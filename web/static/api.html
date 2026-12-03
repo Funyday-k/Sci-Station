@@ -6,7 +6,7 @@
 <main class="workspace-page api-guide">
     <div class="intro">
       <h1>Sci-Station 本机接口</h1>
-      <p class="lead">下载契约可查询科研项目、工作区模块、共享文献、AI 实验室和圆桌的请求字段、响应结构和状态码。</p>
+      <p class="lead">下载契约可查询科研项目、工作区模块、共享文献、模型连接、AI 实验室和圆桌的请求字段、响应结构和状态码。</p>
       <a class="button primary" href="/openapi.json" download="sci-station-openapi.json">下载 OpenAPI 3.1 <span aria-hidden="true">↓</span></a>
       <p class="caption">接口默认地址 <code>http://127.0.0.1:18765</code>；若更换启动端口，请同步修改导入工具的 server 变量。</p>
     </div>
@@ -16,7 +16,7 @@
       <div class="note">
         <p>写入请求须带 <code>X-Roundtable: 1</code>。JSON 请求使用 <code>Content-Type: application/json</code>，通常传单个对象。文件上传使用 <code>multipart/form-data</code>。科研接口允许无请求体的 DELETE 省略 Content-Type；删除 AI 实验室个人模板须用 JSON 传 <code>revision</code>。</p>
         <p><code>Host</code> 必须是当前服务端口的 <code>127.0.0.1</code> 或 <code>localhost</code>。若有 <code>Origin</code>，须精确匹配 <code>http://</code> 加当前 Host；<code>Sec-Fetch-Site: cross-site</code> 会被拒绝。无 Origin 的本机程序客户端可调用。</p>
-        <p><code>X-Roundtable</code> 用于防跨站请求。本接口供本机客户端使用。早期设置中的 <code>magpie_port</code> 为本机 Magpie 默认端口及兼容诊断端口。已注册 Agent 使用 Magpie 写入的连接配置。</p>
+        <p><code>X-Roundtable</code> 用于防跨站请求。本接口供本机客户端使用。模型配置接口还要求当前桌面窗口的会话凭证。</p>
       </div>
       <p>Studio 解析单个 JSON，常规请求上限 4 MiB；诊断请求上限 64 KiB。常规对象拒绝未知字段，设置补丁按已知键校验。Studio 新会话的 <code>topic</code> 与补充指令 <code>note</code> 最多 12,000 个 Unicode codepoints。JSON 错误形如 <code>{"error":"说明"}</code>。响应不缓存。</p>
     </section>
@@ -132,6 +132,7 @@ X-Roundtable: 1
     <section aria-labelledby="discussion">
       <h2 id="discussion">讨论方式与阶段</h2>
       <p>项目圆桌使用当前项目的 <code>conversationGeneration</code>，省略按 0 处理。代次不符或项目仍在清理时返回 409。全局圆桌提交 <code>scope:"global"</code> 并省略项目字段。全局圆桌没有项目文件权限。已保存的项目标识用于后续打开会话和接收论文摘录。项目目录授权失效后，仍可读取已保存的会议记录。</p>
+      <p>会话列表按稳定项目 ID 归属项目会话，并独立列出全局会话。仅记录目录路径的历史会话可凭会话 ID 直接只读查看或导出，受 AI 模块权限约束。</p>
       <p>当前四个预设 <code>work</code>、<code>review</code>、<code>prioritize</code>、<code>forum</code> 都能使用同一持续推进配置；持续推进不是第五种预设。每轮按所选预设继续其阶段和读写约束。</p>
       <p><code>GET /api/studio/discussion-presets</code> 返回 <code>{"presets":[{"id":"…","label":"…","phases":[{"id":"…","label":"…","instructions":"…"}]}]}</code>。<code>instructions</code> 是实际使用的共享规则、场景与阶段指令，来自项目的 <code>internal/deliberation/policy.go</code>；读取不启动模型、不保存设置。</p>
       <div class="table-wrap">
@@ -167,7 +168,7 @@ X-Roundtable: 1
       <p>修改共享议题板时，向 <code>POST /api/studio/sessions/{id}/board</code> 提交编辑项的 <code>expected_version</code>。例如 <code>{"op":"rename_board","expected_version":1,"title":"候补确认时限"}</code>。成功后返回完整会话；若另一端已修改同一项，409 响应附带最新会话供核对。主持人批注在板上署名 <code>user</code>，下一次公开模型请求会读取当前内容。</p>
       <p>桌面圆桌使用 <code>POST /api/studio/materials/{id}/save</code> 保存原件，请发送 <code>X-Roundtable: 1</code> 和 JSON 空对象 <code>{}</code>。用户在系统窗口选择保存位置，成功返回 <code>saved: true</code>，取消返回 <code>saved: false</code>。若返回 <code>browser_download: true</code>，改用 GET 下载。</p>
       <p><code>board.modules</code> 包含议程、材料审阅、观点立场及便笺视图。材料审阅与便笺可带 <code>material_ids</code> 引用本会话附件。AI 对看板的修改提议只有在相应席的公开 <code>say</code> 成功、且本轮成功完成后才会写入；保存的 <code>source_seat</code> 和 <code>source_round</code> 标记公开来源。失败或未确认的轮次不会提交这些提议。旧创建与运行调用无需提供材料字段，继续使用原有行为。</p>
-      <p>主持人可在项目会议中显式发起 CLI 编辑并在软件中审核变更。主持人的人工保存走独立文件接口和版本检查。规则通过 Magpie 的 Chat <code>system</code> 消息或 Responses <code>instructions</code> 传入，标题命名独立。当前预设尚未经过本项目的讨论质量评测。</p>
+      <p>主持人可在项目会议中显式发起 CLI 编辑并在软件中审核变更。主持人的人工保存走独立文件接口和版本检查。工作站按所选模型的协议传入项目规则，标题命名单独请求。当前预设尚未经过本项目的讨论质量评测。</p>
     </section>
 
     <section aria-labelledby="files">
@@ -200,10 +201,23 @@ X-Roundtable: 1
 
     <section aria-labelledby="settings">
       <h2 id="settings">模型连接与应用设置</h2>
-      <p><code>GET /api/studio/models</code> 从当前 Magpie 连接读取 <code>{"models":[{"id":"…","label":"…","source":"…","endpoints":[],"efforts":["auto"]}],"default_model":"…"}</code>。成功时目录可以为空。思考等级由 Magpie 公布；请求选择 <code>auto</code> 时省略推理控制字段。<code>default_model</code> 只有在当前目录里找到已连接模型时才含该模型 ID，否则为 <code>""</code>。连接或目录读取失败返回 502。</p>
-      <p><code>GET /api/studio/magpie-agent</code> 返回 <code>id</code>、<code>installed</code>、<code>enabled</code>、<code>registered</code>、<code>connected</code>、<code>can_install</code>、<code>can_open</code>、<code>restart_required</code>、<code>detail</code> 和可选 <code>model</code>、<code>port</code>。<code>registered</code> 表示 Magpie 能加载 Agent，<code>connected</code> 表示已获得有效连接配置。它们均不执行推理验证。</p>
-      <p>向同一路径 <code>POST</code> 发送 <code>{"action":"install"}</code> 或 <code>{}</code>，由 Magpie 登记签名应用内置的 Agent。<code>{"action":"open"}</code> 打开 Magpie 桌面应用。注册后在 Magpie 的 Agents 页面刷新、选模型并连接。返回 200 时仍应读取响应里的 <code>registered</code>、<code>connected</code> 与 <code>detail</code>。</p>
-      <p><code>POST /api/studio/settings</code> 部分更新设置。桌面协作表单保存 <code>timeout</code>（每次模型请求 10–1800 秒）、<code>max_steps</code>（每位代理 2–40 步）、<code>max_children</code>（每席每轮 0–5 个）。外观 <code>appearance</code> 可为 <code>system</code>、<code>light</code> 或 <code>dark</code>。早期固定席位的型号和 CLI 字段保留给兼容记录与诊断。</p>
+      <p><code>GET /api/studio/models</code> 从工作区模型配置读取已启用的提供方模型和路由。启用外部 Magpie 时，目录也纳入其模型，ID 带 <code>external-magpie/</code> 前缀。<code>models</code> 包含各模型的 ID、名称、来源、端点和推理等级。<code>auto</code> 使用提供方默认推理设置。<code>default_model</code> 无值时返回空串。外部目录失败时，有本地条目则返回这些条目及 <code>magpie_error</code>，否则返回 502。</p>
+      <p>桌面窗口通过 <code>GET /api/settings/provider-profiles?version=2</code> 读取 <code>version</code>、<code>profiles</code>、可选的 <code>routes</code>、<code>external_magpie</code>、<code>revision</code> 和 <code>key_status</code>。每个提供方配置包含服务地址、协议与模型配置，以及凭据槽位 ID。<code>key_status</code> 按 <code>profile_id</code> 和 <code>slot_id</code> 返回是否已配置凭据。GET 和 POST 都需要桌面应用提供的 <code>X-Sci-Station-Credential-Session</code>。</p>
+      <div class="table-wrap">
+        <table>
+          <caption>POST /api/settings/provider-profiles?version=2</caption>
+          <thead><tr><th>action</th><th>输入与响应</th></tr></thead>
+          <tbody>
+            <tr><td><code>save_config</code></td><td>提交完整公开配置 <code>config</code> 和当前 <code>expected_revision</code>，返回规范化配置快照。公开配置使用 <code>version:2</code>。</td></tr>
+            <tr><td><code>set_slot</code> / <code>clear_slot</code></td><td>提交提供方 <code>id</code>、<code>slot_id</code> 和 <code>expected_base_url</code>。设置时另传 <code>key</code>。操作系统凭据库保存密钥，成功返回 <code>{"ok":true}</code>。</td></tr>
+            <tr><td><code>test_model</code></td><td>测试已保存配置时提交提供方 <code>id</code>、<code>model_id</code>、<code>expected_base_url</code>、<code>expected_revision</code>，有槽位时还须传 <code>slot_id</code>。测试草稿时提交 <code>provider</code>（含服务地址）和 <code>model_id</code>。可传仅供本次使用的 <code>key</code>。成功返回 <code>{"ok":true}</code>。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>修订号或确认的服务地址已变化时返回 409，重新读取配置后再提交。模型测试会向指定服务发送一次限时请求，失败返回 502。</p>
+      <p>外部 Magpie 通过同一模型配置中的 <code>external_magpie.enabled</code> 和 <code>external_magpie.port</code> 启用并指定本机端口。默认关闭，默认端口为 3425。<code>GET /api/studio/magpie-agent</code> 返回安装、登记与连接状态，可用时附 <code>model</code> 和 <code>port</code>。<code>registered</code> 表示 Magpie 能加载 Agent，<code>connected</code> 表示已获得有效连接配置。</p>
+      <p>启用外部 Magpie 后，向 <code>/api/studio/magpie-agent</code> POST <code>{"action":"install"}</code> 或 <code>{}</code>，由 Magpie 登记签名应用内置的 Agent。<code>{"action":"open"}</code> 打开 Magpie 桌面应用。注册后在 Magpie 的 Agents 页面刷新、选模型并连接。返回 200 时查看响应里的 <code>registered</code>、<code>connected</code> 与 <code>detail</code>。</p>
+      <p><code>POST /api/studio/settings</code> 部分更新应用设置。桌面协作表单保存 <code>timeout</code>（每次模型请求 10–1800 秒）、<code>max_steps</code>（每位代理 2–40 步）、<code>max_children</code>（每席每轮 0–5 个）。外观 <code>appearance</code> 可为 <code>system</code>、<code>light</code> 或 <code>dark</code>。</p>
       <p>圆桌父代理的内部动作为 <code>read</code>、<code>delegate</code> 和 <code>say</code>。新圆桌私有子代理继承本席型号和思考档位，只能使用 <code>read / say</code>。父代理最终 <code>say</code> 是公开发言，可附 <code>agenda_updates</code>，并兼容原有收束 <code>followups</code>。子代理结果先交本席主代理，也会随完整会话保存。内部动作由应用协调执行。</p>
     </section>
 
@@ -238,7 +252,7 @@ X-Roundtable: 1
             <tr><td><code>id</code> / <code>name</code></td><td>稳定标识／客户端显示名称。</td></tr>
             <tr><td><code>installed</code> / <code>state</code></td><td><code>installed</code> 是布尔值，只有 <code>state:"installed"</code> 时为 true。<code>not_found</code> 表示当前搜索范围没有找到；<code>unverified</code> 表示找到同名程序但无法确认对应客户端。</td></tr>
             <tr><td><code>command</code> / <code>path</code></td><td>首选命令名／发现的可执行入口路径；未找到时省略路径。<code>unverified</code> 可包含尚未核实的候选路径。</td></tr>
-            <tr><td><code>seat</code> / <code>install_url</code></td><td>早期固定席位标志（只有 Codex 和 Cursor 为 true）／可选的官方安装说明链接。新圆桌的席位使用 Magpie 的型号。</td></tr>
+            <tr><td><code>seat</code> / <code>install_url</code></td><td>内置 Codex／Cursor 客户端标志／可选的官方安装说明链接。</td></tr>
           </tbody>
         </table>
       </div>
@@ -247,17 +261,16 @@ X-Roundtable: 1
     </section>
 
     <section aria-labelledby="diagnostics">
-      <h2 id="diagnostics">旧连接诊断</h2>
-      <p>此接口保留早期 Codex、Cursor 与 Magpie 路径的诊断。当前桌面设置分别读取模型目录、Agent 状态和独立 CLI 版本。</p>
-      <p><code>GET /api/studio/diagnostics</code> 只返回本次服务运行期间保留的结果，不启动命令、不访问网关，也不调用模型。服务重启后各来源为 <code>unchecked</code>；改变端口、主模型、CLI 路径或 Codex 接入方式后，相关旧结果会标记为待重检。</p>
-      <p><code>POST /api/studio/diagnostics</code> 主动预检。传 <code>{}</code> 检查全部来源，也可用 <code>target</code> 选择 <code>all</code>、<code>magpie</code>、<code>codex</code> 或 <code>cursor</code>。Codex 使用 Magpie 路径时，检测 Codex 也会检测网关；其他未选来源沿用缓存，并保留各自的 <code>checked_at</code>。</p>
+      <h2 id="diagnostics">CLI 与外部 Magpie 诊断</h2>
+      <p>Codex 和 Cursor 分别检查本机独立 CLI 的版本与登录状态。外部 Magpie 启用时，诊断使用模型配置的端口读取网关身份和目录。</p>
+      <p><code>GET /api/studio/diagnostics</code> 只返回本次服务运行期间保留的结果，不启动命令、不访问网关，也不调用模型。服务重启后，未检测来源为 <code>unchecked</code>，外部 Magpie 关闭时为 <code>disabled</code>。改变 CLI 模型、程序路径或外部 Magpie 端口后，相关结果会标记为待重检。</p>
+      <p><code>POST /api/studio/diagnostics</code> 主动预检。传 <code>{}</code> 检查全部来源，也可用 <code>target</code> 选择 <code>all</code>、<code>magpie</code>、<code>codex</code> 或 <code>cursor</code>。未选来源沿用缓存，并保留各自的 <code>checked_at</code>。</p>
       <div class="table-wrap">
         <table>
           <caption>POST 可选字段；单个 JSON 对象至多 64 KiB，不接受未知字段</caption>
           <thead><tr><th>字段</th><th>作用与约束</th></tr></thead>
           <tbody>
             <tr><td><code>target</code></td><td>检测目标，省略或空串等同 <code>all</code>。</td></tr>
-            <tr><td><code>magpie_port</code> / <code>codex_transport</code></td><td>仅本次检测覆盖网关端口（1–65535）／Codex 路径（<code>magpie</code> 或 <code>direct</code>）。</td></tr>
             <tr><td><code>models</code> / <code>cli_paths</code></td><td>按 <code>codex</code>、<code>cursor</code> 键覆盖主模型／程序路径。模型至多 160 字节且无空白或 NUL；CLI 路径为空时自动发现，否则须为官方程序名的绝对路径，至多 4096 字节。</td></tr>
           </tbody>
         </table>
@@ -269,15 +282,12 @@ X-Roundtable: 1
 
 {
   "target": "codex",
-  "codex_transport": "magpie",
-  "magpie_port": 3425,
   "models": {"codex": "gpt-6.2-sol"}
 }</code></pre>
-      <p>响应始终包含 <code>checked_at</code>、<code>preview</code> 与 <code>sources</code>，后者包含 <code>magpie</code>、<code>codex</code>、<code>cursor</code>。每个来源包含 <code>state</code>、<code>title</code>、<code>detail</code>；状态为 <code>unchecked</code>、<code>ready</code>、<code>warning</code> 或 <code>error</code>。尚未检测时顶层时间为空串；来源时间仅在已有检测记录时出现。</p>
-      <p>根据检测结果还可返回 <code>version</code>、<code>transport</code>、<code>model</code>、<code>login_state</code>、<code>auth_method</code>；网关可返回 <code>port</code>、<code>models_count</code>、<code>models</code> 与 <code>model_available</code>。<code>models_count</code> 是有效网关目录 ID 的去重总数（含其他来源和路由分组）；<code>models</code> 只列可作为 Codex 候选的 <code>codex/…</code> ID，两者数量可以不同；数量为零或候选为空时对应字段省略。</p>
-      <p>网关在线但所选模型缺失时，Magpie 为 <code>warning</code>、<code>model_available:false</code>；使用该网关路径的 Codex 为 <code>error</code>。这与网关无法连接不同。<code>login_state</code> 为 <code>unknown / logged_in / not_logged_in</code>；<code>auth_method</code> 为 <code>chatgpt / account / api_key</code>，未核实时省略。API 不返回密钥、登录令牌或厂商原始命令输出。</p>
-      <p>预检只读取本机 Magpie 的身份和模型目录，以及官方 CLI 的版本与登录状态；不会执行登录、退出账户或发送推理请求。<code>ready</code> 仅表示对应预检通过，不证明实时额度、推理、所选 CLI 模型或工具兼容性。检测有 18 秒总期限，单条 CLI 状态命令最多 5 秒；连接失败或超时通常记录在 200 响应的来源状态中。</p>
-      <p>已有检测运行时返回 409；参数错误或超过 64 KiB 返回 400；请求取消且仍可响应时返回 408，并保留上次结果。请先查看各来源的 <code>detail</code> 再决定后续操作，检测不会自动切换请求路径。</p>
+      <p>响应始终包含 <code>checked_at</code>、<code>preview</code> 与 <code>sources</code>，后者包含 <code>magpie</code>、<code>codex</code>、<code>cursor</code>。每个来源包含 <code>state</code>、<code>title</code>、<code>detail</code>；状态为 <code>unchecked</code>、<code>ready</code>、<code>warning</code> 或 <code>error</code>，外部 Magpie 关闭时为 <code>disabled</code>。尚未检测时顶层时间为空串；来源时间仅在已有检测记录时出现。</p>
+      <p>来源可含 <code>version</code>。CLI 还可返回 <code>transport:"direct"</code>、<code>model</code>、<code>login_state</code>（<code>unknown</code>、<code>logged_in</code> 或 <code>not_logged_in</code>）和 <code>auth_method</code>（<code>chatgpt</code>、<code>account</code> 或 <code>api_key</code>）。外部 Magpie 来源可返回 <code>port</code>、脱敏后的目录 ID 列表 <code>models</code> 及其去重数量 <code>models_count</code>。空列表及零计数省略。</p>
+      <p><code>ready</code> 表示该来源的预检通过。预检只读取网关目录和运行版本、登录状态命令，密钥、令牌和原始命令输出均不返回。检测有 18 秒总期限，单条 CLI 状态命令最多 5 秒；连接失败或超时通常记录在 200 响应的来源状态中。</p>
+      <p>已有检测运行时返回 409；参数错误或超过 64 KiB 返回 400；请求取消且仍可响应时返回 408，并保留上次结果。各来源的 <code>detail</code> 说明本次检查结果。</p>
     </section>
 
 
@@ -291,7 +301,7 @@ X-Roundtable: 1
         <div><dt>422</dt><dd>历史差异无法规范化，或单个会话存档损坏；读取损坏会话时查看 <code>unreadable_session</code> 明细。</dd></div>
         <div><dt>408</dt><dd>主动诊断请求已取消；保留上次检测结果。</dd></div>
         <div><dt>409</dt><dd>轮号过期、已有工作或诊断运行、文件版本变化或原生选目录不可用。刷新后再决定。</dd></div>
-        <div><dt>500 / 502</dt><dd>本地存档读取失败、首席命名未成功，或 Magpie 连接与上游失败。</dd></div>
+        <div><dt>500 / 502</dt><dd>本地存档读取失败、首席命名未成功，或模型目录与上游服务失败。</dd></div>
         <div><dt>200 / 201 / 202</dt><dd>读取／已创建／异步接受。模型鉴权、超时、协议和额度错误可能稍后记录在席位 <code>error</code>，并非 HTTP 错误。</dd></div>
       </dl>
       <p>进程中断后会保留已完成工作，将未完成发言标记失败，不自动继续、不自动重放写入。导出及完整 JSON 可能包含绝对项目路径、代码、私有子代理结果或写入意图；分享前请检查内容。</p>

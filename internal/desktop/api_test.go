@@ -17,14 +17,14 @@ import (
 
 const studioFixtureModel = "fixture"
 
-func studioFixtureCatalogModel(name string) gateway.Model {
-	return (gateway.CompatibleProfile{ID: name, Name: name}).CatalogModel()
+func studioFixtureModelID(name string) string {
+	return "fixture/" + name
 }
 
 func studioFixtureMembers(models ...string) []map[string]string {
 	members := make([]map[string]string, 0, len(models))
 	for _, model := range models {
-		members = append(members, map[string]string{"model": studioFixtureCatalogModel(model).ID})
+		members = append(members, map[string]string{"model": studioFixtureModelID(model)})
 	}
 	return members
 }
@@ -42,10 +42,12 @@ func installStudioFixtureCatalog(t *testing.T, prefs *settingsStore, models ...s
 			t.Fatal(err)
 		}
 	}
-	profiles := &providerProfileStore{config: gateway.ProviderConfig{Version: 2}}
+	profiles := &providerProfileStore{config: gateway.ProviderConfig{Version: gateway.ProviderConfigVersion}}
 	for _, name := range models {
-		p := (gateway.CompatibleProfile{ID: name, Name: name, Model: name, BaseURL: "http://127.0.0.1:1/v1"}).ProviderProfile()
-		profiles.config.Profiles = append(profiles.config.Profiles, p)
+		profiles.config.Profiles = append(profiles.config.Profiles, gateway.ProviderProfile{
+			ID: name, Name: name, Kind: "custom", BaseURL: "http://127.0.0.1:1/v1", Enabled: true,
+			Models: []gateway.ProviderModel{{ID: studioFixtureModelID(name), Model: name, Protocols: []string{"chat"}, PreferredProtocol: "chat", Efforts: []string{"auto"}}},
+		})
 	}
 	prefs.gatewayOnce.Do(func() {
 		// The direct model catalog remains available without a running Magpie.

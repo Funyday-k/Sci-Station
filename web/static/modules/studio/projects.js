@@ -32,7 +32,7 @@ const pathName = (path) => path.split("/").filter(Boolean).at(-1) || path;
 const unscopedProject = { id: "@global", global: true };
 
 export function sessionProjectKey(session) {
-  return session.project_id || (session.project ? "legacy:" + session.project : unscopedProject.id);
+  return session.project_id || (session.project ? null : unscopedProject.id);
 }
 
 export function resolveSelection(projects, key) {

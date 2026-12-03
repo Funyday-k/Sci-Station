@@ -41,8 +41,7 @@ func openSettings(dir string) (*settingsStore, error) {
 			ChildModels: map[string]string{"codex": "gpt-6-luna", "cursor": "composer-2.5"},
 			CLIPaths:    map[string]string{"codex": "", "cursor": ""},
 			Timeout:     180, MaxChildren: 1, MaxSteps: 10,
-			ToolBudget:     &meeting.ToolBudget{MaxCalls: 240, ContextChars: 5_000_000, TotalResults: 5_000_000, PerResult: 5_000_000, AutoRead: true},
-			CodexTransport: "magpie", MagpiePort: 3425,
+			ToolBudget: &meeting.ToolBudget{MaxCalls: 240, ContextChars: 5_000_000, TotalResults: 5_000_000, PerResult: 5_000_000, AutoRead: true},
 		},
 		Appearance: "system",
 		ColorTheme: "iris",
@@ -97,12 +96,9 @@ func validatePrefs(p preferences, checkExecutables bool) error {
 	if err := p.ToolBudget.Validate(); err != nil {
 		return err
 	}
-	if p.CodexTransport != "direct" && p.CodexTransport != "magpie" {
-		return errors.New("请选择 Magpie 网关或 Codex 官方直连")
-	}
-	if p.MagpiePort < 1 || p.MagpiePort > 65535 || p.Timeout < 10 || p.Timeout > 1800 ||
+	if p.Timeout < 10 || p.Timeout > 1800 ||
 		p.MaxSteps < 2 || p.MaxSteps > 40 || p.MaxChildren < 0 || p.MaxChildren > 5 {
-		return errors.New("请检查端口（1–65535）、单次超时（10–1800 秒）、步骤数（2–40）或每席子代理数（0–5）")
+		return errors.New("请检查单次超时（10–1800 秒）、步骤数（2–40）或每席子代理数（0–5）")
 	}
 	if p.Appearance != "system" && p.Appearance != "dark" && p.Appearance != "light" {
 		return errors.New("未知明暗模式")
@@ -203,8 +199,8 @@ func (s *settingsStore) update(raw map[string]json.RawMessage) (string, error) {
 		return "", e
 	}
 	allowed := map[string]bool{"models": true, "child_models": true, "cli_paths": true, "timeout": true,
-		"max_children": true, "max_steps": true, "magpie_port": true, "appearance": true,
-		"color_theme": true, "text_size": true, "codex_transport": true, "tool_budget": true}
+		"max_children": true, "max_steps": true, "appearance": true,
+		"color_theme": true, "text_size": true, "tool_budget": true}
 	delete(raw, "cli_status")
 	for k, v := range raw {
 		if !allowed[k] || string(v) == "null" {

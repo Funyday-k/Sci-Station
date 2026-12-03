@@ -17,7 +17,6 @@ import (
 func (e *Engine) invoke(ctx context.Context, seat, model, prompt string, settings Settings, target usageTarget) (string, error) {
 	stepCtx, cancel := context.WithTimeout(ctx, time.Duration(settings.Timeout)*time.Second)
 	defer cancel()
-	stepCtx = context.WithValue(stepCtx, codexRouteKey{}, codexRoute{mode: settings.CodexTransport, port: settings.MagpiePort})
 	stepCtx = context.WithValue(stepCtx, effortKey{}, settings.Efforts[seat])
 	if epoch := settings.ModelEpochs[seat]; epoch > 0 {
 		if key, ok := stepCtx.Value(sessionKey{}).(string); ok && key != "" {

@@ -165,7 +165,7 @@ export function createWikiForms(E, H, evidence) {
               wikiFormatTools(), field("内容", area("body", n?.body, {
                 "aria-label": "内容",
                 id: "note-body",
-                placeholder: "支持 Markdown、数学公式和 [[concept:页面|显示文字]]"
+                placeholder: "支持 Markdown、数学公式和 [[concepts/页面|显示文字]]"
               })),
               el("div", {id: "draft-preview", class: "note-preview", hidden: true}))),
         el("div", {"data-wiki-conflict": true, hidden: true})], moving ? "移动页面" : "保存页面"),

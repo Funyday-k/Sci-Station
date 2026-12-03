@@ -294,7 +294,7 @@ func TestEmbeddedNoDispatchWhenUnauthorizedOrUnavailable(t *testing.T) {
 	assertNone(routedCall(g, "first"))
 }
 
-func TestEmbeddedLegacyAnonymousLoopback(t *testing.T) {
+func TestEmbeddedAnonymousLoopbackRequiresNoSlot(t *testing.T) {
 	g, s := routeFixture(t, func(r routeRequest) *http.Response {
 		if r.key != "" {
 			t.Error("unexpected credential")
@@ -302,11 +302,11 @@ func TestEmbeddedLegacyAnonymousLoopback(t *testing.T) {
 		return routeReply(200, routeSuccess)
 	})
 	p := &s.config.Profiles[0]
-	p.Models[0].ID = compatibleModelPrefix + p.ID
+	p.Models[0].ID = "sci-station-byok/" + p.ID
 	p.KeySlots = []string{"default"}
 	got, err := routedCall(g, p.Models[0].ID)
-	if err != nil || got.Text != "done" {
-		t.Fatalf("anonymous migrated local = %+v %v", got, err)
+	if !errors.Is(err, errMissingSlot) || len(got.Attempts) != 0 {
+		t.Fatalf("empty default slot = %+v %v", got, err)
 	}
 	p.BaseURL = "https://example.invalid/v1"
 	got, err = routedCall(g, p.Models[0].ID)

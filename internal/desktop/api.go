@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -319,9 +318,6 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 	case "projects/rules":
 		a.projectRulesHandler(w, r)
 		return
-	case "provider-profiles":
-		a.manageProviderProfiles(w, r)
-		return
 	}
 	if path == "discussion-presets" {
 		if r.Method != http.MethodGet {
@@ -417,9 +413,6 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 			if e != nil {
 				reject(w, http.StatusInternalServerError, "无法访问圆桌存档目录，请检查目录和本机权限后重试。")
 				return
-			}
-			if !a.pathOnlySessionsVisible() {
-				list = slices.DeleteFunc(list, func(s meeting.Summary) bool { return s.ProjectID == "" && s.Project != "" })
 			}
 			reply(w, 200, map[string]any{"sessions": list, "unreadable_sessions": unreadable})
 			return

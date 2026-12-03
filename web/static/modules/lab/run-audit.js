@@ -1,6 +1,6 @@
 import {SciEvidence} from "../shared/research-evidence.js";
 import {SciStationI18n} from "../shared/interface-language.js";
-import {renderUsageSummary, usageRateRevisions} from "../shared/usage-format.js";
+import {renderUsageSummary} from "../shared/usage-format.js";
 
 const {text} = SciStationI18n;
 const roundLabel = round => text(`第 ${round} 轮`, `Turn ${round}`);
@@ -77,7 +77,7 @@ function render(data, project) {
     ["范围", data.scope === "global" ? "全局会话" : "当前项目"],
     ["模型", [config.model, config.model_source].filter(Boolean).join(" · ")],
     ["思考程度", config.effort], ["讨论模式", [config.preset, config.phase].filter(Boolean).join(" · ")],
-    ["连接方式", config.transport], ["每步超时", config.timeout ? `${config.timeout} 秒` : ""],
+    ["每步超时", config.timeout ? `${config.timeout} 秒` : ""],
     ["模型步骤上限", config.max_steps || ""], ["子任务上限", config.max_steps ? String(config.max_children) : ""],
     ["项目文件范围", data.scope === "global" ? "无项目文件权限" : "只读，写入需另行审核 CLI 编辑"],
     ["项目规则", data.rules?.length ? "见下方版本" : (data.rules ? "无" : "无版本记录")],
@@ -141,7 +141,7 @@ export function mount({req, scopeQuery}) {
     const {data, timelineSection} = inspection;
     const summary = data.usage?.schema_version === 1 ? data.usage.summary : null;
     const round = currentRoom.rounds.find(item => String(item.number) === select.value);
-    renderUsageSummary(usage, summary, {rateRevisions: usageRateRevisions(round, {summary})});
+    renderUsageSummary(usage, summary);
     section("运行时间线", timelineRows(data.timeline), timelineSection);
   }
 

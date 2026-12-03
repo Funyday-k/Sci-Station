@@ -206,7 +206,7 @@ flow = createSessionFlowController({
   retainDraft: () => modeTransfer.retainDraft(),
   rememberSelection(id, session, missingId) {
     const scope = state.activeProject;
-    if (!scope || scope.startsWith("legacy:") || !state.workspace || state.projectListStatus !== "ready") return;
+    if (!scope || !state.workspace || state.projectListStatus !== "ready") return;
     const mode = session?.conversation_mode || state.sessions.find((item) => item.id === id)?.conversation_mode;
     if (id && mode !== "roundtable") return;
     const projectId = scope === "@global" ? "" : scope;

@@ -97,7 +97,6 @@ export function initializeProviderProfiles() {
       const status = slotState(snapshot, saved.id, slot);
       return status?.configured || status?.key_unavailable;
     });
-    control("preset").disabled = Boolean(saved?.models.some(model => model.id.startsWith("sci-station-byok/")));
     routes.setLocked(locked());
     for (const edit of control("list").querySelectorAll("[data-provider-edit]")) edit.disabled = locked();
   }

@@ -258,7 +258,7 @@ func TestGlobalRoundtableHasNoDirectoryGrant(t *testing.T) {
 		return scienceWorkflowDecode[meeting.Session](t, w.Body.Bytes())
 	}
 	request("POST", "/sessions", `{"topic":"Bad scope","scope":"global","projectId":"one"}`, 400)
-	s := request("POST", "/sessions", fmt.Sprintf(`{"topic":"Shared question","scope":"global","members":[{"model":%q}],"start_agenda_draft":false}`, studioFixtureCatalogModel(studioFixtureModel).ID), 201)
+	s := request("POST", "/sessions", fmt.Sprintf(`{"topic":"Shared question","scope":"global","members":[{"model":%q}],"start_agenda_draft":false}`, studioFixtureModelID(studioFixtureModel)), 201)
 	path := "/sessions/" + s.ID
 	request("GET", path+"/files", "", 403)
 	request("POST", path+"/file", `{"path":"unexpected.txt","text":"no","version":"missing"}`, 403)

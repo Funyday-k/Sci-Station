@@ -455,10 +455,10 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	sessionID = session["id"].(string)
 	run("getStudioSession", 200, "", nil)
 	members := fields(run("getStudioSessionMembers", 200, "", nil))["members"].([]any)
-	if len(members) != 1 || members[0].(object)["id"] != "member-1" || members[0].(object)["model"] != studioFixtureCatalogModel(studioFixtureModel).ID {
+	if len(members) != 1 || members[0].(object)["id"] != "member-1" || members[0].(object)["model"] != studioFixtureModelID(studioFixtureModel) {
 		t.Fatalf("unexpected current member configuration: %+v", members)
 	}
-	nextModelID := studioFixtureCatalogModel(nextModel).ID
+	nextModelID := studioFixtureModelID(nextModel)
 	changed := fields(run("changeStudioSessionMember", 200, "", object{"seat_id": "member-1", "model": nextModelID, "effort": "auto", "expected_version": 0}))
 	member := changed["members"].([]any)[0].(object)
 	if member["id"] != "member-1" || member["model"] != nextModelID || member["version"] != float64(1) {

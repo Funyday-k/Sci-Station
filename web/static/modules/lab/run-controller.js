@@ -6,7 +6,7 @@ import {modelCapabilityBadges, modelOptions} from "../shared/model-catalog.js";
 import {SciStationReadReview} from "../shared/model-read-review.js";
 import {SciStationModules} from "../shared/research-modules.js";
 import {SciMarkdown} from "../shared/scientific-markdown.js";
-import {renderUsageSummary, usageRateRevisions} from "../shared/usage-format.js";
+import {renderUsageSummary} from "../shared/usage-format.js";
 import {SciShellLayout} from "../shell/shell-navigation.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
 import {
@@ -514,7 +514,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     usageFooter.hidden = !rounds.length && !usage;
     if (!usageFooter.hidden) {
       renderUsageSummary($("lab-thread-usage-summary"), usage, {
-        compact: true, totalsOnly: true, rateRevisions: usageRateRevisions(room, {summary: usage}),
+        compact: true, totalsOnly: true,
       });
     }
     const recorded = displaySources(room);

@@ -25,22 +25,18 @@ import (
 
 func configureExternalMagpieFixture(t *testing.T, store *settingsStore, port int, enabled bool) {
 	t.Helper()
-	dir := t.TempDir()
-	payload, err := json.Marshal(map[string]any{
-		"version": 2, "profiles": []any{},
-		"external_magpie": map[string]any{"enabled": enabled, "port": port},
-	})
-	if err != nil {
+	if store.providerProfiles == nil {
+		profiles, err := openProviderProfiles(filepath.Dir(store.file), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.providerProfiles = profiles
+	}
+	config, revision := store.providerProfiles.snapshot()
+	config.ExternalMagpie = gateway.ExternalMagpie{Enabled: enabled, Port: port}
+	if err := store.providerProfiles.saveConfig(config, revision); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "provider-profiles.json"), payload, 0600); err != nil {
-		t.Fatal(err)
-	}
-	profiles, err := openProviderProfiles(dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.providerProfiles = profiles
 }
 
 func externalMagpieFixturePort(t *testing.T, address string) int {

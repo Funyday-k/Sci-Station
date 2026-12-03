@@ -17,7 +17,6 @@ type labRunConfiguration struct {
 	Effort       string              `json:"effort,omitempty"`
 	Preset       string              `json:"preset,omitempty"`
 	Phase        string              `json:"phase,omitempty"`
-	Transport    string              `json:"transport,omitempty"`
 	Timeout      int                 `json:"timeout,omitempty"`
 	MaxSteps     int                 `json:"max_steps,omitempty"`
 	MaxChildren  int                 `json:"max_children"`
@@ -99,7 +98,7 @@ func inspectLabRun(room *meeting.Session, round meeting.Round) labRunInspection 
 	}
 	settings := round.Settings
 	result.Configuration = labRunConfiguration{Preset: round.Preset, Phase: round.Phase, Timeout: settings.Timeout,
-		MaxSteps: settings.MaxSteps, MaxChildren: settings.MaxChildren, Transport: settings.CodexTransport,
+		MaxSteps: settings.MaxSteps, MaxChildren: settings.MaxChildren,
 		Budget: settings.ToolBudget}
 	if prompt := round.PromptOverride; prompt != nil {
 		result.Configuration.Prompt = &labRunPrompt{ID: prompt.ID, Version: prompt.Version, Surface: prompt.Surface, Digest: prompt.Digest}

@@ -69,10 +69,10 @@ func TestBrowserPDFReaderFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "pdf", id+".pdf"), pdf, 0600); err != nil {
 		t.Fatal(err)
 	}
-	record, err := json.Marshal(Paper{
+	record, err := json.Marshal(paperRecord{SchemaVersion: researchRecordSchemaVersion, Paper: Paper{
 		ID: id, Revision: 1, HasPDF: true, FileSHA256: strings.Repeat("ab", 32),
 		CreatedAt: time.Now().UTC(), PaperMetadata: PaperMetadata{Title: "Local original"},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

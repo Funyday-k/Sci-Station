@@ -358,7 +358,7 @@ func (g *Gateway) resolveAttempt(ctx context.Context, selection routeSelection, 
 	if err != nil {
 		return "", errors.New("无法验证所选模型与系统凭据库的绑定")
 	}
-	if key == "" && !allowsAnonymousProvider(m.profile, m.model, slot.slot) {
+	if key == "" && slot.slot != "" {
 		return "", errMissingSlot
 	}
 	// A user may edit the route while the OS credential lookup is pending.

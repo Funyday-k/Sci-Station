@@ -77,7 +77,7 @@ export function initializeProviderRoutes(save) {
     const ids = routes.map(route => route.id.trim());
     const modelIDs = models.map(([id]) => id);
     if (new Set(ids).size !== routes.length || ids.some(id => !/^[\w./:@-]{1,128}$/.test(id) ||
-        id.startsWith("external-magpie/") || id.startsWith("sci-station-byok/") || modelIDs.includes(id))) {
+        id.startsWith("external-magpie/") || modelIDs.includes(id))) {
       feedback("routes-status", text("请输入有效且不重复的路由 ID。", "Enter a distinct, valid ID for each route."));
       return;
     }

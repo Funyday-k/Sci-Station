@@ -20,8 +20,7 @@ type paperRecord struct {
 	Paper
 }
 
-// DecodeRecordJSON decodes a project or paper storage record. Legacy records
-// may omit schema_version.
+// DecodeRecordJSON decodes a versioned project or paper storage record.
 func DecodeRecordJSON(data []byte, out any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	start, err := decoder.Token()
@@ -49,6 +48,9 @@ func DecodeRecordJSON(data []byte, out any) error {
 			return fmt.Errorf("不支持的 schema_version %d", *version)
 		}
 		hasVersion = true
+	}
+	if !hasVersion {
+		return errors.New("缺少 schema_version")
 	}
 	// The typed decode also checks the complete object and its domain fields.
 	return json.Unmarshal(data, out)

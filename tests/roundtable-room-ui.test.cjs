@@ -305,18 +305,20 @@ test("global Ask AI context rail scopes to the active Roundtable meeting", () =>
   assert.match(nodes.get("rail-excerpt").textContent, /Compare surface-code decoders/);
 });
 
-test("Roundtable history selects only the active scope and keeps old folder meetings in the archive", () => {
-  const {scopedRoundtables, archivedRoundtables} = loadESMInContext("modules/studio/history.js", {});
+test("Roundtable history selects Roundtable sessions only within the active project or global scope", () => {
+  const {scopedRoundtables} = loadESMInContext("modules/studio/history.js", {});
   const rows = [
     {id:"global", conversation_mode:"roundtable"},
     {id:"chat", conversation_mode:"single"},
     {id:"here", conversation_mode:"roundtable", project_id:"A", project:"/project"},
     {id:"other", conversation_mode:"roundtable", project_id:"B"},
-    {id:"legacy", conversation_mode:"roundtable", project:"/legacy-folder"},
+    {id:"unscoped", conversation_mode:"roundtable", project:"/former-folder"},
   ];
   assert.deepEqual(Array.from(scopedRoundtables(rows, "@global"), item => item.id), ["global"]);
   assert.deepEqual(Array.from(scopedRoundtables(rows, "A"), item => item.id), ["here"]);
-  assert.deepEqual(Array.from(archivedRoundtables(rows), item => item.id), ["legacy"]);
+  assert.deepEqual(Array.from(scopedRoundtables(rows, "B"), item => item.id), ["other"]);
+  assert.deepEqual(Array.from(scopedRoundtables(rows, "/project")), []);
+  assert.deepEqual(Array.from(scopedRoundtables(rows, null)), []);
 });
 
 test("ordinary mode navigation keeps drafts in their room and guards uploads without sending a transfer", () => {

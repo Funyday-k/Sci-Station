@@ -6,6 +6,9 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Models & Providers now requires version 2 of `provider-profiles.json` and uses its external Magpie switch and port for both model calls and diagnostics. Project and paper records require `schema_version: 1`. Restore a matching verified backup to recover unsupported records. [Workspace recovery](docs/workspaces.md)
+- Chat and Roundtable history now show project and global conversations. Roundtable setup reads workspace-specific drafts, and cost estimates show the rate revisions recorded in each currency total. Wiki links use the saved page path or alias. A panel stays pinned across views when its pin is explicitly saved.
+
 - The project Knowledge panel opens claim drafts from Reader, AI Lab and Roundtable. Review the statement, its conditions and local evidence before accepting a claim or relation. The panel includes revision history, archive and restore actions, and interrupted-write recovery. Project Overview and Graph flag accepted claims and relations with stale evidence.
 
 - **Models & Providers** now lets you configure provider presets, models, OS-stored key slots, fallback order and the optional local Magpie bridge. Chat and Roundtable group models by provider and show their vision support and available reasoning levels.

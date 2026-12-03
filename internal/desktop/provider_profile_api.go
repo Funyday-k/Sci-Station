@@ -34,13 +34,6 @@ func setupProviderProfiles(prefs *settingsStore, data, identity string, desktop 
 	prefs.providerProfiles = profiles
 }
 
-type providerProfileView struct {
-	gateway.CompatibleProfile
-	Revision       string `json:"revision"`
-	Configured     bool   `json:"configured"`
-	KeyUnavailable bool   `json:"key_unavailable,omitempty"`
-}
-
 type providerSlotView struct {
 	ProfileID      string `json:"profile_id"`
 	SlotID         string `json:"slot_id"`
@@ -60,29 +53,20 @@ func (a *apiServer) manageProviderProfiles(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if a.prefs == nil || a.prefs.providerProfiles == nil {
-		reject(w, http.StatusServiceUnavailable, "无法读取模型配置，现有文件已保留。请关闭应用，在原工作区恢复已验证的 provider-profiles.json 备份，然后重新打开。")
+		reject(w, http.StatusServiceUnavailable, "无法读取模型配置，现有文件已保留。请关闭应用，在原工作区恢复已验证的版本 2 provider-profiles.json 备份，然后重新打开。")
 		return
 	}
-	store := a.prefs.providerProfiles
-	switch r.URL.Query().Get("version") {
-	case "", "1":
-	case "2":
-		a.manageProviderConfig(store, w, r)
-		return
-	default:
+	versions := r.URL.Query()["version"]
+	if len(versions) != 1 || versions[0] != strconv.Itoa(gateway.ProviderConfigVersion) {
 		reject(w, http.StatusBadRequest, "不支持此模型配置版本")
 		return
 	}
+	store := a.prefs.providerProfiles
 	switch r.Method {
 	case http.MethodGet:
-		views := []providerProfileView{}
-		for _, p := range store.Profiles() {
-			configured, err := store.configured(p)
-			views = append(views, providerProfileView{CompatibleProfile: p, Revision: legacyProviderRevision(p), Configured: configured, KeyUnavailable: err != nil})
-		}
-		reply(w, http.StatusOK, views)
+		reply(w, http.StatusOK, providerConfigSnapshot(store))
 	case http.MethodPost:
-		a.applyProviderAction(store, w, r)
+		a.applyProviderConfigAction(store, w, r)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		reject(w, http.StatusMethodNotAllowed, "不支持此操作")
@@ -104,108 +88,6 @@ func providerConfigSnapshot(store *providerProfileStore) providerConfigView {
 		}
 	}
 	return view
-}
-
-func (a *apiServer) manageProviderConfig(store *providerProfileStore, w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		reply(w, http.StatusOK, providerConfigSnapshot(store))
-	case http.MethodPost:
-		a.applyProviderConfigAction(store, w, r)
-	default:
-		w.Header().Set("Allow", "GET, POST")
-		reject(w, http.StatusMethodNotAllowed, "不支持此操作")
-	}
-}
-
-// Legacy Settings uses a row revision because a different window may have
-// edited the same provider through the canonical configuration API.
-func legacyProviderRevision(profile gateway.CompatibleProfile) string {
-	data, _ := json.Marshal(profile)
-	return providerRevision(data)
-}
-
-func expectedLegacyProfile(store *providerProfileStore, id, match string) ([]gateway.CompatibleProfile, error) {
-	if match == "" {
-		return nil, nil
-	}
-	for _, saved := range store.Profiles() {
-		if saved.ID == id && match == strconv.Quote(legacyProviderRevision(saved)) {
-			return []gateway.CompatibleProfile{saved}, nil
-		}
-	}
-	return nil, errProviderConflict
-}
-
-func (a *apiServer) applyProviderAction(store *providerProfileStore, w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Action          string                     `json:"action"`
-		ID              string                     `json:"id"`
-		Profile         *gateway.CompatibleProfile `json:"profile"`
-		Key             string                     `json:"key"`
-		ExpectedBaseURL *string                    `json:"expected_base_url"`
-	}
-	if !jsonBody(w, r, &input) {
-		return
-	}
-	var err error
-	key := strings.TrimSpace(input.Key)
-	if p := input.Profile; p != nil && (credentials.ContainsSecret(p.Name) ||
-		credentials.ContainsSecret(p.BaseURL) || credentials.ContainsSecret(p.Model)) {
-		providerActionReply(w, credentials.ErrSecretInPrompt)
-		return
-	}
-	switch {
-	case input.Action == "save" && input.Profile != nil && key == "" && input.ID == "" && input.ExpectedBaseURL == nil:
-		var profile gateway.CompatibleProfile
-		var expected []gateway.CompatibleProfile
-		expected, err = expectedLegacyProfile(store, input.Profile.ID, r.Header.Get("If-Match"))
-		if err == nil {
-			profile, err = store.upsert(*input.Profile, expected...)
-		}
-		if err == nil {
-			reply(w, http.StatusOK, struct {
-				gateway.CompatibleProfile
-				Revision string `json:"revision"`
-			}{profile, legacyProviderRevision(profile)})
-			return
-		}
-	case input.Action == "set_key" && input.Profile == nil && validProviderID(input.ID) &&
-		confirmedProviderEndpoint(input.ExpectedBaseURL) && validStoredToken(key):
-		err = store.updateKey(input.ID, key, input.ExpectedBaseURL)
-	case input.Action == "clear_key" && input.Profile == nil && validProviderID(input.ID) &&
-		confirmedProviderEndpoint(input.ExpectedBaseURL) && key == "":
-		err = store.updateKey(input.ID, "", input.ExpectedBaseURL)
-	case input.Action == "remove" && input.Profile == nil && validProviderID(input.ID) && key == "" && input.ExpectedBaseURL == nil:
-		var expected []gateway.CompatibleProfile
-		expected, err = expectedLegacyProfile(store, input.ID, r.Header.Get("If-Match"))
-		if err == nil {
-			err = store.remove(input.ID, expected...)
-		}
-	case input.Action == "test" && input.Profile != nil && input.ID == "" && input.ExpectedBaseURL == nil && (key == "" || validStoredToken(key)):
-		profile, err := gateway.NormalizeCompatibleProfile(*input.Profile)
-		if err != nil {
-			providerActionReply(w, err)
-			return
-		}
-		// The legacy form submits a draft. Reuse a vault binding only while
-		// the submitted endpoint still matches the active saved profile.
-		if key != "" || !slices.ContainsFunc(store.Profiles(), func(saved gateway.CompatibleProfile) bool {
-			return saved.ID == profile.ID && saved.BaseURL == profile.BaseURL
-		}) {
-			profile.ID = ""
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		if err := studioGateway(a.prefs).TestCompatible(ctx, profile, key); err != nil {
-			reject(w, http.StatusBadGateway, "无法连接所选模型，请检查服务地址、模型和 API Key")
-			return
-		}
-	default:
-		reject(w, http.StatusBadRequest, "请输入有效的直接模型配置或 API Key")
-		return
-	}
-	providerActionReply(w, err)
 }
 
 func confirmedProviderEndpoint(endpoint *string) bool {
@@ -231,7 +113,7 @@ type providerConfigEdit struct {
 func (edit *providerConfigEdit) UnmarshalJSON(raw []byte) error {
 	// Validate field spelling and uniqueness before decoding typed settings.
 	fields, err := metadataDocument(raw)
-	if err != nil || checkProviderFields(fields, providerRootFields) != nil || validateV2FieldNames(fields) != nil {
+	if err != nil || checkProviderFields(fields, providerRootFields) != nil || validateProviderFieldNames(fields) != nil {
 		return errProviderFile
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -347,7 +229,7 @@ func providerActionReply(w http.ResponseWriter, err error) {
 			status = http.StatusConflict
 		case errors.Is(err, errProviderKeychain):
 			status = http.StatusServiceUnavailable
-		case errors.Is(err, errProviderWrite), errors.Is(err, errProviderBackup):
+		case errors.Is(err, errProviderWrite):
 			status = http.StatusInternalServerError
 		}
 		reject(w, status, err.Error())

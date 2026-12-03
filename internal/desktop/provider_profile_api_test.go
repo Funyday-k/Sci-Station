@@ -8,14 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"scistation.local/desktop/internal/gateway"
 )
 
-const legacyProviderAPI = "/api/studio/provider-profiles"
 const versionedProviderAPI = "/api/settings/provider-profiles?version=2"
 
 func providerAPIRequests(t *testing.T, prefs *settingsStore) func(string, any, bool, int) []byte {
@@ -67,12 +65,16 @@ func TestProviderConfigAPIVersionAndCredentialStatus(t *testing.T) {
 	prefs := providerAPISettings(t)
 	request := providerAPIRequests(t, prefs)
 	request(versionedProviderAPI, nil, false, http.StatusForbidden)
-	request(legacyProviderAPI+"?version=3", nil, true, http.StatusBadRequest)
-	initial := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
-	legacyV2 := scienceWorkflowDecode[providerConfigView](t, request(legacyProviderAPI+"?version=2", nil, true, http.StatusOK))
-	if legacyV2.Revision != initial.Revision || legacyV2.Version != initial.Version {
-		t.Fatal("provider API aliases returned different snapshots")
+	for _, path := range []string{
+		"/api/settings/provider-profiles",
+		"/api/settings/provider-profiles?version=1",
+		"/api/settings/provider-profiles?version=3",
+		versionedProviderAPI + "&version=1",
+	} {
+		request(path, nil, true, http.StatusBadRequest)
 	}
+	request("/api/studio/provider-profiles?version=2", nil, true, http.StatusNotFound)
+	initial := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
 	if initial.Version != gateway.ProviderConfigVersion || initial.Revision == "" || len(initial.Profiles) != 0 || initial.ExternalMagpie.Enabled {
 		t.Fatal("new configuration has no valid disabled-by-default snapshot")
 	}
@@ -124,23 +126,17 @@ func TestProviderConfigAPIVersionAndCredentialStatus(t *testing.T) {
 	config.Profiles[0].BaseURL = "https://other.test/v1"
 	save(current.Revision, http.StatusBadRequest)
 
-	// An edit through the existing Settings controls can still create and
-	// update its compatible row alongside the native configuration.
-	legacy := gateway.CompatibleProfile{Name: "Legacy", BaseURL: "http://127.0.0.1:31111/v1", Model: "legacy-fixture-model"}
-	legacy = scienceWorkflowDecode[gateway.CompatibleProfile](t, request(legacyProviderAPI, map[string]any{
-		"action": "save", "profile": legacy,
-	}, true, http.StatusOK))
-	rows := scienceWorkflowDecode[[]providerProfileView](t, request(legacyProviderAPI, nil, true, http.StatusOK))
-	if len(rows) != 1 || rows[0].ID != legacy.ID {
-		t.Fatal("legacy Settings did not receive the compatible row")
+	for _, action := range []string{"save", "remove", "set_key", "clear_key", "test"} {
+		request(versionedProviderAPI, map[string]any{"action": action}, true, http.StatusBadRequest)
 	}
-	legacy.Name = "Legacy renamed"
-	request(legacyProviderAPI, map[string]any{"action": "save", "profile": legacy}, true, http.StatusOK)
+	request(versionedProviderAPI, map[string]any{
+		"action": "save_config", "expected_revision": current.Revision,
+		"config": json.RawMessage(`{"version":1,"profiles":[]}`),
+	}, true, http.StatusBadRequest)
 	after := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
-	if len(after.Profiles) != 2 || len(after.KeyStatus) < 2 || len(after.Routes) != 1 ||
-		after.Profiles[0].BaseURL != profile.BaseURL || len(after.Profiles[0].KeySlots) != 2 ||
-		!after.KeyStatus[1].Configured || after.Profiles[1].Name != legacy.Name {
-		t.Fatal("compatible edit lost native metadata or its credential status")
+	if after.Revision != current.Revision || len(after.Routes) != 1 || len(after.Profiles) != 1 ||
+		after.Profiles[0].BaseURL != profile.BaseURL || !after.KeyStatus[1].Configured {
+		t.Fatal("rejected edits changed canonical metadata or its credential status")
 	}
 	clear := map[string]any{"action": "clear_slot", "id": profile.ID, "slot_id": "second", "expected_base_url": "https://stale.test/v1"}
 	request(versionedProviderAPI, clear, true, http.StatusConflict)
@@ -273,35 +269,5 @@ func TestProviderAPIReportsRecoveryForUnreadableProfileMetadata(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(raw, after) {
 		t.Fatal("opening unreadable metadata changed the original file", err)
-	}
-}
-
-func TestLegacyFormIfMatchRejectsOverwrittenRow(t *testing.T) {
-	prefs := providerAPISettings(t)
-	store := prefs.providerProfiles
-	original, err := store.upsert(gateway.CompatibleProfile{Name: "Before", Model: "first", BaseURL: "http://localhost:8000/v1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous := legacyProviderRevision(original)
-	updated := original
-	updated.Name = "After"
-	for _, tc := range []struct {
-		action string
-		input  any
-		want   int
-	}{
-		{"save", map[string]any{"action": "save", "profile": updated}, 200},
-		{"save", map[string]any{"action": "save", "profile": original}, 409},
-		{"remove", map[string]any{"action": "remove", "id": original.ID}, 409},
-	} {
-		payload, _ := json.Marshal(tc.input)
-		req := httptest.NewRequest(http.MethodPost, legacyProviderAPI, bytes.NewReader(payload))
-		req.Header.Set("If-Match", strconv.Quote(previous))
-		w := httptest.NewRecorder()
-		(&apiServer{prefs: prefs}).applyProviderAction(store, w, req)
-		if w.Code != tc.want || store.Profiles()[0].Name != "After" {
-			t.Fatalf("%s: %d %s", tc.action, w.Code, w.Body.String())
-		}
 	}
 }

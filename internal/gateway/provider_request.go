@@ -16,11 +16,14 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"scistation.local/desktop/internal/credentials"
 )
+
+var errKeyEcho = errors.New("模型服务在输出中返回了凭证，发言已停止")
 
 type providerHTTPError struct {
 	Status      int
@@ -30,6 +33,36 @@ type providerHTTPError struct {
 
 func (e *providerHTTPError) Error() string {
 	return fmt.Sprintf("模型服务返回 HTTP %d。", e.Status)
+}
+
+// TestProvider sends one connection check to the displayed model and endpoint.
+// A transient typed credential never triggers a vault lookup or route fallback.
+func (g *Gateway) TestProvider(ctx context.Context, p ProviderProfile, m ProviderModel, slot, typedKey string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	base, _, err := normalizeProviderEndpoint(p.BaseURL)
+	if err != nil {
+		return err
+	}
+	p.BaseURL = base
+	key := typedKey
+	if key == "" && slot != "" {
+		if g.embedded == nil || !slices.Contains(p.KeySlots, slot) {
+			return errors.New("无可用的模型凭据槽位")
+		}
+		key, err = g.embedded.ResolveSlot(p, slot)
+		if err != nil {
+			return errors.New("无法读取模型服务凭据")
+		}
+		if key == "" {
+			return errMissingSlot
+		}
+	}
+	// A non-streaming Gemini check exercises generateContent. Other protocols
+	// exercise streaming negotiation.
+	_, err = g.providerAttempt(ctx, p, m, key, "auto", []message{{Role: "user", Content: "Reply with OK."}}, nil, m.PreferredProtocol != "gemini", streamCallbacks{})
+	return err
 }
 
 func (g *Gateway) providerAttempt(ctx context.Context, p ProviderProfile, m ProviderModel, slotKey, effort string, msgs []message, images []wireImage, stream bool, cb streamCallbacks) (completion, error) {

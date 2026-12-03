@@ -599,13 +599,12 @@ export function createSessionFlowController(deps) {
     $("run-continuous-resume").addEventListener("click", () => run({ resumeBudget: true }));
     document.addEventListener("visibilitychange", schedulePoll);
     $("new-session").addEventListener("click", () => {
-      const project = state.activeProject?.startsWith("legacy:") ? "@global" : state.activeProject;
       if (state.draftOpen && !state.writing) {
         SciShellLayout.dismissSessionNav(false, true);
         ($("create-form").hidden ? $("draft-project-message") : $("new-topic")).focus({ preventScroll: true });
         return;
       }
-      openDraft(project || "@global").catch(showError);
+      openDraft(state.activeProject || "@global").catch(showError);
     });
     $("create-project").addEventListener("change", (event) => openDraft(event.target.value).catch(showError));
     $("draft-clear-project").addEventListener("click", () => openDraft("@global").catch(showError));

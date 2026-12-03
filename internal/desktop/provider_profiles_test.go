@@ -9,10 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,71 +36,6 @@ func providerFixtureKeys() func(string, string) credentials.Store {
 	}
 }
 
-func TestProviderProfilePreservesExtensionsAndFailedWrites(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "provider-profiles.json")
-	baseline := []byte(`{"version":1,"future":{"opaque":true},"profiles":[{"id":"known","name":"Before","base_url":"http://127.0.0.1:39223/v1","model":"fixture","temperature":0.2,"future_field":{"revision":4}}]}`)
-	if err := os.WriteFile(file, baseline, 0600); err != nil {
-		t.Fatal(err)
-	}
-	keys := providerFixtureKeys()
-	store, err := openProviderProfiles(dir, keys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile := store.Profiles()[0]
-	profile.Name = "After"
-	store.file = dir
-	if _, err := store.upsert(profile); !errors.Is(err, errProviderWrite) || store.Profiles()[0].Name != "Before" {
-		t.Fatal("failed profile write changed active preferences", err)
-	}
-	store.file = file
-	if actual, err := os.ReadFile(file); err != nil || !bytes.Equal(actual, baseline) {
-		t.Fatal("failed write changed original profile file", err)
-	}
-	if _, err := store.upsert(profile); err != nil {
-		t.Fatal(err)
-	}
-	updated, err := os.ReadFile(file)
-	if err != nil || !bytes.Contains(updated, []byte(`"future":{"opaque":true}`)) || !bytes.Contains(updated, []byte(`"future_field":{"revision":4}`)) {
-		t.Fatal("unknown fields were discarded", err)
-	}
-	if err := store.updateKey(profile.ID, "fixture-temporary-secret", nil); err != nil {
-		t.Fatal(err)
-	}
-	second := profile
-	second.BaseURL = "http://127.0.0.1:39224/v1"
-	if _, err := store.upsert(second); err == nil || store.remove(profile.ID) == nil || store.Profiles()[0].BaseURL != profile.BaseURL {
-		t.Fatal("endpoint or profile changed while still holding an associated key")
-	}
-	if key, err := store.ResolveKey(second); err != nil || key != "" {
-		t.Fatal("a changed endpoint can reuse the previous key")
-	}
-	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(updated, after) {
-		t.Fatal("key operations touched the profile file", err)
-	}
-	if err := store.updateKey(profile.ID, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.upsert(second); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := openProviderProfiles(dir, keys)
-	if err != nil || reopened.Profiles()[0].BaseURL != second.BaseURL || reopened.Profiles()[0].Name != "After" {
-		t.Fatal("profile preferences did not survive reopen", err)
-	}
-	unknown := []byte(`{"version":3,"profiles":[],"future":true}`)
-	if err := os.WriteFile(file, unknown, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openProviderProfiles(dir, keys); err == nil {
-		t.Fatal("unsupported profile format was loaded")
-	}
-	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, unknown) {
-		t.Fatal("unsupported profile file was altered", err)
-	}
-}
-
 func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
 	const oldKey = "fixture-previous-endpoint-key"
 	const newKey = "fixture-current-endpoint-key"
@@ -111,16 +44,20 @@ func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := store.upsert(gateway.CompatibleProfile{
-		Name: "Fixture", BaseURL: "https://EXAMPLE.test/v1/", Model: "fixture-model",
-	})
-	if err != nil {
+	config, revision := store.snapshot()
+	config.Profiles = []gateway.ProviderProfile{{
+		ID: "custom", Name: "Fixture", Kind: "custom", Enabled: true, BaseURL: "https://EXAMPLE.test/v1/",
+		KeySlots: []string{credentials.DefaultProviderSlot},
+		Models:   []gateway.ProviderModel{{ID: "fixture-model", Model: "fixture-model", Protocols: []string{"chat"}}},
+	}}
+	if err := store.saveConfig(config, revision); err != nil {
 		t.Fatal(err)
 	}
+	profile := store.ProviderConfig().Profiles[0]
 	server := &apiServer{}
 	post := func(action, key string, expected *string, wantStatus int) {
 		t.Helper()
-		input := map[string]string{"action": action, "id": profile.ID, "key": key}
+		input := map[string]string{"action": action, "id": profile.ID, "slot_id": credentials.DefaultProviderSlot, "key": key}
 		if expected != nil {
 			input["expected_base_url"] = *expected
 		}
@@ -128,9 +65,9 @@ func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := httptest.NewRequest(http.MethodPost, "/api/studio/provider-profiles", bytes.NewReader(body))
+		r := httptest.NewRequest(http.MethodPost, versionedProviderAPI, bytes.NewReader(body))
 		w := httptest.NewRecorder()
-		server.applyProviderAction(store, w, r)
+		server.applyProviderConfigAction(store, w, r)
 		if w.Code != wantStatus {
 			t.Fatalf("%s returned %d, want %d: %s", action, w.Code, wantStatus, w.Body.String())
 		}
@@ -141,32 +78,34 @@ func TestProviderKeyUpdateChecksExpectedEndpoint(t *testing.T) {
 
 	old := keys(profile.ID, profile.BaseURL).(*mockMinerKeychain)
 	old.err = errors.New("fixture credential store unavailable")
-	post("set_key", oldKey, &profile.BaseURL, http.StatusServiceUnavailable)
-	if old.value != "" || len(store.Profiles()) != 1 {
+	post("set_slot", oldKey, &profile.BaseURL, http.StatusServiceUnavailable)
+	if old.value != "" || len(store.ProviderConfig().Profiles) != 1 {
 		t.Fatal("failed key write changed the credential or saved profile")
 	}
 	old.err = nil
-	post("set_key", oldKey, &profile.BaseURL, http.StatusOK)
+	post("set_slot", oldKey, &profile.BaseURL, http.StatusOK)
 	if old.value != oldKey {
 		t.Fatal("retry did not store the key at the confirmed endpoint")
 	}
-	post("clear_key", "", nil, http.StatusBadRequest)
-	post("clear_key", "", &profile.BaseURL, http.StatusOK)
+	post("clear_slot", "", nil, http.StatusBadRequest)
+	post("clear_slot", "", &profile.BaseURL, http.StatusOK)
 
 	current := profile
 	current.BaseURL = "https://other.example.test/v1"
-	if _, err := store.upsert(current); err != nil {
+	config, revision = store.snapshot()
+	config.Profiles[0] = current
+	if err := store.saveConfig(config, revision); err != nil {
 		t.Fatal(err)
 	}
-	post("set_key", newKey, nil, http.StatusBadRequest)
-	post("set_key", newKey, &current.BaseURL, http.StatusOK)
+	post("set_slot", newKey, nil, http.StatusBadRequest)
+	post("set_slot", newKey, &current.BaseURL, http.StatusOK)
 	next := keys(current.ID, current.BaseURL).(*mockMinerKeychain)
-	post("set_key", oldKey, &profile.BaseURL, http.StatusConflict)
-	post("clear_key", "", &profile.BaseURL, http.StatusConflict)
+	post("set_slot", oldKey, &profile.BaseURL, http.StatusConflict)
+	post("clear_slot", "", &profile.BaseURL, http.StatusConflict)
 	if old.value != "" || next.value != newKey {
 		t.Fatal("stale key request changed a credential")
 	}
-	post("clear_key", "", &current.BaseURL, http.StatusOK)
+	post("clear_slot", "", &current.BaseURL, http.StatusOK)
 	if next.value != "" {
 		t.Fatal("correct endpoint did not clear its key")
 	}
@@ -179,10 +118,6 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	const temporary = "fixture-one-time-connection-key"
 	var calls, variant atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
-			http.Error(w, "fixture Magpie offline", http.StatusServiceUnavailable)
-			return
-		}
 		if r.Method != http.MethodPost || r.URL.Path != "/self-hosted/v1/chat/completions" ||
 			r.Header.Get(desktopCredentialHeader) != "" || r.Header.Get("X-Magpie-Session") != "" {
 			t.Error("wrong outbound direct provider request")
@@ -235,8 +170,6 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, _ := url.Parse(upstream.URL)
-	prefs.prefs.MagpiePort, _ = strconv.Atoi(u.Port())
 	keys := providerFixtureKeys()
 	prefs.providerProfiles, err = openProviderProfiles(dir, keys)
 	if err != nil {
@@ -253,7 +186,7 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	do := func(method, path string, input any, proof string, want int) []byte {
 		t.Helper()
 		data, _ := json.Marshal(input)
-		r := httptest.NewRequest(method, "http://127.0.0.1:18765/api/studio/"+path, bytes.NewReader(data))
+		r := httptest.NewRequest(method, "http://127.0.0.1:18765"+path, bytes.NewReader(data))
 		r.Header.Set("X-Roundtable", "1")
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set(desktopCredentialHeader, proof)
@@ -268,42 +201,54 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 		return w.Body.Bytes()
 	}
 	proof := host.minerCreds.proof
-	const path = "provider-profiles"
-	do("GET", path, nil, "", 403)
-	draft := gateway.CompatibleProfile{Name: "Self-hosted Fixture", BaseURL: upstream.URL + "/self-hosted/v1", Model: "fixture/testing", Temperature: 0.45, MaxTokens: 1800}
-	do("POST", path, map[string]any{"action": "test", "profile": draft, "key": temporary}, proof, 200)
+	do("GET", versionedProviderAPI, nil, "", 403)
+	temperature := 0.45
+	model := "self-hosted/fixture"
+	profile := gateway.ProviderProfile{
+		ID: "self-hosted", Name: "Self-hosted Fixture", BaseURL: upstream.URL + "/self-hosted/v1", Kind: "custom", Enabled: true,
+		KeySlots: []string{credentials.DefaultProviderSlot},
+		Models:   []gateway.ProviderModel{{ID: model, Model: "fixture/testing", Protocols: []string{"chat"}, Temperature: &temperature, MaxTokens: 1800}},
+	}
+	do("POST", versionedProviderAPI, map[string]any{"action": "test_model", "provider": profile, "model_id": model, "key": temporary}, proof, 200)
 	if _, err := os.Stat(filepath.Join(dir, "provider-profiles.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("connection test should leave no persisted profile")
 	}
-	profile := scienceWorkflowDecode[gateway.CompatibleProfile](t, do("POST", path, map[string]any{"action": "save", "profile": draft}, proof, 200))
-	if profile.ID == "" || calls.Load() != 1 {
-		t.Fatal("saving metadata submitted an unexpected provider call")
+	initial := scienceWorkflowDecode[providerConfigView](t, do("GET", versionedProviderAPI, nil, proof, 200))
+	config := initial.ProviderConfig
+	config.Profiles = []gateway.ProviderProfile{profile}
+	save := func(revision string) providerConfigView {
+		return scienceWorkflowDecode[providerConfigView](t, do("POST", versionedProviderAPI, map[string]any{
+			"action": "save_config", "config": config, "expected_revision": revision,
+		}, proof, 200))
 	}
-	setKey := map[string]any{"action": "set_key", "id": profile.ID, "expected_base_url": profile.BaseURL, "key": saved}
-	do("POST", path, setKey, "", 403)
-	do("POST", path, setKey, proof, 200)
-	b := do("GET", path, nil, proof, 200)
-	if rows := scienceWorkflowDecode[[]providerProfileView](t, b); len(rows) != 1 || !rows[0].Configured {
+	current := save(initial.Revision)
+	if current.Revision == initial.Revision || calls.Load() != 1 {
+		t.Fatal("saving metadata did not advance the revision or submitted an unexpected provider call")
+	}
+	setKey := map[string]any{"action": "set_slot", "id": profile.ID, "slot_id": credentials.DefaultProviderSlot, "expected_base_url": profile.BaseURL, "key": saved}
+	do("POST", versionedProviderAPI, setKey, "", 403)
+	do("POST", versionedProviderAPI, setKey, proof, 200)
+	b := do("GET", versionedProviderAPI, nil, proof, 200)
+	if view := scienceWorkflowDecode[providerConfigView](t, b); len(view.KeyStatus) != 1 || !view.KeyStatus[0].Configured {
 		t.Fatal("saved key status missing")
 	}
 
-	catalog := scienceWorkflowDecode[gateway.Catalog](t, do("GET", "models", nil, "", 200))
-	model := profile.CatalogModel().ID
+	catalog := scienceWorkflowDecode[gateway.Catalog](t, do("GET", "/api/studio/models", nil, "", 200))
 	if len(catalog.Models) != 1 || catalog.DefaultModel != model || catalog.MagpieError != "" {
-		t.Fatal("direct models must remain available with Magpie offline")
+		t.Fatal("direct models must remain available with external Magpie disabled")
 	}
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	testMeetingProject(t, host, project)
-	s := scienceWorkflowDecode[meeting.Session](t, do("POST", "sessions", map[string]any{
-		"topic": "Check the fixture calculation", "project": project, "members": []meeting.Member{{Model: model, Effort: "auto"}},
+	scope := testMeetingProject(t, host, project)
+	s := scienceWorkflowDecode[meeting.Session](t, do("POST", "/api/studio/sessions", map[string]any{
+		"topic": "Check the fixture calculation", "projectId": scope.ID, "members": []meeting.Member{{Model: model, Effort: "auto"}},
 	}, "", 201))
-	if len(s.Members) != 1 || s.Members[0].Source != "openai-compatible" {
-		t.Fatal("regular session did not bind the catalog model")
+	if s.ProjectID != scope.ID || len(s.Members) != 1 || s.Members[0].Source != "openai-compatible" {
+		t.Fatal("regular session did not bind the project and catalog model")
 	}
-	sessionPath := "sessions/" + s.ID
+	sessionPath := "/api/studio/sessions/" + s.ID
 	waitFor := func(ready func(meeting.Session) bool) meeting.Session {
 		t.Helper()
 		for stop := time.Now().Add(3 * time.Second); time.Now().Before(stop); {
@@ -328,7 +273,7 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if configured, err := reopened.configured(reopened.Profiles()[0]); err != nil || !configured {
+	if configured, err := reopened.slotStatus(reopened.ProviderConfig().Profiles[0], credentials.DefaultProviderSlot); err != nil || !configured {
 		t.Fatal("saved credential not available after reopening")
 	}
 	metadata, _ := os.ReadFile(filepath.Join(dir, "provider-profiles.json"))
@@ -351,6 +296,11 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 	}); err == nil || result != "" || observed.Len() != 0 {
 		t.Fatal("direct output leaked a credential echoed across events")
 	}
-	do("POST", path, map[string]any{"action": "clear_key", "id": profile.ID, "expected_base_url": profile.BaseURL}, proof, 200)
-	do("POST", path, map[string]any{"action": "remove", "id": profile.ID}, proof, 200)
+	do("POST", versionedProviderAPI, map[string]any{
+		"action": "clear_slot", "id": profile.ID, "slot_id": credentials.DefaultProviderSlot, "expected_base_url": profile.BaseURL,
+	}, proof, 200)
+	config.Profiles = []gateway.ProviderProfile{}
+	if removed := save(current.Revision); len(removed.Profiles) != 0 || len(removed.KeyStatus) != 0 {
+		t.Fatal("cleared provider was not removed")
+	}
 }

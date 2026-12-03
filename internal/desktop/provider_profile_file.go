@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -22,8 +21,7 @@ import (
 )
 
 // Never include untrusted field names, values or parser diagnostics in errors.
-var errProviderFile = errors.New("无法读取 provider-profiles.json。请关闭应用，核对原文件或从已验证的 provider-profiles.json.v1.bak 恢复")
-var errProviderBackup = errors.New("无法验证 provider-profiles.json.v1.bak。请关闭应用，核对备份及当前 provider-profiles.json 后重试")
+var errProviderFile = errors.New("无法读取 provider-profiles.json。请关闭应用，核对原文件或从已验证的版本 2 备份恢复")
 
 const maxProviderFile = 16 << 20
 
@@ -88,31 +86,23 @@ func (s *providerProfileStore) checkDiskRevision() error {
 }
 
 func (s *providerProfileStore) writeConfigLocked(next gateway.ProviderConfig) error {
-	if next.Profiles == nil {
-		next.Profiles = []gateway.ProviderProfile{}
-	}
 	next, err := gateway.NormalizeProviderConfig(next)
 	if err != nil {
 		return err
 	}
-	updated, err := encodeProviderFile(next, s.raw, s.diskVersion)
+	updated, err := encodeProviderFile(next, s.raw)
 	if err != nil {
 		return err
 	}
 	// Check the complete merged image, including extensions, before touching
-	// either durable file. The verified bytes also form the next store snapshot.
-	confirmed, version, err := decodeProviderFile(updated)
-	if err != nil || version != providerProfileVersion {
-		return errProviderFile
+	// the file. The verified bytes also form the next store snapshot.
+	confirmed, err := decodeProviderFile(updated)
+	if err != nil {
+		return err
 	}
 	return s.withCurrentProviderFile(true, func() error {
 		if err := s.requireClearedBindings(confirmed); err != nil {
 			return err
-		}
-		if s.diskVersion == 1 {
-			if err := s.retainProviderBackup(); err != nil {
-				return err
-			}
 		}
 		if err := s.checkDiskRevision(); err != nil {
 			return err
@@ -129,7 +119,7 @@ func (s *providerProfileStore) writeConfigLocked(next gateway.ProviderConfig) er
 				durabilityErr = fmt.Errorf("%w；新配置已写入，但无法确认目录已同步，请重新打开工作区核对", errProviderWrite)
 			}
 		}
-		s.config, s.raw, s.diskVersion, s.revision = confirmed, updated, version, providerRevision(updated)
+		s.config, s.raw, s.revision = confirmed, updated, providerRevision(updated)
 		return durabilityErr
 	})
 }
@@ -146,53 +136,6 @@ func syncProviderDirectory(path string) error {
 	}
 	defer dir.Close()
 	return platformfs.SyncDirectory(dir)
-}
-
-func (s *providerProfileStore) retainProviderBackup() error {
-	path := s.file + ".v1.bak"
-	before, err := readProviderFile(path)
-	if err != nil {
-		return errProviderBackup
-	}
-	if before == nil {
-		if err := publishProviderBackup(path, s.raw); err != nil && !errors.Is(err, os.ErrExist) {
-			return errProviderBackup
-		}
-		before, err = readProviderFile(path)
-	}
-	if err != nil || !bytes.Equal(before, s.raw) || syncProviderDirectory(filepath.Dir(path)) != nil {
-		return errProviderBackup
-	}
-	return nil
-}
-
-// Publish a complete copy with no replacement, including when another recovery
-// tool creates the backup after our initial existence check.
-func publishProviderBackup(path string, data []byte) error {
-	root, err := workspace.ManagedOpenDirectory(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	name := ".provider-backup-" + rand.Text()
-	f, err := platformfs.OpenFile(root, name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(name)
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil || closeErr != nil {
-		return errors.Join(err, closeErr)
-	}
-	dir, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return platformfs.RenameNoReplace(dir, name, filepath.Base(path))
 }
 
 func cloneProviderConfig(c gateway.ProviderConfig) gateway.ProviderConfig {
@@ -301,8 +244,7 @@ func sensitiveProviderField(name string) bool {
 
 const (
 	providerRootFields     = "version profiles routes external_magpie"
-	providerV1Fields       = "id name base_url model temperature max_tokens vision"
-	providerV2Fields       = "id name base_url kind enabled key_slots models"
+	providerProfileFields  = "id name base_url kind enabled key_slots models"
 	providerModelFields    = "id model protocols preferred_protocol input_modalities efforts temperature max_tokens"
 	providerRouteFields    = "id members"
 	providerExternalFields = "enabled port"
@@ -321,55 +263,25 @@ func checkProviderFields(obj map[string]any, names string) error {
 	return nil
 }
 
-func decodeProviderFile(raw []byte) (gateway.ProviderConfig, int, error) {
-	empty := gateway.ProviderConfig{}
+func decodeProviderFile(raw []byte) (gateway.ProviderConfig, error) {
 	obj, err := metadataDocument(raw)
-	if err != nil || checkProviderFields(obj, "version profiles") != nil {
-		return empty, 0, errProviderFile
+	if err != nil || checkProviderFields(obj, providerRootFields) != nil || validateProviderFieldNames(obj) != nil {
+		return gateway.ProviderConfig{}, errProviderFile
 	}
-	profiles, ok := obj["profiles"].([]any)
-	if !ok || len(profiles) > 64 {
-		return empty, 0, errProviderFile
+	var config gateway.ProviderConfig
+	if json.Unmarshal(raw, &config) != nil || config.Profiles == nil {
+		return gateway.ProviderConfig{}, errProviderFile
 	}
-	c := gateway.ProviderConfig{Version: providerProfileVersion, Profiles: []gateway.ProviderProfile{}}
-	var version int
-	switch obj["version"] {
-	case json.Number("1"):
-		version = 1
-		for _, v := range profiles {
-			item, ok := v.(map[string]any)
-			if !ok || checkProviderFields(item, providerV1Fields) != nil {
-				return empty, 0, errProviderFile
-			}
-			encoded, _ := json.Marshal(item)
-			var p gateway.CompatibleProfile
-			if json.Unmarshal(encoded, &p) != nil || !validProviderID(p.ID) {
-				return empty, 0, errProviderFile
-			}
-			p, err = gateway.NormalizeCompatibleProfile(p)
-			if err != nil {
-				return empty, 0, errProviderFile
-			}
-			c.Profiles = append(c.Profiles, p.ProviderProfile())
-		}
-	case json.Number("2"):
-		version = providerProfileVersion
-		if checkProviderFields(obj, providerRootFields) != nil || validateV2FieldNames(obj) != nil || json.Unmarshal(raw, &c) != nil {
-			return empty, 0, errProviderFile
-		}
-	default:
-		return empty, 0, errProviderFile
-	}
-	c, err = gateway.NormalizeProviderConfig(c)
+	config, err = gateway.NormalizeProviderConfig(config)
 	if err != nil {
-		return empty, 0, errProviderFile
+		return gateway.ProviderConfig{}, errProviderFile
 	}
-	return c, version, nil
+	return config, nil
 }
 
-func validateV2FieldNames(root map[string]any) error {
+func validateProviderFieldNames(root map[string]any) error {
 	for _, p := range providerObjects(root, "profiles") {
-		if err := checkProviderFields(p, providerV2Fields); err != nil {
+		if err := checkProviderFields(p, providerProfileFields); err != nil {
 			return err
 		}
 		for _, m := range providerObjects(p, "models") {
@@ -416,35 +328,7 @@ func copyProviderExtensions(dst, src map[string]any, known string) {
 	}
 }
 
-// Extension names in v1 could coincide with new v2 routing or credential
-// fields. Preserve those values as inert metadata without granting authority.
-func copyV1Extensions(dst, src map[string]any, oldFields, newFields string) {
-	known := strings.Fields(oldFields)
-	reserved := strings.Fields(newFields)
-	displaced := map[string]any{}
-	for k, v := range src {
-		if slices.Contains(known, k) {
-			continue
-		}
-		if slices.ContainsFunc(reserved, func(field string) bool { return strings.EqualFold(field, k) }) {
-			displaced[k] = v
-		} else {
-			dst[k] = v
-		}
-	}
-	if len(displaced) > 0 {
-		name := "v1_extensions"
-		for {
-			if _, exists := dst[name]; !exists {
-				break
-			}
-			name += "_"
-		}
-		dst[name] = displaced
-	}
-}
-
-func encodeProviderFile(c gateway.ProviderConfig, original []byte, version int) ([]byte, error) {
+func encodeProviderFile(c gateway.ProviderConfig, original []byte) ([]byte, error) {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return nil, errProviderFile
@@ -460,11 +344,7 @@ func encodeProviderFile(c gateway.ProviderConfig, original []byte, version int) 
 	if err != nil {
 		return nil, err
 	}
-	if version == 1 {
-		copyV1Extensions(next, old, "version profiles", providerRootFields)
-	} else {
-		copyProviderExtensions(next, old, providerRootFields)
-	}
+	copyProviderExtensions(next, old, providerRootFields)
 	oldProfiles := objectsByProviderID(old, "profiles")
 	oldModels := map[string]map[string]any{}
 	for _, p := range oldProfiles {
@@ -472,17 +352,10 @@ func encodeProviderFile(c gateway.ProviderConfig, original []byte, version int) 
 	}
 	for _, p := range providerObjects(next, "profiles") {
 		prev := oldProfiles[p["id"].(string)]
-		if version == 1 {
-			copyV1Extensions(p, prev, providerV1Fields, providerV2Fields)
-			continue
-		}
-		copyProviderExtensions(p, prev, providerV2Fields)
+		copyProviderExtensions(p, prev, providerProfileFields)
 		for _, m := range providerObjects(p, "models") {
 			copyProviderExtensions(m, oldModels[m["id"].(string)], providerModelFields)
 		}
-	}
-	if version == 1 {
-		return json.Marshal(next)
 	}
 	oldRoutes := objectsByProviderID(old, "routes")
 	for _, r := range providerObjects(next, "routes") {
