@@ -296,7 +296,7 @@ async function main(binary) {
       topic:"Keep the linked fixture running.",
       projectId:other.id,
       conversation_mode:"roundtable",
-      members:[{model:"fixture/first", effort:"high"}],
+      members:[{model:"external-magpie/fixture/first", effort:"high"}],
       start_agenda_draft:false,
     },201);
     const linkedAPI = "/api/studio/sessions/"+linked.id;

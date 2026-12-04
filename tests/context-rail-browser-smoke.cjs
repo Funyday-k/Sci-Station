@@ -183,6 +183,8 @@ async function main(binary) {
     await edit.locator('[name="name"]').fill("Discard this draft");
     await page.keyboard.press("Escape");await focusedRow(b.id,"link");
     assert.equal((await api("/api/research/projects/"+b.id)).name,b.name);
+    await projectRow(b.id).locator(".project-fold").click();
+    await modulesFor(b.id).locator('[data-tab-key="papers"]').waitFor();
     const foldA=projectRow(a.id).locator(".project-fold");
     await foldA.click();await modulesFor(a.id).waitFor({state:"hidden"});
     assert.equal(new URL(page.url()).searchParams.get("project"),a.id);
@@ -263,6 +265,7 @@ async function main(binary) {
     const withTree=await width("#workarea");
     assert.equal(await width("#workspace-sidebar"),232);
     await collapse.click();
+    await page.mouse.move(800,350);
     await tree.waitFor({state:"hidden"});
     assert.equal(await width("#workspace-sidebar"),52);
     assert.ok(Math.abs(await width("#workarea") - withTree - 180) <= 1);
