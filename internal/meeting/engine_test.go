@@ -634,25 +634,21 @@ func TestInvalidProtocolHasTwoCorrectionsAndCannotClaimEdits(t *testing.T) {
 	}
 }
 
-func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
-	if mode, port := CodexRoute(context.Background()); mode != "" || port != 0 {
-		t.Fatal("missing route did not preserve the native CLI default")
-	}
+func TestTurnTimeoutUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	settings := testSettings()
-	settings.CodexTransport, settings.MagpiePort = "magpie", 43119
+	settings.Timeout = 45
 	var settingsMu sync.Mutex
 	entered, release := make(chan struct{}), make(chan struct{})
-	type observed struct {
-		model, mode string
-		port        int
-	}
-	var observations []observed
+	var observations []time.Duration
 	var callsMu sync.Mutex
 	parentCalls := 0
 	call := func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
-		mode, port := CodexRoute(ctx)
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Error("model call had no deadline")
+		}
 		callsMu.Lock()
-		observations = append(observations, observed{model, mode, port})
+		observations = append(observations, time.Until(deadline))
 		isChild := strings.Contains(deliberation.InstructionsFrom(ctx), "PRIVATE read-only child")
 		if !isChild {
 			parentCalls++
@@ -660,7 +656,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 		step := parentCalls
 		callsMu.Unlock()
 		if isChild {
-			return say("private result using the captured route"), nil
+			return say("private result"), nil
 		}
 		switch step {
 		case 1:
@@ -677,7 +673,7 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := createTestMeeting(e, "transport snapshot", tempDir(t), "codex/main")
+	s, err := createTestMeeting(e, "timeout snapshot", tempDir(t), "codex/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,21 +682,21 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	}
 	<-entered
 	settingsMu.Lock()
-	settings.MagpiePort = 43120
+	settings.Timeout = 180
 	settingsMu.Unlock()
 	close(release)
 	s = settled(t, e, s.ID)
 	if s.Status != "ready" {
 		t.Fatal(s.Rounds[0].Turns[0].Error)
 	}
-	if s.Rounds[0].Settings.CodexTransport != "magpie" || s.Rounds[0].Settings.MagpiePort != 43119 {
+	if s.Rounds[0].Settings.Timeout != 45 {
 		t.Fatal("round settings were not durably captured")
 	}
 	if _, err = e.Start(s.ID, "next round", "", 1); err != nil {
 		t.Fatal(err)
 	}
 	s = settled(t, e, s.ID)
-	if s.Status != "ready" || s.Rounds[1].Settings.MagpiePort != 43120 {
+	if s.Status != "ready" || s.Rounds[1].Settings.Timeout != 180 {
 		t.Fatal("new round did not pick up new settings")
 	}
 	callsMu.Lock()
@@ -708,12 +704,12 @@ func TestCodexRouteUsesImmutableRoundSnapshotForParentAndChild(t *testing.T) {
 	if len(observations) != 5 {
 		t.Fatalf("unexpected calls: %+v", observations)
 	}
-	for _, observation := range observations[:4] {
-		if observation.mode != "magpie" || observation.port != 43119 {
-			t.Fatalf("active round or child used changed settings: %+v", observation)
+	for _, timeout := range observations[:4] {
+		if timeout <= 0 || timeout > 45*time.Second {
+			t.Fatalf("active round or child used changed timeout: %v", timeout)
 		}
 	}
-	if observations[4].mode != "magpie" || observations[4].port != 43120 {
-		t.Fatalf("next round did not use changed route: %+v", observations[4])
+	if observations[4] <= 45*time.Second || observations[4] > 180*time.Second {
+		t.Fatalf("next round did not use changed timeout: %v", observations[4])
 	}
 }

@@ -583,22 +583,12 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       entry.srNode.textContent = caption;
     }
   }
-  function open(project, workspace = "") {
-    const legacy = project.id + (project.conversationGeneration ? ":" + project.conversationGeneration : "");
-    const key = workspace ? legacy + "|" + encodeURIComponent(workspace) : legacy;
+  function open(project, workspace) {
+    if (!workspace) throw new Error("Roundtable setup requires a workspace");
+    const generation = project.conversationGeneration ? ":" + project.conversationGeneration : "";
+    const key = project.id + generation + "|" + encodeURIComponent(workspace);
     if (draftKey === key) return;
     save();
-    // A registered project identifies older setup drafts. Older global drafts have no workspace identity.
-    if (workspace && !project.global) {
-      for (const store of [draftsKey, "studio.continuous-drafts.v1"]) {
-        let drafts;
-        try { drafts = JSON.parse(storageGet(store)); } catch { continue; }
-        if (!drafts || Object.hasOwn(drafts, key) || !Object.hasOwn(drafts, legacy)) continue;
-        drafts[key] = drafts[legacy];
-        delete drafts[legacy];
-        storageSet(store, JSON.stringify(drafts));
-      }
-    }
     draftKey = key;
     scope = project.global ? {scope: "global"} : {projectId: project.id};
     if(project.conversationGeneration) scope.conversationGeneration=project.conversationGeneration;

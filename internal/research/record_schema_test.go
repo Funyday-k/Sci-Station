@@ -33,19 +33,18 @@ func assertRecordBytes(t *testing.T, path string, expected []byte) {
 	}
 }
 
-func legacyRecordFixture(t *testing.T, path string) []byte {
+func addRecordExtension(t *testing.T, path string) []byte {
 	t.Helper()
 	record := decodeResearch[map[string]json.RawMessage](t, readRecordFixture(t, path))
 	if string(record["schema_version"]) != "1" {
 		t.Fatalf("new record schema_version: %s", record["schema_version"])
 	}
-	delete(record, "schema_version")
 	record["retained"] = json.RawMessage(`{"items":[99999999999999999999]}`)
-	legacy, err := json.MarshalIndent(record, "", "  ")
+	versioned, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return writeRecordFixture(t, path, legacy)
+	return writeRecordFixture(t, path, versioned)
 }
 
 func assertVersionedRecordFixture(t *testing.T, path string) {
@@ -56,11 +55,11 @@ func assertVersionedRecordFixture(t *testing.T, path string) {
 	}
 }
 
-func TestProjectRecordSchemaUpgradesAfterLegacyDirectoryRecovery(t *testing.T) {
+func TestProjectRecordSchemaPreservesExtensionsAfterDirectoryRecovery(t *testing.T) {
 	s := newResearch(t, t.TempDir())
 	project := createResearchProject(t, s, "Managed project")
 	path := s.recordPath(project.ID)
-	legacy := legacyRecordFixture(t, path)
+	originalRecord := addRecordExtension(t, path)
 
 	// Simulate an interruption between the directory move and the record write.
 	other := s.managedDirectory(project.ID, true)
@@ -78,7 +77,7 @@ func TestProjectRecordSchemaUpgradesAfterLegacyDirectoryRecovery(t *testing.T) {
 		t.Fatalf("disk-only version leaked into the project API: %s", view)
 	}
 	callResearch(t, s, "POST", route+"/trash", map[string]int{"revision": 2}, 409)
-	assertRecordBytes(t, path, legacy)
+	assertRecordBytes(t, path, originalRecord)
 
 	callResearch(t, s, "POST", route+"/trash", map[string]int{"revision": 1}, 204)
 	assertVersionedRecordFixture(t, path)
@@ -94,7 +93,7 @@ func TestProjectRecordSchemaUpgradesAfterLegacyDirectoryRecovery(t *testing.T) {
 	assertVersionedRecordFixture(t, path)
 }
 
-func TestPaperRecordSchemaUpgradesWithAtomicMarkdownSave(t *testing.T) {
+func TestPaperRecordSchemaPreservesExtensionsWithAtomicMarkdownSave(t *testing.T) {
 	s := newResearch(t, t.TempDir())
 	paper, _, err := s.papers.create(PaperMetadata{Title: "Paper fixture"}, "", "")
 	if err != nil {
@@ -103,7 +102,7 @@ func TestPaperRecordSchemaUpgradesWithAtomicMarkdownSave(t *testing.T) {
 	first := "# Findings\nThis is the original body.\n"
 	paper = decodeResearch[Paper](t, uploadMarkdownFixture(t, s, paper, first, 200))
 	path := filepath.Join(s.papers.dir, "records", paper.ID+".json")
-	legacy := legacyRecordFixture(t, path)
+	originalRecord := addRecordExtension(t, path)
 	s = newResearch(t, s.dir)
 	peer := newResearch(t, s.dir)
 	route := "/papers/" + paper.ID
@@ -113,7 +112,7 @@ func TestPaperRecordSchemaUpgradesWithAtomicMarkdownSave(t *testing.T) {
 	stale.Revision++
 	original := "# Findings\nThis is the retained body.\n"
 	uploadMarkdownFixture(t, s, stale, original, 409)
-	assertRecordBytes(t, path, legacy)
+	assertRecordBytes(t, path, originalRecord)
 
 	view := uploadMarkdownFixture(t, s, paper, original, 200)
 	saved := decodeResearch[Paper](t, view)
@@ -130,7 +129,7 @@ func TestPaperRecordSchemaUpgradesWithAtomicMarkdownSave(t *testing.T) {
 	}
 }
 
-func TestProjectRecordSchemaAllowsLegacyDirectoryRebind(t *testing.T) {
+func TestProjectRecordSchemaPreservesExtensionsAfterDirectoryRebind(t *testing.T) {
 	first, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -151,11 +150,11 @@ func TestProjectRecordSchemaAllowsLegacyDirectoryRebind(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := s.recordPath(project.ID)
-	legacy := legacyRecordFixture(t, path)
+	originalRecord := addRecordExtension(t, path)
 	s = newResearch(t, s.dir)
 	s.SetPathValidator(allowed)
 	s.SetConversationReset(func(_ string, begin func() error) error { return begin() })
-	assertRecordBytes(t, path, legacy)
+	assertRecordBytes(t, path, originalRecord)
 	callResearch(t, s, "POST", "/projects/"+project.ID+"/directory", map[string]any{"revision": 1, "path": second, "resetConversations": true}, 200)
 	assertVersionedRecordFixture(t, path)
 	s = newResearch(t, s.dir)
@@ -177,6 +176,8 @@ func TestResearchRecordSchemaRejectsUnsupportedAndMalformedVersions(t *testing.T
 	paperBackup := readRecordFixture(t, paperPath)
 	edit := map[string]any{"revision": 1, "name": "Renamed fixture"}
 	for _, bad := range []struct{ name, field string }{
+		{"missing", ""},
+		{"misnamed", `"SCHEMA_VERSION":1`},
 		{"future", `"schema_version":2`},
 		{"zero", `"schema_version":0`},
 		{"null", `"schema_version":null`},
@@ -196,7 +197,11 @@ func TestResearchRecordSchemaRejectsUnsupportedAndMalformedVersions(t *testing.T
 				{projectPath, projectBackup, "/projects/" + project.ID, edit, 409},
 				{paperPath, paperBackup, "/papers/" + paper.ID, map[string]any{"revision": 1, "title": "Renamed fixture"}, 500},
 			} {
-				badBytes := bytes.Replace(fixture.backup, []byte(`"schema_version":1`), []byte(bad.field), 1)
+				versionField := bad.field
+				if versionField != "" {
+					versionField += ","
+				}
+				badBytes := bytes.Replace(fixture.backup, []byte(`"schema_version":1,`), []byte(versionField), 1)
 				writeRecordFixture(t, fixture.path, badBytes)
 				if _, err := New(s.dir); err == nil || !strings.Contains(err.Error(), "schema_version") {
 					t.Fatalf("reopen %s: %v", fixture.route, err)

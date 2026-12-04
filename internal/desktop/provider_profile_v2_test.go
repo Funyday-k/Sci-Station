@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,14 +14,6 @@ import (
 	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/gateway"
 )
-
-const providerV1Fixture = `{
-  "version":1,"notes":{"catalog":9007199254740993},
-  "profiles":[
-    {"id":"one","name":"First","base_url":"http://LOCALHOST:35555/v1/","model":"fixture/one","temperature":0.25,"max_tokens":50,"vision":true,"extra":{"build":4}},
-    {"id":"two","name":"Second","base_url":"https://other.example/v1","model":"fixture-two"}
-  ]
-}`
 
 func writeProviderFixture(t *testing.T, path, text string) {
 	t.Helper()
@@ -38,76 +31,27 @@ func readProviderFixture(t *testing.T, path string) []byte {
 	return b
 }
 
-func TestProviderV1MigrationBackupAndRollback(t *testing.T) {
+func TestProviderRejectsV1WithoutMigration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "provider-profiles.json")
-	writeProviderFixture(t, path, providerV1Fixture)
-	keys := providerFixtureKeys()
-	const endpoint = "http://127.0.0.1:35555/v1"
-	const oldKey = "fixture-old-bound-account"
-	if err := keys("one", endpoint).Save(oldKey); err != nil {
-		t.Fatal(err)
+	const old = `{"version":1,"profiles":[{"id":"old","name":"Old","base_url":"http://localhost:35555/v1","model":"fixture","temperature":0.25}]}`
+	writeProviderFixture(t, path, old)
+	backup := path + ".v1.bak"
+	writeProviderFixture(t, backup, "existing backup")
+	keys := func(string, string) credentials.Store {
+		t.Fatal("a retired provider file accessed the credential vault")
+		return nil
 	}
-	store, err := openProviderProfiles(dir, keys)
-	if err != nil {
-		t.Fatal(err)
+	if store, err := openProviderProfiles(dir, keys); store != nil || !errors.Is(err, errProviderFile) {
+		t.Fatal("version 1 provider file was accepted", err)
 	}
-	c, rev := store.snapshot()
-	p := c.Profiles[0]
-	m := p.Models[0]
-	if c.Version != 2 || c.ExternalMagpie.Enabled || len(c.Routes) != 0 || c.Profiles[1].ID != "two" ||
-		p.ID != "one" || p.Name != "First" || p.BaseURL != endpoint || p.Kind != "custom" || !p.Enabled ||
-		!slices.Equal(p.KeySlots, []string{"default"}) || m.ID != "sci-station-byok/one" || m.Model != "fixture/one" ||
-		m.PreferredProtocol != "chat" || !slices.Equal(m.Efforts, []string{"auto"}) || !slices.Equal(m.InputModalities, []string{"text", "image"}) ||
-		m.MaxTokens != 50 || m.Temperature == nil || *m.Temperature != .25 {
-		t.Fatal("lost v1 model, identity, settings or order")
-	}
-	if value, err := store.ResolveSlot(p, "default"); value != oldKey || err != nil {
-		t.Fatal("original account unavailable", err)
-	}
-	if string(readProviderFixture(t, path)) != providerV1Fixture {
-		t.Fatal("opening v1 changed it")
-	}
-	if _, err := os.Stat(path + ".v1.bak"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("opening v1 must not publish a backup")
-	}
-	writeProviderFixture(t, path+".v1.bak", "different original")
-	c.Profiles[0].Name = "Updated"
-	if err := store.saveConfig(c, rev); !errors.Is(err, errProviderBackup) ||
-		string(readProviderFixture(t, path)) != providerV1Fixture || string(readProviderFixture(t, path+".v1.bak")) != "different original" {
-		t.Fatal("migration replaced data despite a backup conflict", err)
-	}
-	if err := os.Remove(path + ".v1.bak"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.saveConfig(c, rev); err != nil {
-		t.Fatal(err)
-	}
-	b := readProviderFixture(t, path)
-	if string(readProviderFixture(t, path+".v1.bak")) != providerV1Fixture ||
-		!bytes.Contains(b, []byte(`"catalog":9007199254740993`)) || !bytes.Contains(b, []byte(`"extra":{"build":4}`)) ||
-		bytes.Contains(b, []byte(oldKey)) || bytes.Contains(b, []byte(`"vision"`)) {
-		t.Fatal("migration lost extension data or retained a retired field or credential")
-	}
-	if err := store.saveConfig(c, rev); !errors.Is(err, errProviderConflict) {
-		t.Fatal("stale revision accepted", err)
-	}
-	reopen, err := openProviderProfiles(dir, keys)
-	if err != nil || reopen.Profiles()[0].Name != "Updated" {
-		t.Fatal("v2 did not reopen", err)
-	}
-	writeProviderFixture(t, path, string(readProviderFixture(t, path+".v1.bak")))
-	restored, err := openProviderProfiles(dir, keys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if key, err := restored.ResolveSlot(restored.ProviderConfig().Profiles[0], "default"); err != nil || key != oldKey {
-		t.Fatal("rollback lost original binding", err)
+	if string(readProviderFixture(t, path)) != old || string(readProviderFixture(t, backup)) != "existing backup" {
+		t.Fatal("rejecting a version 1 provider file changed the original or its backup")
 	}
 }
 
 const providerV2Fixture = `{
-  "version":2, "future":{"nested":[{"ok":true,"OK":42}]},
+  "version":2, "future":{"nested":[{"ok":true,"OK":42}],"large":9007199254740993},
   "profiles":[{"id":"alpha","kind":"custom","name":"Fixture","enabled":true,"base_url":"https://fixture.invalid/v1","key_slots":["a","default"],
     "future_profile":"p","models":[
       {"id":"alpha-first","model":"first","protocols":["chat"],"input_modalities":["text"],"temperature":0.5,"max_tokens":21,"future_model":"first-extra"},
@@ -146,8 +90,12 @@ func TestProviderV2NestedExtensionsAndOmittedFields(t *testing.T) {
 	second := providerObjects(p, "models")[1]
 	if first["id"] != "alpha-second" || first["future_model"] != "second-extra" || second["future_model"] != "first-extra" ||
 		second["temperature"] != nil || second["max_tokens"] != nil || p["future_profile"] != "p" ||
-		providerObjects(doc, "routes")[0]["future_route"] == nil || doc["external_magpie"].(map[string]any)["future_bridge"] == nil || doc["future"] == nil {
+		providerObjects(doc, "routes")[0]["future_route"] == nil || doc["external_magpie"].(map[string]any)["future_bridge"] == nil {
 		t.Fatal("schema-aware merge lost an extension or resurrected a removed field")
+	}
+	future, ok := doc["future"].(map[string]any)
+	if !ok || future["large"] != json.Number("9007199254740993") {
+		t.Fatal("schema-aware merge lost a root extension or changed its number")
 	}
 	next, rev = store.snapshot()
 	next.Routes = nil
@@ -178,10 +126,7 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 		}
 	}
 	if key, err := keys(p.ID, p.BaseURL).Resolve(); err != nil || key != "fixture-default" {
-		t.Fatal("legacy default account changed", err)
-	}
-	if err := store.updateKey(p.ID, "wrong", &p.BaseURL); !errors.Is(err, errProviderConflict) {
-		t.Fatal("legacy settings can alter a native account")
+		t.Fatal("default account changed", err)
 	}
 	c, rev := store.snapshot()
 	c.Profiles[0].KeySlots = []string{"default"}
@@ -251,12 +196,12 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 func TestProviderFileRejectsInvalidMetadataWithoutChangingOriginal(t *testing.T) {
 	unsafe := "sk-" + strings.Repeat("z", 24)
 	for _, raw := range []string{
-		`{"version":2,"profiles":null}`, `{"version":1,"profiles":[null]}`, `{"version":7,"profiles":[]}`,
+		`{"version":2,"profiles":null}`, `{"version":2}`, `{"version":2.0,"profiles":[]}`, `{"profiles":[]}`, `{"version":2,"profiles":[null]}`, `{"version":7,"profiles":[]}`,
 		`{"version":2,"VERSION":1,"profiles":[]}`, `{"version":2,"profiles":[],"future":true,"future":false}`,
 		`{"version":2,"profiles":[],"future":[{"apiKey":"plain"}]}`, `{"version":2,"profiles":[],"future":[{"headers":{}}]}`,
 		`{"version":2,"profiles":[],"future":"` + unsafe + `"}`, `{"version":2,"profiles":[],"note":"AIza` + strings.Repeat("a", 35) + `"}`, `{"version":2,"profiles":[]}{}`,
-		strings.Replace(providerV1Fixture, `"id":"two"`, `"id":"one"`, 1),
-		strings.Replace(providerV1Fixture, `"model":"fixture-two"`, `"model":""`, 1),
+		strings.Replace(providerV2Fixture, `"id":"alpha-second"`, `"id":"alpha-first"`, 1),
+		strings.Replace(providerV2Fixture, `"model":"second"`, `"model":""`, 1),
 		strings.Replace(providerV2Fixture, `"members":`, `"Members":`, 1),
 		strings.Replace(providerV2Fixture, `"protocols":`, `"Protocols":`, 1),
 		strings.Replace(providerV2Fixture, `"enabled":true`, `"enabled":null`, 1),
@@ -348,47 +293,6 @@ func TestProviderSlotStoreIndependentWorkspaceAndEndpoint(t *testing.T) {
 	}
 }
 
-func TestLegacySettingsProjectionAndExpectedProfile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "provider-profiles.json")
-	writeProviderFixture(t, path, providerV1Fixture)
-	s, err := openProviderProfiles(dir, providerFixtureKeys())
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := s.Profiles()[0]
-	changed := original
-	changed.Name = "Newer name"
-	if _, err := s.upsert(changed, original); err != nil {
-		t.Fatal(err)
-	}
-	draft := original
-	draft.Model = "edited-after-other-save"
-	if _, err := s.upsert(draft, original); !errors.Is(err, errProviderConflict) {
-		t.Fatal("stale legacy form overwrote changes")
-	}
-	if err := s.remove(original.ID, original); !errors.Is(err, errProviderConflict) {
-		t.Fatal("stale legacy removal deleted changes")
-	}
-	c, _ := s.snapshot()
-	for _, inputs := range [][]string{nil, {}, {"text", "image", "pdf"}, {"text", "audio"}, {"image"}} {
-		p := cloneProviderConfig(c).Profiles[0]
-		p.Models[0].InputModalities = inputs
-		if _, ok := legacyCompatibleProfile(p); ok {
-			t.Fatal("legacy form represents an incompatible modality list", inputs)
-		}
-	}
-	p := c.Profiles[0]
-	p.ID = "only_valid_in_v2"
-	p.Models[0].ID = "sci-station-byok/" + p.ID
-	if _, ok := legacyCompatibleProfile(p); ok {
-		t.Fatal("legacy form represents an incompatible profile ID")
-	}
-	if err := s.remove(changed.ID, changed); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestProviderPostRenameErrorAndMovedModelExtension(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "provider-profiles.json")
@@ -434,33 +338,5 @@ func TestProviderPostRenameErrorAndMovedModelExtension(t *testing.T) {
 	}
 	if _, revision := s.snapshot(); revision != current {
 		t.Fatal("failed unpublished edit advanced revision")
-	}
-}
-
-func TestV1ReservedExtensionNamesRemainInert(t *testing.T) {
-	before := strings.Replace(providerV1Fixture, `"version":1`, `"version":1,"v1_extensions":"original","external_magpie":{"enabled":true,"port":4242},"routes":[{"id":"untrusted"}]`, 1)
-	before = strings.Replace(before, `"id":"one"`, `"id":"one","kind":"anthropic","enabled":false`, 1)
-	dir := t.TempDir()
-	path := filepath.Join(dir, "provider-profiles.json")
-	writeProviderFixture(t, path, before)
-	store, err := openProviderProfiles(dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, rev := store.snapshot()
-	if config.ExternalMagpie.Enabled || len(config.Routes) > 0 || config.Profiles[0].Kind != "custom" || !config.Profiles[0].Enabled {
-		t.Fatal("v1 metadata changed routing authority")
-	}
-	if err := store.saveConfig(config, rev); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := metadataDocument(readProviderFixture(t, path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	inert, _ := saved["v1_extensions_"].(map[string]any)
-	rowExtras, _ := providerObjects(saved, "profiles")[0]["v1_extensions"].(map[string]any)
-	if saved["v1_extensions"] != "original" || inert["routes"] == nil || inert["external_magpie"] == nil || rowExtras["kind"] != "anthropic" || rowExtras["enabled"] != false {
-		t.Fatal("reserved extensions were lost")
 	}
 }

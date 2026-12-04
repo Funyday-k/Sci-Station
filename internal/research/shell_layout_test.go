@@ -96,16 +96,16 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 	if err := os.WriteFile(file, legacyAI, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := get(s); !got.PanelPinned || got.Mode != "ai" || got.Width != 411 {
+	if got := get(s); got.PanelPinned || got.Mode != "ai" || got.Width != 411 {
 		t.Fatal(got)
 	}
-	callResearch(t, s, "PATCH", route, map[string]any{"panelPinned": false}, 200)
-	if got := get(newResearch(t, dir)); got.PanelPinned || got.Mode != "ai" {
+	callResearch(t, s, "PATCH", route, map[string]any{"panelPinned": true}, 200)
+	if got := get(newResearch(t, dir)); !got.PanelPinned || got.Mode != "ai" {
 		t.Fatal(got)
 	}
 	out.ShellLayout.FutureLayout = nil
 	if err := json.Unmarshal(readModuleTestFile(t, file), &out); err != nil || out.ShellLayout.FutureLayout["x"] != 3 {
-		t.Fatalf("migrating legacy AI discarded unknown layout fields: %v", err)
+		t.Fatalf("pinning AI discarded unknown layout fields: %v", err)
 	}
 	// Invalid stored layout falls back to defaults on GET and refuses to overwrite on PATCH.
 	broken := []byte(`{"version":1,"language":"en","shellLayout":"damaged"}`)

@@ -30,16 +30,13 @@ type WorkspaceUsage struct {
 
 // WorkspaceUsage reads one consistent snapshot under the normal archive access
 // checks. Opening Settings must not recover workers or write historical files.
-func (e *Engine) WorkspaceUsage(includePathOnly bool) (WorkspaceUsage, error) {
+func (e *Engine) WorkspaceUsage() (WorkspaceUsage, error) {
 	result := WorkspaceUsage{SchemaVersion: 1}
 	var attempts []usage.Attempt
 	var gaps int
 	err := e.visitSessions(false, func(s *Session, issue *sessionstore.Unreadable) {
 		if issue != nil {
 			result.UnreadableSessions++
-			return
-		}
-		if s.PathOnly() && !includePathOnly {
 			return
 		}
 		result.ReadableSessions++

@@ -58,8 +58,6 @@ type Settings struct {
 	Timeout         int                               `json:"timeout"`
 	MaxChildren     int                               `json:"max_children"`
 	MaxSteps        int                               `json:"max_steps"`
-	CodexTransport  string                            `json:"codex_transport,omitempty"`
-	MagpiePort      int                               `json:"magpie_port,omitempty"`
 }
 
 type effortKey struct{}
@@ -69,21 +67,6 @@ func ModelRequest(ctx context.Context) (effort, session string) {
 	effort, _ = ctx.Value(effortKey{}).(string)
 	session, _ = ctx.Value(sessionKey{}).(string)
 	return
-}
-
-type codexRouteKey struct{}
-type codexRoute struct {
-	mode string
-	port int
-}
-
-// CodexRoute returns the immutable transport selection captured for the current
-// round. An empty mode and zero port preserve the native CLI default.
-func CodexRoute(ctx context.Context) (mode string, port int) {
-	if route, ok := ctx.Value(codexRouteKey{}).(codexRoute); ok {
-		return route.mode, route.port
-	}
-	return "", 0
 }
 
 type Child struct {

@@ -179,7 +179,7 @@ func (s *Service) withKnowledgeScope(ctx context.Context, project string, use fu
 		return fmt.Errorf("%w: %w", knowledge.ErrAccess, fs.ErrPermission)
 	}
 	var directory *os.Root
-	if s.isManaged(d.Project) {
+	if d.Project.ManagedDirectory {
 		directory, err = platformfs.OpenDirectoryAt(root, filepath.Join("workspaces", project))
 	} else {
 		directory, err = s.openProjectRoot(d)
@@ -222,7 +222,7 @@ func (s *Service) withKnowledgeSource(scope knowledgeScope, source knowledge.Sou
 		return s.withKnowledgePaperSource(scope, source, rest, read)
 	case "workspaces":
 		id, relative, _ := strings.Cut(rest, "/")
-		if !s.isManaged(scope.project) || id != scope.project.ID || relative == "" || source.PaperID != "" {
+		if !scope.project.ManagedDirectory || id != scope.project.ID || relative == "" || source.PaperID != "" {
 			return "", knowledge.ErrHidden
 		}
 		if documentsOnly && !workspace.VisibleProjectPath(relative) {

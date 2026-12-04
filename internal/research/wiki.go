@@ -4,11 +4,9 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
-var wikiNamespacePrefix = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*:`)
 var wikiFence = regexp.MustCompile("^[ ]{0,3}(`{3,}|~{3,})(.*)$")
 var wikiLink = regexp.MustCompile(`\[\[([^\[\]\n|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]`)
 
@@ -97,21 +95,19 @@ func wikiNameTaken(d projectData, n Note) bool {
 }
 
 type wikiIndex struct {
-	exact, normalized, leaves map[string]string
-	archived                  map[string]bool
+	exact, leaves map[string]string
+	archived      map[string]bool
 }
 
 func wikiLinkIndex(d projectData) wikiIndex {
-	idx := wikiIndex{map[string]string{}, map[string]string{}, map[string]string{}, map[string]bool{}}
+	idx := wikiIndex{exact: map[string]string{}, leaves: map[string]string{}, archived: map[string]bool{}}
 	for id, note := range d.Notes {
 		idx.archived[id] = note.Archived
 		for _, name := range wikiNames(note) {
 			key := strings.ToLower(name)
 			claimWikiName(idx.exact, key, id)
-			normalized := normalizeWikiKey(key)
-			claimWikiName(idx.normalized, normalized, id)
-			if at := strings.LastIndexByte(normalized, '/'); at >= 0 {
-				claimWikiName(idx.leaves, normalized[at+1:], id)
+			if at := strings.LastIndexByte(key, '/'); at >= 0 {
+				claimWikiName(idx.leaves, key[at+1:], id)
 			}
 		}
 	}
@@ -129,62 +125,12 @@ func claimWikiName(index map[string]string, key, id string) {
 	}
 }
 
-func normalizeWikiKey(name string) string {
-	parts := strings.Split(strings.ToLower(name), "/")
-	for i, part := range parts {
-		part = strings.TrimSuffix(part, ".md")
-		part = strings.Map(func(r rune) rune {
-			switch {
-			case unicode.IsLetter(r), unicode.IsNumber(r), unicode.IsSpace(r):
-				return r
-			case r == '-' || r == '_':
-				return ' '
-			default:
-				return -1
-			}
-		}, part)
-		parts[i] = strings.Join(strings.Fields(part), " ")
-	}
-	if len(parts) > 1 {
-		switch parts[0] {
-		case "concepts", "methods", "papers", "projects", "authors", "datasets", "gaps", "notes":
-			parts[0] = strings.TrimSuffix(parts[0], "s")
-		}
-	}
-	return strings.Join(parts, "/")
-}
-
-// Resolve exact paths first, then legacy separator spelling. An unqualified
-// link may name a unique leaf. Archived names remain reserved so links cannot
-// silently change destinations during archive or restore.
+// Resolve an exact path or alias first, then a unique unqualified leaf.
+// Archived names remain reserved during archive and restore.
 func (idx wikiIndex) resolve(target string) string {
 	key := strings.ToLower(strings.TrimSpace(target))
 	if id, exists := idx.exact[key]; exists {
 		return idx.activeID(id)
-	}
-	if prefix := wikiNamespacePrefix.FindString(key); prefix != "" {
-		key = prefix[:len(prefix)-1] + "/" + strings.TrimSpace(key[len(prefix):])
-		if id, exists := idx.exact[key]; exists {
-			return idx.activeID(id)
-		}
-	}
-	key = normalizeWikiKey(key)
-	if id, exists := idx.normalized[key]; exists {
-		return idx.activeID(id)
-	}
-	if strings.HasPrefix(key, "wiki/") {
-		key = strings.TrimPrefix(key, "wiki/")
-		if id, exists := idx.normalized[key]; exists {
-			return idx.activeID(id)
-		}
-	}
-	if strings.Contains(key, "/") {
-		// Legacy notes in the default namespace were addressable through
-		// qualified aliases before pages had an explicit directory.
-		if _, target, _ := strings.Cut(key, "/"); !strings.Contains(target, "/") {
-			return idx.activeID(idx.normalized[target])
-		}
-		return ""
 	}
 	return idx.activeID(idx.leaves[key])
 }

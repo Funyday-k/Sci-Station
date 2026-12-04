@@ -20,8 +20,6 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 	var project string
 	topic := "\n  为导航栏增加清晰的键盘焦点。\n先讨论交互取舍，保留所有无关功能。  \n"
 	settings := testSettings()
-	settings.CodexTransport = "magpie"
-	settings.MagpiePort = 3425
 	e, err := New(tempDir(t), func(ctx context.Context, seat, model, prompt, executable string) (string, error) {
 		calls.Add(1)
 		if seat != "member-1" || model != "cursor/main" || executable != "" {
@@ -29,10 +27,6 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 		}
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 3*time.Second {
 			t.Error("title call lacked configured timeout")
-		}
-		mode, port := CodexRoute(ctx)
-		if mode != "magpie" || port != 3425 {
-			t.Error("existing transport context was not preserved")
 		}
 		if !strings.HasPrefix(prompt, "TITLE REQUEST:") || !strings.Contains(prompt, "TASK TEXT:\n") || strings.Contains(prompt, project) || strings.Contains(prompt, "ACTION HISTORY") || strings.Contains(prompt, "PRIVATE_CHILD_SECRET") {
 			t.Errorf("title call included unrelated context")
@@ -101,14 +95,11 @@ func TestTitleUsesFirstParentAndPreservesOriginalTask(t *testing.T) {
 	}
 }
 
-func TestTitleFirstCodexUsesCurrentMainModelAndRoute(t *testing.T) {
+func TestTitleFirstCodexUsesCurrentMainModel(t *testing.T) {
 	settings := testSettings()
-	settings.CodexTransport = "magpie"
-	settings.MagpiePort = 9876
 	settings.Timeout = 180
 	e, err := New(tempDir(t), func(ctx context.Context, seat, model, prompt, exe string) (string, error) {
-		mode, port := CodexRoute(ctx)
-		if seat != "member-1" || model != "codex/current-main" || exe != "" || mode != "magpie" || port != 9876 {
+		if seat != "member-1" || model != "codex/current-main" || exe != "" {
 			t.Error("title did not follow first parent current settings")
 		}
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > titleTimeout {

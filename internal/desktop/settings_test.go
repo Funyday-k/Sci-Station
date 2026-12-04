@@ -127,9 +127,8 @@ func TestSettingsAndDiagnosticsAcceptNativeCLIOverrides(t *testing.T) {
 		codexSubmit = filepath.ToSlash(codexPath)
 	}
 	w := post("/api/studio/settings", map[string]any{
-		"appearance":      "dark",
-		"codex_transport": "direct",
-		"cli_paths":       map[string]string{"codex": codexSubmit, "cursor": cursorPath},
+		"appearance": "dark",
+		"cli_paths":  map[string]string{"codex": codexSubmit, "cursor": cursorPath},
 	})
 	if w.Code != 200 {
 		t.Fatalf("settings rejected valid CLI paths: status=%d body=%s", w.Code, w.Body.String())
@@ -153,12 +152,17 @@ func TestSettingsAndDiagnosticsAcceptNativeCLIOverrides(t *testing.T) {
 	if w.Code != 400 {
 		t.Fatalf("settings accepted mismatched CLI basename: status=%d body=%s", w.Code, w.Body.String())
 	}
+	for field, value := range map[string]any{"magpie_port": 3425, "codex_transport": "magpie"} {
+		w = post("/api/studio/settings", map[string]any{field: value})
+		if w.Code != 400 {
+			t.Fatalf("settings accepted retired field %q: status=%d body=%s", field, w.Code, w.Body.String())
+		}
+	}
 
 	// Diagnostics preview must accept valid native CLI overrides and execute the check.
 	w = post("/api/studio/diagnostics", map[string]any{
-		"target":          "codex",
-		"codex_transport": "direct",
-		"cli_paths":       map[string]string{"codex": codexSubmit},
+		"target":    "codex",
+		"cli_paths": map[string]string{"codex": codexSubmit},
 	})
 	if w.Code != 200 {
 		t.Fatalf("diagnostics preview rejected valid native CLI path: status=%d body=%s", w.Code, w.Body.String())

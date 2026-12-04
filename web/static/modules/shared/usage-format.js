@@ -48,16 +48,15 @@ function formatAmount(value, currency) {
   return value > 0 && value < 0.000001 ? `<${formatter.format(0.000001)}` : formatter.format(value);
 }
 
-function estimatedDetail(row, fallback) {
-  const revisions = [...new Set([
-    ...(row.estimated_rate_revisions || []), ...(fallback[row.currency] || []),
-  ].filter(value => typeof value === "string" && value.trim()))].sort();
+function estimatedDetail(row) {
+  const revisions = [...new Set((row.estimated_rate_revisions || [])
+    .filter(value => typeof value === "string" && value.trim()))].sort();
   return revisions.length
     ? text(`离线费率版本 ${revisions.join("、")}`, `Offline rate revision ${revisions.join(", ")}`)
     : text("离线费率版本未知", "Offline rate revision unavailable");
 }
 
-function formatCost(row, source, rateRevisions) {
+function formatCost(row, source) {
   const amount = row[`${source}_amount`];
   if (!(row[`${source}_attempts`] > 0) || !nonnegativeAmount(amount)) return null;
   const estimated = source === "estimated";
@@ -65,7 +64,7 @@ function formatCost(row, source, rateRevisions) {
   const value = row[`${source}_overflow`]
     ? text(`${row.currency} 金额超出显示范围`, `${row.currency} total exceeds display range`)
     : formatAmount(amount, row.currency);
-  return {id: `${source}-${row.currency}`, label, value, detail: estimated ? estimatedDetail(row, rateRevisions) : ""};
+  return {id: `${source}-${row.currency}`, label, value, detail: estimated ? estimatedDetail(row) : ""};
 }
 
 function missingUsage() {
@@ -74,7 +73,7 @@ function missingUsage() {
 
 const calls = count => count === 1 ? "call" : "calls";
 
-export function formatUsageSummary(summary, {rateRevisions = {}} = {}) {
+export function formatUsageSummary(summary) {
   const total = summary?.token_covered_attempts > 0 && nonnegativeCount(summary.total_tokens)
     ? tokenMetric("total", text("已记录 Token", "Recorded tokens"), summary.total_tokens, summary.total_tokens_overflow)
     : null;
@@ -85,7 +84,7 @@ export function formatUsageSummary(summary, {rateRevisions = {}} = {}) {
   for (const row of summary?.costs || []) {
     if (!hasCurrency(row?.currency)) continue;
     for (const source of ["reported", "estimated"]) {
-      const metric = formatCost(row, source, rateRevisions);
+      const metric = formatCost(row, source);
       if (metric) costs.push(metric);
     }
     if (row.reported_attempts > 0) reportedWithCurrency += row.reported_attempts;
@@ -104,49 +103,6 @@ export function formatUsageSummary(summary, {rateRevisions = {}} = {}) {
   }
   if (!total && !tokens.length && !costs.length && !status.length) status.push(missingUsage());
   return {total, tokens, costs, status};
-}
-
-// Compact legacy rollups can lack revisions that are still present in their
-// owning session or round. Follow the ledger's scope boundaries and deduplication.
-export function usageRateRevisions(scope, {seat = "", summary = undefined} = {}) {
-  const missingRates = summary === undefined ? null : new Set((summary?.costs || [])
-    .filter(row => row.estimated_attempts > 0 && !row.estimated_rate_revisions?.length)
-    .map(row => row.currency));
-  if (missingRates?.size === 0) return {};
-  const seen = new Set();
-  const revisions = new Map();
-  function add(usage, owner) {
-    if (usage?.schema_version !== 1) return;
-    for (const call of usage.calls || []) {
-      if (owner && call.seat !== owner) continue;
-      for (const {attempt_id: id, cost} of call.attempts || []) {
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        if (cost?.provenance !== "estimated" || cost.preliminary ||
-            !nonnegativeAmount(cost.amount) || !hasCurrency(cost.currency) || !cost.rate_revision) continue;
-        if (missingRates && !missingRates.has(cost.currency)) continue;
-        const group = revisions.get(cost.currency) || new Set();
-        group.add(cost.rate_revision);
-        revisions.set(cost.currency, group);
-      }
-    }
-  }
-  function addRound(round) {
-    add(round.usage, seat);
-    for (const turn of round.turns || []) {
-      if (seat && turn.seat !== seat) continue;
-      add(turn.usage, "");
-      for (const child of turn.children || []) add(child.usage, "");
-    }
-  }
-  if (Array.isArray(scope?.rounds) || scope?.report) {
-    add(scope.usage, seat);
-    for (const round of scope.rounds || []) addRound(round);
-    add(scope.report?.usage, seat);
-  } else if (scope) {
-    addRound(scope);
-  }
-  return Object.fromEntries([...revisions].map(([currency, values]) => [currency, [...values].sort()]));
 }
 
 export function formatWorkspaceUsage(data) {
@@ -169,10 +125,10 @@ export function formatWorkspaceUsage(data) {
   return {summary: data.summary || null, sessions, status};
 }
 
-/** @param {{compact?: boolean, totalsOnly?: boolean, tokenFields?: string[], rateRevisions?: Record<string, string[]>}} options */
+/** @param {{compact?: boolean, totalsOnly?: boolean, tokenFields?: string[]}} options */
 export function renderUsageSummary(container, summary, options = {}) {
-  const {compact = false, totalsOnly = false, tokenFields, rateRevisions = {}} = options;
-  const {total, tokens, costs, status} = formatUsageSummary(summary, {rateRevisions});
+  const {compact = false, totalsOnly = false, tokenFields} = options;
+  const {total, tokens, costs, status} = formatUsageSummary(summary);
   const document = container.ownerDocument;
   const list = document.createElement("ul");
   list.className = compact ? "usage-summary usage-summary--compact" : "usage-summary";

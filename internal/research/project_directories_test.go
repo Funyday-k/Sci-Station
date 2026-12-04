@@ -131,6 +131,48 @@ func TestExternalDirectoryGrantIdentityAndRevocation(t *testing.T) {
 	}
 }
 
+func TestProjectPathCannotStandInForDirectoryGrant(t *testing.T) {
+	for _, name := range []string{"current workspace path", "previous workspace path"} {
+		t.Run(name, func(t *testing.T) {
+			s := newResearch(t, filepath.Join(t.TempDir(), "research"))
+			project := createResearchProject(t, s, "Project without a grant")
+			storedPath := project.Path
+			if name == "previous workspace path" {
+				storedPath = filepath.Join(t.TempDir(), "research", "workspaces", project.ID)
+			}
+			// The remaining folder may need manual recovery. A path in a
+			// record without a grant or ownership flag must not move it.
+			trashPath := s.managedDirectory(project.ID, true)
+			if err := os.Rename(project.Path, trashPath); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(trashPath, "sample.txt")
+			if err := os.WriteFile(file, []byte("Preserve this fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			project.ManagedDirectory = false
+			project.Path = storedPath
+			d := newProjectData(project)
+			record, err := json.Marshal(projectRecord{SchemaVersion: researchRecordSchemaVersion, projectData: d})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := s.recordPath(project.ID)
+			writeRecordFixture(t, path, record)
+
+			s = newResearch(t, s.dir)
+			base := "/projects/" + project.ID
+			got := decodeResearch[Project](t, callResearch(t, s, "GET", base, nil, 200))
+			if got.Path != storedPath || got.ManagedDirectory || got.DirectoryGrant != nil {
+				t.Fatalf("reopen inferred project ownership: %+v", got)
+			}
+			callResearch(t, s, "GET", base+"/files?path=sample.txt", nil, 403)
+			assertRecordBytes(t, path, record)
+			assertRecordBytes(t, file, []byte("Preserve this fixture"))
+		})
+	}
+}
+
 func TestProjectFilesUseTheBorrowedDirectory(t *testing.T) {
 	service := newResearch(t, filepath.Join(t.TempDir(), "research"))
 	project := createResearchProject(t, service, "Scope fixture")

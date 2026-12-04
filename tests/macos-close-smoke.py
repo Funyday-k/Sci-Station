@@ -178,7 +178,7 @@ def active_close(binary, directory, port, gesture, project_id, gateway, notes_ur
         api(port, url + "/run", {"target": session["members"][0]["id"], "expected_round": 0})
         wait_for(proc, "model request did not start", gateway.started.is_set)
         request = pool.submit(api, port, "/api/studio/diagnostics",
-                              {"target": "codex", "codex_transport": "direct", "cli_paths": {"codex": str(cli)}}, 15)
+                              {"target": "codex", "cli_paths": {"codex": str(cli)}}, 15)
         wait_for(proc, "CLI process tree did not start", lambda: pids.exists() and len(pids.read_text().split()) == 2)
         tree = list(map(int, pids.read_text().split()))
         if any(process_gone(pid) for pid in tree):

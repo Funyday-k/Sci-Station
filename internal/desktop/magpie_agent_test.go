@@ -32,9 +32,10 @@ func TestDisabledExternalMagpieSkipsDesktopIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if prefs.externalMagpiePort() != 0 || prefs.get().MagpiePort == 49152 {
-		t.Fatal("legacy Magpie settings enabled or configured the bridge")
+	if prefs.externalMagpiePort() != 0 {
+		t.Fatal("legacy Magpie settings enabled the bridge")
 	}
+	configureExternalMagpieFixture(t, prefs, 49152, false)
 
 	a := &apiServer{prefs: prefs, desktop: true}
 	get := httptest.NewRecorder()

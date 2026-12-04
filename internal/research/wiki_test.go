@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,11 +24,12 @@ func TestWikiPageLifecycleAndProjectBacklinks(t *testing.T) {
 	}
 	concept := create(base, map[string]any{"title": "Dark Matter", "namespace": "concepts", "aliases": []string{"DM", "reference/dark sector"}})
 	method := create(base, map[string]any{"title": "Dark Matter", "namespace": "methods"})
-	template := "---\nmetadata:\n  skipped: '[[concept:DM]]'\n---\n"
-	body := template + "See [[concept:dark-matter#Definition|DM]], [[methods/Dark Matter]] and [[reference/dark sector]].\n\n> [[concept:DM]]\n"
+	template := "---\nmetadata:\n  skipped: '[[concepts/Dark Matter]]'\n---\n"
+	body := template + "See [[CONCEPTS/Dark Matter#Definition|DM]], [[methods/Dark Matter]] and [[reference/dark sector]].\n\n> [[concepts/DM]] or [[DM]].\n" +
+		"Historical spellings [[concepts:DM]], [[concepts/dark-matter]], [[concepts/dark_matter]], [[concept/DM]], [[concepts/DM.md]], [[wiki/concepts/DM]] and [[concepts/Solar Capture]] remain unresolved.\n"
 	source := create(base, map[string]any{"title": "Solar Capture", "body": body})
 	unqualified := create(base, map[string]any{"title": "Deep definitions", "body": "[[Dark Matter]]"})
-	foreign := create(pages(other), map[string]any{"title": "Foreign DM", "body": "[[concept:DM]]"})
+	foreign := create(pages(other), map[string]any{"title": "Foreign DM", "body": "[[concepts/DM]]"})
 
 	refs := func(n Note) []Note {
 		t.Helper()
@@ -42,7 +44,11 @@ func TestWikiPageLifecycleAndProjectBacklinks(t *testing.T) {
 			t.Fatalf("backlinks for %s: %#v", n.ID, got)
 		}
 	}
-	if got := outgoing(base, source); len(got) != 4 || got["concept:dark-matter"] != concept.ID || got["concept:DM"] != concept.ID || got["reference/dark sector"] != concept.ID || got["methods/Dark Matter"] != method.ID {
+	expectedLinks := map[string]string{
+		"CONCEPTS/Dark Matter": concept.ID, "concepts/DM": concept.ID, "reference/dark sector": concept.ID,
+		"DM": concept.ID, "methods/Dark Matter": method.ID,
+	}
+	if got := outgoing(base, source); !maps.Equal(got, expectedLinks) {
 		t.Fatalf("resolved links: %v", got)
 	}
 	if got := outgoing(base, unqualified); len(got) != 0 {
@@ -106,14 +112,15 @@ func TestWikiOccurrencesUseSourceCoordinates(t *testing.T) {
 	}
 }
 
-func TestWikiRecordCompatibilityAndFailedMove(t *testing.T) {
+func TestWikiRecordExtensionsAndFailedMove(t *testing.T) {
 	dir := t.TempDir()
 	s := newResearch(t, dir)
-	p := createResearchProject(t, s, "Wiki compatibility")
+	p := createResearchProject(t, s, "Wiki extensions")
 	projectFile := s.recordPath(p.ID)
 	noteID := makeID()
 	before := []byte(fmt.Sprintf(`{
-		"project":{"id":"%s","revision":1,"name":"Compatibility","path":%q,"futureProject":{"key":true}},
+		"schema_version":1,
+		"project":{"id":"%s","revision":1,"name":"Wiki extensions","path":%q,"managedDirectory":true,"futureProject":{"key":true}},
 		"notes":{"%s":{"id":"%s","revision":1,"title":"Legacy", "projectId":"%s","body":"[[Legacy]]", "tags":[], "evidence":[{"quote":"Text","futureAnchor":{"paragraph":2}}], "futureNote":{"deeper":[1,{"two":2}]}}},
 		"tasks":{},"materials":{},"noteKeys":{},"taskKeys":{},"futureRoot":{"layout":["A","B"]}
 	}`, p.ID, p.Path, noteID, noteID, p.ID))
@@ -122,9 +129,9 @@ func TestWikiRecordCompatibilityAndFailedMove(t *testing.T) {
 	}
 	s = newResearch(t, dir)
 	path := "/projects/" + p.ID + "/notes/" + noteID
-	legacy := decodeResearch[Note](t, callResearch(t, s, "GET", path, nil, 200))
-	if legacy.Title != "Legacy" || legacy.Archived || legacy.Namespace != "" {
-		t.Fatalf("legacy metadata defaults: %#v", legacy)
+	original := decodeResearch[Note](t, callResearch(t, s, "GET", path, nil, 200))
+	if original.Title != "Legacy" || original.Archived || original.Namespace != "" {
+		t.Fatalf("omitted note metadata defaults: %#v", original)
 	}
 
 	recordsDir := filepath.Dir(projectFile)

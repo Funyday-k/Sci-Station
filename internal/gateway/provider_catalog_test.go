@@ -76,7 +76,7 @@ func TestProviderCatalogProjection(t *testing.T) {
 	})
 	c.Profiles[1].Models[0].InputModalities = []string{"text"}
 	c.Routes = []Route{
-		{ID: "mixed-unknown", Members: []string{"sci-station-byok/local", "native"}},
+		{ID: "mixed-unknown", Members: []string{"local/model", "native"}},
 		{ID: "mixed-vision", Members: []string{"native", "image"}},
 		{ID: "only-disabled", Members: []string{"disabled"}},
 	}
@@ -89,16 +89,16 @@ func TestProviderCatalogProjection(t *testing.T) {
 	for _, model := range models {
 		gotIDs = append(gotIDs, model.ID)
 	}
-	if want := []string{"native", "image", "sci-station-byok/local", "mixed-unknown", "mixed-vision"}; !slices.Equal(gotIDs, want) {
+	if want := []string{"native", "image", "local/model", "mixed-unknown", "mixed-vision"}; !slices.Equal(gotIDs, want) {
 		t.Fatalf("picker IDs = %v, want %v", gotIDs, want)
 	}
-	native, image, legacy, unknownRoute, visionRoute := models[0], models[1], models[2], models[3], models[4]
+	native, image, local, unknownRoute, visionRoute := models[0], models[1], models[2], models[3], models[4]
 	if native.textOnly || native.ProfileID != "cloud" || native.Label != "Cloud · arbitrary-model" ||
 		native.Source != "openai" || !slices.Equal(native.Efforts, []string{"auto", "medium", "high"}) {
 		t.Fatalf("unexpected native picker model: %+v", native)
 	}
-	if legacy.Source != "openai-compatible" || legacy.Label != "Local" || !legacy.textOnly {
-		t.Fatalf("unexpected migrated picker model: %+v", legacy)
+	if local.Source != "openai-compatible" || local.Label != "Local · llama3:8b" || !local.textOnly {
+		t.Fatalf("unexpected custom picker model: %+v", local)
 	}
 	if !slices.Equal(image.InputModalities, []string{"text", "image"}) || unknownRoute.InputModalities != nil ||
 		!slices.Equal(visionRoute.InputModalities, []string{"text", "image"}) ||
@@ -136,7 +136,6 @@ func TestProviderConfigRejectsInvalidRecords(t *testing.T) {
 		{"credential as slot", func(c *ProviderConfig) { c.Profiles[0].KeySlots = []string{credential} }},
 		{"duplicate model", func(c *ProviderConfig) { c.Profiles[2].Models[0].ID = "native" }},
 		{"external namespace model", func(c *ProviderConfig) { c.Profiles[0].Models[0].ID = ExternalMagpieModelPrefix + "id" }},
-		{"unrelated legacy ID", func(c *ProviderConfig) { c.Profiles[1].Models[0].ID = compatibleModelPrefix + "other" }},
 		{"model whitespace", func(c *ProviderConfig) { c.Profiles[0].Models[0].Model = "two tokens" }},
 		{"credential as model", func(c *ProviderConfig) { c.Profiles[0].Models[0].Model = credential }},
 		{"unknown modality", func(c *ProviderConfig) { c.Profiles[0].Models[0].InputModalities = []string{"malformed"} }},
@@ -239,7 +238,7 @@ func providerCatalogFixture() ProviderConfig {
 		{ID: "cloud", Name: "Cloud", Kind: "openai", Enabled: true, KeySlots: []string{"slot"},
 			Models: []ProviderModel{{ID: "native", Model: "arbitrary-model"}}},
 		{ID: "local", Name: "Local", Kind: "custom", Enabled: true, BaseURL: "http://localhost:8989/v1",
-			Models: []ProviderModel{{ID: compatibleModelPrefix + "local", Model: "llama3:8b", Protocols: []string{"chat"}}}},
+			Models: []ProviderModel{{ID: "local/model", Model: "llama3:8b", Protocols: []string{"chat"}}}},
 		{ID: "disabled", Name: "Disabled", Kind: "gemini",
 			Models: []ProviderModel{{ID: "disabled", Model: "unknown"}}},
 	}}

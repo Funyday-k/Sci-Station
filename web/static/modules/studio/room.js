@@ -2,7 +2,7 @@
 
 import { SciStationNav } from "../shell/workspace-nav.js";
 import { SciStationI18n } from "../shared/interface-language.js";
-import { formatUsageSummary, renderUsageSummary, usageRateRevisions } from "../shared/usage-format.js";
+import { formatUsageSummary, renderUsageSummary } from "../shared/usage-format.js";
 
 const paintedUsage = new WeakMap();
 
@@ -46,7 +46,6 @@ function renderRoomUsageDetails($, session, seatName) {
   const summary = usage?.summary;
   renderUsageSummary($("room-usage-detail"), summary, {
     compact: true,
-    rateRevisions: summary ? usageRateRevisions(session, { summary }) : undefined,
   });
 
   const list = $("room-seat-usage");
@@ -60,7 +59,7 @@ function renderRoomUsageDetails($, session, seatName) {
     const detail = list.ownerDocument.createElement("div");
     const summary = bySeat[seat];
     renderUsageSummary(detail, summary, {
-      compact: true, totalsOnly: true, rateRevisions: summary ? usageRateRevisions(session, { seat, summary }) : undefined,
+      compact: true, totalsOnly: true,
     });
     row.append(name, detail);
     rows.push(row);

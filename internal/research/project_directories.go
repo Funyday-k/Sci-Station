@@ -62,10 +62,6 @@ func (s *Service) managedDirectory(id string, trashed bool) string {
 	return filepath.Join(s.dir, "workspaces", id)
 }
 
-func (s *Service) isManaged(p Project) bool {
-	return p.ManagedDirectory || p.Path == s.managedDirectory(p.ID, false)
-}
-
 func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
 	selected, err := openGrantDirectory(path)
 	if err != nil {
@@ -138,7 +134,7 @@ func (s *Service) openProjectRoot(d projectData) (*os.Root, error) {
 	if d.Project.ConversationResetPending {
 		return nil, errResetPending
 	}
-	if s.isManaged(d.Project) {
+	if d.Project.ManagedDirectory {
 		return openGrantDirectory(s.managedDirectory(d.Project.ID, false))
 	}
 	if d.Project.DirectoryGrant == nil {
@@ -238,7 +234,7 @@ func (s *Service) selectedRuleFolder(path, expectedID string) (projectData, Dire
 		if err != nil {
 			return projectData{}, DirectoryGrant{}, err
 		}
-		if !s.isManaged(owner.Project) {
+		if !owner.Project.ManagedDirectory {
 			return owner, *owner.Project.DirectoryGrant, nil
 		}
 		grant, err := IdentifyDirectory(current)
@@ -310,8 +306,7 @@ func (s *Service) RegisterDirectoryProject(path, id string, selected DirectoryGr
 // replacement. The durable project state selects exactly one location.
 func (s *Service) recoverManagedDirectory(d *projectData) error {
 	p := &d.Project
-	legacy := filepath.Join("research", "workspaces", p.ID)
-	if !s.isManaged(*p) && !(p.DirectoryGrant == nil && strings.HasSuffix(p.Path, string(filepath.Separator)+legacy)) {
+	if !p.ManagedDirectory {
 		return nil
 	}
 	target := s.managedDirectory(p.ID, d.Trashed)
@@ -335,12 +330,11 @@ func (s *Service) recoverManagedDirectory(d *projectData) error {
 		return err
 	}
 	p.Path = target
-	p.ManagedDirectory = true
 	return nil
 }
 
 func (s *Service) moveLifecycle(w http.ResponseWriter, d projectData, trash bool) bool {
-	if s.isManaged(d.Project) && d.Trashed != trash {
+	if d.Project.ManagedDirectory && d.Trashed != trash {
 		from, to := s.managedDirectory(d.Project.ID, d.Trashed), s.managedDirectory(d.Project.ID, trash)
 		src, err := os.Lstat(from)
 		if err != nil || !src.IsDir() || platformfs.IsLink(src) {
@@ -356,7 +350,6 @@ func (s *Service) moveLifecycle(w http.ResponseWriter, d projectData, trash bool
 			return false
 		}
 		d.Project.Path = to
-		d.Project.ManagedDirectory = true
 		d.Trashed = trash
 		if !s.save(w, d) {
 			_ = workspace.ManagedRename(to, from)

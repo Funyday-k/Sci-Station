@@ -57,18 +57,8 @@ func normalizeShellSlices(state *shellLayout) {
 func readShellLayout(fields map[string]json.RawMessage) (shellLayout, error) {
 	state := defaultShellLayout()
 	if raw, ok := fields["shellLayout"]; ok {
-		// Previous releases opened the inspector by default. Only a saved AI
-		// mode is unambiguously a deliberate choice in those layouts.
-		stored := struct {
-			*shellLayout
-			PinPreference *bool `json:"panelPinned"`
-		}{shellLayout: &state}
-		if json.Unmarshal(raw, &stored) != nil || !slices.Contains([]string{"inspector", "ai", "hidden"}, state.Mode) || state.Width < 200 || state.Width > 640 {
+		if json.Unmarshal(raw, &state) != nil || !slices.Contains([]string{"inspector", "ai", "hidden"}, state.Mode) || state.Width < 200 || state.Width > 640 {
 			return defaultShellLayout(), errors.New("invalid shell layout")
-		}
-		state.PanelPinned = state.Mode == "ai"
-		if stored.PinPreference != nil {
-			state.PanelPinned = *stored.PinPreference
 		}
 		normalizeShellSlices(&state)
 	}

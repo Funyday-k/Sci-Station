@@ -355,6 +355,11 @@ func (e *Engine) visitSessions(recoverWorkers bool, visit func(*Session, *sessio
 				}
 				continue
 			}
+			// A folder path alone cannot place an archive in this workspace's
+			// project or global history. Its direct read-only transcript is retained.
+			if e.projectAccess != nil && s.PathOnly() {
+				continue
+			}
 			if recoverWorkers {
 				if err = e.recover(s); err != nil {
 					return err
@@ -386,7 +391,6 @@ func (e *Engine) snapshotSettings(session *Session) (Settings, error) {
 	s.ChildModels = make(map[string]string, len(session.Members))
 	s.Efforts = make(map[string]string, len(session.Members))
 	s.CLIPaths = nil
-	s.CodexTransport = "magpie"
 	s.ModelEpochs = nil
 	for _, m := range session.Members {
 		s.Models[m.ID], s.ChildModels[m.ID], s.Efforts[m.ID] = m.Model, m.Model, m.Effort

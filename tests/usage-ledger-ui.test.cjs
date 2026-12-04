@@ -114,38 +114,15 @@ test("shows when estimate revisions are unavailable and prevents tiny costs from
   assert.match(estimate.value, /^<USD\s+0\.000001$/);
 });
 
-const estimated = (id, rate_revision, extras) => ({
-  attempt_id: id, cost: {provenance: "estimated", currency: "USD", amount: 0.02, rate_revision, ...extras},
-});
-const record = (seat, ...attempts) => ({schema_version: 1, calls: [{seat, attempts}]});
-
-test("looks up actual saved rate revisions from each owning scope and seat", () => {
-  const {usageRateRevisions, formatUsageSummary} = fixture();
-  const round = {
-    usage: record("chair", estimated("review", "v-review")),
-    turns: [
-      {seat: "chair", usage: record("chair", estimated("turn", "v-turn"), estimated("review", "duplicate"))},
-      {seat: "other", usage: record("other", estimated("open", "preliminary", {preliminary: true})),
-        children: [{usage: record("child-seat", estimated("child", "v-child", {currency: "EUR"}))}]},
-    ],
-  };
-  const session = {
-    usage: record("chair", estimated("agenda", "v-agenda")),
-    rounds: [round], report: {usage: record("other", estimated("report", "v-report"))},
-  };
-  const choice = usageRateRevisions(session);
-  assert.deepEqual(Array.from(choice.USD), ["v-agenda", "v-report", "v-review", "v-turn"]);
-  assert.deepEqual(Array.from(choice.EUR), ["v-child"]);
-  assert.deepEqual(Array.from(usageRateRevisions(round, {seat: "chair"}).USD), ["v-review", "v-turn"]);
-  assert.deepEqual(Array.from(usageRateRevisions(session, {seat: "other"}).USD), ["v-report"]);
-  assert.deepEqual(Array.from(usageRateRevisions(session, {seat: "other"}).EUR), ["v-child"]);
-  assert.equal(usageRateRevisions({usage: {...session.usage, schema_version: 2}}).USD, undefined);
-  const summary = {costs: [{currency: "EUR", estimated_amount: 0.02, estimated_attempts: 1}]};
-  assert.equal(formatUsageSummary(summary, {rateRevisions: choice}).costs[0].detail, "Offline rate revision v-child");
-  assert.deepEqual(Object.keys(usageRateRevisions(session, {summary})), ["EUR"]);
-  const modern = {costs: [{...summary.costs[0], estimated_rate_revisions: ["v-child"]}]};
-  assert.deepEqual(Object.keys(usageRateRevisions(session, {summary: modern})), []);
-  assert.deepEqual(Object.keys(usageRateRevisions(session, {summary: null})), []);
+test("uses only aggregated estimated rate revisions", () => {
+  const {formatUsageSummary} = fixture();
+  const summary = {costs: [
+    {currency: "USD", estimated_amount: 0.02, estimated_attempts: 1, estimated_rate_revisions: ["v-new", "v-old", "v-new"]},
+    {currency: "EUR", estimated_amount: 0.03, estimated_attempts: 1},
+  ]};
+  const {costs} = formatUsageSummary(summary);
+  assert.equal(costs[0].detail, "Offline rate revision v-new, v-old");
+  assert.equal(costs[1].detail, "Offline rate revision unavailable");
 });
 
 test("does not present saturated or unsafe token counts as exact", () => {

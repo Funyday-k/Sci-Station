@@ -269,7 +269,7 @@ func TestProjectGraphUsesSharedWikiResolverAndTaskProjection(t *testing.T) {
 	}
 	target := createNote(map[string]any{"title": "Reference", "namespace": "concepts", "aliases": []string{"Ref"}})
 	method := createNote(map[string]any{"title": "Reference", "namespace": "methods"})
-	source := createNote(map[string]any{"title": "Claim", "body": "See [[concept:Ref]] and [[methods/Reference]].\n`[[concept:Ref]]`\n[[Reference]]"})
+	source := createNote(map[string]any{"title": "Claim", "body": "See [[concepts/Ref]] and [[methods/Reference]].\n`[[concepts/Ref]]`\n[[Reference]]"})
 	first := decodeResearch[Paper](t, callResearch(t, s, "POST", "/papers", map[string]string{"title": "First"}, 201))
 	second := decodeResearch[Paper](t, callResearch(t, s, "POST", "/papers", map[string]string{"title": "Second"}, 201))
 	task := decodeResearch[Task](t, callResearch(t, s, "POST", path+"/tasks", map[string]any{

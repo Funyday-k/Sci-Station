@@ -7,6 +7,7 @@ const { loadESMInContext } = require("./lib/esm-vm-loader.cjs");
 
 const read = name => fs.readFileSync(path.join(__dirname, "..", "web", "static", name), "utf8");
 const plain = value => JSON.parse(JSON.stringify(value));
+const fixtureWorkspace = "fixture-root";
 const one = { id: "one", path: "/work/one", name: "one" };
 const two = { id: "two", path: "/work/two", name: "two" };
 
@@ -333,14 +334,14 @@ test("Roundtable defaults to no project and honors only explicit project selecti
 test("project switching restores only that project's draft and drops legacy path and agenda values", async () => {
   const { $, document } = fakeDOM();
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
-    [one.id]: {
+    [one.id + "|" + fixtureWorkspace]: {
       project: "/old-mismatched-path",
       topic: "first project draft",
       agenda: ["legacy agenda"],
       customAgenda: true,
       preset: "review",
     },
-    [two.id]: { topic: "second project draft", members: [null] },
+    [two.id + "|" + fixtureWorkspace]: { topic: "second project draft", members: [null] },
   })]]);
   const { RoundtableSetup } = loadStudioSetup(document);
   const setup = RoundtableSetup.mount({
@@ -349,7 +350,7 @@ test("project switching restores only that project's draft and drops legacy path
     storageGet: key => draftStore.get(key),
     storageSet: (key, value) => draftStore.set(key, value),
   });
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal($("new-topic").value, "first project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
@@ -358,19 +359,19 @@ test("project switching restores only that project's draft and drops legacy path
   });
   $("new-topic").value = "unsent edits";
   $("new-topic").listeners.input();
-  setup.open(two);
+  setup.open(two, fixtureWorkspace);
   assert.equal($("new-topic").value, "second project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
   assert.equal(setup.payload().projectId, two.id);
   setup.suspend();
   assert.equal(setup.canSubmit(), false);
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   assert.equal($("new-topic").value, "unsent edits");
   assert.equal(setup.payload().projectId, one.id);
   setup.complete();
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   assert.equal($("new-topic").value, "");
-  setup.open(two);
+  setup.open(two, fixtureWorkspace);
   assert.equal($("new-topic").value, "second project draft");
 });
 
@@ -379,8 +380,11 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   const { RoundtableSetup } = loadStudioSetup(document);
   const key="studio.setup-drafts.v1", config="studio.continuous-drafts.v1";
   const store = new Map([
-    [key,JSON.stringify({p:{topic:"Old folder topic",materials:[{id:"old-file",name:"Old folder file"}]},other:{topic:"Other project's topic"}})],
-    [config,JSON.stringify({p:{enabled:true,goal:"Old folder plan"}})],
+    [key,JSON.stringify({
+      ["p|" + fixtureWorkspace]: {topic:"Old folder topic", materials:[{id:"old-file", name:"Old folder file"}]},
+      ["other|" + fixtureWorkspace]: {topic:"Other project's topic"},
+    })],
+    [config,JSON.stringify({["p|" + fixtureWorkspace]: {enabled:true,goal:"Old folder plan"}})],
   ]);
   let attachments=[];
   const materials={set:items=>{attachments=items || [];},reset:()=>{attachments=[];},ready:()=>attachments,busy:()=>false,failed:()=>false};
@@ -389,7 +393,7 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
     storageGet:key=>store.get(key),storageSet:(key,value)=>store.set(key,value),
   });
   const old=mount();
-  old.open({...one,id:"p"});
+  old.open({...one,id:"p"}, fixtureWorkspace);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal($("new-topic").value,"Old folder topic");
   assert.deepEqual(plain(old.payload().material_ids),["old-file"]);
@@ -400,7 +404,7 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   assert.deepEqual(attachments,[]);
 
   const fresh=mount(), rebound={...two,id:"p",conversationGeneration:1};
-  fresh.open(rebound);
+  fresh.open(rebound, fixtureWorkspace);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal($("new-topic").value,"");
   assert.equal(fresh.payload().continuous,undefined);
@@ -408,19 +412,27 @@ test("Roundtable topics, attachments and continuous setup are scoped to the curr
   assert.equal(fresh.payload().conversationGeneration,1);
   $("new-topic").value="Current folder topic";
   $("new-topic").listeners.input();
-  fresh.open({...one,id:"other"});
+  fresh.open({...one,id:"other"}, fixtureWorkspace);
   assert.equal($("new-topic").value,"Other project's topic");
-  fresh.open({...one,id:"p",conversationGeneration:2});
+  fresh.open({...one,id:"p",conversationGeneration:2}, fixtureWorkspace);
   assert.equal($("new-topic").value,"");
-  fresh.open(rebound);
+  fresh.open(rebound, fixtureWorkspace);
   assert.equal($("new-topic").value,"Current folder topic");
 });
 
-test("registered project setup migrates once and global drafts remain isolated by workspace", async () => {
+test("setup restores workspace drafts and leaves unscoped topic and continuous drafts intact", async () => {
   const { $, document } = fakeDOM();
   const { RoundtableSetup } = loadStudioSetup(document);
   const key = "studio.setup-drafts.v1";
-  const store = new Map([[key, JSON.stringify({p:{topic:"Legacy project"}, "@global":{topic:"Unknown workspace"}})]]);
+  const continuousKey = "studio.continuous-drafts.v1";
+  const oldProject = {topic:"Legacy project"};
+  const oldGlobal = {topic:"Unknown workspace"};
+  const oldContinuous = {enabled:true, goal:"Unscoped plan"};
+  const firstWorkspaceKey = "p|" + encodeURIComponent("/first");
+  const store = new Map([
+    [key, JSON.stringify({p:oldProject, "@global":oldGlobal})],
+    [continuousKey, JSON.stringify({p:oldContinuous, "@global":oldContinuous})],
+  ]);
   const setup = RoundtableSetup.mount({
     api: async () => ({models:[]}), assetFor: () => "", storageGet:key => store.get(key), storageSet:(key,value) => store.set(key,value),
   });
@@ -433,11 +445,30 @@ test("registered project setup migrates once and global drafts remain isolated b
   assert.equal($("new-topic").value, "");
   setup.open(globalProject, "/first");
   assert.equal($("new-topic").value, "First workspace draft");
-  setup.open({id:"p"}, "/first");
-  assert.equal($("new-topic").value, "Legacy project");
-  setup.open({id:"p"}, "/second");
+  const project = {id:"p"};
+  assert.throws(() => setup.open(project), /requires a workspace/);
+  setup.open(project, "/first");
   assert.equal($("new-topic").value, "");
-  assert.equal(JSON.parse(store.get(key))["@global"].topic, "Unknown workspace");
+  assert.equal($("create-continuous-enabled").checked, false);
+  $("new-topic").value = "First project draft";
+  $("new-topic").listeners.input();
+  $("create-continuous-goal").value = "First project plan";
+  $("create-continuous-enabled").checked = true;
+  $("create-continuous-enabled").listeners.change();
+  setup.open(project, "/second");
+  assert.equal($("new-topic").value, "");
+  assert.equal($("create-continuous-enabled").checked, false);
+  setup.open(project, "/first");
+  assert.equal($("new-topic").value, "First project draft");
+  assert.equal(setup.payload().continuous.goal, "First project plan");
+  const savedTopics = JSON.parse(store.get(key));
+  const savedContinuous = JSON.parse(store.get(continuousKey));
+  assert.equal(savedTopics[firstWorkspaceKey].topic, "First project draft");
+  assert.equal(savedContinuous[firstWorkspaceKey].goal, "First project plan");
+  assert.deepEqual(savedTopics.p, oldProject);
+  assert.deepEqual(savedTopics["@global"], oldGlobal);
+  assert.deepEqual(savedContinuous.p, oldContinuous);
+  assert.deepEqual(savedContinuous["@global"], oldContinuous);
   await new Promise(resolve => setImmediate(resolve));
 });
 
@@ -485,7 +516,10 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   });
   const key="studio.setup-drafts.v1", transfer="sci-station.roundtable-to-lab.v1";
   const ownDraft="sci-station.lab-mode-draft.v1:p::fixture", otherDraft="sci-station.lab-mode-draft.v1:other::fixture";
-  const localStorage=webStorage({[key]:JSON.stringify({p:{topic:"Old"},"p|local":{},"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}})});
+  const localStorage=webStorage({[key]:JSON.stringify({
+    p:{topic:"Unscoped"}, "p|local":{}, "p|other-root":{}, "p:1|local":{topic:"Current"},
+    "other|local":{topic:"Other"}, "@global|local":{topic:"Global"},
+  })});
   const sessionStorage=webStorage({[ownDraft]:"{}",[otherDraft]:"{}",[transfer]:JSON.stringify({projectId:"p"})});
   const {initializeProjectEditor} = loadESMInContext("modules/shell/project-editor.js", {
     window, document, URL, location, localStorage, sessionStorage,
@@ -544,7 +578,10 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   assert.equal(sessionStorage.getItem(ownDraft),null);
   assert.equal(sessionStorage.getItem(transfer),null);
   assert.equal(sessionStorage.getItem(otherDraft),"{}");
-  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{"p|other-root":{},"p:1":{topic:"Current"},other:{topic:"Other"},"@global":{topic:"Global"}});
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)),{
+    p:{topic:"Unscoped"}, "p|other-root":{}, "p:1|local":{topic:"Current"},
+    "other|local":{topic:"Other"}, "@global|local":{topic:"Global"},
+  });
   assert.deepEqual(plain(events.filter(event=>event.type==="sci:project-conversations-reset").map(event=>event.detail)),[{id:"p",generation:1}]);
 });
 
@@ -565,7 +602,7 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   });
   const row = () => $("chosen-members").children[0];
   const slider = () => row().children.find(node => node.className === "effort-field").children[1].children[0];
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(slider().type, "range");
   assert.equal(slider().max, "2");
@@ -624,7 +661,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
     storageSet: (key, value) => storage.set(key, value),
     subagentsEnabled: () => subagentsEnabled,
   });
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
 
   // Empty seats stage: Add model centered in #seating-empty-cta, quick-picks available, Advanced closed.
@@ -681,9 +718,9 @@ test("setup orders presets first, centers Add model until a seat is added, group
   toggle.checked = true;
   toggle.listeners.change();
   assert.equal($("setup-advanced").open, true);
-  setup.open(two);
+  setup.open(two, fixtureWorkspace);
   assert.equal($("setup-advanced").open, false);
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   assert.equal($("setup-advanced").open, true);
   assert.ok(setup.payload().continuous);
 });
@@ -691,7 +728,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
 test("project attachments and a named chief survive switching drafts", async () => {
   const { $, document } = fakeDOM();
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
-    [one.id]: {
+    [one.id + "|" + fixtureWorkspace]: {
       topic: "@Second · 席位 2，请起草议程",
       members: [{model:"first", effort:"auto"}, {model:"second", effort:"high"}],
     },
@@ -716,7 +753,7 @@ test("project attachments and a named chief survive switching drafts", async () 
     storageSet: (key, value) => draftStore.set(key, value),
     materials,
   });
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
   materials.set([{id:"material-1", name:"notes.md", mime:"text/markdown", excerpt:"private extract"}]);
   uploading = true;
@@ -729,9 +766,9 @@ test("project attachments and a named chief survive switching drafts", async () 
   failed = false;
   setup.materialsChanged();
   assert.equal(setup.canSubmit(), true);
-  setup.open(two);
+  setup.open(two, fixtureWorkspace);
   assert.equal(setup.payload().material_ids, undefined);
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   const { target } = resolveMention($("new-topic").value, setup.mentionMembers());
   assert.equal(target, "seat-2");
   assert.deepEqual(plain(setup.payload(target)), {
@@ -741,7 +778,7 @@ test("project attachments and a named chief survive switching drafts", async () 
   assert.match(draftStore.get("studio.setup-drafts.v1"), /notes\.md/);
   assert.doesNotMatch(draftStore.get("studio.setup-drafts.v1"), /private extract/);
   setup.complete();
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   assert.equal(setup.payload().material_ids, undefined);
 });
 
@@ -754,7 +791,7 @@ test("setup shows read-only discussion in every preset and no project directorie
     storageGet: () => "",
     storageSet() {},
   });
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
   for (const [id] of [
     ["work"], ["review"], ["prioritize"], ["forum"],
@@ -764,7 +801,7 @@ test("setup shows read-only discussion in every preset and no project directorie
     input.listeners.change();
     assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
   }
-  setup.open({id: "@global", path: "", global: true});
+  setup.open({id: "@global", path: "", global: true}, fixtureWorkspace);
   assert.equal($("create-project-access").textContent, "此会话无项目文件权限");
   const html = read("partials/studio-setup.html") + read("partials/studio-room.html");
   assert.match(html, /配置持续推进/);
@@ -860,7 +897,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     storageGet: key => draftStore.get(key),
     storageSet: (key, value) => draftStore.set(key, value),
   });
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal($("preset-options").children.length, 4);
   assert.equal($("create-continuous-enabled").checked, false);
@@ -898,10 +935,10 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
     });
   }
   setup.suspend();
-  setup.open(two);
+  setup.open(two, fixtureWorkspace);
   assert.equal($("create-continuous-enabled").checked, false);
   setup.suspend();
-  setup.open(one);
+  setup.open(one, fixtureWorkspace);
   assert.equal($("create-continuous-enabled").checked, true);
   assert.equal($("create-continuous-max-rounds").value, "6");
   assert.equal(createBudget.value, "12000");

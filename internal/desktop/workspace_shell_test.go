@@ -414,6 +414,13 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	defer instance.close()
 	api := instance.api
 	link := "/studio?session=" + id
+	if strings.Contains(navigationRequest(t, api, "GET", "/api/studio/sessions", "", 200).Body.String(), id) {
+		t.Fatal("folder-only archive appeared in workspace history")
+	}
+	total := scienceWorkflowDecode[meeting.WorkspaceUsage](t, navigationRequest(t, api, "GET", "/api/studio/usage", "", 200).Body.Bytes())
+	if total.ReadableSessions != 0 || total.UnreadableSessions != 0 {
+		t.Fatalf("folder-only archive appeared in workspace usage: %+v", total)
+	}
 	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
 	assertWorkspaceScriptOrder(t, link, page, "session-transcript")
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",

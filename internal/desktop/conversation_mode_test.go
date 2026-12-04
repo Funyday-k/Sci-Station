@@ -155,7 +155,9 @@ func TestStudioConversationHistoryModes(t *testing.T) {
 			if err != nil || string(actual) != string(data) {
 				t.Fatalf("reading the legacy session changed its archive: %v", err)
 			}
-			expected[s.ID] = fixture.mode
+			if !s.PathOnly() {
+				expected[s.ID] = fixture.mode
+			}
 		})
 	}
 

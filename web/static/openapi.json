@@ -3,7 +3,7 @@
   "info": {
     "title": "Sci-Station · 本机 API",
     "version": "1.0.0",
-    "description": "Sci-Station 本机接口。科研契约包括项目、Wiki 页面读取和创建、模块设置、共享文献与 AI 实验室模板、草稿、项目配置和原文材料准备。辅助接口清单见 [本机 API 页面](/api-docs#research-api)。新增科研 JSON 请求如需单个项目 ID，使用 projectId；既有查询参数 project 和文献关联字段沿用原有名称。"
+    "description": "Sci-Station 本机接口。科研契约包括项目、Wiki 页面读取和创建、模块设置、共享文献与 AI 实验室模板、草稿、项目配置和原文材料准备。桌面模型配置接口使用 version=2。辅助接口清单见 [本机 API 页面](/api-docs#research-api)。新增科研 JSON 请求如需单个项目 ID，使用 projectId；既有查询参数 project 和文献关联字段沿用原有名称。"
   },
   "servers": [
     {
@@ -12,7 +12,7 @@
       "variables": {
         "port": {
           "default": "18765",
-          "description": "圆桌服务端口，不是设置中的 magpie_port。"
+          "description": "Sci-Station 本机服务的监听端口。"
         }
       }
     },
@@ -1202,7 +1202,7 @@
           "诊断"
         ],
         "summary": "读取诊断缓存，不主动检测",
-        "description": "只读本次服务进程内的最后结果；空缓存返回三个 unchecked 来源，checked_at 为空串。配置变化会令相关旧结果成为 unchecked。GET 不运行命令、不访问网关、不发送模型请求。",
+        "description": "只读本次服务进程内的最后结果；空缓存的 checked_at 为空串；未检测的来源为 unchecked，外部 Magpie 关闭时为 disabled。配置变化会令相关旧结果成为 unchecked。GET 不运行命令、不访问网关、不发送模型请求。",
         "responses": {
           "200": {
             "description": "缓存诊断快照；没有启动命令、请求网关或调用模型。",
@@ -1227,8 +1227,8 @@
         "tags": [
           "诊断"
         ],
-        "summary": "主动预检网关与官方 CLI，可检查未保存设置",
-        "description": "同步预检：只读本机 Magpie /api/hello 与 /v1/models，运行官方 CLI --version、Codex login status、Cursor status --format json；不会执行登录、退出、推理或保存设置。Codex 使用 Magpie 时也检查网关且不依赖本机 Codex 登录。单条 CLI 命令最多 5 秒，总上下文期限 18 秒；超时通常在来源状态内返回。仅一个 POST 可同时运行。target=codex 且使用 magpie 时也更新 magpie 来源；其余未选来源保留各自缓存。原始命令输出、密钥和登录令牌不返回。 网关的 models_count 是有效全目录 ID 的去重总数，models 只含 Codex 候选；所选模型缺失时网关 warning、经网关运行的 Codex error，不自动切换直连。",
+        "summary": "预检本机 CLI 和显式启用的外部 Magpie",
+        "description": "Codex 和 Cursor 分别运行独立 CLI 的版本与登录状态命令。外部 Magpie 启用时从模型配置读取端口，检查 /api/hello 与 /v1/models。各来源独立，未选来源保留各自缓存。单条 CLI 命令最多 5 秒，总期限 18 秒；超时通常在来源状态中返回。仅一个 POST 可同时运行。预检不保存设置，响应不含密钥、登录令牌或原始命令输出。",
         "parameters": [
           {
             "$ref": "#/components/parameters/Roundtable"
@@ -1250,11 +1250,9 @@
                   "value": {}
                 },
                 "preview": {
-                  "summary": "不保存设置，预检 Codex 的 Magpie 路径",
+                  "summary": "预检独立 Codex CLI 的临时模型设置",
                   "value": {
                     "target": "codex",
-                    "codex_transport": "magpie",
-                    "magpie_port": 3425,
                     "models": {
                       "codex": "gpt-6.2-sol"
                     }
@@ -1349,7 +1347,7 @@
         "tags": [
           "设置"
         ],
-        "description": "读取本机安装和插件登记。已启用时用 Agent 的帮助命令验证 Magpie 能否加载它。连接配置可用时附 model 与 port。",
+        "description": "读取本机安装和插件登记。已启用时用 Agent 的帮助命令验证 Magpie 能否加载它。连接配置可用时附 model 与 port。外部 Magpie 关闭时也返回状态。",
         "responses": {
           "200": {
             "description": "成功。",
@@ -1375,7 +1373,7 @@
         "tags": [
           "设置"
         ],
-        "description": "注册须由已签名的桌面应用发起，由 Magpie 的插件安装流程登记内置 Agent。注册后在 Magpie 的 Agents 页面选择模型并连接；200 仍须查看 registered、connected 和 detail。",
+        "description": "外部 Magpie 须已启用。注册须由已签名的桌面应用发起，由 Magpie 的插件安装流程登记内置 Agent。注册后在 Magpie 的 Agents 页面选择模型并连接；200 仍须查看 registered、connected 和 detail。",
         "parameters": [
           {
             "$ref": "#/components/parameters/Roundtable"
@@ -1409,7 +1407,14 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "外部 Magpie 关闭，或请求未通过本机来源验证。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
@@ -1426,11 +1431,11 @@
     "/api/studio/models": {
       "get": {
         "operationId": "getStudioModels",
-        "summary": "读取本机 Magpie 模型目录",
+        "summary": "读取工作区模型目录",
         "tags": [
           "诊断"
         ],
-        "description": "列出可参与圆桌的聊天模型与路由组，标识直接使用 Magpie 模型 ID。读取当前连接，不发起推理。成功的空目录返回 200；连接或目录错误返回 502。",
+        "description": "列出已启用的提供方模型与路由，以及显式启用的外部 Magpie 模型。外部模型 ID 带 external-magpie/ 前缀。成功的空目录返回 200；外部目录失败时，如有本地条目则返回这些条目和 magpie_error，否则返回 502。",
         "responses": {
           "200": {
             "description": "成功。",
@@ -2077,11 +2082,11 @@
     "/api/studio/sessions": {
       "get": {
         "operationId": "listStudioSessions",
-        "summary": "列出项目圆桌",
+        "summary": "列出项目或全局会话",
         "tags": [
           "项目"
         ],
-        "description": "返回可读取会话摘要和 unreadable_sessions 坏档列表。确认替换项目目录并完成清理后，旧会话从列表移除。坏档逐条隔离；列表级存档访问或写入失败返回 500。",
+        "description": "返回会话摘要和 unreadable_sessions 坏档列表。项目会话按稳定项目 ID 归属，全局会话独立列出。仅存项目路径的历史记录仍可通过会话 ID 直接只读查看或导出。确认替换项目目录并完成清理后，已清理的会话从列表移除。列表级存档访问或写入失败返回 500。",
         "responses": {
           "200": {
             "description": "成功。",
@@ -2171,7 +2176,7 @@
               },
               "examples": {
                 "configured": {
-                  "summary": "使用 Magpie 型号的新圆桌",
+                  "summary": "使用工作区目录模型的新圆桌",
                   "value": {
                     "topic": "讨论当前方案",
                     "projectId": "1a2b3c4d5e6f708192a3b4c5d6e7f809",
@@ -2202,7 +2207,7 @@
         "tags": [
           "项目"
         ],
-        "description": "轮询此接口观察异步运行。记录包含私有子代理任务／结果、完整写入意图、文件内容快照及本机路径；分享前自行检查。发现中断时标记失败，不自动重放。项目目录替换后已清理的会话返回 404。",
+        "description": "轮询此接口观察异步运行。仅记录目录路径的历史会话可按 ID 只读恢复，受 AI 模块权限约束。记录包含私有子代理任务／结果、完整写入意图、文件内容快照及本机路径；分享前自行检查。发现中断时标记失败，不自动重放。项目目录替换后已清理的会话返回 404。",
         "responses": {
           "200": {
             "description": "成功。",
@@ -2753,7 +2758,7 @@
             }
           },
           "502": {
-            "description": "无法读取本机 Magpie 模型目录。",
+            "description": "无法读取当前模型目录。",
             "content": {
               "application/json": {
                 "schema": {
@@ -3312,6 +3317,97 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/settings/provider-profiles": {
+      "parameters": [
+        {
+          "name": "version",
+          "in": "query",
+          "required": true,
+          "schema": {"type": "string", "const": "2"},
+          "description": "须恰好提供一次 version=2。"
+        },
+        {
+          "name": "X-Sci-Station-Credential-Session",
+          "in": "header",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "由桌面应用为当前窗口提供的会话凭证。"
+        }
+      ],
+      "get": {
+        "operationId": "getProviderConfig",
+        "summary": "读取工作区模型配置和凭据槽位状态",
+        "tags": ["设置"],
+        "responses": {
+          "200": {
+            "description": "公开模型配置、修订号和槽位状态。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderConfigView"}}}
+          },
+          "400": {
+            "description": "version 缺失、重复或不为 2，或操作参数无效。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "仅允许持有当前桌面会话凭证的 Sci-Station 窗口调用。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "503": {
+            "description": "无法读取工作区的模型配置，或系统凭据库不可用。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "operationId": "manageProviderConfig",
+        "summary": "保存模型配置、管理凭据槽位或测试模型",
+        "tags": ["设置"],
+        "description": "save_config 保存完整的公开配置，set_slot 与 clear_slot 独立更新系统凭据库。test_model 向指定模型发送一次限时请求。API Key 只作为凭据更新或测试的输入。",
+        "parameters": [
+          {"$ref": "#/components/parameters/Roundtable"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderConfigAction"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "save_config 返回规范化的配置快照。槽位操作和模型测试返回 {ok:true}。",
+            "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/ProviderConfigView"}, {"$ref": "#/components/schemas/ProviderActionResult"}]}}}
+          },
+          "400": {
+            "description": "version 缺失、重复或不为 2，或操作参数无效。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "仅允许持有当前桌面会话凭证的 Sci-Station 窗口调用。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "找不到所选提供方、模型或凭据槽位。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "409": {
+            "description": "配置修订号或确认的服务地址已改变。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "500": {
+            "description": "无法保存或验证工作区配置。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "所选模型的连接测试失败。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "无法读取工作区的模型配置，或系统凭据库不可用。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       }
@@ -4841,7 +4937,7 @@
         "properties": {
           "models": {
             "$ref": "#/components/schemas/SeatMap",
-            "description": "早期固定席位的模型设置。桌面新圆桌按成员保存各席型号。"
+            "description": "独立 CLI 的模型设置。会话成员的模型由当前模型目录选择。"
           },
           "child_models": {
             "$ref": "#/components/schemas/SeatMap",
@@ -4849,7 +4945,7 @@
           },
           "cli_paths": {
             "$ref": "#/components/schemas/SeatMap",
-            "description": "早期固定席位的自定义 CLI 路径，安装和兼容诊断仍可读取。"
+            "description": "Codex 和 Cursor 的自定义独立 CLI 路径。"
           },
           "timeout": {
             "type": "integer",
@@ -4872,13 +4968,6 @@
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
           },
-          "magpie_port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535,
-            "default": 3425,
-            "description": "本机 Magpie 默认端口与旧诊断的端口。已注册的圆桌 Agent 读取 Magpie 管理的连接端口。"
-          },
           "appearance": {
             "type": "string",
             "enum": [
@@ -4887,15 +4976,6 @@
               "dark"
             ],
             "default": "system"
-          },
-          "codex_transport": {
-            "type": "string",
-            "enum": [
-              "magpie",
-              "direct"
-            ],
-            "description": "早期 Codex CLI 接入配置，保留给兼容诊断接口。",
-            "default": "magpie"
           },
           "color_theme": {
             "type": "string",
@@ -4925,9 +5005,7 @@
           "timeout",
           "max_children",
           "max_steps",
-          "magpie_port",
           "appearance",
-          "codex_transport",
           "color_theme",
           "text_size"
         ]
@@ -4967,7 +5045,7 @@
         "properties": {
           "models": {
             "$ref": "#/components/schemas/SeatMap",
-            "description": "早期固定席位的模型设置。桌面新圆桌按成员保存各席型号。"
+            "description": "独立 CLI 的模型设置。会话成员的模型由当前模型目录选择。"
           },
           "child_models": {
             "$ref": "#/components/schemas/SeatMap",
@@ -4975,7 +5053,7 @@
           },
           "cli_paths": {
             "$ref": "#/components/schemas/SeatMap",
-            "description": "早期固定席位的自定义 CLI 路径，安装和兼容诊断仍可读取。"
+            "description": "Codex 和 Cursor 的自定义独立 CLI 路径。"
           },
           "timeout": {
             "type": "integer",
@@ -4998,13 +5076,6 @@
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
           },
-          "magpie_port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535,
-            "default": 3425,
-            "description": "本机 Magpie 默认端口与旧诊断的端口。已注册的圆桌 Agent 读取 Magpie 管理的连接端口。"
-          },
           "appearance": {
             "type": "string",
             "enum": [
@@ -5017,15 +5088,6 @@
           "cli_status": {
             "type": "object",
             "description": "忽略此字段；仅响应中的 cli_status 有效。"
-          },
-          "codex_transport": {
-            "type": "string",
-            "enum": [
-              "magpie",
-              "direct"
-            ],
-            "description": "早期 Codex CLI 接入配置，保留给兼容诊断接口。",
-            "default": "magpie"
           },
           "color_theme": {
             "type": "string",
@@ -5361,6 +5423,211 @@
           "settings"
         ]
       },
+      "ProviderConfig": {
+        "type": "object",
+        "required": ["version", "profiles"],
+        "properties": {
+          "version": {"type": "integer", "const": 2},
+          "profiles": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ProviderProfile", "required": ["id"]},
+            "maxItems": 64
+          },
+          "routes": {
+            "type": ["array", "null"],
+            "items": {"$ref": "#/components/schemas/ProviderRoute"}
+          },
+          "external_magpie": {"$ref": "#/components/schemas/ExternalMagpie"}
+        }
+      },
+      "ProviderProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kind"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "kind": {"type": "string", "enum": ["openai", "anthropic", "gemini", "deepseek", "ollama", "vllm", "custom"]},
+          "base_url": {"type": "string", "description": "留空可使用提供方预设。自定义提供方须填写，远程地址须使用 HTTPS；本机回环地址支持 HTTP。", "maxLength": 2048},
+          "enabled": {"type": "boolean", "default": false, "description": "启用远程提供方需要至少一个凭据槽位。"},
+          "key_slots": {
+            "type": ["array", "null"],
+            "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+            "uniqueItems": true,
+            "description": "工作区凭据库中的槽位 ID。"
+          },
+          "models": {
+            "type": ["array", "null"],
+            "items": {"$ref": "#/components/schemas/ProviderModel"}
+          }
+        }
+      },
+      "ProviderModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "model"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_./:@-]{1,128}$", "description": "全配置唯一的模型选择 ID。"},
+          "model": {"type": "string", "description": "提供方要求的上游模型 ID，至多 512 个 UTF-8 字节。", "minLength": 1, "maxLength": 512},
+          "protocols": {
+            "type": ["array", "null"],
+            "items": {"type": "string", "enum": ["chat", "responses", "messages", "gemini"]},
+            "uniqueItems": true
+          },
+          "preferred_protocol": {
+            "type": "string",
+            "description": "首选协议须属于模型支持的协议，留空时由服务选择。",
+            "enum": ["", "chat", "responses", "messages", "gemini"]
+          },
+          "input_modalities": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "已声明的输入模态，如 text、image、audio、video、pdf；null 由预设决定。"
+          },
+          "efforts": {
+            "type": ["array", "null"],
+            "items": {"type": "string", "enum": ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]},
+            "description": "推理等级，服务自动加入 auto。"
+          },
+          "temperature": {"type": ["number", "null"], "minimum": 0, "maximum": 2},
+          "max_tokens": {"type": "integer", "minimum": 0, "maximum": 10000000, "description": "0 或省略使用默认输出限制。"}
+        }
+      },
+      "ProviderRoute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "members"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_./:@-]{1,128}$"},
+          "members": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^[A-Za-z0-9_./:@-]{1,128}$"},
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "已配置模型的 ID，按尝试顺序排列。"
+          }
+        }
+      },
+      "ExternalMagpie": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean", "default": false},
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "default": 3425,
+            "description": "启用时须为 1–65535。关闭时传 0 或省略会规范化为 3425。"
+          }
+        }
+      },
+      "ProviderConfigView": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ProviderConfig"},
+          {
+            "type": "object",
+            "required": ["external_magpie", "revision", "key_status"],
+            "properties": {
+              "revision": {"type": "string", "description": "GET 或最近一次 save_config 返回的配置版本。", "minLength": 1},
+              "key_status": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/ProviderSlotStatus"}
+              }
+            }
+          }
+        ],
+        "unevaluatedProperties": false
+      },
+      "ProviderSlotStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["profile_id", "slot_id", "configured"],
+        "properties": {
+          "profile_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+          "slot_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+          "configured": {"type": "boolean"},
+          "key_unavailable": {"type": "boolean", "description": "无法读取该凭据槽位时为 true。"}
+        }
+      },
+      "ProviderActionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok"],
+        "properties": {
+          "ok": {"type": "boolean", "const": true}
+        }
+      },
+      "ProviderConfigAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "config", "expected_revision"],
+            "properties": {
+              "action": {"const": "save_config"},
+              "config": {"$ref": "#/components/schemas/ProviderConfig", "unevaluatedProperties": false},
+              "expected_revision": {"type": "string", "description": "GET 或最近一次 save_config 返回的配置版本。", "minLength": 1}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "id", "slot_id", "expected_base_url", "key"],
+            "properties": {
+              "action": {"const": "set_slot"},
+              "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "slot_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "expected_base_url": {"type": "string", "description": "使用配置响应中的规范化服务地址。", "minLength": 1, "maxLength": 2048},
+              "key": {"type": "string", "writeOnly": true, "pattern": "^[!-~]{1,4096}$"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "id", "slot_id", "expected_base_url"],
+            "properties": {
+              "action": {"const": "clear_slot"},
+              "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "slot_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "expected_base_url": {"type": "string", "description": "使用配置响应中的规范化服务地址。", "minLength": 1, "maxLength": 2048}
+            }
+          },
+          {
+            "description": "测试已保存的模型。提供方有槽位时须指定 slot_id。若提供 key，本次测试使用该临时值。",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "id", "model_id", "expected_base_url", "expected_revision"],
+            "properties": {
+              "action": {"const": "test_model"},
+              "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "model_id": {"type": "string", "pattern": "^[A-Za-z0-9_./:@-]{1,128}$"},
+              "slot_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "expected_base_url": {"type": "string", "description": "使用配置响应中的规范化服务地址。", "minLength": 1, "maxLength": 2048},
+              "expected_revision": {"type": "string", "description": "GET 或最近一次 save_config 返回的配置版本。", "minLength": 1},
+              "key": {"type": "string", "writeOnly": true, "pattern": "^[!-~]{1,4096}$"}
+            }
+          },
+          {
+            "description": "测试未保存草稿。凭据仅使用本次请求提供的临时值。",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "provider", "model_id"],
+            "properties": {
+              "action": {"const": "test_model"},
+              "provider": {
+                "allOf": [
+                  {"$ref": "#/components/schemas/ProviderProfile"},
+                  {"required": ["base_url"]}
+                ],
+                "description": "待测试的提供方草稿须含明确的服务地址。id 可省略，由本次测试生成。"
+              },
+              "model_id": {"type": "string", "pattern": "^[A-Za-z0-9_./:@-]{1,128}$"},
+              "key": {"type": "string", "writeOnly": true, "pattern": "^[!-~]{1,4096}$"}
+            }
+          }
+        ]
+      },
       "RoundSettings": {
         "type": "object",
         "properties": {
@@ -5418,21 +5685,6 @@
             "default": 10,
             "description": "每个父／子代理的协议调用步骤上限。"
           },
-          "codex_transport": {
-            "type": "string",
-            "enum": [
-              "magpie",
-              "direct"
-            ],
-            "description": "保留的早期 Codex 路径配置；新模型圆桌使用 magpie。",
-            "default": "magpie"
-          },
-          "magpie_port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535,
-            "description": "本轮设置快照中的端口。已注册的网关连接使用 Magpie 管理的配置。"
-          },
           "efforts": {
             "type": "object",
             "additionalProperties": {
@@ -5440,7 +5692,7 @@
             }
           }
         },
-        "description": "本轮开始时冻结的席位模型与执行限制。旧记录可省略部分连接字段。",
+        "description": "本轮开始时冻结的席位模型与执行限制。",
         "required": [
           "models",
           "child_models",
@@ -5573,7 +5825,7 @@
           },
           "project_id": {
             "type": "string",
-            "description": "科研工作区内的稳定项目标识。全局圆桌与尚未绑定的旧会话省略。"
+            "description": "科研工作区内的稳定项目标识。全局圆桌和仅保存目录路径的历史档案会省略此字段。"
           },
           "project": {
             "type": "string",
@@ -6132,28 +6384,7 @@
               null
             ],
             "default": "all",
-            "description": "检测目标。Codex 使用 magpie 路径时，target=codex 也检查 Magpie。"
-          },
-          "magpie_port": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 65535,
-            "description": "本次预检覆盖的本机网关端口。null 使用已保存设置。"
-          },
-          "codex_transport": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "magpie",
-              "direct",
-              null
-            ],
-            "description": "本次预检的 Codex 请求路径。null 使用已保存设置。"
+            "description": "检测目标。各来源独立预检。"
           },
           "models": {
             "type": [
@@ -6225,12 +6456,13 @@
           "state": {
             "type": "string",
             "enum": [
+              "disabled",
               "unchecked",
               "ready",
               "warning",
               "error"
             ],
-            "description": "预检状态；ready 只表示所述项目通过，未验证推理、实时额度、CLI 模型可用性或工具兼容性。"
+            "description": "预检状态。disabled 表示外部 Magpie 已关闭；ready 只表示所述项目通过，未验证推理、实时额度、CLI 模型可用性或工具兼容性。"
           },
           "title": {
             "type": "string"
@@ -6249,14 +6481,12 @@
           },
           "transport": {
             "type": "string",
-            "enum": [
-              "magpie",
-              "direct"
-            ]
+            "description": "独立 CLI 的接入方式。",
+            "const": "direct"
           },
           "model": {
             "type": "string",
-            "description": "所选主模型；Magpie 使用 codex/ 前缀的目录 ID。"
+            "description": "本机 CLI 检测所用的模型设置。"
           },
           "login_state": {
             "type": "string",
@@ -6278,13 +6508,14 @@
           "port": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 65535
+            "maximum": 65535,
+            "description": "外部 Magpie 已配置的端口。"
           },
           "models_count": {
             "type": "integer",
             "minimum": 1,
             "maximum": 10000,
-            "description": "有效网关目录 ID 的去重总数，包含其他来源及路由分组；不是 models 候选数。为零时省略。"
+            "description": "脱敏后的 Magpie 目录 ID 去重数量。为零时省略。"
           },
           "models": {
             "type": "array",
@@ -6293,11 +6524,7 @@
             "items": {
               "type": "string"
             },
-            "description": "仅 Codex 型号候选：网关中符合 codex/单个模型标识 格式的完整 ID；不包括其他来源或路由分组。无候选时省略，长度可小于 models_count。"
-          },
-          "model_available": {
-            "type": "boolean",
-            "description": "所选 Codex 模型是否在有效网关目录中。缺失时 Magpie 来源为 warning，走该网关路径的 Codex 为 error；网关在线不代表所选模型可用。未验证推理。"
+            "description": "脱敏后的 Magpie 目录 ID 列表。为空时省略。"
           }
         }
       },
@@ -6383,7 +6610,7 @@
           },
           "seat": {
             "type": "boolean",
-            "description": "早期固定席位标志，只有 Codex 与 Cursor 为 true。桌面新圆桌席位从 Magpie 目录选择。"
+            "description": "内置 Codex／Cursor 客户端标志。"
           },
           "install_url": {
             "type": "string",
@@ -6575,7 +6802,38 @@
             },
             "minItems": 1,
             "uniqueItems": true,
-            "description": "含 auto 和 Magpie 公布的可选程度。auto 省略模型推理参数。"
+            "description": "含 auto 和该模型支持的等级。auto 省略模型推理参数。"
+          },
+          "profile_id": {
+            "type": "string",
+            "description": "直接模型所属的提供方 ID。"
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "responses",
+                "messages",
+                "gemini"
+              ]
+            }
+          },
+          "preferred_protocol": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "responses",
+              "messages",
+              "gemini"
+            ]
+          },
+          "input_modalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -6598,7 +6856,11 @@
           },
           "default_model": {
             "type": "string",
-            "description": "Magpie 为圆桌连接的模型 ID，仅在当前模型目录中可见时返回。否则为空字符串。"
+            "description": "第一个可选本地条目的 ID，或外部 Magpie 为圆桌连接且当前可见的模型 ID；无默认模型时为空串。"
+          },
+          "magpie_error": {
+            "type": "string",
+            "description": "外部目录读取失败时的提示。已配置的本地条目仍可使用。"
           }
         },
         "required": [
@@ -6641,7 +6903,7 @@
           },
           "seat": {
             "type": "boolean",
-            "description": "早期固定席位标志，只有 Codex 与 Cursor 为 true。桌面新圆桌席位从 Magpie 目录选择。"
+            "description": "内置 Codex／Cursor 客户端标志。"
           },
           "install_url": {
             "type": "string",
@@ -7092,11 +7354,11 @@
           },
           "label": {
             "type": "string",
-            "description": "应用采用 Magpie 的名称。"
+            "description": "应用采用当前模型目录中的名称。"
           },
           "source": {
             "type": "string",
-            "description": "应用采用 Magpie 的来源。"
+            "description": "应用采用当前模型目录中的来源。"
           }
         },
         "required": [
@@ -8931,7 +9193,7 @@
         }
       },
       "Gateway": {
-        "description": "Classic 无法连接本机 Magpie，或其目录／上游响应失败。诊断来源检查失败通常在 HTTP 200 的 sources 中报告。",
+        "description": "模型目录或上游服务读取失败。诊断来源检查失败通常在 HTTP 200 的 sources 中报告。",
         "content": {
           "application/json": {
             "schema": {
