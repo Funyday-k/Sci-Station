@@ -36,8 +36,10 @@ Sci-Station is a research workstation where papers, equations, citations, code d
 ### Main workspace sidebar and AI concepts
 
 - **AI** is a single primary destination. Its header has labeled, icon-backed links for **Chat** (`/lab`) and **Roundtable** (`/studio`). Both work globally or within a project. Switching modes restores the destination’s conversation or empty state in the same scope. **Ask** provides assistance with the current paper, note, task or meeting inside `#context-rail`.
-- **Conversations** opens from the history button beside AI. On desktop it sits between the primary sidebar and the transcript. At widths up to 780 px it uses the drawer slot. Both modes share the pane preference, reading width, title and scope, and composer placement. Assistant settings belong with the Chat transcript and seat and round settings belong with the Roundtable transcript.
-- **My Projects** (`#workspace-projects`) follows the primary destinations and precedes route-specific sidebar content. Its **All projects** row opens the project index. Collapsing a project preserves its selection.
+- **Conversations** opens from the history button in the AI top bar. On desktop it sits between the primary sidebar and the transcript. At widths up to 780 px it uses the drawer slot. Both modes share the pane preference, reading width, title and scope, and composer placement. Assistant settings belong with the Chat transcript and seat and round settings belong with the Roundtable transcript.
+- **Projects** opens the project index directly below Home. **My Projects** groups the project tree and can be collapsed independently. Collapsing the tree preserves the selected project.
+- **Desktop navigation** uses a 232 px sidebar or a 52 px icon rail at widths of 1000 px and above. A 256 px preview opens alongside the rail without moving the workspace. Settings controls whether hovering opens the preview. Narrower windows use the navigation drawer.
+- **Ask** expands into Chat. Main Chat and Roundtable occupy the full AI workspace. Prompt Management opens from **AI, CLI & Prompts** and has its own explicit Ask entry for drafting templates.
 - **Bar and sidebar discipline:** Render at most **two horizontal bars** above main content (`.workspace-bar` plus at most one page toolbar). Keep at most **one sidebar open** by default; secondary panes (such as AI conversation history) start collapsed or fold into tabs.
 
 ### Desktop Settings ordering
@@ -46,7 +48,7 @@ Settings categories follow conventional desktop grouping, opening item #1 by def
 
 1. **General & Appearance** (interface language, light/dark mode, color theme, reading text size)
 2. **Models & Providers** (model sources, provider profiles, API keys)
-3. **AI, CLI & Prompts** (execution/approval rules, detected local CLIs, workspace prompt templates with low-frequency options under *Advanced*)
+3. **AI, CLI & Prompts** (execution/approval rules, detected local CLIs, entry to workspace prompt management)
 4. **Workspace & Storage** (data folder location, workspace/project module toggles, platform-aware integrations such as MinerU and macOS Calendar/Reminders)
 5. **Extensions** (plugin catalogs and installed extensions)
 6. **About** (application version, build number, platform/runtime summary, open-source notices, diagnostics/feedback links)

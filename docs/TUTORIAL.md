@@ -10,9 +10,9 @@ To open a supported workspace or start a new one, follow the [workspace and reco
 
 ## Navigation and appearance
 
-The sidebar holds Home, Projects, Library, Calendar and AI. Use the arrow beside a project to expand or collapse its modules. Right-click a project and choose **Edit project info** to edit that project. Keyboard users can focus its row and press Shift+F10. In compact windows the sidebar button opens the navigator.
+Projects opens the project index directly below Home. At desktop widths, use the sidebar button or Command+B (Ctrl+B on Windows) to switch between labels and an icon rail. Hover over the rail to preview navigation, or turn off the preview in Settings. Use the arrow beside a project to expand or collapse its modules. Right-click a project and choose **Edit project info** to edit that project. Keyboard users can focus its row and press Shift+F10. In compact windows the sidebar button opens the navigator.
 
-Selecting papers prepares bulk actions without opening a panel. Use an item's **View details** icon when you need its properties, or **Annotations and notes** in the reader. The top-bar chat icon opens AI. Closing a panel returns focus to its entry point; pinning keeps it open across views and restarts. Icons have accessible names and hover labels.
+Selecting papers prepares bulk actions without opening a panel. Use an item's **View details** icon when you need its properties, or **Annotations and notes** in the reader. The top-bar Ask button opens an AI conversation beside the source. Use its expand button to continue in Chat. Icons have accessible names and hover labels.
 
 Use **Settings → Appearance** to choose light or dark mode, text size and an accent. Backgrounds, navigation and ordinary buttons use neutral colors, while primary actions and selected controls use the accent. Cards on Home and project overviews align to a common grid. Use **Edit layout** to change their order, size and visibility.
 
