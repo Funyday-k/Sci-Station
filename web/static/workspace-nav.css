@@ -54,8 +54,9 @@ nav[data-workspace-nav] a, nav[data-workspace-settings] a, #workspace-all-projec
 }
 nav[data-workspace-nav] a[aria-current="page"], nav[data-workspace-settings] a[aria-current="page"],
 #workspace-all-projects[aria-current="page"] {
-  font-weight: 500; color: var(--ink-primary);
-  background: color-mix(in srgb, var(--ink-primary) 8%, transparent);
+  font-weight: 600; color: var(--ink-strong);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .workspace-sidebar :is(a,button,summary):focus-visible, .workspace-bar :is(a,button,summary):focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px;
@@ -149,7 +150,7 @@ nav[data-workspace-nav] a[aria-current="page"], nav[data-workspace-settings] a[a
 #workspace-breadcrumb #crumb strong { color: var(--ink-primary); font-weight: 500; }
 #workspace-tools { display: flex; align-items: center; flex: none; gap: 4px; }
 #workspace-tools .search-open { display: inline-flex; align-items: center; gap: 7px; padding: 6px 8px; border: 0; background: transparent; color: var(--ink-muted); font-size: var(--text-sm); }
-#workspace-tools .search-open kbd { font: inherit; font-size: var(--text-xs); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px 4px; }
+#workspace-tools .search-open kbd { font-size: var(--text-xs); }
 .workspace-bar .shell-rail-controls { margin-left: 0; }
 /* The shell owns available space. A document grows with its content; a pane
    receives the remaining viewport and scrolls its own transcript or PDF. */
@@ -334,7 +335,7 @@ body[data-workspace-surface=reader]:not([data-rail-mode=inspector]) .layout>asid
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
-  font-family: ui-monospace, monospace;
+  font-family: var(--workspace-mono);
 }
 
 /* Project tree, row menu and project editor. */

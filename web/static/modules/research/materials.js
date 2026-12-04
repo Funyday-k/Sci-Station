@@ -1,4 +1,5 @@
 import {SciMarkdown} from "../shared/scientific-markdown.js";
+import {adaptPlatformCopy} from "../shared/platform.js";
 const actionPath = "/api/research/tools/project-material";
 const groups = new Map([["code", "代码"], ["data", "数据"], ["figures", "图表"], ["outputs", "输出"]]);
 const nativeActions = new Map([
@@ -23,7 +24,7 @@ export function mountMaterials(E) {
   function controls(file) {
     if (!snapshot?.caps.native) return [];
     return [
-      button(file ? "在 Finder 中显示" : "在 Finder 中打开目录", "material-native", {id: "reveal", glyph: "folder"}),
+      button(adaptPlatformCopy(file ? "在 Finder 中显示" : "在 Finder 中打开目录"), "material-native", {id: "reveal", glyph: "folder"}),
       button(file ? "在 VS Code 中打开" : "在 VS Code 中打开目录", "material-native", {id: "editor"}),
       ...(file ? [button("用默认应用打开", "material-native", {id: "open"})] : []),
     ];
@@ -109,7 +110,7 @@ export function mountMaterials(E) {
       el("p", {class: "subheading"}, item.path, " · ", bytes(item.size)),
       pythonControls(item), status, host), {wide: true});
     const url = previewURL(current.project, item.path);
-    const error = "该文件无法在这里预览，可在 Finder 或对应应用中打开。";
+    const error = adaptPlatformCopy("该文件无法在这里预览，可在 Finder 或对应应用中打开。");
     if (item.kind === "image") {
       const img = document.createElement("img");
       img.className = "file-preview";
@@ -173,8 +174,8 @@ export function mountMaterials(E) {
       if (result.performed && action === "select-venv") {
         runtime = "chosen";
         current.caps.chosen = true;
-        await preview(file, nativeActions.get(action));
-      } else output.textContent = result.performed ? nativeActions.get(action) : "已取消";
+        await preview(file, adaptPlatformCopy(nativeActions.get(action)));
+      } else output.textContent = result.performed ? adaptPlatformCopy(nativeActions.get(action)) : "已取消";
     } catch (err) {
       if (output.isConnected) output.textContent = err.message;
     } finally {

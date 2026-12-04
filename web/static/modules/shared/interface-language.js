@@ -1,3 +1,5 @@
+import { adaptPlatformCopy, applyPlatformAttributes } from "./platform.js";
+
 export function resolve(preference, system) {
   if (preference === "zh-Hans" || preference === "en") return preference;
   return String(system).toLowerCase().startsWith("zh") ? "zh-Hans" : "en";
@@ -5,8 +7,9 @@ export function resolve(preference, system) {
 
 export function translate(catalog, language, key, substitutions = []) {
   let index = 0;
-  const copy = catalog[key]?.[language] ?? catalog[key]?.en ?? key;
-  return copy.replace(/%[@d]/g, token => index < substitutions.length ? String(substitutions[index++]) : token);
+  const entry = catalog[key];
+  const template = entry ? adaptPlatformCopy(entry[language] ?? entry.en ?? key, language) : key;
+  return template.replace(/%[@d]/g, token => index < substitutions.length ? String(substitutions[index++]) : token);
 }
 
 const originals = new WeakMap();
@@ -37,8 +40,8 @@ function apply() {
       ariaLabel: element.getAttribute("aria-label"),
     });
     const original = originals.get(element);
-    if (element.dataset.en !== undefined) element.textContent = text(original.copy, element.dataset.en);
-    if (element.dataset.enAriaLabel !== undefined) element.setAttribute("aria-label", text(original.ariaLabel, element.dataset.enAriaLabel));
+    if (element.dataset.en !== undefined) element.textContent = adaptPlatformCopy(text(original.copy, element.dataset.en), language);
+    if (element.dataset.enAriaLabel !== undefined) element.setAttribute("aria-label", adaptPlatformCopy(text(original.ariaLabel, element.dataset.enAriaLabel), language));
   }
   for (const attribute of ["text", "aria-label", "title", "placeholder"]) {
     for (const element of document.querySelectorAll(`[data-l10n-${attribute}]`)) {
@@ -48,6 +51,7 @@ function apply() {
       else element.setAttribute(attribute, message(key));
     }
   }
+  applyPlatformAttributes(document, undefined, language);
   window.dispatchEvent(new Event("sci:language"));
 }
 

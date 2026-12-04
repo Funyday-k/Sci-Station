@@ -228,13 +228,6 @@ p {
   margin-inline-start: auto;
 }
 
-kbd {
-  font: 11px -apple-system, sans-serif;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 2px 4px
-}
-
 .collapsed {
   grid-template-columns: 0 minmax(0, 1fr) !important
 }
@@ -337,7 +330,8 @@ kbd {
   font-size: var(--text-xl);
   line-height: 1.15;
   grid-column: 1/-1;
-  letter-spacing: -.025em
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums
 }
 
 .metric .ui-icon {
@@ -881,7 +875,7 @@ kbd {
 
 .note-edit textarea {
   min-height: 230px;
-  font-family: ui-monospace, monospace
+  font-family: var(--workspace-mono)
 }
 
 .wiki-fields {
@@ -1187,7 +1181,7 @@ kbd {
 
 .graph-diagram text {
   fill: var(--ink-primary);
-  font: 13px system-ui, sans-serif
+  font: var(--text-sm) var(--workspace-font)
 }
 
 .graph-path, .graph-layers {

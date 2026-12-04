@@ -154,12 +154,7 @@
   border: 0;
 
   padding: 20px;
-  font:
-    12px/1.8 ui-monospace,
-    "SF Mono",
-    Menlo,
-    Consolas,
-    monospace;
+  font: var(--text-xs)/1.8 var(--workspace-mono);
   white-space: pre;
   tab-size: 2;
   overflow: auto;
@@ -188,11 +183,7 @@
   margin: 0;
 }
 .diff-pane pre {
-  font:
-    12px/1.9 ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
+  font: var(--text-xs)/1.9 var(--workspace-mono);
   white-space: pre;
   overflow: auto;
   margin: 0;

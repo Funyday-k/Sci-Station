@@ -143,8 +143,14 @@
             <div class="setting-row">
               <label for="uk-select-sample" data-zh="默认工作区视图" data-en="Default workspace view">默认工作区视图</label>
               <select id="uk-select-sample">
-                <option value="overview" data-zh="项目总览" data-en="Project Overview">项目总览</option>
-                <option value="library" data-zh="论文库" data-en="Paper Library">论文库</option>
+                <optgroup label="可用视图" data-zh-label="可用视图" data-en-label="Available Views">
+                  <option value="overview" data-zh="项目总览" data-en="Project Overview">项目总览</option>
+                  <option value="library" data-zh="论文库" data-en="Paper Library">论文库</option>
+                  <option value="calendar" disabled data-zh="系统日历（当前平台不可用）" data-en="System Calendar (Unavailable)">系统日历（当前平台不可用）</option>
+                </optgroup>
+                <optgroup label="受限集成" data-zh-label="受限集成" data-en-label="Restricted Integrations" disabled>
+                  <option value="external-cli" data-zh="未安装本地 CLI" data-en="Local CLI Not Installed">未安装本地 CLI</option>
+                </optgroup>
               </select>
             </div>
             <div class="ui-kit-status-line">
@@ -256,7 +262,15 @@
       </section>
 
       <section class="ui-kit-section" aria-labelledby="uk-diff-heading">
-        <h2 id="uk-diff-heading" class="ui-kit-heading" data-zh="6. CLI 变更差异视图与标准弹窗" data-en="6. Diff View & Standard Dialog Contract">6. CLI 变更差异视图与标准弹窗</h2>
+        <h2 id="uk-diff-heading" class="ui-kit-heading" data-zh="6. CLI 变更差异视图、原文高亮与标准弹窗" data-en="6. Diff View, Source Highlight & Standard Dialog">6. CLI 变更差异视图、原文高亮与标准弹窗</h2>
+        <div class="card card--secondary ui-kit-panel">
+          <div class="ui-kit-row">
+            <span class="quiet" data-zh="原文定位高亮：" data-en="Source highlight:">原文定位高亮：</span>
+            <span><mark data-zh="偏移 462–541 · 已核验引文段落" data-en="Offset 462–541 · verified passage">偏移 462–541 · 已核验引文段落</mark></span>
+            <span class="quiet" data-zh="平台快捷键：" data-en="Platform shortcut:">平台快捷键：</span>
+            <kbd data-shortcut-key="K">⌘ K</kbd>
+          </div>
+        </div>
         <div class="diff-view" role="region" aria-label="示例代码差异" data-zh-aria-label="示例代码差异" data-en-aria-label="Sample diff preview">
           <div class="diff-line diff-header"><span class="diff-gutter"> </span><span class="diff-text">--- a/notes/method.md</span></div>
           <div class="diff-line diff-header"><span class="diff-gutter"> </span><span class="diff-text">+++ b/notes/method.md</span></div>

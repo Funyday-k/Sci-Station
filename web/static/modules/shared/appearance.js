@@ -1,3 +1,5 @@
+import { applyPlatformAttributes } from "./platform.js";
+
 const modeKey = "studio.appearance";
 const colorKey = "studio.color-theme";
 const textSizeKey = "studio.text-size";
@@ -54,6 +56,7 @@ function colorScheme() {
 }
 
 export function initializeAppearance() {
+  applyPlatformAttributes();
   restore();
   colorScheme().addEventListener("change", renderMode);
 }

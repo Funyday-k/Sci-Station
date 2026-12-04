@@ -19,6 +19,7 @@
   --palette-accent-hover: #4338ca;
   --palette-soft: #eeedfd;
   --palette-accent-ink: #ffffff;
+  --palette-reader-selection: #6c68df;
 
   --palette-danger: #a52f42;
   --palette-danger-soft: #fcecef;
@@ -70,6 +71,8 @@
   --palette-shadow-lg: 0 18px 56px #19192d33;
   --palette-scrim: #1717255e;
   --palette-hairline: #1f243026;
+  --palette-scrollbar-thumb: #7a8594;
+  --palette-scrollbar-track: transparent;
 
   /* ── Tier 2: Semantic ── */
   --bg-canvas: var(--palette-canvas);
@@ -88,6 +91,7 @@
   --accent-hover: var(--palette-accent-hover);
   --accent-soft: var(--palette-soft);
   --accent-ink: var(--palette-accent-ink);
+  --reader-selection: var(--palette-reader-selection);
   --focus-ring: var(--palette-accent);
 
   --danger: var(--palette-danger);
@@ -121,10 +125,12 @@
   --shadow-md: var(--palette-shadow-md);
   --shadow-lg: var(--palette-shadow-lg);
   --scrim: var(--palette-scrim);
+  --scrollbar-thumb: var(--palette-scrollbar-thumb);
+  --scrollbar-track: var(--palette-scrollbar-track);
 
   /* ── Tier 3: Scale ── */
-  --workspace-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
-  --workspace-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --workspace-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --workspace-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "Cascadia Code", Menlo, Monaco, Consolas, "Microsoft YaHei UI", monospace;
   --workspace-text-increase: 0px;
   --workspace-page-top: 24px;
   --workspace-page-inset: clamp(16px, 3vw, 32px);
@@ -230,6 +236,8 @@
   --palette-shadow-lg: 0 18px 56px #0000007a;
   --palette-scrim: #0000007a;
   --palette-hairline: #ffffff26;
+  --palette-scrollbar-thumb: #768191;
+  --palette-scrollbar-track: transparent;
 }
 
 :root[data-text-size="large"] {
@@ -245,6 +253,7 @@
   --palette-accent: #4f46e5;
   --palette-accent-hover: #4338ca;
   --palette-soft: #eeedfd;
+  --palette-reader-selection: #6c68df;
 }
 
 :root[data-theme="dark"][data-color-theme="iris"],
@@ -258,6 +267,7 @@
   --palette-accent: #066756;
   --palette-accent-hover: #055244;
   --palette-soft: #dcefe7;
+  --palette-reader-selection: #128973;
 }
 
 :root[data-theme="dark"][data-color-theme="teal"],
@@ -271,6 +281,7 @@
   --palette-accent: #875113;
   --palette-accent-hover: #6d400e;
   --palette-soft: #f6e5cc;
+  --palette-reader-selection: #aa6a1c;
 }
 
 :root[data-theme="dark"][data-color-theme="amber"],
@@ -284,6 +295,7 @@
   --palette-accent: #225f98;
   --palette-accent-hover: #1b4d7c;
   --palette-soft: #dcebf9;
+  --palette-reader-selection: #397ac3;
 }
 
 :root[data-theme="dark"][data-color-theme="blue"],
