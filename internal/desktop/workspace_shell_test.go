@@ -123,7 +123,7 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			if strings.Count(page, `id="settings-tab-`) != 6 {
 				t.Error("settings sidebar must have six tabs")
 			}
-			if strings.Contains(page, "settings-mode") {
+			if strings.Contains(page, `class="settings-mode"`) {
 				t.Error("settings surface must not use legacy settings-mode body class")
 			}
 			if strings.Contains(page, `href="/static/studio.css"`) {
@@ -138,6 +138,14 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 			if sessions >= 0 {
 				t.Errorf("%s: unexpected conversation sidebar", route)
 			}
+		}
+		header := page[toolbar:content]
+		railHidden := surface.name == "lab" || surface.name == "studio" || surface.name == "settings" || surface.name == "prompts"
+		if strings.Contains(header, `class="shell-rail-controls" hidden`) != railHidden {
+			t.Errorf("%s: unexpected visibility for the topbar AI rail control", route)
+		}
+		if strings.Contains(header, `id="btn-sidebar-collapse"`) {
+			t.Errorf("%s: sidebar collapse control must stay in the sidebar header", route)
 		}
 		if surface.name == "research" && !strings.Contains(page[toolbar:content], `id="search-open"`) {
 			t.Error("research search must be mounted in the shared toolbar")

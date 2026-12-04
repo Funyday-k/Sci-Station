@@ -27,7 +27,10 @@ test("every desktop surface mounts the same workspace navigation", () => {
   assert.doesNotMatch(shell, /class="workspace-roots"/);
   assert.match(sidebar, /id="workspace-context"/);
   assert.match(sidebar, /id="workspace-projects"/);
-  assert.match(sidebar, /<section id="workspace-projects"[\s\S]*?id="workspace-all-projects"[^>]+data-section="projects"[\s\S]*?id="projectnav"/);
+  assert.match(sidebar, /<section id="workspace-projects"[\s\S]*?id="btn-toggle-my-projects"[^>]+aria-controls="projectnav"[\s\S]*?id="projectnav"/);
+  assert.doesNotMatch(shell, /id="workspace-all-projects"/);
+  assert.match(sidebar, /id="btn-sidebar-collapse"[^>]*><svg[^>]+data-ui-icon="sidebar"/);
+  assert.match(shell, /id="sidebar-hover-drawer"[^>]+hidden inert/);
   assert.ok(sidebar.indexOf('id="workspace-projects"') < sidebar.indexOf('{{block "sidebar" .}}'));
   assert.doesNotMatch(read("research.html"), /id="projectnav"|id="project-modules"/);
   assert.match(shell, /id="workspace-nav-toggle"[^>]+aria-controls="workspace-sidebar"/);
@@ -42,8 +45,8 @@ test("every desktop surface mounts the same workspace navigation", () => {
     assert.doesNotMatch(markup,/<nav data-workspace-nav |<body|<iframe/i,page);
   }
   const links = navigation.destinations(new URL("/reader?paper=astro&project=project-B", origin));
-  assert.deepEqual(Array.from(links, link => link.key), ["home","library","calendar","lab","settings"]);
-  assert.equal(links.some(link => link.active), false);
+  assert.deepEqual(Array.from(links, link => link.key), ["home","projects","library","lab","settings"]);
+  assert.equal(links.find(link => link.active).key, "projects");
   assert.equal(links.find(l => l.key === "settings").href, "/settings?project=project-B");
   for (const link of links) {
     const url = new URL(link.href, origin);
@@ -52,6 +55,7 @@ test("every desktop surface mounts the same workspace navigation", () => {
   assert.equal(navigation.destinations(new URL("/settings?project=A", origin)).find(l => l.active).key, "settings");
   assert.equal(navigation.isSettings(new URL("/settings", origin)), true);
   assert.equal(navigation.isSettings(new URL("/settings?section=plugins", origin)), true);
+  assert.equal(navigation.isSettings(new URL("/prompts", origin)), true);
   assert.equal(navigation.isSettings(new URL("/studio?view=settings", origin)), false);
   assert.equal(navigation.isSettings(new URL("/studio?view=plugins", origin)), false);
   assert.equal(navigation.destinations(new URL("/reader?paper=astro", origin)).find(l => l.active).key, "library");
@@ -223,11 +227,10 @@ test("AI commands stay unavailable until the active workspace confirms its modul
   const config = new Promise(resolve => { complete = resolve; });
   const window = new EventTarget();
   const links = {dataset:{},replaceChildren(...items){this.items = items;}};
-  const projects = {setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }};
   const document = {
-    getElementById:id => id === "workspace-all-projects" ? projects : null,
+    getElementById:()=>null,
     querySelector:selector => selector === "[data-workspace-nav]" ? links : null,
-    createElement:()=>({dataset:{},setAttribute(){},append(){}}),addEventListener(){}
+    createElement:()=>({dataset:{},setAttribute(name, value){ this[name] = value; },append(){}}),addEventListener(){}
   };
   const location = new URL("/research?view=projects", origin);
   const destinations = [];
@@ -250,16 +253,16 @@ test("AI commands stay unavailable until the active workspace confirms its modul
   assert.equal(visible(), false);
   window.dispatchEvent(new CustomEvent("sci:modules",{detail:{project:"",state:moduleState(true)}}));
   assert.equal(visible(),true);
-  assert.equal(links.items.some(link => link.dataset.section === "projects"), false);
-  assert.equal(projects.hidden, false);
-  assert.equal(projects["aria-current"], "page");
+  const projects = () => links.items.find(link => link.dataset.section === "projects");
+  assert.equal(projects()["aria-current"], "page");
   nav.command("lab");
   assert.deepEqual(destinations,["/lab?scope=global"]);
   location.search = "?project=A";
   nav.update();
-  assert.equal(projects["aria-current"], undefined);
+  assert.equal(projects()["aria-current"], "page");
   nav.command("projects");
-  assert.deepEqual(destinations, ["/lab?scope=global", "/research?view=projects"]);
+  nav.command("calendar");
+  assert.deepEqual(destinations, ["/lab?scope=global", "/research?view=projects", "/research?view=tasks&tab=calendar"]);
 });
 
 test("native AI mode switches keep the project and wait for a pending conversation pane preference", async () => {
@@ -710,4 +713,80 @@ test("project sidebar expands only the active project by default while honoring 
   const shell = read("workspace-shell.html");
   assert.match(shell, /id="workspace-session-sidebar"[^>]*\bhidden\b[^>]*\binert\b/);
   assert.match(shell, /id="workspace-session-toggle"[^>]*aria-expanded="false"/);
+});
+
+test("sidebar shortcut works with Command or Control and respects editor shortcuts", () => {
+  assert.equal(navigation.keyCommand({metaKey: true, key: "b"}), "toggleSidebar");
+  assert.equal(navigation.keyCommand({ctrlKey: true, key: "b"}), "toggleSidebar");
+  assert.equal(navigation.keyCommand({metaKey: true, shiftKey: true, key: "B"}), "");
+  assert.equal(navigation.keyCommand({ctrlKey: true, key: "b", target: {closest: () => ({})}}), "");
+});
+
+test("sidebar peek debounces entry, follows diagonal movement, and protects focused content", () => {
+  const rail = new EventTarget(), drawer = new EventTarget(), menu = new EventTarget();
+  const document = new EventTarget(), window = new EventTarget();
+  const drawerFocus = {};
+  drawer.contains = element => element === drawerFocus;
+  drawer.getBoundingClientRect = () => ({left: 92, top: 8, bottom: 600});
+  document.getElementById = () => menu;
+  document.querySelector = () => null;
+  let now = 0;
+  let nextTimer = 0;
+  const timers = new Map();
+  function advance(ms) {
+    now += ms;
+    for (const [id, timer] of timers) {
+      if (timer.deadline > now) continue;
+      timers.delete(id);
+      timer.callback();
+    }
+  }
+  const {initializeSidebarPeek} = loadESMInContext("modules/shell/sidebar-peek.js", {
+    document, window,
+    setTimeout(callback, delay) {
+      timers.set(++nextTimer, {callback, deadline: now + delay});
+      return nextTimer;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  let enabled = true;
+  const changes = [];
+  const peek = initializeSidebarPeek(rail, drawer, {
+    canOpen: () => enabled,
+    setOpen: (...args) => changes.push(args),
+  });
+  const enter = () => rail.dispatchEvent(Object.assign(new Event("pointerenter"), {buttons: 0, pointerType: "mouse"}));
+  const leave = () => rail.dispatchEvent(Object.assign(new Event("pointerleave"), {clientX: 52, clientY: 150}));
+  enter();
+  advance(149);
+  leave();
+  advance(1000);
+  assert.deepEqual(changes, []);
+  enabled = false;
+  enter();
+  advance(1000);
+  assert.deepEqual(changes, []);
+  enabled = true;
+  enter();
+  advance(150);
+  assert.deepEqual(changes, [[true]]);
+  leave();
+  advance(190);
+  window.dispatchEvent(Object.assign(new Event("pointermove"), {buttons: 0, clientX: 58, clientY: 137}));
+  advance(190);
+  assert.deepEqual(changes, [[true]]);
+  drawer.dispatchEvent(new Event("pointerenter"));
+  document.activeElement = drawerFocus;
+  document.dispatchEvent(new Event("focusin"));
+  drawer.dispatchEvent(new Event("pointerleave"));
+  advance(500);
+  assert.deepEqual(changes, [[true]]);
+  document.activeElement = null;
+  document.dispatchEvent(new Event("focusin"));
+  advance(200);
+  assert.deepEqual(changes, [[true], [false, false]]);
+  enter();
+  advance(150);
+  peek.close(true);
+  assert.deepEqual(changes.slice(-2), [[true], [false, true]]);
 });

@@ -16,20 +16,19 @@
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
   <button id="workspace-nav-scrim" class="button ghost" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航" data-l10n-aria-label="workspaceNavigation">
-    <div class="workspace-sidebar-heading workspace-main-nav"{{if .Settings}} hidden{{end}}>
-      <a class="workspace-brand" href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
-      <button id="workspace-nav-close" class="workspace-icon" type="button" aria-label="关闭导航" title="关闭导航" data-l10n-aria-label="closeNavigation" data-l10n-title="closeNavigation"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    <div class="workspace-sidebar-heading">
+      <a class="workspace-brand"{{if .Settings}} hidden{{end}} href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
+      <button id="btn-sidebar-collapse" class="workspace-icon" type="button" aria-keyshortcuts="Meta+B Control+B" aria-controls="{{if .Settings}}sidebar-settings-mode{{else}}sidebar-main-mode sidebar-hover-drawer{{end}}" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
     </div>
-    <div class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
+    <div id="sidebar-main-mode" class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <nav data-workspace-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
       <div id="workspace-context" class="workspace-context">
         <section id="workspace-projects" aria-label="科研项目" data-l10n-aria-label="projectNavigation">
           <div class="project-heading">
-            <strong data-l10n-text="myProjects">我的项目</strong>
+            <button id="btn-toggle-my-projects" class="button ghost small" type="button" aria-controls="projectnav" aria-expanded="true"><svg class="ui-icon" data-ui-icon="chevronRight" aria-hidden="true"></svg><span data-l10n-text="myProjects">我的项目</span></button>
             <button type="button" id="new-project" class="icon-button" aria-label="新建项目" title="新建项目"
               data-l10n-title="toolbarNewProject" data-l10n-aria-label="toolbarNewProject"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
           </div>
-          <a id="workspace-all-projects" href="/research?view=projects" data-section="projects"><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span class="workspace-nav-label" data-l10n-text="routeAllProjects">所有项目</span></a>
           <nav id="projectnav" aria-label="科研项目" data-l10n-aria-label="projectNavigation"></nav>
         </section>
         {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
@@ -39,11 +38,25 @@
       <nav data-workspace-settings aria-label="设置" data-l10n-aria-label="routeSettings"></nav>
     </div>
     {{if .Settings}}
-    <div id="workspace-settings-nav">
-      <a id="workspace-settings-back" href="/research"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg><span data-en="Back">返回</span></a>
-      {{block "settingsSidebar" .}}{{end}}
+    <div id="sidebar-settings-mode" class="workspace-sidebar-scroll">
+      <div id="workspace-settings-nav">
+        <a id="workspace-settings-back" href="/research"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg><span data-en="Back">返回</span></a>
+        {{block "settingsSidebar" .}}{{end}}
+      </div>
     </div>
     {{end}}
+  </aside>
+  <aside id="sidebar-hover-drawer" class="workspace-sidebar" aria-label="悬停导航预览" data-en-aria-label="Navigation preview" hidden inert>
+    <div class="workspace-sidebar-heading">
+      <span class="workspace-brand">Sci-Station</span>
+      <button id="btn-pin-expand-sidebar" class="button secondary small" type="button" data-en="Pin sidebar">固定展开</button>
+    </div>
+    <div id="sidebar-hover-scroll" class="workspace-sidebar-scroll">
+      <nav data-workspace-peek-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
+    </div>
+    <div class="workspace-sidebar-footer">
+      <nav data-workspace-peek-settings aria-label="设置" data-l10n-aria-label="routeSettings"></nav>
+    </div>
   </aside>
   {{if .AI}}
   <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-labelledby="ai-conversations-title" hidden inert>
@@ -59,7 +72,7 @@
   {{end}}
   <header class="workspace-bar">
     <div class="workspace-bar-start">
-      <button id="workspace-nav-toggle" class="workspace-icon" type="button" aria-controls="workspace-sidebar" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
+      <button id="workspace-nav-toggle" class="workspace-icon" type="button" hidden aria-controls="workspace-sidebar" aria-expanded="false" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="menu" aria-hidden="true"></svg></button>
       {{if .AI}}<button id="workspace-session-toggle" class="icon-button workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="对话管理" title="对话管理" data-l10n-aria-label="toggleConversations" data-l10n-title="toggleConversations" hidden><svg class="ui-icon" data-ui-icon="history" aria-hidden="true"></svg></button>{{end}}
       <div class="workspace-history">
         <button type="button" class="workspace-icon" data-command="back" aria-label="后退" title="后退" data-l10n-aria-label="back" data-l10n-title="back"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg></button>
@@ -73,7 +86,7 @@
     </nav>{{end}}
     <div class="workspace-bar-end">
       <div id="workspace-tools">{{block "tools" .}}{{end}}</div>
-      {{if not .Archive}}<div class="shell-rail-controls">
+      {{if not .Archive}}<div class="shell-rail-controls"{{if or .AI .Settings (eq .Surface "prompts")}} hidden{{end}}>
         <button id="shell-assist" disabled class="workspace-icon" type="button" aria-controls="context-rail" aria-pressed="false" aria-label="询问 AI" title="询问 AI" data-l10n-aria-label="askAI" data-l10n-title="askAI"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg></button>
       </div>{{end}}
     </div>
