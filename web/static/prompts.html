@@ -1,0 +1,101 @@
+{{define "head"}}
+<link rel="stylesheet" href="/static/settings.css">
+<link rel="stylesheet" href="/static/prompts.css">
+<script type="module" src="/static/modules/prompts/entry.js"></script>
+{{end}}
+{{define "settingsSidebar"}}
+<nav class="settings-nav" aria-label="设置分类" data-en-aria-label="Settings categories">
+  <a class="settings-nav-item" data-prompt-settings-link="general" href="/settings"><svg class="ui-icon" data-ui-icon="sliders" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryGeneral">通用与外观</span></a>
+  <a class="settings-nav-item" data-prompt-settings-link="models" href="/settings?section=models"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryModels">模型与服务商</span></a>
+  <a class="settings-nav-item" data-prompt-settings-link="ai" href="/settings?section=ai" aria-current="location"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAi">AI、CLI 与提示词</span></a>
+  <a class="settings-nav-item" data-prompt-settings-link="storage" href="/settings?section=storage"><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryStorage">工作区与存储</span></a>
+  <a class="settings-nav-item" data-prompt-settings-link="extensions" href="/settings?section=extensions"><svg class="ui-icon" data-ui-icon="plugins" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryExtensions">扩展</span></a>
+  <a class="settings-nav-item" data-prompt-settings-link="about" href="/settings?section=about"><svg class="ui-icon" data-ui-icon="info" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAbout">关于</span></a>
+</nav>
+{{end}}
+{{define "breadcrumb"}}<span data-en="Prompt management">提示词管理</span>{{end}}
+{{define "content"}}
+<main id="view-prompts" class="workspace-page" aria-labelledby="prompt-heading">
+  <header class="workspace-page-heading">
+    <h1 id="prompt-heading" data-en="Prompt management">提示词管理</h1>
+    <div class="prompt-actions">
+      <a class="button secondary small" data-prompt-settings-link="ai" href="/settings?section=ai" data-en="Back to AI settings">返回 AI 设置</a>
+      <button id="btn-new-prompt-tpl" type="button" class="button secondary small" disabled><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg><span data-en="New template">新建模板</span></button>
+    </div>
+  </header>
+  <div id="prompt-surface-tabs" class="prompt-tabs" role="tablist" aria-label="提示词用途" data-en-aria-label="Prompt uses">
+    <button id="prompt-surface-planner" type="button" role="tab" aria-selected="true" aria-controls="prompt-surface-panel" data-surface="planner"><span data-en="Agenda planning">议程规划</span></button>
+    <button id="prompt-surface-tool_loop" type="button" role="tab" aria-selected="false" aria-controls="prompt-surface-panel" tabindex="-1" data-surface="tool_loop"><span data-en="Discussion and follow-ups">讨论与追问</span></button>
+    <button id="prompt-surface-paper_summary" type="button" role="tab" aria-selected="false" aria-controls="prompt-surface-panel" tabindex="-1" data-surface="paper_summary"><span data-en="Single-seat paper reading">单席论文精读</span></button>
+  </div>
+  <p id="prompt-status" class="prompt-status" role="status"></p>
+  <button id="prompt-reload" type="button" class="button secondary small" data-en="Reload templates" hidden>重新加载模板</button>
+  <div id="prompt-surface-panel" role="tabpanel" aria-labelledby="prompt-surface-planner">
+    <section id="prompt-default-banner" class="card card--compact" aria-labelledby="prompt-default-heading">
+      <div class="prompt-card-heading">
+        <div class="prompt-actions">
+          <h2 id="prompt-default-heading" class="status-badge status-badge--accent" data-en="Current default">当前默认</h2>
+          <strong id="prompt-default-title"></strong>
+        </div>
+        <button id="btn-restore-builtin-prompt" type="button" class="button secondary small" data-en="Restore built-in default" disabled>恢复内置默认</button>
+      </div>
+      <p id="prompt-default-body"></p>
+    </section>
+    <div class="prompt-workbench">
+      <section class="prompt-library" aria-labelledby="prompt-list-heading">
+        <h2 id="prompt-list-heading" data-en="Templates">模板列表</h2>
+        <ul id="prompt-template-list"></ul>
+        <p id="prompt-template-empty" class="empty-row" data-en="No custom templates for this use.">此用途还没有自定义模板。</p>
+      </section>
+      <div class="prompt-edit-column">
+        <form id="prompt-editor" class="card">
+          <fieldset id="prompt-editor-fields" aria-labelledby="prompt-editor-heading" disabled>
+            <div class="prompt-card-heading">
+              <h2 id="prompt-editor-heading" data-en="Edit template">编辑模板</h2>
+              <span id="prompt-editing-badge" class="badge"></span>
+            </div>
+            <div class="prompt-metadata">
+              <label><span data-en="Template name">模板名称</span><input id="prompt-title" maxlength="80" required></label>
+              <label><span data-en="Description">说明</span><input id="prompt-description" maxlength="1000"></label>
+            </div>
+            <label><span data-en="Additional role guidance">附加角色指引</span><textarea id="prompt-system" rows="2" maxlength="4000"></textarea></label>
+            <label><span data-en="Instructions">正文</span><textarea id="prompt-body" rows="4" maxlength="6500" required></textarea></label>
+            <div class="prompt-actions">
+              <label class="prompt-switch"><input type="checkbox" role="switch" id="prompt-enabled" checked><span data-en="Enabled">启用</span></label>
+              <label class="prompt-switch"><input type="checkbox" role="switch" id="prompt-active"><span data-en="Set as default for this use">设为当前用途默认</span></label>
+            </div>
+            <div class="prompt-actions prompt-editor-actions">
+              <button id="btn-prompt-duplicate" type="button" class="button secondary small" data-en="Copy as new template">复制为新模板</button>
+              <button id="btn-prompt-delete" type="button" class="button danger small" data-en="Delete template">删除模板</button>
+              <button id="btn-prompt-save-manual" type="submit" class="button secondary" data-en="Review and save">审核并保存</button>
+            </div>
+            <p id="prompt-delete-hint" class="prompt-status" data-en="Keep at least one saved template per use." hidden>每个用途至少保留一个已保存的模板。</p>
+          </fieldset>
+        </form>
+        <section class="card prompt-ai-card" aria-labelledby="prompt-ai-heading">
+          <div>
+            <h2 id="prompt-ai-heading" data-en="Write with AI">与 AI 一起写提示词</h2>
+            <p data-en="Answer a few questions, then review the draft before making it the default.">回答几个问题，再审核 AI 草稿并设为默认。</p>
+          </div>
+          <button id="btn-ai-assist-prompts" type="button" class="button primary" data-en="Co-write with a linked AI" aria-controls="context-rail" disabled>由已链接 AI 协助组织生成</button>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<dialog id="prompt-patch-review" aria-labelledby="prompt-patch-title">
+  <header class="dialog-head">
+    <h2 id="prompt-patch-title" data-en="Review prompt changes">审核提示词修改</h2>
+    <button id="prompt-patch-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+  </header>
+  <div class="dialog-body">
+    <p id="prompt-patch-reason"></p>
+    <div id="prompt-patch-changes"></div>
+    <p id="prompt-patch-status" role="status"></p>
+  </div>
+  <footer class="dialog-footer">
+    <button id="prompt-patch-discard" type="button" class="button secondary" data-en="Cancel" autofocus>取消</button>
+    <button id="prompt-patch-apply" type="button" class="button primary" data-en="Confirm and apply">确认应用</button>
+  </footer>
+</dialog>
+{{end}}

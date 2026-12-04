@@ -24,6 +24,7 @@ test("every surface declares its native entry and only the shell loads a pre-pai
   const entries = {
     "api.html": "api",
     "lab.html": "lab",
+    "prompts.html": "prompts",
     "reader.html": "reader",
     "research.html": "research",
     "science-tools.html": "science-tools",

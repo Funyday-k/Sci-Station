@@ -80,12 +80,21 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
   };
   const window = new EventTarget();
   const navEl = {dataset: {}, replaceChildren() {}};
-  const backLink = {href: "/research", addEventListener() {}};
+  let followSettingsLink, useSidebarBack;
+  const backLink = {href: "/research", addEventListener(type, fn) {
+    if (type === "click") useSidebarBack = fn;
+  }};
   const document = {
     getElementById: id => id === "workspace-settings-back" ? backLink : null,
     querySelector: sel => sel === "[data-workspace-nav]" ? navEl : null,
     createElement: () => ({dataset: {}, setAttribute() {}, append() {}}),
-    addEventListener() {},
+    addEventListener(type, fn) {
+      if (type === "click") followSettingsLink = href => fn({
+        button: 0, target: {closest(selector) {
+          return selector === "a[href]" ? {href, hasAttribute: () => false} : null;
+        }},
+      });
+    },
   };
   const startHref = origin + "/reader?paper=p1&project=P#quote=42";
   const location = new URL(startHref);
@@ -119,6 +128,27 @@ test("settings navigation preserves sci.settings.entry for back-navigation from 
   settingsLocation.assign = () => assert.fail("Cmd+, in Settings must retain the current history entry");
   assert.equal(settingsWindow.SciStationNav.command(shortcut), true);
   assert.equal(settingsHistory.state.settingsReturn, startHref);
+
+  const promptsHref = origin + "/prompts?project=P";
+  followSettingsLink(promptsHref);
+  const restored = href => {
+    const nextLocation = new URL(href);
+    nextLocation.assign = value => visited.push(value);
+    const nextHistory = {state: null, replaceState(s) { this.state = s; }};
+    mountNavigation({
+      window: new EventTarget(), document, history: nextHistory, location: nextLocation, sessionStorage,
+      URL, URLSearchParams, CustomEvent, Event, performance, fetch: async () => ({ok: true}),
+    });
+    assert.equal(nextHistory.state.settingsReturn, startHref);
+    assert.equal(nextHistory.state.settingsReturnPosition, null);
+    assert.equal(backLink.href, startHref);
+  };
+  restored(promptsHref);
+  const aiSettingsHref = origin + "/settings?section=ai&project=P";
+  followSettingsLink(aiSettingsHref);
+  restored(aiSettingsHref);
+  useSidebarBack({button: 0, preventDefault() {}});
+  assert.equal(visited.at(-1), startHref);
 });
 
 test("Settings restores all deep links and keyboard navigation across the six categories", () => {
