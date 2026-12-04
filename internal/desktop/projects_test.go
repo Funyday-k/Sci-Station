@@ -82,7 +82,7 @@ func projectTestRequest(t *testing.T, handler http.Handler, method, endpoint str
 	r := httptest.NewRequest(method, "http://localhost:8765/api/studio/projects"+endpoint, body)
 	if method == http.MethodPost {
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 	}
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)

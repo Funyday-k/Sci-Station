@@ -235,7 +235,7 @@ async function withWorkstation(binary, dataDir, env, exercise, lifecycle = null)
       return log.match(/(?:^|\n)Sci-Station · (http:\/\/127\.0\.0\.1:\d+) · /)?.[1];
     }, "workstation startup");
     const request = async (route, method = "GET", input, status = 200) => {
-      const headers = {Origin: origin, "X-Roundtable": "1", "X-Sci-Station": "1"};
+      const headers = {Origin: origin, "X-Sci-Station": "1"};
       const multipart = input instanceof FormData;
       if (input !== undefined && !multipart) headers["Content-Type"] = "application/json";
       const response = await fetch(origin + route, {

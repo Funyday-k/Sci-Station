@@ -45,7 +45,7 @@ func minerRequest(t *testing.T, handler http.Handler, method, route, proof, body
 	t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1:18765/api/research/tools/mineru/"+route, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	r.Header.Set("User-Agent", desktopUserAgent)
 	r.Header.Set(desktopCredentialHeader, proof)
 	w := httptest.NewRecorder()
@@ -149,7 +149,7 @@ func TestMinerUUsesSavedTokenOnlyInDesktopSession(t *testing.T) {
 	}
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/research/papers", &upload)
 	r.Header.Set("Content-Type", form.FormDataContentType())
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	if w.Code != http.StatusCreated {

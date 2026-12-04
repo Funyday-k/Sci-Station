@@ -1,3 +1,4 @@
+import { requestJSON } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 
 const activeStates = new Set(["starting", "running", "pending", "responded"]);
@@ -286,16 +287,11 @@ export function mountCLIEditReview() {
     else fetching = true;
     render();
     try {
-      const options = {method:"GET", cache:"no-store", headers:{Accept:"application/json","X-Sci-Station-CLI-Session":window.sciStationCLIEditSession}};
-      if (payload) {
-        options.method = "POST";
-        options.headers["Content-Type"] = "application/json";
-        options.headers["X-Roundtable"] = "1";
-        options.body = JSON.stringify(payload);
-      }
-      const response = await fetch(endpoint, options);
-      const data = await response.json();
-      if (!response.ok) throw Error(data?.error?.message || data?.error || "本机 CLI 服务未能完成请求。");
+      const data = await requestJSON(endpoint, {
+        method: payload ? "POST" : "GET",
+        headers: {"X-Sci-Station-CLI-Session": window.sciStationCLIEditSession},
+        body: payload,
+      });
       if (ticket !== sequence) return;
       envelope = unpack(data, scope);
       error = "";

@@ -1,4 +1,5 @@
-import {apiRoot, button, by, errorText, fetchJSON, node, state, text} from "./state.js";
+import {requestJSON} from "../shared/http.js";
+import {apiRoot, button, by, errorText, node, state, text} from "./state.js";
 import {goPage, paintMarks} from "./viewport.js";
 
 export function showFind(open) {
@@ -29,7 +30,7 @@ export async function findText(e, direction = 1) {
   const n = ++state.searchNumber, host = by('findResults');
   host.textContent = text('正在查找…', 'Searching…');
   try {
-    const data = await fetchJSON(apiRoot + '/pages/search?q=' + encodeURIComponent(query));
+    const data = await requestJSON(apiRoot + '/pages/search?q=' + encodeURIComponent(query));
     if (n !== state.searchNumber)
       return;
     // Include pages that the reader has explicitly recognized offline.

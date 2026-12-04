@@ -25,7 +25,7 @@ func TestLibraryBibtexUsesNativePickerAndFilteredSnapshot(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://127.0.0.1:9881/api/research/papers"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("User-Agent", userAgent)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

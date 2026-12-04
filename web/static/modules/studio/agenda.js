@@ -1,3 +1,5 @@
+import { readJSON, requestJSON, requestResponse } from "../shared/http.js";
+
 export function mountAgenda({identity, jump}) {
   let session = null;
   let lastPaint = "";
@@ -237,23 +239,20 @@ export function mountAgenda({identity, jump}) {
     ui.message.textContent = "";
     render(session);
     try {
-      const response = await fetch(url + "/agenda", {
-        method:"POST", cache:"no-store",
-        headers:{"Content-Type":"application/json","X-Roundtable":"1"},
-        body:JSON.stringify({...payload, expected_version:version}),
-      });
-      const data = await response.json();
-      if (currentEpoch !== epoch) return false;
-      if (!response.ok) {
-        if (response.status === 409) {
-          const refresh = await fetch(url, {cache:"no-store"});
+      const data = await requestJSON(url + "/agenda", {
+        method:"POST",
+        body:{...payload, expected_version:version},
+      }).catch(async error => {
+        if (currentEpoch === epoch && error.status === 409) {
+          const refresh = await requestResponse(url);
           if (refresh.ok) {
-            const fresh = await refresh.json();
+            const fresh = await readJSON(refresh);
             if (currentEpoch === epoch) emit("meeting-agenda-updated", {session:fresh});
           }
         }
-        throw new Error(data.error || "议程更新失败");
-      }
+        throw error;
+      });
+      if (currentEpoch !== epoch) return false;
       if (session.agenda_version > data.agenda_version || (session.rounds?.length || 0) > (data.rounds?.length || 0)) return false;
       render(data);
       emit("meeting-agenda-updated", {session:data});

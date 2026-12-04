@@ -99,7 +99,7 @@ async function smoke(binary) {
       await page.locator(".calendar-head").waitFor();
 
       const fixturePaper = await page.request.post(origin + "/api/research/papers", {
-        headers: {"X-Roundtable": "1"}, data: {title: "ab星cdef"}
+        headers: {"X-Sci-Station": "1"}, data: {title: "ab星cdef"}
       });
       assert.ok(fixturePaper.ok(), await fixturePaper.text());
       await page.goto(origin + "/research?view=papers");
@@ -133,7 +133,7 @@ async function smoke(binary) {
       assert.match(await taskRow.innerText(), /未分配/);
 
       const projectResponse = await page.request.post(`${origin}/api/research/projects`, {
-        headers: {"X-Roundtable": "1"}, data: {name: projectName}
+        headers: {"X-Sci-Station": "1"}, data: {name: projectName}
       });
       assert.ok(projectResponse.ok(), await projectResponse.text());
       const project = await projectResponse.json();

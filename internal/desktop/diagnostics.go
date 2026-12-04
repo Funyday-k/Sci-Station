@@ -106,9 +106,7 @@ func diagnosticRequestAllowed(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if r.Method == http.MethodPost {
-		origin := r.Header.Get("Origin")
-		if r.Header.Get("X-Roundtable") != "1" || (origin != "" && origin != "http://"+r.Host) ||
-			r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+		if !trustedLocalRequest(r) ||
 			strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0])) != "application/json" {
 			reject(w, 403, "请从本机圆桌刷新检测")
 			return false

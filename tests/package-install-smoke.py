@@ -45,7 +45,7 @@ def exercise(bundle, fixture, step):
         request = urllib.request.Request(
             origin + path,
             data=json.dumps(payload).encode() if payload is not None else None,
-            headers={"Origin": origin, "Content-Type": "application/json", "X-Roundtable": "1"},
+            headers={"Origin": origin, "Content-Type": "application/json", "X-Sci-Station": "1"},
         )
         with LOCAL.open(request, timeout=2) as response:
             return json.load(response)

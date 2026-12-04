@@ -115,7 +115,7 @@ func TestScopedRoundtablePersistsPublicDiscussionAndReport(t *testing.T) {
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio"+path, bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, r)
 		if resp.Code != want {
@@ -245,7 +245,7 @@ func TestGlobalRoundtableHasNoDirectoryGrant(t *testing.T) {
 	request := func(method, path, body string, want int) meeting.Session {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:8765/api/studio"+path, strings.NewReader(body))
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, req)
@@ -305,7 +305,7 @@ func TestUnscopedRoundtableKeepsProjectMaterialsSeparate(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(method, "http://localhost:8765/api/"+path, bytes.NewReader(raw))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		server.ServeHTTP(w, r)

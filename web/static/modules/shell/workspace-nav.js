@@ -1,3 +1,4 @@
+import { requestResponse, requireOK } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationModules } from "../shared/research-modules.js";
 import { RoundtableIcons } from "../shared/ui-icons.js";
@@ -155,7 +156,9 @@ function enabled(config, id) {
 }
 let globalModules;
 function currentURL() {
-  return new URL(location.href);
+  const url = new URL(location.href);
+  if (url.pathname === "/api.html") url.pathname = "/api-docs";
+  return url;
 }
 let saved = "";
 let position = 0;
@@ -169,9 +172,8 @@ function remember(force = false) {
   // The event timestamp orders overlapping deliveries from different pages,
   // including pages restored from WebKit's back-forward cache.
   const event = performance.timeOrigin + performance.now();
-  fetch("/api/workspace/navigation", {
-    method:"POST", keepalive:true, headers:{"Content-Type":"application/json","X-Roundtable":"1"},
-    body:JSON.stringify({route,event})
+  requestResponse("/api/workspace/navigation", {
+    method:"POST", keepalive:true, body:{route,event}
   }).then(response => {
     if (!response.ok) throw Error("无法保存工作区位置");
   }).catch(() => {
@@ -260,13 +262,8 @@ async function rootAction(action) {
   if (["create","open","rename","choose-storage","default-storage"].includes(action) && !mayDiscard()) return;
   if (["create","rename","forget"].includes(action))return SciWorkspaceSetup.run(action);
   try {
-    const res = await fetch("/api/workspace/"+action,{
-      method:"POST",headers:{"Content-Type":"application/json","X-Roundtable":"1"},body:"{}"
-    });
-    if (!res.ok) {
-      const detail=await res.json().catch(()=>({}));
-      throw Error(detail.error?.message || detail.error || local("workspaceActionFailed", "工作区操作失败", "Workspace action failed"));
-    }
+    const response = await requestResponse("/api/workspace/" + action, {method: "POST", body: {}});
+    await requireOK(response, local("workspaceActionFailed", "工作区操作失败", "Workspace action failed"));
   } catch (error) { window.alert(error.message); }
 }
 function changeAIMode(mode, href) {

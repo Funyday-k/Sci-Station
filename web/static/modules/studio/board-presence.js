@@ -1,3 +1,5 @@
+import { requestJSON } from "../shared/http.js";
+
 // Watch only the open, running meeting. A room change invalidates all pending responses.
 function mount(receive, refresh) {
   let active = null;
@@ -14,11 +16,9 @@ function mount(receive, refresh) {
     try {
       const url = new URL("/api/studio/sessions/" + encodeURIComponent(watch.id) + "/board-presence", location.href);
       if (watch.sequence !== null) url.searchParams.set("after", watch.sequence);
-      const response = await fetch(url, {signal:watch.controller.signal, cache:"no-store"});
-      if (!response.ok) throw new Error("Presence unavailable");
-      const snapshot = await response.json();
+      const snapshot = await requestJSON(url, {signal:watch.controller.signal});
       if (active !== watch) return;
-      if (snapshot.session_id !== watch.id || !Number.isSafeInteger(snapshot.seq) || !Array.isArray(snapshot.cursors))
+      if (snapshot?.session_id !== watch.id || !Number.isSafeInteger(snapshot.seq) || !Array.isArray(snapshot.cursors))
         throw new Error("Invalid presence snapshot");
       if (snapshot.seq !== watch.sequence) {
         const finished = watch.hasCursors && !snapshot.cursors.length;

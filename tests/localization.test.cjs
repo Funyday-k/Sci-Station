@@ -4,7 +4,7 @@ const {loadESMInContext} = require('./lib/esm-vm-loader.cjs');
 const catalog = require('../web/static/interface-catalog.json');
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
-const reply = (data, ok = true) => ({ok, json: async () => data});
+const reply = (data, ok = true) => Response.json(data, {status: ok ? 200 : 503});
 
 function fixture(preference, interfaceRequest = () => reply({language: preference})) {
   const root = {};
@@ -86,7 +86,7 @@ test('a stale language refresh cannot overwrite a saved selection, and failed sa
   }));
   assert.equal(app.picker.disabled, true);
   const initial = requests.shift();
-  assert.equal(initial.init, undefined);
+  assert.equal(initial.init.method ?? "GET", "GET");
   initial.resolve(reply({language: 'zh-Hans'}));
   await app.ready;
   assert.equal(app.picker.disabled, false);
@@ -94,11 +94,12 @@ test('a stale language refresh cannot overwrite a saved selection, and failed sa
 
   app.window.dispatchEvent({type: 'pageshow', persisted: true});
   const refresh = requests.shift();
-  assert.equal(refresh.init, undefined);
+  assert.equal(refresh.init.method ?? "GET", "GET");
   app.picker.value = 'en';
   app.picker.dispatchEvent(new Event('change'));
   const save = requests.shift();
   assert.equal(save.init.method, 'PATCH');
+  assert.equal(save.init.headers.get('X-Sci-Station'), '1');
   assert.deepEqual(JSON.parse(save.init.body), {language: 'en'});
   assert.equal(app.picker.disabled, true);
   save.resolve(reply({language: 'en'}));

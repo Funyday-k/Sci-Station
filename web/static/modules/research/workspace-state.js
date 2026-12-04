@@ -1,3 +1,4 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationI18n} from "../shared/interface-language.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
 
@@ -54,36 +55,8 @@ export const state = {
   loadError: ""
 };
 const apiRoot = "/api/research/";
-export async function request(path, options = {}) {
-  const init = {
-    method: options.method || "GET",
-    signal: options.signal,
-    headers: {
-      Accept: "application/json"
-    }
-  };
-  if (init.method !== "GET") init.headers["X-Roundtable"] = "1";
-  if (options.body instanceof FormData) init.body = options.body;
-  else if (options.body !== undefined) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(options.body);
-  }
-  const res = await fetch(path.startsWith("/api/") ? path : apiRoot + path, init);
-  if (!res.ok) {
-    let msg, code;
-    try {
-      const j = await res.json();
-      msg = j.error || j.message;
-      code = j.code;
-    } catch {}
-    const error = new Error(msg || "操作失败（" + res.status + "）");
-    error.status = res.status;
-    error.code = code;
-    throw error;
-  }
-  if (res.status === 204) return null;
-  const text = await res.text();
-  return text ? JSON.parse(text) : null;
+export function request(path, options) {
+  return requestJSON(path.startsWith("/api/") ? path : apiRoot + path, options);
 }
 
 export function projectPath(suffix = "", id = state.project?.id) {

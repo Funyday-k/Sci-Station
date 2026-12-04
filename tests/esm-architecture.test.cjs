@@ -22,7 +22,7 @@ const modules = files.filter(name => name.startsWith("modules/") && name.endsWit
 
 test("every surface declares its native entry and only the shell loads a pre-paint script", () => {
   const entries = {
-    "api.html": null,
+    "api.html": "api",
     "lab.html": "lab",
     "reader.html": "reader",
     "research.html": "research",

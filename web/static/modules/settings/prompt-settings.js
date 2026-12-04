@@ -1,3 +1,5 @@
+import { requestJSON } from "../shared/http.js";
+
 export function initializePromptSettings() {
   const $ = id => document.getElementById(id);
   if (!$("prompt-editor")) return;
@@ -13,17 +15,10 @@ export function initializePromptSettings() {
   let busy = false;
   let loading = false;
 
-  async function request(suffix = "", body) {
-    const init = {headers: {"X-Roundtable": "1"}, cache: "no-store"};
-    if (body !== undefined) {
-      init.method = "POST";
-      init.headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(body);
-    }
-    const response = await fetch(endpoint + suffix, init);
-    const data = await response.json();
-    if (!response.ok) throw Object.assign(Error(data.error), {status: response.status});
-    return data;
+  function request(suffix = "", body) {
+    return requestJSON(endpoint + suffix, {
+      method: body === undefined ? undefined : "POST", body,
+    });
   }
 
   function loadDraft() {

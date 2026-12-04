@@ -114,7 +114,7 @@ func TestSettingsAndDiagnosticsAcceptNativeCLIOverrides(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest("POST", "http://127.0.0.1:8765"+path, strings.NewReader(string(raw)))
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, req)

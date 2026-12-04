@@ -383,7 +383,7 @@ export function createSessionFlowController(deps) {
           await openDraft(rememberedScope);
         } else {
           if (error.status === 404) deps.rememberSelection("", null, id);
-          deps.recovery.reveal(error.unreadableSession);
+          deps.recovery.reveal(error.payload?.unreadable_session);
           showError(error, () => location.reload());
         }
       }

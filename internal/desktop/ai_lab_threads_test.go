@@ -50,7 +50,7 @@ func TestLabThreadsAndDraftsUseWorkspaceSessionRegistry(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(payload)
 		r := httptest.NewRequest(method, "http://localhost:8765"+path, bytes.NewReader(body))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

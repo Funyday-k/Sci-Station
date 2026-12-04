@@ -1,3 +1,4 @@
+import { requestJSON } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 
 export function initializeCalendarPreferences() {
@@ -12,13 +13,10 @@ export function initializeCalendarPreferences() {
     control.disabled = true;
     const value = control.checked;
     try {
-      const response = await fetch("/api/research/tools/reminder-settings", save ? {
+      const data = await requestJSON("/api/research/tools/reminder-settings", save ? {
         method: "PATCH",
-        headers: {"Content-Type": "application/json", "X-Roundtable": "1"},
-        body: JSON.stringify({syncNewAppleReminders: value}),
-      } : {cache: "no-store"});
-      const data = await response.json();
-      if (!response.ok) throw Error(data.error);
+        body: {syncNewAppleReminders: value},
+      } : undefined);
       control.checked = data.syncNewAppleReminders;
       control.disabled = false;
       status.textContent = save ? text("已保存", "Saved") : "";

@@ -1,6 +1,7 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationI18n} from "../shared/interface-language.js";
 /**
- * Shared state and DOM/fetch utilities for the PDF reader surface.
+ * Shared state and DOM utilities for the PDF reader surface.
  * @typedef {import("../shared/types.js").PaperSummary} PaperSummary
  */
 
@@ -76,7 +77,7 @@ export async function flushPosition() {
   state.pendingPosition = null;
   state.writingPosition = true;
   try {
-    await fetchJSON(apiRoot + '/reading-position', 'POST', position, {keepalive: true});
+    await requestJSON(apiRoot + '/reading-position', {method: 'POST', body: position, keepalive: true});
   } catch (e) {
     if (!state.pendingPosition)
       message('未保存阅读位置。' + errorText(e));
@@ -114,28 +115,6 @@ export function button(label, callback, cls = "button secondary small") {
     Promise.resolve(callback(event)).catch(e => message(errorText(e)));
   });
   return el;
-}
-
-export async function fetchJSON(path, method = 'GET', payload, extra = {}) {
-  const options = {...extra, method, cache: 'no-store', headers: method === 'GET' ? {} : {'X-Roundtable': '1'}};
-  if (payload !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(payload);
-  }
-  const response = await fetch(path, options);
-  if (!response.ok) {
-    const raw = await response.text();
-    let why = raw;
-    try {
-      const body = JSON.parse(raw);
-      why = body.error || body.message || raw;
-    } catch {
-    }
-    const err = new Error(why.trim() || '请求失败');
-    err.status = response.status;
-    throw err;
-  }
-  return response.status === 204 ? null : response.json();
 }
 
 export function place(el, b) {

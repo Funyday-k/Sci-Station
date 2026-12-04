@@ -106,7 +106,7 @@
           "409": {"$ref": "#/components/responses/Research409"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/projects/{project}": {
@@ -145,14 +145,14 @@
           "428": {"$ref": "#/components/responses/Research428"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       },
       "delete": {
         "operationId": "archiveResearchProject",
         "summary": "归档科研项目",
         "tags": ["科研项目"],
         "parameters": [
-          {"$ref": "#/components/parameters/Roundtable"},
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
           {"$ref": "#/components/parameters/Origin"},
           {"$ref": "#/components/parameters/ResearchRevision"}
         ],
@@ -197,7 +197,7 @@
           "428": {"$ref": "#/components/responses/Research428"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/projects/{project}/trash": {
@@ -229,7 +229,7 @@
           "428": {"$ref": "#/components/responses/Research428"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/projects/{project}/directory": {
@@ -289,7 +289,7 @@
             }
           }
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/dashboard/projects": {
@@ -381,7 +381,7 @@
           "410": {"$ref": "#/components/responses/Research410"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/projects/{project}/notes/{note}": {
@@ -445,7 +445,7 @@
           "428": {"$ref": "#/components/responses/Research428"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/papers": {
@@ -527,7 +527,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "502": {"$ref": "#/components/responses/Research502"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/papers/preview": {
@@ -568,7 +568,7 @@
           "422": {"$ref": "#/components/responses/Research422"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/papers/{paper}": {
@@ -607,7 +607,7 @@
           "422": {"$ref": "#/components/responses/Research422"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/papers/{paper}/removal": {
@@ -631,7 +631,7 @@
         "tags": ["共享文献"],
         "description": "适用于整个共享文献库。只移除项目关联时，使用文献元数据更新。",
         "parameters": [
-          {"$ref": "#/components/parameters/Roundtable"},
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
           {"$ref": "#/components/parameters/Origin"},
           {"$ref": "#/components/parameters/ResearchRevision"},
           {
@@ -822,7 +822,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "502": {"$ref": "#/components/responses/Research502"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/lab/presets": {
@@ -865,7 +865,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/lab/presets/{preset}": {
@@ -890,7 +890,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       },
       "delete": {
         "operationId": "deleteResearchLabPreset",
@@ -918,7 +918,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/lab/draft": {
@@ -951,7 +951,7 @@
         "summary": "保存 AI 实验室的未发送草稿",
         "tags": ["AI 实验室"],
         "description": "提交同一草稿的 revision，空文档可传空文本。目录变更后须重新读取项目和草稿，再保存；过时的代次或草稿版本返回 409。",
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchLabDraft"}}}
@@ -1019,7 +1019,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/lab/sources/preview": {
@@ -1058,7 +1058,7 @@
           "422": {"$ref": "#/components/responses/Research422"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/research/lab/sources/prepare": {
@@ -1121,7 +1121,7 @@
           "500": {"$ref": "#/components/responses/Research500"},
           "503": {"$ref": "#/components/responses/Research503"}
         },
-        "parameters": [{"$ref": "#/components/parameters/Roundtable"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/studio/cli-health": {
@@ -1231,7 +1231,7 @@
         "description": "Codex 和 Cursor 分别运行独立 CLI 的版本与登录状态命令。外部 Magpie 启用时从模型配置读取端口，检查 /api/hello 与 /v1/models。各来源独立，未选来源保留各自缓存。单条 CLI 命令最多 5 秒，总期限 18 秒；超时通常在来源状态中返回。仅一个 POST 可同时运行。预检不保存设置，响应不含密钥、登录令牌或原始命令输出。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1376,7 +1376,7 @@
         "description": "外部 Magpie 须已启用。注册须由已签名的桌面应用发起，由 Magpie 的插件安装流程登记内置 Agent。注册后在 Magpie 的 Agents 页面选择模型并连接；200 仍须查看 registered、connected 和 detail。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1469,7 +1469,7 @@
         "description": "将当前生效的规则写成只读 Markdown，并用 macOS 的默认文本编辑器打开。提交 {}。若文件已生成但无法打开，响应可同时含 path 与 error。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1614,7 +1614,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1630,7 +1630,7 @@
               }
             }
           },
-          "description": "请求体不被读取；建议仍传空 JSON 对象 {}。Content-Type 与 X-Roundtable 请求头始终必需。"
+          "description": "请求体不被读取；建议仍传空 JSON 对象 {}。Content-Type 与 X-Sci-Station 请求头始终必需。"
         }
       }
     },
@@ -1682,7 +1682,7 @@
         "description": "按 action 执行 subscribe、refresh、unsubscribe、install、enable、disable 或 uninstall。install 请求必须明确提交 grants；成功返回插件市场 View。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1740,7 +1740,7 @@
         "description": "filename 仅作为建议文件名；保存路径只能由用户在系统对话框中选择。用户取消返回 saved:false。无可用桌面保存窗口返回 browser_download:true，调用者使用标准浏览器下载。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1828,7 +1828,7 @@
         "description": "登记选定本机文件夹。重复登记当前已授权目录时复用项目 ID。返回活动项目列表。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -1922,7 +1922,7 @@
         "description": "preview 接收路径，返回规则内容、摘要及已登记项目的 id。apply 接收选中的项目和规则摘要；已有项目可传预览返回的 id 以核对项目与目录。成功时返回活动项目列表。规则已变动返回 409。每条规则最多 32 KiB；每个项目最多保存 24 条、共 64 KiB 规则上下文。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2034,7 +2034,7 @@
         "description": "使用项目 id 和已导入规则的相对路径与 digest 停用指定版本。可用 path 核对该项目当前已授权的绝对目录。重复停用幂等，规则已有新版本时返回 409。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2161,7 +2161,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2304,7 +2304,7 @@
         "description": "提交当前 agenda_version 为 expected_version。add 提供 title，kind 可选；select、complete、reopen 提供 item_id。select 可带 kind 调整开放事项的类型。草拟失败后可用 draft 重试。已经在草拟或已经完成时，重复 draft 返回当前会话；普通更新遇到正在草拟、运行新轮或版本变化会产生 409。GET 会话可读取 agenda_draft_status 和议程内容。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2401,7 +2401,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2417,7 +2417,7 @@
               }
             }
           },
-          "description": "请求体不被读取；建议仍传空 JSON 对象 {}。Content-Type 与 X-Roundtable 请求头始终必需。"
+          "description": "请求体不被读取；建议仍传空 JSON 对象 {}。Content-Type 与 X-Sci-Station 请求头始终必需。"
         }
       }
     },
@@ -2550,7 +2550,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2683,7 +2683,7 @@
         "description": "从当前模型目录校验型号和思考强度。使用该席位的 version 作为 expected_version，省略的版本按 0 传。席位 ID、排序和既有轮次保存原状。后续轮次使用新配置；更换型号时，新型号使用独立的网关对话并接收共享公开记录，调整同一型号的思考强度时复用原网关对话。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           }
         ],
         "requestBody": {
@@ -2785,7 +2785,7 @@
         "description": "提交插件与动作的版本及 SHA-256 标识。可选 from_round/to_round 只限定公开发言范围。响应提供 Markdown 或纯文本及建议文件名。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -2848,7 +2848,7 @@
         "description": "action=finish 结束会话并生成报告；action=retry 重试指定报告 attempt。需提供当前 expected_round 与 agenda_version；retry 还需提供正整数 attempt。生成中返回 202；重复 finish 或同代 retry 已终结时返回 200。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3157,7 +3157,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3227,7 +3227,7 @@
             "$ref": "#/components/parameters/SessionID"
           },
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3368,7 +3368,7 @@
         "tags": ["设置"],
         "description": "save_config 保存完整的公开配置，set_slot 与 clear_slot 独立更新系统凭据库。test_model 向指定模型发送一次限时请求。API Key 只作为凭据更新或测试的输入。",
         "parameters": [
-          {"$ref": "#/components/parameters/Roundtable"},
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
           {"$ref": "#/components/parameters/Origin"}
         ],
         "requestBody": {
@@ -3475,7 +3475,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3544,10 +3544,10 @@
         "tags": [
           "项目"
         ],
-        "description": "上传后返回材料元数据；每次必须且只能以 multipart/form-data 的 file 字段提交一个文件，单件上限 12 MiB。请求仍须 X-Roundtable: 1；若带 Origin，须与当前 localhost/127.0.0.1 服务 Host 精确同源。上传不会自动加入会话，须在创建会话或启动轮次时通过 material_ids 关联。",
+        "description": "上传后返回材料元数据；每次必须且只能以 multipart/form-data 的 file 字段提交一个文件，单件上限 12 MiB。请求仍须 X-Sci-Station: 1；若带 Origin，须与当前 localhost/127.0.0.1 服务 Host 精确同源。上传不会自动加入会话，须在创建会话或启动轮次时通过 material_ids 关联。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3620,7 +3620,7 @@
         "description": "按当前工作区和项目核对材料。每次接收或确认草稿时可重新校验 revision。此操作不新建会话或发起模型运行。",
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3751,7 +3751,7 @@
             }
           },
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -3975,7 +3975,7 @@
         ],
         "parameters": [
           {
-            "$ref": "#/components/parameters/Roundtable"
+            "$ref": "#/components/parameters/LocalRequestMarker"
           },
           {
             "$ref": "#/components/parameters/Origin"
@@ -9044,15 +9044,15 @@
         "schema": {"type": "integer", "minimum": 1},
         "required": true
       },
-      "Roundtable": {
-        "name": "X-Roundtable",
+      "LocalRequestMarker": {
+        "name": "X-Sci-Station",
         "in": "header",
         "required": true,
         "schema": {
           "type": "string",
           "const": "1"
         },
-        "description": "本机防跨站标记，非身份凭据。所有 POST 必须携带；不能代替 Host/Origin 检查。"
+        "description": "本机防跨站请求标记。写入请求和受此标记保护的读取请求必须携带固定值 1。请求仍须通过 Host、Origin 和 Sec-Fetch-Site 检查，受保护的桌面操作还须提供相应的会话凭证。"
       },
       "Origin": {
         "name": "Origin",

@@ -1,5 +1,6 @@
 // Mount the meeting controls together once their modules, styles and Markdown renderer are ready.
 
+import { requestJSON } from "../shared/http.js";
 import { RoundtableMemberEditor } from "../shared/member-editor.js";
 import { SciStationReadReview } from "../shared/model-read-review.js";
 import { mountAgenda } from "./agenda.js";
@@ -75,19 +76,12 @@ export function mountRoomWidgets(deps) {
     identity,
     root: $("meeting-board"),
     statusRoot: $("chat-board-status"),
-    async writeEdit(id, payload) {
-      const response = await fetch(`/api/studio/sessions/${encodeURIComponent(id)}/board`, {
+    writeEdit(id, payload) {
+      return requestJSON(`/api/studio/sessions/${encodeURIComponent(id)}/board`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Roundtable": "1" },
-        body: JSON.stringify(payload),
+        body: payload,
         keepalive: true,
       });
-      const result = await response.json();
-      if (response.ok) return result;
-      const error = new Error(result.error || "议题板保存失败");
-      error.status = response.status;
-      error.session = result.session;
-      throw error;
     },
     onEdit(session) {
       if (state.selected !== session.id || !state.session) return;

@@ -17,7 +17,7 @@ func materialTestRequest(t *testing.T, handler http.Handler, method, path, body 
 	t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1:18765"+path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	if native {
 		r.Header.Set("User-Agent", desktopUserAgent)
 	}

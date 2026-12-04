@@ -1,6 +1,7 @@
 // Shared state, storage, notice, API client, and utility helpers for Roundtable studio (#79).
 
 import { SciStationI18n } from "../shared/interface-language.js";
+import { readJSON, requestResponse } from "../shared/http.js";
 
 /** @typedef {import('../shared/types.js').StudioState} StudioState */
 
@@ -134,41 +135,21 @@ export function createNoticeController({ $, getRetryFallback }) {
   return { showError, clearError, retryError };
 }
 
-export function createStudioApi(fetchImpl = fetch) {
+export function createStudioApi(fetchImpl) {
   return async function api(path, body, poll = null) {
-    const response = await fetchImpl(`/api/studio${path}`, {
-      cache: "no-store",
+    const response = await requestResponse(`/api/studio${path}`, {
       ...(body === undefined
         ? { headers: poll?.etag ? { "If-None-Match": poll.etag } : {} }
-        : {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Roundtable": "1",
-            },
-            body: JSON.stringify(body),
-          }),
-    });
+        : { method: "POST", body }),
+    }, fetchImpl);
     if (poll && response.status === 304) return null;
     if (poll && response.ok) poll.etag = response.headers.get("ETag") || "";
-    let result;
     try {
-      result = await response.json();
-    } catch (_) {
-      throw new Error("本机服务返回了无法读取的内容。");
-    }
-    if (!response.ok) {
-      const error = new Error(
-        typeof result.error === "string"
-          ? result.error
-          : result.error?.message || result.message || `请求未完成（${response.status}）`,
-      );
-      error.status = response.status;
-      error.unreadableSession = result.unreadable_session;
-      error.session = result.session;
+      return await readJSON(response);
+    } catch (error) {
+      if (response.ok) throw new Error("本机服务返回了无法读取的内容。", { cause: error });
       throw error;
     }
-    return result;
   };
 }
 

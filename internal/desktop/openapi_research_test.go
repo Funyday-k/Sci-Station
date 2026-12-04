@@ -117,15 +117,35 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	server := &apiServer{prefs: prefs, research: lab, meetings: engine}
 	api := server.serve(8765)
 
-	guide := httptest.NewRecorder()
-	api.ServeHTTP(guide, httptest.NewRequest(http.MethodGet, host+"/api-docs", nil))
-	if guide.Code != http.StatusOK || !strings.Contains(guide.Body.String(), `href="/openapi.json" download="sci-station-openapi.json"`) {
-		t.Fatalf("render local API guide with contract download: %d", guide.Code)
+	readDocument := func(path, contentType string) []byte {
+		t.Helper()
+		get := httptest.NewRecorder()
+		api.ServeHTTP(get, httptest.NewRequest(http.MethodGet, host+path, nil))
+		if get.Code != http.StatusOK || get.Header().Get("Content-Type") != contentType {
+			t.Fatalf("GET %s: status %d, content type %q", path, get.Code, get.Header().Get("Content-Type"))
+		}
+		head := httptest.NewRecorder()
+		api.ServeHTTP(head, httptest.NewRequest(http.MethodHead, host+path, nil))
+		if head.Code != http.StatusOK || head.Header().Get("Content-Type") != contentType || head.Body.Len() != 0 {
+			t.Fatalf("HEAD %s: status %d, content type %q, body length %d", path, head.Code, head.Header().Get("Content-Type"), head.Body.Len())
+		}
+		return get.Body.Bytes()
 	}
-	download := httptest.NewRecorder()
-	api.ServeHTTP(download, httptest.NewRequest(http.MethodGet, host+"/openapi.json", nil))
-	if download.Code != http.StatusOK {
-		t.Fatalf("download OpenAPI: %d", download.Code)
+	guide := readDocument("/api-docs", "text/html; charset=utf-8")
+	if !bytes.Contains(guide, []byte(`href="/openapi.json" download="sci-station-openapi.json"`)) {
+		t.Fatal("local API guide is missing the contract download")
+	}
+	if alias := readDocument("/api.html", "text/html; charset=utf-8"); !bytes.Equal(alias, guide) {
+		t.Fatal("API guide alias differs from the canonical guide")
+	}
+	const entry = "/static/modules/api/entry.js"
+	if !bytes.Contains(guide, []byte(`type="module" src="`+entry+`"`)) {
+		t.Fatal("local API guide is missing its module")
+	}
+	readDocument(entry, "text/javascript; charset=utf-8")
+	download := readDocument("/openapi.json", "application/json; charset=utf-8")
+	if asset := readDocument("/static/openapi.json", "application/json; charset=utf-8"); !bytes.Equal(asset, download) {
+		t.Fatal("OpenAPI download differs from the embedded specification")
 	}
 	type responseContract struct {
 		Ref     string                  `json:"$ref"`
@@ -144,10 +164,23 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	doc := scienceWorkflowDecode[struct {
 		Paths      map[string]map[string]json.RawMessage `json:"paths"`
 		Components struct {
-			Schemas   map[string]*openAPISchema   `json:"schemas"`
-			Responses map[string]responseContract `json:"responses"`
+			Schemas    map[string]*openAPISchema   `json:"schemas"`
+			Responses  map[string]responseContract `json:"responses"`
+			Parameters map[string]struct {
+				Name     string `json:"name"`
+				In       string `json:"in"`
+				Required bool   `json:"required"`
+				Schema   struct {
+					Type  string `json:"type"`
+					Const string `json:"const"`
+				} `json:"schema"`
+			} `json:"parameters"`
 		} `json:"components"`
-	}](t, download.Body.Bytes())
+	}](t, download)
+	marker := doc.Components.Parameters["LocalRequestMarker"]
+	if marker.Name != localRequestHeader || marker.In != "header" || !marker.Required || marker.Schema.Type != "string" || marker.Schema.Const != "1" {
+		t.Fatalf("OpenAPI request marker differs from the listener: %+v", marker)
+	}
 	published := make(map[string]operationContract)
 	for path, methods := range doc.Paths {
 		if !strings.HasPrefix(path, "/api/research/") && !strings.HasPrefix(path, "/api/studio/projects") &&
@@ -283,7 +316,7 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 			}
 		}
 		r := httptest.NewRequest(operation.Method, host+route+query, requestBody)
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		if media != "" {
 			r.Header.Set("Content-Type", media)
 		}

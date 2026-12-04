@@ -14,7 +14,7 @@ const styles = "reading.css";
 const markdownModule = "modules/shared/scientific-markdown.js";
 const dependencies = new Set([
   "tokens.css", styles, markdownModule, "modules/shared/assets.js", "modules/shared/interface-language.js",
-  "modules/shared/platform.js",
+  "modules/shared/http.js", "modules/shared/platform.js",
   "research-vendor/marked.min.js", "research-vendor/dompurify.min.js",
   "research-vendor/katex.min.js", "research-vendor/katex.min.css",
 ]);

@@ -1,3 +1,4 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationI18n} from "../shared/interface-language.js";
 import {ScienceLabHandoff as handoff} from "../shared/lab-handoff.js";
 import {loadMarkdown} from "../shared/scientific-markdown.js";
@@ -25,22 +26,14 @@ function tell(message) {
   (activeStatus || $("status")).textContent = message;
 }
 
-async function req(path, method = "GET", data, signal) {
-  const opt = {method, signal, cache: "no-store", keepalive: method === "PUT" && path.startsWith(api + "draft?"), headers: {"X-Roundtable": "1"}};
+function req(path, method = "GET", body, signal) {
+  const headers = {};
   if (path.startsWith(api + "connectors/") && window.sciStationConnectorSession)
-    opt.headers["X-Sci-Station-Connector-Session"] = window.sciStationConnectorSession;
-  if (data instanceof FormData) opt.body = data;
-  else if (data !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(data); }
-  const res = await fetch(path, opt);
-  if (res.status === 204) return;
-  const x = await res.json().catch(() => null);
-  if (!res.ok) {
-    const error = Error(x?.error?.message || x?.error || "操作失败（" + res.status + "）");
-    error.status = res.status;
-    error.session = x?.session;
-    throw error;
-  }
-  return x;
+    headers["X-Sci-Station-Connector-Session"] = window.sciStationConnectorSession;
+  return requestJSON(path, {
+    method, body, signal, headers,
+    keepalive: method === "PUT" && path.startsWith(api + "draft?")
+  });
 }
 
 async function checkedMaterials({sourceSessionId, projectId, materials}) {

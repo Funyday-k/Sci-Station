@@ -1,5 +1,6 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationModules} from "../shared/research-modules.js";
-import {apiRoot, by, errorText, fetchJSON, local, message, projectID, state, text} from "./state.js";
+import {apiRoot, by, errorText, local, message, projectID, state, text} from "./state.js";
 
 let handoffEpoch = 0, handoffOpener = null, pendingEpoch = null;
 
@@ -21,7 +22,7 @@ export async function openHandoff(a, opener = document.activeElement) {
   }
   const epoch = ++handoffEpoch;
   const [projects, sessions] =
-      await Promise.all([fetchJSON('/api/research/projects'), fetchJSON('/api/studio/sessions')]);
+      await Promise.all([requestJSON('/api/research/projects'), requestJSON('/api/studio/sessions')]);
   if (epoch !== handoffEpoch) return;
   const linked = projects.filter(p => state.paper.project_ids?.includes(p.id));
   if (!linked.length) {
@@ -63,7 +64,7 @@ export function finishHandoff() {
 }
 
 export function verifyExcerpt(source) {
-  return fetchJSON(apiRoot + '/verify-evidence', 'POST', {
+  const body = {
     page: source.page,
     quote: source.quote,
     sourceHash: source.fingerprint,
@@ -71,7 +72,8 @@ export function verifyExcerpt(source) {
     selectionStart: source.selectionStart,
     selectionEnd: source.selectionEnd,
     ocr: source.ocr
-  });
+  };
+  return requestJSON(apiRoot + '/verify-evidence', {method: 'POST', body});
 }
 
 export async function submitHandoff() {

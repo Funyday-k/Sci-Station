@@ -147,7 +147,7 @@ func TestRootInstancesIsolateDelayedProjectWritesAndLocks(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		res, err := http.DefaultClient.Do(r)
 		if err != nil {
 			t.Fatal(err)

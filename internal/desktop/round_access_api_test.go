@@ -43,7 +43,7 @@ func TestStudioRoundAccessAndUnicodeInputLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/studio"+path, strings.NewReader(string(body)))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)

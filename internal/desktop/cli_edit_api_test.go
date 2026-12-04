@@ -17,7 +17,7 @@ func TestCLIEditRequiresCurrentNativeView(t *testing.T) {
 	a := &apiServer{desktop: true}
 	access := func(proof string) int {
 		r := httptest.NewRequest("GET", "http://127.0.0.1:8123/api/studio/sessions/one/cli-edits", nil)
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set(cliEditHeader, proof)
 		w := httptest.NewRecorder()
 		a.serveCLIEdits(w, r, "one")
@@ -68,7 +68,7 @@ func TestCLIEditAPIUsesRecordedMeetingAndExactNativeRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest(method, "http://127.0.0.1:8123"+path, strings.NewReader(string(b)))
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set(cliEditHeader, host.cliEdits.windowProof)
 		req.Header.Set("Content-Type", "application/json")
 		out := httptest.NewRecorder()

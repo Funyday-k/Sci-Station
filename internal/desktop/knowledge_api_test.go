@@ -72,7 +72,7 @@ func knowledgeRequest(t *testing.T, instance *knowledgeHTTPFixture, method, path
 	}
 	req := httptest.NewRequestWithContext(instance.requests, method, knowledgeFixtureHost+path, body)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Roundtable", "1")
+	req.Header.Set(localRequestHeader, "1")
 	response := httptest.NewRecorder()
 	instance.handler.ServeHTTP(response, req)
 	if response.Code != status {
@@ -241,20 +241,35 @@ func TestKnowledgeHTTPRequiresTrustAndCurrentScope(t *testing.T) {
 		name, trust, origin, fetchSite string
 	}{
 		{name: "missing local header"},
+		{name: "wrong local header value", trust: "01"},
 		{name: "cross origin", trust: "1", origin: "http://localhost:4567"},
 		{name: "cross-site request", trust: "1", fetchSite: "cross-site"},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, knowledgeFixtureHost+endpoint+scope, nil)
-			r.Header.Set("X-Roundtable", test.trust)
-			r.Header.Set("Origin", test.origin)
-			r.Header.Set("Sec-Fetch-Site", test.fetchSite)
-			w := httptest.NewRecorder()
-			instance.handler.ServeHTTP(w, r)
-			if w.Code != http.StatusForbidden {
-				t.Fatalf("untrusted Knowledge read: %d %s", w.Code, w.Body)
-			}
-		})
+		for _, route := range []struct{ method, path string }{
+			{http.MethodGet, endpoint},
+			{http.MethodPost, knowledgeAPIPath + "rebuild"},
+		} {
+			t.Run(test.name+"/"+route.method, func(t *testing.T) {
+				var body io.Reader
+				if route.method == http.MethodPost {
+					body = bytes.NewBufferString("{}")
+				}
+				r := httptest.NewRequest(route.method, knowledgeFixtureHost+route.path+scope, body)
+				if body != nil {
+					r.Header.Set("Content-Type", "application/json")
+				}
+				if test.trust != "" {
+					r.Header.Set(localRequestHeader, test.trust)
+				}
+				r.Header.Set("Origin", test.origin)
+				r.Header.Set("Sec-Fetch-Site", test.fetchSite)
+				w := httptest.NewRecorder()
+				instance.handler.ServeHTTP(w, r)
+				if w.Code != http.StatusForbidden {
+					t.Fatalf("untrusted Knowledge request: %d %s", w.Code, w.Body)
+				}
+			})
+		}
 	}
 	knowledgeRequest(t, instance, http.MethodGet, endpoint, nil, 400)
 	knowledgeRequest(t, instance, http.MethodGet, endpoint+scope+"&project=other", nil, 400)
@@ -307,7 +322,7 @@ func TestKnowledgeDraftHTTPValidatesExactUnicode(t *testing.T) {
 		endpoint := knowledgeFixtureHost + knowledgeAPIPath + "drafts?project=" + project.ID
 		r := httptest.NewRequestWithContext(instance.requests, http.MethodPost, endpoint, bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		w := httptest.NewRecorder()
 		instance.handler.ServeHTTP(w, r)
 		if w.Code != status {

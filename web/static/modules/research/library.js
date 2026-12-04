@@ -1,3 +1,4 @@
+import {requestResponse} from "../shared/http.js";
 import {SciStationCitations} from "../shared/citation-panel.js";
 const organizationPath = "papers/organization";
 const bibtexPath = "papers/bibtex";
@@ -423,7 +424,7 @@ export function mountLibrary(E) {
   }
 
   async function bibtexText(ids) {
-    const response = await fetch("/api/research/" + bibtexPath + exportQuery(ids, false));
+    const response = await requestResponse("/api/research/" + bibtexPath + exportQuery(ids, false));
     if (!response.ok) throw Error("无法读取 BibTeX");
     return response.text();
   }

@@ -29,7 +29,7 @@ async function main() {
   multipart.append("metadata", JSON.stringify({title, skip_metadata_lookup: true}));
   multipart.append("file", new Blob([pdf], {type: "application/pdf"}), "native-reader.pdf");
   const upload = await fetch(origin + "/api/research/papers", {...options, method: "POST",
-    headers: {Origin: origin, "X-Roundtable": "1"}, body: multipart});
+    headers: {Origin: origin, "X-Sci-Station": "1"}, body: multipart});
   assert.equal(upload.status, 201, "Local PDF import returned HTTP " + upload.status);
   const paper = await upload.json();
   assert.equal(paper.title, title);

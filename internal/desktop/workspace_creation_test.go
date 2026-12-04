@@ -22,7 +22,7 @@ func rootFixtureRequest(t *testing.T, api *apiServer, method, path string, input
 	b, _ := json.Marshal(input)
 	r := httptest.NewRequest(method, "http://localhost:8765"+path, bytes.NewReader(b))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	w := httptest.NewRecorder()
 	api.serve(8765).ServeHTTP(w, r)
 	if w.Code != code {
@@ -56,7 +56,13 @@ func TestWorkspaceWelcomeServesSharedAppearanceAndSetupAssets(t *testing.T) {
 	if !bytes.Contains(page, []byte(`<script type="module" src="`+entry+`"></script>`)) {
 		t.Fatal("welcome HTML does not load its native ES module entry")
 	}
-	for _, path := range []string{entry, "/static/modules/shared/appearance.js", "/static/modules/shared/platform.js", "/static/modules/shell/workspace-setup.js"} {
+	for _, path := range []string{
+		entry,
+		"/static/modules/shared/appearance.js",
+		"/static/modules/shared/http.js",
+		"/static/modules/shared/platform.js",
+		"/static/modules/shell/workspace-setup.js",
+	} {
 		embedded, err := web.Assets.ReadFile(strings.TrimPrefix(path, "/"))
 		if err != nil {
 			t.Fatal(err)

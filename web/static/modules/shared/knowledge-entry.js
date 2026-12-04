@@ -1,3 +1,4 @@
+import {requestJSON, requestResponse, requireOK} from "./http.js";
 import {SciStationI18n} from "./interface-language.js";
 import {SciStationModules} from "./research-modules.js";
 
@@ -23,17 +24,13 @@ function scopeOf(project) {
   return {id: project.id, revision: project.revision, generation};
 }
 
-async function requestJSON(path, {method = "GET", body, response = "json"} = {}) {
-  const headers = {"X-Roundtable": "1", "X-Sci-Station": "1", "X-Sci-Station-Request": "1"};
-  const init = {method, headers, cache: "no-store"};
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
+/** @param {string} path @param {import("./http.js").LocalRequestOptions & {response?: string}} options */
+async function requestSource(path, {response = "json", ...options} = {}) {
+  if (response === "bytes") {
+    const result = await requireOK(await requestResponse(path, options));
+    return result.arrayBuffer();
   }
-  const result = await fetch(path, init);
-  if (!result.ok) throw new Error(text("无法读取选定的项目或原文。", "Could not read the selected project or source."));
-  if (result.status === 204) return null;
-  return response === "bytes" ? result.arrayBuffer() : result.json();
+  return requestJSON(path, options);
 }
 
 export function sourceBindingHint() {
@@ -85,7 +82,7 @@ async function readScope(projectID, request) {
 }
 
 export async function startKnowledgeHandoff({
-  project, paperID, build, isCurrent, request = requestJSON, navigate = url => location.assign(url),
+  project, paperID, build, isCurrent, request = requestSource, navigate = url => location.assign(url),
 }) {
   const projectID = typeof project === "string" ? project : project?.id;
   if (!knownID(projectID) || !isCurrent()) return false;
@@ -110,7 +107,7 @@ export async function startKnowledgeHandoff({
   return true;
 }
 
-export async function consumeKnowledgeHandoff({project, token, isCurrent, request = requestJSON}) {
+export async function consumeKnowledgeHandoff({project, token, isCurrent, request = requestSource}) {
   if (typeof token !== "string" || !tokenPattern.test(token)) return null;
   try {
     const saved = JSON.parse(sessionStorage.getItem(transferKey));
@@ -136,7 +133,7 @@ export async function consumeKnowledgeHandoff({project, token, isCurrent, reques
     const [confirmed, modules, memberships] = await Promise.all([
       readScope(scope.id, request),
       request(SciStationModules.endpoint(scope.id)),
-      Promise.all([...paperIDs].map(async id => [id, await projectPaper(scope.id, id, request).catch(() => null)])),
+      Promise.all([...paperIDs].map(async id => /** @type {const} */ ([id, await projectPaper(scope.id, id, request).catch(() => null)]))),
     ]);
     if (!isCurrent() || confirmed?.workspace !== saved.workspace || !latest(confirmed.scope, scope) ||
         !SciStationModules.isEnabled(modules, "citation-graph")) return null;
@@ -153,13 +150,13 @@ export async function consumeKnowledgeHandoff({project, token, isCurrent, reques
   }
 }
 
-export async function projectPaper(project, paperID, request = requestJSON) {
+export async function projectPaper(project, paperID, request = requestSource) {
   if (!knownID(project) || !knownID(paperID)) return null;
   const paper = await request(paperURL(paperID));
   return paper?.id === paperID && paper.project_ids?.includes(project) ? paper : null;
 }
 
-export async function pdfKnowledgeSource(project, evidence, request = requestJSON) {
+export async function pdfKnowledgeSource(project, evidence, request = requestSource) {
   const {paperId, sourceHash, page, quote, annotationId, selectionStart, selectionEnd, ocr} = evidence || {};
   if (!positiveInteger(page) || !validDigest(sourceHash) || typeof quote !== "string" || !quote.trim()) return null;
   const paper = await projectPaper(project, paperId, request);
@@ -196,7 +193,7 @@ function markdownSelection(raw, offset, end, quote) {
   return {quote: passage, locator: {start_line: startLine, end_line: endLine}};
 }
 
-export async function markdownKnowledgeSource(project, evidence, request = requestJSON) {
+export async function markdownKnowledgeSource(project, evidence, request = requestSource) {
   const {source, quote, sourceHash} = evidence || {};
   if (source?.kind !== "paper-markdown" || source.projectId !== project ||
       !Number.isSafeInteger(source.offset) || source.offset < 0 ||

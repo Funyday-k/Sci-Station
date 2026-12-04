@@ -1,6 +1,7 @@
 // Studio <-> Lab mode-transfer payload helpers and import/export controller (#79).
 
 import { SciShellLayout } from "../shell/shell-navigation.js";
+import { readJSON, requestResponse } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationNav } from "../shell/workspace-nav.js";
 import { ScienceLabHandoff } from "../shared/lab-handoff.js";
@@ -75,8 +76,8 @@ export function createModeTransferController(deps) {
   let switchingToSingle = false;
 
   async function modeWorkspace() {
-    const response = await fetch("/api/health", { cache: "no-store" });
-    const info = response.ok && await response.json();
+    const response = await requestResponse("/api/health");
+    const info = response.ok && await readJSON(response);
     if (!info?.workspace) throw Error(i18nText("无法确认当前工作区。", "Could not identify the current workspace."));
     return info.workspace;
   }

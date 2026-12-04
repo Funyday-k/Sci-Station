@@ -3,6 +3,7 @@
 // paper stays in the research library. Only the selected excerpt goes to a seat.
 
 import { SciStationI18n } from "../shared/interface-language.js";
+import { requestJSON } from "../shared/http.js";
 
 import {bindClaimAction, knowledgeClaim, pdfKnowledgeSource, selectionWithin, sourceBindingHint, startKnowledgeHandoff} from "../shared/knowledge-entry.js";
 import { SciEvidence } from "../shared/research-evidence.js";
@@ -127,23 +128,7 @@ export async function roundtableClaimDraft(session, project, output, statement, 
 }
 
 export function createScienceMeeting() {
-  const headers = { "X-Roundtable": "1", "X-Sci-Station": "1" };
-  async function request(url, method = "GET", body) {
-    const opt = { method, headers: { ...headers }, cache: "no-store" };
-    if (body instanceof FormData) opt.body = body;
-    else if (body !== undefined) {
-      opt.headers["Content-Type"] = "application/json";
-      opt.body = JSON.stringify(body);
-    }
-    const response = await fetch(url, opt);
-    const value = await response.json().catch(() => null);
-    if (!response.ok) {
-      const error = new Error(value?.error?.message || value?.error || value?.message || "没有完成请求（" + response.status + "）");
-      error.status = response.status;
-      throw error;
-    }
-    return value;
-  }
+  const request = (url, method = "GET", body) => requestJSON(url, { method, body });
   const projectURL = (id) => "/api/research/projects/" + enc(id);
   const byId = (id) => document.getElementById(id);
   const elem = (tag, text) => {

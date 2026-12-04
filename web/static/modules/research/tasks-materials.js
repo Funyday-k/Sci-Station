@@ -1,3 +1,4 @@
+import {requestResponse} from "../shared/http.js";
 import {SciEvidence} from "../shared/research-evidence.js";
 import {SciContextRail} from "../shell/context-rail.js";
 import {renderTaskTagChip} from "./dom.js";
@@ -265,7 +266,7 @@ export function createTaskMaterialForms(E, H) {
         display.textContent = "文件较大，可下载后查看。";
         return;
       }
-      const res = await fetch(url);
+      const res = await requestResponse(url);
       if (!res.ok) throw Error("读取材料失败");
       const pre = document.createElement("pre");
       pre.className = "file-text";

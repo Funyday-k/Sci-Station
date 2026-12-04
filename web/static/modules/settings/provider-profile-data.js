@@ -1,3 +1,5 @@
+import { requestResponse } from "../shared/http.js";
+
 export const control = id => document.getElementById("provider-" + id);
 export const text = (zh, en) => document.documentElement.lang === "en" ? en : zh;
 export const providerID = part => part + "-" + crypto.randomUUID();
@@ -182,14 +184,9 @@ export class ProviderRequestError extends Error {
 
 export async function requestProviderConfig(session, input) {
   const headers = {"X-Sci-Station-Credential-Session": session};
-  const options = {headers, redirect: "error", cache: "no-store"};
-  if (input) {
-    headers["Content-Type"] = "application/json";
-    headers["X-Roundtable"] = "1";
-    options.method = "POST";
-    options.body = JSON.stringify(input);
-  }
-  const response = await fetch("/api/settings/provider-profiles?version=2", options)
+  const response = await requestResponse("/api/settings/provider-profiles?version=2", {
+    method: input ? "POST" : undefined, body: input || undefined, headers, redirect: "error",
+  })
     .catch(() => { throw new ProviderRequestError(0); });
   if (!response.ok) {
     let validation;

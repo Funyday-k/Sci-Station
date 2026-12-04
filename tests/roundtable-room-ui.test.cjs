@@ -10,6 +10,37 @@ const { createTestDocument } = require("./lib/research-dom-fixture.cjs");
 
 const root = path.join(__dirname, "..");
 
+test("Studio polling preserves the conditional request and unreadable-session error details", async () => {
+  const {createStudioApi} = loadESMInContext("modules/studio/state.js", {});
+  const requests = [];
+  const unreadable = {id: "m", issue: "damaged archive"};
+  const responses = [
+    Response.json({id: "m"}, {headers: {ETag: 'W/"new"'}}),
+    new Response(null, {status: 304}),
+    Response.json({error: "Cannot read archive", unreadable_session: unreadable}, {status: 422}),
+  ];
+  const api = createStudioApi(async (url, options) => {
+    requests.push({url, headers: options.headers});
+    return responses.shift();
+  });
+  const poll = {etag: 'W/"old"'};
+
+  assert.equal((await api("/sessions/m", undefined, poll)).id, "m");
+  assert.equal(poll.etag, 'W/"new"');
+  assert.equal(await api("/sessions/m", undefined, poll), null);
+  assert.equal(poll.etag, 'W/"new"');
+  assert.deepEqual(requests.map(({url, headers}) => [url, headers.get("If-None-Match")]), [
+    ["/api/studio/sessions/m", 'W/"old"'],
+    ["/api/studio/sessions/m", 'W/"new"'],
+  ]);
+  await assert.rejects(api("/sessions/m"), error => {
+    assert.equal(error.status, 422);
+    assert.equal(error.message, "Cannot read archive");
+    assert.deepEqual(structuredClone(error.payload.unreadable_session), unreadable);
+    return true;
+  });
+});
+
 test("Roundtable markup uses one page bar, removes separate opinions toggle, and tabs conversation with viewpoints", () => {
   const html =
     fs.readFileSync(path.join(root, "web/static/studio.html"), "utf8") +

@@ -1,4 +1,5 @@
 import {SciStationDiscovery} from "../shared/discovery-view.js";
+import {requestJSON, requestResponse, requireOK} from "../shared/http.js";
 import {SciStationI18n} from "../shared/interface-language.js";
 import {SciPaperBodyPreview} from "../shared/paper-body-preview.js";
 import {loadMarkdown, SciMarkdown} from "../shared/scientific-markdown.js";
@@ -29,38 +30,19 @@ const views = {
 };
 const tab = Object.hasOwn(views, qs.get("tab")) ? qs.get("tab") : "discover";
 const apiBase = "/api/research/";
-async function req(route, body, format = "json", method = "POST", extraHeaders = {}) {
-  const options = body === undefined ? {} : {
-    method,
-    headers: {
-      "X-Roundtable": "1",
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  };
-  if(typeof FormData!=="undefined" && body instanceof FormData){options.body=body;delete options.headers["Content-Type"];}
-  options.headers = {...options.headers, ...extraHeaders};
-  const response = await fetch(apiBase + route, options);
-  if (!response.ok) {
-    const raw = await response.text();
-    let detail;
-    try {
-      detail = JSON.parse(raw);
-    } catch {}
-    const error = Error(detail?.error || raw || "请求失败");
-    error.status = response.status;
-    if (route === "tools/mineru/start") {
-      error.recovery = detail?.recovery;
-      error.batch = detail?.batch;
-    }
-    throw error;
+async function req(route, body, {format = "json", method = body === undefined ? undefined : "POST", headers} = {}) {
+  const path = apiBase + route;
+  const options = {method, body, headers};
+  if (format === "blob") {
+    const response = await requireOK(await requestResponse(path, options), "请求失败");
+    return response.blob();
   }
-  return response[format]();
+  return requestJSON(path, {...options, fallbackMessage: "请求失败"});
 }
 
 function minerReq(route, body, format) {
-  const headers = minerSession ? {"X-Sci-Station-Credential-Session": minerSession} : {};
-  return req("tools/mineru/" + route, body, format, "POST", headers);
+  const headers = minerSession ? {"X-Sci-Station-Credential-Session": minerSession} : undefined;
+  return req("tools/mineru/" + route, body, {format, headers});
 }
 
 function showMinerCredential(configured) {
@@ -361,12 +343,13 @@ function initActions() {
       state = await minerReq("start", data);
     } catch (error) {
       if (sequence !== conversionSequence) return;
-      if (error.batch) {
-        $("batch").value = error.batch;
+      const {batch, recovery} = error.payload || {};
+      if (batch) {
+        $("batch").value = batch;
         $("mineru-advanced").open = true;
       }
-      if (!error.recovery || !confirm(error.message + "\n若已核对，并确定需要创建新任务，请确认。")) throw error;
-      state = await minerReq("start", {...data, batch:error.batch || "", recovery:error.recovery});
+      if (!recovery || !confirm(error.message + "\n若已核对，并确定需要创建新任务，请确认。")) throw error;
+      state = await minerReq("start", {...data, batch:batch || "", recovery});
     }
     if (sequence !== conversionSequence) return;
     $("batch").value = state.batch;
@@ -456,7 +439,7 @@ function initActions() {
     const saved = prior ? await req(base + "/" + prior.id, {
         revision: prior.revision,
         body
-      }, "json", "PATCH") :
+      }, {method: "PATCH"}) :
       await req(base, {
         title,
         body,

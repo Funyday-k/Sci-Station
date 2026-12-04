@@ -1,9 +1,10 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationI18n} from "../shared/interface-language.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
 import {SciReaderGraphSource} from "../shared/reader-graph-source.js";
 import {initializeCitations} from "../shared/citation-panel.js";
 import {SciContextRail, registerReaderContext} from "../shell/context-rail.js";
-import {apiRoot, button, by, errorText, fetchJSON, flushPosition, inputs, local, message, node, paperID, place, projectID, rememberPosition, sourceNotice, state, text} from "./state.js";
+import {apiRoot, button, by, errorText, flushPosition, inputs, local, message, node, paperID, place, projectID, rememberPosition, sourceNotice, state, text} from "./state.js";
 import {activateSelected, boxBetween, collectSelection, hasAnnotationDraft, relativePoint, resetSelection, setRegionMode, updateSelectionLabels} from "./selection.js";
 import {applyBrowserZoom, applyZoom, displayEmpty, focusWord, goPage, paintMarks, quoteRange, readerContext, scrollToBox, updatePageControls} from "./viewport.js";
 import {applyPaperSnapshot, bindReaderClaimActions, focusInspector, refreshRevision, renderAnn, saveAnnotation, saveNote, showTab} from "./inspector.js";
@@ -93,7 +94,7 @@ export async function initialize() {
     return;
   }
   try {
-    state.paper = await fetchJSON(apiRoot);
+    state.paper = await requestJSON(apiRoot);
     document.title = state.paper.title + ' · Sci-Station';
     by('title').textContent = state.paper.title;
     by('title').title = state.paper.title;
@@ -125,21 +126,14 @@ export async function initialize() {
       async function attachPDF(blob) {
         attach.disabled = remote.disabled = true;
         try {
+          let data = {};
           if (blob) {
-            const data = new FormData();
+            data = new FormData();
             data.append('file', blob);
-            const res =
-                await fetch(apiRoot + '/pdf', {method: 'POST', headers: {'X-Roundtable': '1'}, body: data});
-            if (!res.ok) {
-              let e;
-              try {
-                e = await res.json();
-              } catch {
-              }
-              throw new Error(e?.error || '上传 PDF 失败');
-            }
-          } else
-            await fetchJSON(apiRoot + '/pdf', 'POST', {});
+          }
+          await requestJSON(apiRoot + '/pdf', {
+            method: 'POST', body: data, fallbackMessage: blob ? '上传 PDF 失败' : '请求失败'
+          });
           location.reload();
         } catch (err) {
           message(errorText(err));
@@ -168,7 +162,7 @@ export async function initialize() {
     by('exportMarkdown').hidden = false;
     by('original').href = apiRoot + '/pdf';
     by('original').hidden = false;
-    const info = await fetchJSON(apiRoot + '/pages');
+    const info = await requestJSON(apiRoot + '/pages');
     if (info.renderer === 'browser') {
       state.browserPDF = true;
       state.pageCount = 0;
@@ -261,7 +255,7 @@ by('saveNotes').onclick = saveNote;
 bindReaderClaimActions();
 by('reloadNote').onclick = async () => {
   try {
-    applyPaperSnapshot(await fetchJSON(apiRoot), {replaceNote: true});
+    applyPaperSnapshot(await requestJSON(apiRoot), {replaceNote: true});
     state.editingNote = false;
     by('saveNotes').disabled = true;
     by('notesStatus').textContent = text('已读取保存版本。', 'Saved version loaded.');
@@ -318,7 +312,7 @@ by('ocr').onclick = async () => {
   by('ocr').disabled = true;
   by('pageStatus').textContent = '正在本机识别页面文字…';
   try {
-    const data = await fetchJSON(apiRoot + '/pages/' + target + '/ocr');
+    const data = await requestJSON(apiRoot + '/pages/' + target + '/ocr');
     state.recognized.set(target, data);
     if (target === state.currentPage) {
       await goPage(target);
@@ -489,7 +483,7 @@ window.addEventListener('scistation:command', e => {
     }
   } else if ((command === 'externalPDF' || command === 'reveal') && state.paper?.has_pdf) {
     const action = command === 'reveal' ? 'reveal' : 'open';
-    void fetchJSON(apiRoot + '/native-file', 'POST', {action}).catch(e => message(errorText(e)));
+    void requestJSON(apiRoot + '/native-file', {method: 'POST', body: {action}}).catch(e => message(errorText(e)));
   } else
     return;
   e.preventDefault();

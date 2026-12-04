@@ -135,7 +135,7 @@ async function main(binary) {
     await page.locator("#modal-close").click();
 
     const archivedReply = await fetch(app.origin + "/api/research/projects/" + archived.id + "?revision=" + archived.revision, {
-      method: "DELETE", headers: {Origin: app.origin, "X-Sci-Station": "1", "X-Roundtable": "1", "Content-Type": "application/json"}, body: "{}",
+      method: "DELETE", headers: {Origin: app.origin, "X-Sci-Station": "1", "Content-Type": "application/json"}, body: "{}",
     });
     assert.ok(archivedReply.ok, await archivedReply.text());
     for (const invalid of ["unknown-fixture", archived.id]) {
