@@ -6,6 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const {loadESMInContext} = require("./lib/esm-vm-loader.cjs");
 const baselines = require("./workbench-visual-baselines-smoke.cjs");
+const {createFixtureRequest} = require("./workstation-workflow-smoke.cjs");
 
 test("visual baseline plan preserves the existing six workbench screens and Home accents", () => {
   const plan = baselines.buildCapturePlan().filter(entry => !entry.content);
@@ -127,6 +128,17 @@ test("only current capture plans exercise the post-redesign workspace containers
   assert.equal(baselines.checksWorkspaceLayout(reader, "current"), true);
   assert.equal(baselines.checksWorkspaceLayout(reader), true);
   assert.equal(plan.filter(step => baselines.checksWorkspaceLayout(step, "current")).length, 8);
+});
+
+test("only the historical Reader sends the old request header when creating a fixture project", async t => {
+  const fetch = t.mock.method(globalThis, "fetch", () => Response.json({}, {status: 201}));
+  for (const comparison of [undefined, "current", "historical"]) {
+    const request = createFixtureRequest("http://127.0.0.1", baselines.readerRequestHeader(comparison));
+    await request("/api/research/projects", "POST", {name: "Fixture project"}, 201);
+    const headers = new Headers(fetch.mock.calls.at(-1).arguments[1].headers);
+    assert.equal(headers.get("X-Sci-Station"), comparison === "historical" ? null : "1");
+    assert.equal(headers.get("X-Roundtable"), comparison === "historical" ? "1" : null);
+  }
 });
 
 test("the Reader reference can be seeded without a model catalog", async () => {

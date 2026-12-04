@@ -268,19 +268,12 @@ async function fixtureHome(base, port, connectionSpec) {
   return {HOME: homeDir, XDG_CONFIG_HOME: configDir, SCI_STATION_WORKSPACE_REGISTRY: path.join(base, "registry")};
 }
 
-async function launch(binary, port, dataDir, env, mode, quit, inherited = process.env) {
-  const child = spawn(binary, [mode, "-port", String(port), "-data-dir", dataDir], {
-    env: {...inherited, ...env}, stdio: ["ignore", "ignore", "inherit"]
-  });
-  const exited = once(child, "exit");
-  // The returned close() handles the same exit promise after a startup error.
-  exited.catch(() => {});
-  const origin = "http://127.0.0.1:" + port;
-  const request = async (route, method = "GET", input, status = 200) => {
+function createFixtureRequest(origin, requestHeader = "X-Sci-Station") {
+  return async (route, method = "GET", input, status = 200) => {
     const headers = {Accept: "application/json"};
     let body = input;
     if (method !== "GET") {
-      Object.assign(headers, {Origin: origin, "X-Sci-Station": "1"});
+      Object.assign(headers, {Origin: origin, [requestHeader]: "1"});
       if (!(input instanceof FormData)) {
         headers["Content-Type"] = "application/json";
         body = JSON.stringify(input);
@@ -291,6 +284,17 @@ async function launch(binary, port, dataDir, env, mode, quit, inherited = proces
     assert.equal(reply.status, status, method + " " + route + ": " + JSON.stringify(json));
     return json;
   };
+}
+
+async function launch(binary, port, dataDir, env, mode, quit, inherited = process.env, requestHeader) {
+  const child = spawn(binary, [mode, "-port", String(port), "-data-dir", dataDir], {
+    env: {...inherited, ...env}, stdio: ["ignore", "ignore", "inherit"]
+  });
+  const exited = once(child, "exit");
+  // The returned close() handles the same exit promise after a startup error.
+  exited.catch(() => {});
+  const origin = "http://127.0.0.1:" + port;
+  const request = createFixtureRequest(origin, requestHeader);
   const processContext = {
     origin, request,
     async close() {
@@ -741,7 +745,7 @@ async function main() {
   if (failure) throw failure;
 }
 
-module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, launch, eventually, sourcePDF, enableExternalMagpieFixture, externalMagpieModel};
+module.exports = {buildNativeFixture, chromeDriver, webkitDriver, fixtureHome, listen, closeServer, localGateway, createFixtureRequest, launch, eventually, sourcePDF, enableExternalMagpieFixture, externalMagpieModel};
 
 if (require.main === module) main().catch(error => {
   console.error(error);

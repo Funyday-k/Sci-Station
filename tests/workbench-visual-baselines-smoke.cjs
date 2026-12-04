@@ -755,6 +755,10 @@ async function setCaptureAppearance(host, session, {theme, colorTheme}) {
   }, settings);
 }
 
+function readerRequestHeader(readerComparison) {
+  return readerComparison === "historical" ? "X-Roundtable" : undefined;
+}
+
 async function captureVisualBaselines(binary, outputDir, plan, readerComparison) {
   await mkdir(outputDir, {recursive: true});
 
@@ -771,11 +775,12 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
     const dataDir = path.join(base, "root");
     // The historical Reader predates the v2 provider profile and namespaced model IDs.
     if (readerComparison !== "historical") await enableExternalMagpieFixture(dataDir, gateway.port);
+    const requestHeader = readerRequestHeader(readerComparison);
     const probe = await listen();
     const {port} = probe.address();
     await closeServer(probe);
 
-    host = await launch(binary, port, dataDir, env, "serve");
+    host = await launch(binary, port, dataDir, env, "serve", undefined, undefined, requestHeader);
     const fixtures = await seedSyntheticFixtures(host, plan);
     if (contentBaseline) fixtures.content = await seedContentFixtures(host, fixtures);
     const playwright = tryLoadPlaywright();
@@ -1119,6 +1124,7 @@ module.exports = {
   buildCapturePlan,
   resolveOutputDir,
   resolveChromeBinary,
+  readerRequestHeader,
   seedSyntheticFixtures,
   setCaptureAppearance,
   runVisualBaselines,
