@@ -32,7 +32,7 @@ func providerAPIRequests(t *testing.T, prefs *settingsStore) func(string, any, b
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1:18765"+path, bytes.NewReader(body))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		if desktopProof {
 			r.Header.Set(desktopCredentialHeader, host.minerCreds.proof)

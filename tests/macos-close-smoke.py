@@ -36,7 +36,7 @@ def free_port():
 def api(port, path, payload=None, timeout=3):
     origin = f"http://127.0.0.1:{port}"
     request = urllib.request.Request(origin + path, data=None if payload is None else json.dumps(payload).encode(),
-                                     headers={"Origin": origin, "Content-Type": "application/json", "X-Roundtable": "1"})
+                                     headers={"Origin": origin, "Content-Type": "application/json", "X-Sci-Station": "1"})
     try:
         with LOCAL.open(request, timeout=timeout) as reply:
             return json.load(reply)

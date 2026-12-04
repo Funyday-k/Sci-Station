@@ -16,7 +16,7 @@ func calendarRequest(t *testing.T, handler http.Handler, method, route, input st
 	t.Helper()
 	req := httptest.NewRequest(method, "http://localhost:18765/api/research/"+route, strings.NewReader(input))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Roundtable", "1")
+	req.Header.Set(localRequestHeader, "1")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != status {

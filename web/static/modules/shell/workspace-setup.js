@@ -1,3 +1,5 @@
+import { requestJSON } from "../shared/http.js";
+
 const welcome = () => document.body.classList.contains("root-welcome");
 let loadWizardStyles;
 const en = () => String(document.documentElement.lang).startsWith("en");
@@ -7,14 +9,10 @@ const el = (tag, text) => {
   if (text) node.textContent = text;
   return node;
 };
-async function request(action, body) {
-  const options = body === undefined ? {} : {
-    method: "POST", headers: {"Content-Type": "application/json", "X-Roundtable": "1"}, body: JSON.stringify(body)
-  };
-  const res = await fetch("/api/workspace" + (action ? "/" + action : ""), options);
-  const data = await res.json();
-  if (!res.ok) throw Error(data.error?.message || data.error || res.statusText);
-  return data;
+function request(action, body) {
+  return requestJSON("/api/workspace" + (action ? "/" + action : ""), {
+    method: body === undefined ? undefined : "POST", body,
+  });
 }
 function message(text) {
   const out = document.querySelector("[data-root-status]");

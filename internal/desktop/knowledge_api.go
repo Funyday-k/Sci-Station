@@ -235,7 +235,7 @@ func (a *apiServer) knowledgeRoutes() http.Handler {
 		}
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !trustedRoundtableRequest(r) {
+		if !trustedLocalRequest(r) {
 			reject(w, http.StatusForbidden, "请从本机工作区发起操作 / Use the local workspace")
 			return
 		}

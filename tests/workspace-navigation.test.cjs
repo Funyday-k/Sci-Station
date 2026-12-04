@@ -513,7 +513,7 @@ test("rebuilding a knowledge projection posts once and cannot refresh the next p
   const rebuilds = calls.filter(call => call.url === endpoint);
   assert.equal(rebuilds.length, 1);
   assert.equal(rebuilds[0].init.method, "POST");
-  assert.equal(rebuilds[0].init.headers["X-Roundtable"], "1");
+  assert.equal(rebuilds[0].init.headers.get("X-Sci-Station"), "1");
   assert.deepEqual(JSON.parse(rebuilds[0].init.body), {});
   await ui.load("B", "tasks");
   const count = calls.length;

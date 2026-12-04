@@ -291,9 +291,10 @@ function mount({root, write, onChange, repaint}) {
       draft.saved = true;
       publish(room, result);
     } catch (error) {
-      if (error.status === 409 && error.session?.id === room.id) {
+      const latest = error.payload?.session;
+      if (error.status === 409 && latest?.id === room.id) {
         rejectedVersion = draft.version;
-        publish(room, error.session);
+        publish(room, latest);
       } else {
         draft.error = error.status === 400 ? error.message : "保存失败，草稿已保留";
         if (error.status >= 400 && error.status < 500) draft.uncertain = undefined;

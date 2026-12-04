@@ -53,7 +53,7 @@ func TestReviewedProjectSourceWorkflow(t *testing.T) {
 	call := func(method, path, contentType string, data io.Reader, want int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(method, host+path, data)
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Origin", host)
 		req.Header.Set("Content-Type", contentType)
 		resp := httptest.NewRecorder()

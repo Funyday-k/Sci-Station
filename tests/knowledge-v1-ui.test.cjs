@@ -112,7 +112,7 @@ test("local knowledge transport authenticates GET and POST and encodes project a
   await client.setProject("project + /");
   await client.lookup("A B & 范围");
   await client.rebuild();
-  assert.ok(calls.every(call => call.init.headers["X-Roundtable"] === "1"));
+  assert.ok(calls.every(call => call.init.headers.get("X-Sci-Station") === "1"));
   assert.deepEqual(calls.slice(0, 4).map(call => call.init.method), ["GET", "GET", "GET", "POST"]);
   assert.equal(calls[3].init.body, "{}");
   const {searchParams} = new URL(calls[2].path, "http://localhost");

@@ -78,7 +78,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	do := func(method, path, body string, trusted bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, strings.NewReader(body))
 		if trusted {
-			req.Header.Set("X-Roundtable", "1")
+			req.Header.Set(localRequestHeader, "1")
 			req.Header.Set("Content-Type", "application/json")
 		}
 		w := httptest.NewRecorder()
@@ -171,7 +171,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 	do := func(method, path, body string, trusted bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, strings.NewReader(body))
 		if trusted {
-			r.Header.Set("X-Roundtable", "1")
+			r.Header.Set(localRequestHeader, "1")
 			r.Header.Set("Content-Type", "application/json")
 		}
 		w := httptest.NewRecorder()
@@ -216,7 +216,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 		}
 	}
 	r := httptest.NewRequest("POST", "http://127.0.0.1:8765"+prefix+"/title", strings.NewReader("{}"))
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", "http://localhost:8765")
 	w = httptest.NewRecorder()
@@ -277,7 +277,7 @@ func TestStudioTitleHTTPReportsMissingFailureAndShutdown(t *testing.T) {
 	api := (&apiServer{prefs: store, meetings: engine}).serve(8765)
 	post := func(id string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://127.0.0.1:8765/api/studio/sessions/"+id+"/title", strings.NewReader("{}"))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)

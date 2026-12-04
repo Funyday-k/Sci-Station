@@ -103,7 +103,7 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 		r := httptest.NewRequest(method, host+path, bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", host)
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		return r
 	}
 	upload := func(path, name string, body []byte, metadata any) []byte {
@@ -131,7 +131,7 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 		}
 		r := httptest.NewRequest("POST", host+path, &buf)
 		r.Header.Set("Content-Type", form.FormDataContentType())
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Origin", host)
 		return do(r, 201)
 	}
@@ -142,7 +142,7 @@ func TestSciStationPaperMeetingAndReviewedWriteback(t *testing.T) {
 		}
 	}
 	untrusted := req("POST", "/api/research/projects", map[string]string{"name": "Rejected"})
-	untrusted.Header.Del("X-Roundtable")
+	untrusted.Header.Del(localRequestHeader)
 	do(untrusted, 403)
 	createProject := func(name string) research.Project {
 		return scienceWorkflowDecode[research.Project](t, do(req("POST", "/api/research/projects", map[string]string{"name": name}), 201))

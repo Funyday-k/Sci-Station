@@ -127,7 +127,7 @@ func diagnosticDo(t *testing.T, a *apiServer, method, body string) *httptest.Res
 	t.Helper()
 	req := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/diagnostics", strings.NewReader(body))
 	if method == "POST" {
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 	}
 	w := httptest.NewRecorder()
@@ -270,13 +270,16 @@ func TestDiagnosticsHTTPProtectionAndInputValidation(t *testing.T) {
 		want                                                     int
 	}{
 		{"missing marker", "POST", `{"target":"all"}`, "127.0.0.1:8765", "", "application/json", "", "", 403},
+		{"wrong marker value", "POST", `{"target":"all"}`, "127.0.0.1:8765", "", "application/json", "01", "", 403},
 		{"cross origin", "POST", `{"target":"all"}`, "127.0.0.1:8765", "http://evil.invalid", "application/json", "1", "", 403},
+		{"other loopback origin", "POST", `{"target":"all"}`, "127.0.0.1:8765", "http://localhost:8765", "application/json", "1", "", 403},
 		{"cross site", "POST", `{"target":"all"}`, "127.0.0.1:8765", "", "application/json", "1", "cross-site", 403},
 		{"wrong host", "GET", "", "evil.invalid:8765", "", "", "", "", 403},
 		{"wrong port", "GET", "", "127.0.0.1:9000", "", "", "", "", 403},
 		{"wrong type", "POST", "{}", "127.0.0.1:8765", "", "text/plain", "1", "", 403},
 		{"method", "DELETE", "{}", "127.0.0.1:8765", "", "application/json", "1", "", 405},
 		{"unknown target", "POST", `{"target":"shell"}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
+		{"same loopback origin", "POST", `{"target":"shell"}`, "localhost:8765", "http://localhost:8765", "application/json", "1", "same-origin", 400},
 		{"unknown field", "POST", `{"target":"all","command":"touch bad"}`, "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"null", "POST", "null", "127.0.0.1:8765", "", "application/json", "1", "", 400},
 		{"multiple", "POST", "{} {}", "127.0.0.1:8765", "", "application/json", "1", "", 400},
@@ -290,7 +293,9 @@ func TestDiagnosticsHTTPProtectionAndInputValidation(t *testing.T) {
 			r.Host = tc.host
 			r.Header.Set("Origin", tc.origin)
 			r.Header.Set("Content-Type", tc.content)
-			r.Header.Set("X-Roundtable", tc.marker)
+			if tc.marker != "" {
+				r.Header.Set("X-Sci-Station", tc.marker)
+			}
 			r.Header.Set("Sec-Fetch-Site", tc.fetch)
 			w := httptest.NewRecorder()
 			a.serve(8765).ServeHTTP(w, r)
@@ -398,7 +403,7 @@ while :; do /bin/sleep 1; done`)
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
 	defer cancel()
 	r := httptest.NewRequest("POST", "http://127.0.0.1:8765/api/studio/diagnostics", strings.NewReader(`{"target":"cursor"}`)).WithContext(ctx)
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	start := time.Now()

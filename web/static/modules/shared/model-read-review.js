@@ -1,23 +1,13 @@
+import {requestJSON} from "./http.js";
 const mounts = new WeakMap();
 const text = (zh, en) => document.documentElement.lang === "en" ? en : zh;
 
-async function request(session, payload) {
-  /** @type {RequestInit & {headers: Record<string, string>}} */
-  const init = {headers: {"X-Roundtable": "1"}, cache: "no-store"};
-  const bridgeProof = window.sciStationConnectorReview;
-  if (typeof bridgeProof === "string" && bridgeProof) {
-    init.headers["X-Sci-Station-Connector-Review"] = bridgeProof;
-  }
-  if (payload) {
-    init.method = "POST";
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(payload);
-  }
-  const response = await fetch("/api/studio/sessions/" + encodeURIComponent(session) + "/read-review", init);
-  if (response.status === 204) return;
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error);
-  return data;
+function request(session, payload) {
+  const proof = window.sciStationConnectorReview;
+  const headers = typeof proof === "string" && proof ? {"X-Sci-Station-Connector-Review": proof} : {};
+  return requestJSON("/api/studio/sessions/" + encodeURIComponent(session) + "/read-review", {
+    method: payload ? "POST" : "GET", headers, body: payload,
+  });
 }
 
 function appendField(fields, label, value, code = false, scrollable = false) {

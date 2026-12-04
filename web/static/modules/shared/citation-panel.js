@@ -1,3 +1,4 @@
+import {requestJSON} from "./http.js";
 import {SciStationI18n} from "./interface-language.js";
 import {RoundtableIcons} from "./ui-icons.js";
 
@@ -7,15 +8,6 @@ const make = (tag, text) => {
   if (text) element.textContent = text;
   return element;
 };
-async function response(path, method = "GET") {
-  const options = method === "POST" ? {
-    method, headers: {"X-Roundtable": "1", "Content-Type": "application/json"}, body: "{}"
-  } : {method};
-  const res = await fetch(path, options);
-  const body = await res.json();
-  if (!res.ok) throw Error(body.error || "无法读取引文");
-  return body;
-}
 function open(paperID, opener = document.activeElement) {
   if (!paperID || document.querySelector(".sci-citations[open]")) return;
   const panel = make("dialog");
@@ -77,7 +69,7 @@ function open(paperID, opener = document.activeElement) {
     copy.disabled = save.disabled = true;
     status.textContent = "";
     try {
-      const result = await response(base + "/citation?format=" + chosen);
+      const result = await requestJSON(base + "/citation?format=" + chosen);
       if (request !== version) return;
       preview.value = result.text;
       copy.disabled = false;
@@ -100,7 +92,7 @@ function open(paperID, opener = document.activeElement) {
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const result = await response("/api/research/papers/bibtex/save?paper=" + encodeURIComponent(paperID), "POST");
+      const result = await requestJSON("/api/research/papers/bibtex/save?paper=" + encodeURIComponent(paperID), {method: "POST", body: {}});
       if (result.saved) status.textContent = "已保存 BibTeX";
       if (result.browser_download) {
         const download = make("a");

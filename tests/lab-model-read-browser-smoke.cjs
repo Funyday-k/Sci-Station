@@ -17,7 +17,7 @@ async function main(origin, project, other, log, approved, denied, cancelled) {
 
     const api = session => origin + "/api/studio/sessions/" + session;
     const run = id => page.request.post(api(id) + "/run", {
-      headers: {"X-Roundtable": "1"},
+      headers: {"X-Sci-Station": "1"},
       data: {expected_round: 0},
     }).then(async response => assert.equal(response.status(), 202, await response.text()));
     const state = id => page.request.get(api(id)).then(response => response.json());

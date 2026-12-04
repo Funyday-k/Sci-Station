@@ -1,6 +1,7 @@
 // Meeting materials attachment uploader, preview dialog, and download helper (#79).
 
 import { SciStationI18n } from "../shared/interface-language.js";
+import { requestJSON } from "../shared/http.js";
 
 const MAX_ITEMS = 12;
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -35,13 +36,11 @@ export async function downloadOriginal(event, material, { onStart, onSaved, onEr
   onStart?.();
   try {
     const url = originalHref(material.id);
-    const response = await fetch(`${url}/save`, {
+    const result = await requestJSON(`${url}/save`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Roundtable": "1" },
-      body: "{}",
+      body: {},
     });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result) throw new Error(result?.error || "无法保存会议附件");
+    if (!result) throw new Error("无法保存会议附件");
     if (result.browser_download) {
       const fallback = document.createElement("a");
       fallback.href = url;
@@ -375,14 +374,11 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
     const form = new FormData();
     form.append("file", row.file, row.name);
     try {
-      const response = await fetch(ENDPOINT, {
+      const payload = await requestJSON(ENDPOINT, {
         method: "POST",
-        headers: { "X-Roundtable": "1" },
         body: form,
         signal: row.controller.signal,
       });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(errorMessage(payload, response.status));
       const material = payload?.material || payload;
       if (!material || typeof material.id !== "string" || typeof material.name !== "string") {
         throw new Error("服务器返回的材料信息无效");
@@ -403,7 +399,9 @@ export function mountMaterials({ root, pasteTarget, onChange = () => {}, onError
     } catch (error) {
       if (error?.name === "AbortError" || !isCurrent(row, batchGeneration)) return;
       row.status = "error";
-      row.error = error?.message || "上传失败，请检查网络后重试";
+      row.error = error?.status
+        ? errorMessage(error.payload, error.status)
+        : error?.message || "上传失败，请检查网络后重试";
       row.controller = null;
       emit();
     }

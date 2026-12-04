@@ -91,6 +91,9 @@ function loadModule(url, context, cache) {
 // Mock keys are paths from web/static and values are named export namespaces.
 // Reuse the sandbox to share one module graph between multiple entry points.
 function loadESMInContext(relativePath, sandbox, {mocks = {}} = {}) {
+  // Supply the browser request constructors unless the fixture provides its own.
+  sandbox.Headers ??= Headers;
+  sandbox.FormData ??= FormData;
   const context = vm.isContext(sandbox) ? sandbox : vm.createContext(sandbox);
   if (!moduleCaches.has(context)) moduleCaches.set(context, new Map());
   const cache = moduleCaches.get(context);

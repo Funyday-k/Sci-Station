@@ -1,6 +1,7 @@
+import {requestJSON} from "../shared/http.js";
 import {SciContextRail} from "../shell/context-rail.js";
 import {bindClaimAction, knowledgeClaim, pdfKnowledgeSource, projectPaper, sourceBindingHint, startKnowledgeHandoff} from "../shared/knowledge-entry.js";
-import {apiRoot, button, by, errorText, fetchJSON, local, message, node, projectID, state, text} from "./state.js";
+import {apiRoot, button, by, errorText, local, message, node, projectID, state, text} from "./state.js";
 import {activateSelected, hasAnnotationDraft, resetSelection} from "./selection.js";
 import {goPage, paintMarks, scrollToBox} from "./viewport.js";
 import {openHandoff} from "./handoff.js";
@@ -100,7 +101,7 @@ export function renderAnn() {
         return;
       }
       try {
-        await fetchJSON(apiRoot + '/annotations/' + encodeURIComponent(a.id) + '?revision=' + observedRevision, 'DELETE');
+        await requestJSON(apiRoot + '/annotations/' + encodeURIComponent(a.id) + '?revision=' + observedRevision, {method: 'DELETE'});
       } catch (err) {
         if (err.status !== 409) throw err;
         annotationConflict();
@@ -147,7 +148,7 @@ export function applyPaperSnapshot(updated, {replaceNote = false} = {}) {
 }
 
 export async function refreshRevision() {
-  applyPaperSnapshot(await fetchJSON(apiRoot));
+  applyPaperSnapshot(await requestJSON(apiRoot));
   by('reloadAnnotations').hidden = true;
 }
 
@@ -169,9 +170,9 @@ export async function saveAnnotation() {
   for (const id of ['saveSelection', 'comment', 'kind'])
     by(id).disabled = true;
   try {
-    await fetchJSON(
-        apiRoot + '/annotations' + (edit ? '/' + encodeURIComponent(edit.id) + '?revision=' + edit.revision : ''), edit ? 'PUT' : 'POST',
-        payload);
+    await requestJSON(
+        apiRoot + '/annotations' + (edit ? '/' + encodeURIComponent(edit.id) + '?revision=' + edit.revision : ''),
+        {method: edit ? 'PUT' : 'POST', body: payload});
     if (state.selection === saving) {
       resetSelection();
       window.getSelection()?.removeAllRanges();
@@ -194,7 +195,7 @@ export async function saveNote() {
   state.savingNote = true;
   by('saveNotes').disabled = true;
   try {
-    const fresh = await fetchJSON(apiRoot, 'PUT', {revision: state.noteRevision, notes: draft});
+    const fresh = await requestJSON(apiRoot, {method: 'PUT', body: {revision: state.noteRevision, notes: draft}});
     state.savedNote = draft;
     state.noteRevision = fresh.revision;
     state.editingNote = by('notes').value !== draft;

@@ -46,7 +46,7 @@ function fixture() {
   let language = "en";
   get("provider-bridge-integration").hidden = true;
   const localStorage = new Map();
-  const reply = (data, ok = true) => ({ok, status: ok ? 200 : 503, json: async () => structuredClone(data)});
+  const reply = (data, ok = true) => Response.json(data, {status: ok ? 200 : 503});
   const sandbox = {
     document, window, Event, URL, location: new URL("http://localhost/settings"),
     matchMedia: () => ({matches: false, addEventListener() {}}),

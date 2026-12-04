@@ -54,7 +54,8 @@ function mount(handler, proof="fixture-proof") {
   };
   const window = {sciStationCLIEditSession:proof,addEventListener:(name,fn)=>{callbacks[name]=fn;}};
   const fetch = async (url,options) => {
-    assert.equal(options.headers["X-Sci-Station-CLI-Session"],window.sciStationCLIEditSession);
+    assert.equal(options.headers.get("X-Sci-Station-CLI-Session"),window.sciStationCLIEditSession);
+    assert.equal(options.headers.get("X-Sci-Station"),"1");
     const payload=options.body && JSON.parse(options.body);
     calls.push({url, method:options.method, payload});
     const envelope=await handler(options.method,payload);

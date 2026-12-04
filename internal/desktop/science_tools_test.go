@@ -39,7 +39,7 @@ func TestDiscoveryFeedbackSurvivesRelaunch(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:18765/api/research/tools/"+route, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		res := httptest.NewRecorder()
 		api.ServeHTTP(res, req)
 		if res.Code != 200 {
@@ -124,7 +124,7 @@ func TestDiscoveryFeedbackIsProjectScopedAndVersionIndependent(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://localhost:18765/api/research/"+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, req)
 		if w.Code != want {

@@ -44,7 +44,7 @@ async function mount(suffix = "", options = {}) {
   const mark = {id:"ann",page:1,kind:"highlight",selected_text:"Evidence",rects:[],
     selectionStart:0,selectionEnd:8};
   const calls = [], memory = new Map();
-  let destination, route, projectReads=0;
+  let destination, route, projectReads=0, reloads=0;
   let activeElement = null;
   const dispatchedCommands = [];
   const trackFocus = function() { this.focused = true; activeElement = this; };
@@ -85,22 +85,22 @@ async function mount(suffix = "", options = {}) {
     localStorage:{getItem:()=>null,setItem(){}},
     history:{replaceState(_state,_title,url){route=String(url);}},
     location:{search:"?paper=P1&project=project"+suffix,href:"http://localhost/reader?paper=P1&project=project"+suffix,
-      origin:"http://localhost",assign:url=>{destination=String(url);}},
+      origin:"http://localhost",assign:url=>{destination=String(url);},reload:()=>{reloads++;}},
     window:browser, URL, URLSearchParams, setTimeout, clearTimeout,
     fetch:async(url, opts)=>{
       calls.push({url,opts});
       let data;
       if(url === "/api/research/papers/P1") {
-        if(options.missingPaper)return {ok:false,status:404,text:async()=>JSON.stringify({error:"Missing paper"})};
+        if(options.missingPaper)return Response.json({error:"Missing paper"}, {status:404});
         if(opts.method==="PUT") {
           const patch = JSON.parse(opts.body);
           if (patch.revision !== paper.revision)
-            return {ok:false,status:409,text:async()=>JSON.stringify({error:"conflict"})};
+            return Response.json({error:"conflict"}, {status:409});
           Object.assign(paper, {notes:patch.notes,revision:paper.revision + 1});
         }
         data={...paper, annotations:[mark]};
       }else if(url.includes("/annotations/ann?revision=")){
-        return {ok:false,status:409,text:async()=>JSON.stringify({error:"conflict"})};
+        return Response.json({error:"conflict"}, {status:409});
       } else if(url.endsWith("/annotations")) {
         if (opts.method === "POST")
           paper.revision++;
@@ -108,11 +108,11 @@ async function mount(suffix = "", options = {}) {
       } else if(url.endsWith("/verify-evidence")) {
         await options.beforeVerify?.();
         if (options.invalidQuote)
-          return {ok:false,status:409,text:async()=>JSON.stringify({error:"quote mismatch"})};
-        return {ok:true,status:204};
+          return Response.json({error:"quote mismatch"}, {status:409});
+        return new Response(null, {status:204});
       } else if(url.endsWith("/reading-position")) {
         paper.reading_position = JSON.parse(opts.body);
-        return {ok:true,status:204};
+        return new Response(null, {status:204});
       } else if(url.endsWith("/pages")) data=options.pages || {pages:2};
       else if(url.endsWith("/pages/1") || url.endsWith("/pages/2")) {
         const box = y => ({x:.1,y,width:.2,height:.1});
@@ -129,9 +129,10 @@ async function mount(suffix = "", options = {}) {
         {id:"round",title:"Round",project:"/old-path",project_id:"project"},
         {id:"other",title:"Other",project:"/new-path",project_id:"other"}
       ]};
-      else if(url.endsWith("/native-file")) return {ok:true,status:204};
+      else if(url.endsWith("/pdf")) data = {...paper, has_pdf: true};
+      else if(url.endsWith("/native-file")) return new Response(null, {status:204});
       else throw Error("unexpected fetch "+url);
-      return {ok:true,status:200,json:async()=>data};
+      return Response.json(data);
     }
   };
   let layout;
@@ -183,7 +184,7 @@ async function mount(suffix = "", options = {}) {
   loadESMInContext("modules/reader/entry.js", env, {mocks});
   const {readerContext} = loadESMInContext("modules/reader/viewport.js", env, {mocks});
   await nextTurn();
-  return {get,calls,memory,paper,browser,navigation,readerContext,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getDestination:()=>destination,getRoute:()=>route};
+  return {get,calls,memory,paper,browser,navigation,readerContext,railActions,dispatchedCommands,getActiveElement:()=>activeElement,document:env.document,getReloads:()=>reloads,getDestination:()=>destination,getRoute:()=>route};
 }
 
 test("editing an annotation on another PDF page keeps explicitly opened details visible", async () => {
@@ -331,9 +332,24 @@ test("research note changes use the original revision and the desktop request he
   get("notes").oninput();
   await get("saveNotes").onclick();
   const write=calls.find(c=>c.opts.method==="PUT");
-  assert.equal(write.opts.headers["X-Roundtable"],"1");
+  assert.equal(write.opts.headers.get("X-Sci-Station"),"1");
   assert.deepEqual(JSON.parse(write.opts.body),{revision:1,notes:"research note"});
   assert.equal(get("notesStatus").textContent,"已保存");
+});
+
+test("attaching a local PDF lets the browser encode the multipart request", async () => {
+  const {get, calls, getReloads} = await mount("", {paper:{has_pdf:false}});
+  const input = get("empty").children.at(-1).children[0];
+  input.files = [new Blob(["%PDF-fixture"], {type:"application/pdf"})];
+  input.onchange();
+  await nextTurn();
+
+  const {opts} = calls.find(call => call.url.endsWith("/pdf"));
+  assert.equal(opts.method, "POST");
+  assert.equal(opts.headers.get("X-Sci-Station"), "1");
+  assert.equal(opts.headers.has("Content-Type"), false);
+  assert.equal(await opts.body.get("file").text(), "%PDF-fixture");
+  assert.equal(getReloads(), 1);
 });
 
 test("sending an annotation hands a frozen quote and source identity to the chosen meeting",async()=>{
@@ -431,7 +447,9 @@ test("an evidence link restores the second occurrence without changing saved rea
   browser.dispatchEvent(new Event("pagehide"));
   await nextTurn();
   assert.match(getRoute(), /page=1$/);
-  assert.equal(JSON.parse(calls.find(call => call.url.endsWith("/reading-position")).opts.body).page, 1);
+  const position = calls.find(call => call.url.endsWith("/reading-position"));
+  assert.equal(position.opts.keepalive, true);
+  assert.equal(JSON.parse(position.opts.body).page, 1);
 });
 
 test("the local server's saved position wins across a new browser origin", async () => {

@@ -81,7 +81,7 @@ func TestLabEvidenceIsProjectAndRoundScopedAndFormalAdmissionUsesReviewedBody(t 
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, bytes.NewReader(data))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)

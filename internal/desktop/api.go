@@ -75,11 +75,13 @@ func reject(w http.ResponseWriter, code int, msg string) {
 	reply(w, code, map[string]string{"error": msg})
 }
 
-func trustedRoundtableRequest(r *http.Request) bool {
-	return r.Header.Get("X-Roundtable") == "1" && localRoundtableOrigin(r)
+const localRequestHeader = "X-Sci-Station"
+
+func trustedLocalRequest(r *http.Request) bool {
+	return r.Header.Get(localRequestHeader) == "1" && localRequestOriginAllowed(r)
 }
 
-func localRoundtableOrigin(r *http.Request) bool {
+func localRequestOriginAllowed(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	return (origin == "" || origin == "http://"+r.Host) && r.Header.Get("Sec-Fetch-Site") != "cross-site"
 }
@@ -176,7 +178,7 @@ func (a *apiServer) serve(port int) http.Handler {
 			if r.URL.Path == materialUploadPath || (isResearch && !strings.HasPrefix(r.URL.Path, knowledgeAPIPath) && contentType == "multipart/form-data") {
 				expectedType = "multipart/form-data"
 			}
-			if !trustedRoundtableRequest(r) ||
+			if !trustedLocalRequest(r) ||
 				(contentType != expectedType && !(isResearch && r.Method == "DELETE" && r.ContentLength == 0)) {
 				reject(w, 403, "请从本机圆桌发起操作")
 				return
@@ -206,7 +208,7 @@ func (a *apiServer) serve(port int) http.Handler {
 			a.openLibraryPDF(w, r)
 		case path == "/api/research/dashboard/projects" && (r.Method == http.MethodGet || r.Method == http.MethodHead) && a.research != nil:
 			a.serveResearchDashboard(w, r)
-		case isProjectGraphRoute(path) && !localRoundtableOrigin(r):
+		case isProjectGraphRoute(path) && !localRequestOriginAllowed(r):
 			reject(w, http.StatusForbidden, "请从本机工作区发起操作 / Use the local workspace")
 		case strings.HasPrefix(path, "/api/research/") && a.research != nil:
 			a.research.ServeHTTP(w, r)

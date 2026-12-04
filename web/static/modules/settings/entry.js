@@ -1,4 +1,5 @@
 import { RoundtableAppearance as appearance } from "../shared/appearance.js";
+import { requestJSON } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { RoundtablePlugins } from "../shared/plugin-market.js";
 import { initializeResearchModules } from "../shared/research-modules.js";
@@ -70,24 +71,12 @@ function initializeSettings() {
   };
 
   async function api(path, body) {
-    const options = {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    };
-    if (body !== undefined) {
-      options.method = "POST";
-      options.headers["Content-Type"] = "application/json";
-      options.headers["X-Roundtable"] = "1";
-      options.body = JSON.stringify(body);
-    }
-    const response = await fetch(`/api/studio${path}`, options);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(data.error || text("设置请求失败", "Settings request failed"));
-      error.status = response.status;
-      throw error;
-    }
-    return data;
+    const data = await requestJSON(`/api/studio${path}`, {
+      method: body === undefined ? undefined : "POST",
+      body,
+      fallbackMessage: text("设置请求失败", "Settings request failed"),
+    });
+    return data ?? {};
   }
 
   function drawWorkspaceUsage() {

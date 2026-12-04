@@ -1,19 +1,12 @@
-async function requestKnowledge(path, {method, body, signal, keepalive}) {
-  const headers = {Accept: "application/json", "X-Roundtable": "1"};
-  const options = {method, headers, signal, keepalive, cache: "no-store"};
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(body);
-  }
-  const response = await fetch(path, options);
-  if (response.status === 204) return null;
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = new Error(data?.error || data?.message || `知识库请求失败 / Knowledge request failed (${response.status})`);
-    error.status = response.status;
-    throw error;
-  }
-  if (data === null) throw new Error("知识库响应无效 / Invalid knowledge response");
+import {readJSON, requestResponse} from "../shared/http.js";
+
+async function requestKnowledge(path, options) {
+  const response = await requestResponse(path, {...options, headers: {Accept: "application/json"}});
+  const data = await readJSON(response).catch(error => {
+    if (!response.ok) throw error;
+    return null;
+  });
+  if (data === null && response.status !== 204) throw new Error("知识库响应无效 / Invalid knowledge response");
   return data;
 }
 

@@ -1,3 +1,4 @@
+import {requestResponse} from "../shared/http.js";
 import {SciMarkdown} from "../shared/scientific-markdown.js";
 import {adaptPlatformCopy} from "../shared/platform.js";
 const actionPath = "/api/research/tools/project-material";
@@ -119,7 +120,7 @@ export function mountMaterials(E) {
       img.src = url;
       host.append(img);
     } else if (item.kind === "pdf") {
-      const res = await fetch(url, {method: "HEAD"});
+      const res = await requestResponse(url, {method: "HEAD"});
       if (!host.isConnected) return;
       if (!res.ok) {
         host.textContent = error;
@@ -131,7 +132,7 @@ export function mountMaterials(E) {
       frame.src = url;
       host.append(frame);
     } else if (["text", "markdown", "python"].includes(item.kind)) {
-      const res = await fetch(url);
+      const res = await requestResponse(url);
       if (!host.isConnected) return;
       if (!res.ok) {
         host.textContent = error;

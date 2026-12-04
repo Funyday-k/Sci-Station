@@ -165,7 +165,8 @@ test("conversion uses an offline credential status, clears saved input, and send
     const route = url.replace("/api/research/", "");
     if (route === "projects") return Response.json([]);
     if (route === "papers") return Response.json([{id:"A", title:"Paper A", has_pdf:true}]);
-    assert.equal(options.headers["X-Sci-Station-Credential-Session"], "fixture-desktop-session");
+    assert.equal(options.headers.get("X-Sci-Station-Credential-Session"), "fixture-desktop-session");
+    assert.equal(options.headers.get("X-Sci-Station"), "1");
     const body = options.body && JSON.parse(options.body);
     changes.push({route, body});
     if (route === "tools/mineru/start") {

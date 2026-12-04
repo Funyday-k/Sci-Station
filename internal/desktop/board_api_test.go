@@ -32,7 +32,7 @@ func TestBoardHTTPRequiresTargetVersionAndReturnsWinningSnapshot(t *testing.T) {
 	request := func(method, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/sessions/"+s.ID+"/board", strings.NewReader(body))
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
@@ -96,7 +96,7 @@ func TestBoardPresenceHTTPIsReadOnlyAndEphemeral(t *testing.T) {
 		{"GET", "", 200}, {"GET", "?after=-1", 400}, {"GET", "?after=0&after=0", 400}, {"POST", "", 405},
 	} {
 		req := httptest.NewRequest(tc.method, url+tc.suffix, nil)
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 		res := httptest.NewRecorder()
 		serve.ServeHTTP(res, req)

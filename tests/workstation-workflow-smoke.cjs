@@ -280,7 +280,7 @@ async function launch(binary, port, dataDir, env, mode, quit, inherited = proces
     const headers = {Accept: "application/json"};
     let body = input;
     if (method !== "GET") {
-      Object.assign(headers, {Origin: origin, "X-Roundtable": "1", "X-Sci-Station": "1"});
+      Object.assign(headers, {Origin: origin, "X-Sci-Station": "1"});
       if (!(input instanceof FormData)) {
         headers["Content-Type"] = "application/json";
         body = JSON.stringify(input);

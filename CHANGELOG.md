@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Local API clients must send `X-Sci-Station: 1` on writes and protected reads, including Knowledge V1. The built-in API guide at `/api-docs` and `/api.html` now displays the operations from the workstation’s bundled `/openapi.json`.
+
 - Models & Providers now requires version 2 of `provider-profiles.json` and uses its external Magpie switch and port for both model calls and diagnostics. Project and paper records require `schema_version: 1`. Restore a matching verified backup to recover unsupported records. [Workspace recovery](docs/workspaces.md)
 - Chat and Roundtable history now show project and global conversations. Roundtable setup reads workspace-specific drafts, and cost estimates show the rate revisions recorded in each currency total. Wiki links use the saved page path or alias. A panel stays pinned across views when its pin is explicitly saved.
 - Polish Windows WebView2 typography, scrollbars, contrast, and native platform affordances across desktop surfaces: expand `--workspace-font` (`Segoe UI Variable` / `Microsoft YaHei UI`) and `--workspace-mono` (`Cascadia Mono` / `Microsoft YaHei UI`), remove `font-synthesis: none` in Roundtable so Windows CJK weights and italics render cleanly, add Windows-scoped WCAG-verified thin scrollbars, high-contrast selection/Reader PDF selection/`<mark>` source highlights, dark-safe `<select>` / disabled `<option>` / `<kbd>` styling, align Science Tools inputs and panels with the Living UI Kit, and display `Ctrl` shortcuts and File Explorer labels on Windows while keeping macOS `⌘`, Finder copy, and native overlay scrollbars intact.

@@ -1,3 +1,4 @@
+import {requestJSON} from "./http.js";
 export function key(paper) {
   if (paper.arxiv) return paper.arxiv.toLowerCase().replace(/v\d+$/, "");
   if (paper.doi) return "doi:" + paper.doi.toLowerCase();
@@ -374,9 +375,7 @@ export function create({$, req, make, button, busy, tell, trigger = ""}) {
     }));
   };
   $("loadModels").onclick = () => busy($("loadModels"), async () => {
-    const response = await fetch("/api/studio/models");
-    if (!response.ok) throw Error("无法读取 Magpie 模型目录");
-    const catalog = await response.json();
+    const catalog = await requestJSON("/api/studio/models", {fallbackMessage: "无法读取 Magpie 模型目录"});
     modelChoices = [["", "关闭"], ...catalog.models.map(model => [model.id, model.label || model.id])];
     selectModel($("aiModel").value);
   });

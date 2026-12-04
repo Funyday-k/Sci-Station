@@ -55,7 +55,7 @@ func (f *modelReadFixture) reviewRequest(session, method, proof string, payload 
 	f.t.Helper()
 	b, _ := json.Marshal(payload)
 	r := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/sessions/"+session+"/read-review", bytes.NewReader(b))
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Sci-Station-Connector-Review", proof)
 	w := httptest.NewRecorder()

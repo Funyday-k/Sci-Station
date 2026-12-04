@@ -129,11 +129,14 @@ function mount({proof = "fixture-desktop", intercept, initial = snapshot()} = {}
   }
   const fetch = async (url, options) => {
     assert.equal(url, "/api/settings/provider-profiles?version=2");
-    assert.equal(options.headers["X-Sci-Station-Credential-Session"], window.sciStationCredentialSession);
+    assert.equal(options.headers.get("X-Sci-Station-Credential-Session"), window.sciStationCredentialSession);
+    assert.equal(options.headers.get("X-Sci-Station"), "1");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.cache, "no-store");
     const body = options.body ? JSON.parse(options.body) : null;
     if (body) {
       assert.equal(options.method, "POST");
-      assert.equal(options.headers["X-Roundtable"], "1");
+      assert.equal(options.headers.get("Content-Type"), "application/json");
     }
     calls.push(body);
     const override = intercept?.(body);

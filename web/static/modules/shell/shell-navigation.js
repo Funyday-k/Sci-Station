@@ -1,3 +1,4 @@
+import { requestJSON } from "../shared/http.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationNav } from "./workspace-nav.js";
 import { researchWorkspace } from "./research-workspace.js";
@@ -10,14 +11,11 @@ export function initializeShellLayout() {
   let state=null, writes=Promise.resolve();
   const narrow=matchMedia("(max-width:999px)");
   const narrowAI=matchMedia("(max-width:780px)");
-  async function request(path,method="GET",body,signal) {
-    const options={method,signal,cache:"no-store",headers:{Accept:"application/json"}};
-    if(body!==undefined){options.headers["Content-Type"]="application/json";options.headers["X-Roundtable"]="1";options.body=JSON.stringify(body);}
-    const response=await fetch(path,options);
-    if(response.status===204)return null;
-    const result=await response.json();
-    if(!response.ok){const error=Error(result.error?.message || result.error || text("本机服务未能完成操作","Local service request failed"));error.status=response.status;error.code=result.code;throw error;}
-    return result;
+  function request(path, method = "GET", body, signal) {
+    return requestJSON(path, {
+      method, body, signal,
+      fallbackMessage: text("本机服务未能完成操作", "Local service request failed"),
+    });
   }
   function updated(value) {
     state=value;

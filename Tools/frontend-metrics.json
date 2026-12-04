@@ -23,7 +23,7 @@
     "raw_preference_checkboxes": 0
   },
   "html_entry_points": {
-    "api.html": {"stylesheets": 1, "scripts": 0},
+    "api.html": {"stylesheets": 1, "scripts": 1},
     "lab.html": {"stylesheets": 3, "scripts": 1},
     "reader.html": {"stylesheets": 2, "scripts": 1},
     "research.html": {"stylesheets": 2, "scripts": 1},

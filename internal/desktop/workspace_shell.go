@@ -51,8 +51,11 @@ var transcriptPage = template.Must(template.ParseFS(web.Assets, "static/workspac
 
 func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
-	if path == "/" {
+	switch path {
+	case "/":
 		path = "/research"
+	case "/api.html":
+		path = "/api-docs"
 	}
 	if path == "/dev/ui-kit" {
 		if os.Getenv("SCI_STATION_DEV_UI_KIT") != "1" {

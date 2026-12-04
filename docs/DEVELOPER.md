@@ -38,9 +38,22 @@ Open `http://127.0.0.1:18765/research`. Open the macOS app to exercise PDFKit, E
 | Plugins | [internal/plugins/](../internal/plugins/) | Load and check versioned plugins. |
 | Packaging and verification | [packaging/](../packaging/), [tests/](../tests/), [Tools/](../Tools/) | Build and verify platform packages, exercise frontend behavior and native workflows, and run repository and release checks. |
 
+## Loopback HTTP API
+
+Open `/api-docs` or `/api.html` on the running workstation's loopback address for the API guide. Download the machine-readable contract from `/openapi.json`.
+
+Send `X-Sci-Station: 1` on write requests and on reads protected by the local request marker, including Knowledge V1 reads. Use `localhost` or `127.0.0.1` and the listener's current port. If you send an `Origin`, it must match `http://` plus the request's `Host` exactly. Requests subject to the marker check return `403` when `Sec-Fetch-Site` is `cross-site`. Use `application/json` for JSON writes and `multipart/form-data` for uploads. Research `DELETE` requests with no body may omit `Content-Type`.
+
+Desktop operations that require an in-memory window proof also check their own header.
+
+- `X-Sci-Station-Credential-Session` for model profile management and saved MinerU credentials.
+- `X-Sci-Station-Connector-Session` for AI Lab connector management and execution.
+- `X-Sci-Station-Connector-Review` for external research reads that require one-time approval.
+- `X-Sci-Station-CLI-Session` for current-window CLI edit requests.
+
 ## Knowledge V1 local API
 
-The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Roundtable: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/knowledge-v1-review-and-recovery.md)
+The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Sci-Station: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/knowledge-v1-review-and-recovery.md)
 
 | Method and path | Inputs and result |
 | --- | --- |

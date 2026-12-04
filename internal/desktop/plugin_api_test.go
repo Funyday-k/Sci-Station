@@ -91,7 +91,7 @@ func TestMarketReadIsOfflineAndChangesUseStudioGuard(t *testing.T) {
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/"+path, strings.NewReader(body))
 		if guard {
 			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-Roundtable", "1")
+			req.Header.Set(localRequestHeader, "1")
 		}
 		w := httptest.NewRecorder()
 		server.ServeHTTP(w, req)
@@ -122,7 +122,7 @@ func TestPluginSaveUsesOnlyNativePickerDestination(t *testing.T) {
 	post := func(name string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:8765/api/studio/plugins/save-output", strings.NewReader(payload(name)))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		w := httptest.NewRecorder()
 		api.serve(8765).ServeHTTP(w, req)
 		return w

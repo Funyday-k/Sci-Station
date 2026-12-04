@@ -42,7 +42,7 @@ func TestScientificMeetingEvidenceToReviewedNote(t *testing.T) {
 	do := func(method, path, contentType string, data io.Reader, dest any) {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, data)
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", contentType)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
@@ -114,7 +114,7 @@ func TestScientificMeetingEvidenceToReviewedNote(t *testing.T) {
 	// meeting output exists yet, and direct notes cannot mint its provenance.
 	data, _ := json.Marshal(map[string]any{"title": "Unreviewed", "body": quote, "sourceMeetingId": s.ID, "sourceTurnId": "report"})
 	req := httptest.NewRequest("POST", "http://127.0.0.1:8765"+route, bytes.NewReader(data))
-	req.Header.Set("X-Roundtable", "1")
+	req.Header.Set(localRequestHeader, "1")
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
 	api.ServeHTTP(res, req)

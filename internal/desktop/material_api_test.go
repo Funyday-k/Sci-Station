@@ -37,7 +37,7 @@ func materialRequest(t *testing.T, name string, body []byte) *http.Request {
 	}
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765"+materialUploadPath, &data)
 	r.Header.Set("Content-Type", multipartBody.FormDataContentType())
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	return r
 }
 
@@ -64,7 +64,7 @@ func TestStudioMaterialUploadAndSafeDownload(t *testing.T) {
 	r.Header.Set("Origin", "https://example.org")
 	do(r, http.StatusForbidden)
 	r = materialRequest(t, "记录.png", source)
-	r.Header.Del("X-Roundtable")
+	r.Header.Del(localRequestHeader)
 	do(r, http.StatusForbidden)
 	r = materialRequest(t, "large.bin", bytes.Repeat([]byte{'x'}, meeting.MaxMaterialBytes+1))
 	do(r, http.StatusRequestEntityTooLarge)
@@ -135,7 +135,7 @@ func TestStudioMaterialSaveOriginal(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	desktop := map[string]string{"X-Roundtable": "1", "User-Agent": "Mozilla/5.0 " + desktopUserAgent}
+	desktop := map[string]string{localRequestHeader: "1", "User-Agent": "Mozilla/5.0 " + desktopUserAgent}
 	if got := request("{}", desktop, http.StatusOK); got != `{"browser_download":true}` {
 		t.Fatalf("no-picker response: %s", got)
 	}
@@ -149,7 +149,7 @@ func TestStudioMaterialSaveOriginal(t *testing.T) {
 		}
 		return selection, nil
 	})
-	if got := request("{}", map[string]string{"X-Roundtable": "1"}, http.StatusOK); got != `{"browser_download":true}` {
+	if got := request("{}", map[string]string{localRequestHeader: "1"}, http.StatusOK); got != `{"browser_download":true}` {
 		t.Fatalf("browser response: %s", got)
 	}
 	request("{}", map[string]string{"User-Agent": desktopUserAgent}, http.StatusForbidden)
@@ -248,7 +248,7 @@ func TestStudioMaterialBindingAndPromptContext(t *testing.T) {
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/sessions"+path, bytes.NewReader(data))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		response := do(r, status)
 		var s meeting.Session
 		if err = json.Unmarshal(response, &s); err != nil {

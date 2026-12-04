@@ -23,7 +23,8 @@ function setup() {
     document: { createElement: () => new Element() },
     fetch: async (url, request) => {
       const file = request.body.get("file");
-      requests.push([url, request.headers["X-Roundtable"], file]);
+      assert.equal(request.headers.has("Content-Type"), false);
+      requests.push([url, request.headers.get("X-Sci-Station"), file]);
       return {ok: true, json: async () => ({id: file.name, name: file.name, mime: file.type, size: file.size})};
     },
   });

@@ -109,25 +109,27 @@ test("a delayed handoff or consume ignores a replaced active scope", async () =>
 });
 
 test("PDF source uses the registered file and verifies the exact bookmarked passage", async () => {
-  const {api} = setup();
   const calls = [];
   const paper = {id: paperID, has_pdf: true, file_sha256: sha, project_ids: [project.id]};
-  const request = async (url, options) => {
-    calls.push({url, options});
-    return calls.length === 1 ? paper : null;
-  };
+  const api = loadESMInContext("modules/shared/knowledge-entry.js", {
+    fetch: async (url, options) => {
+      calls.push({url, options});
+      return calls.length === 1 ? Response.json(paper) : new Response(null, {status: 204});
+    },
+  });
   const evidence = {paperId: paperID, sourceHash: sha, page: 8, quote: "A physical result", selectionStart: 0, selectionEnd: 17};
-  const source = await api.pdfKnowledgeSource(project.id, evidence, request);
+  const source = await api.pdfKnowledgeSource(project.id, evidence);
   assert.deepEqual(plain(source), {
     representation: "pdf", path: "library/pdf/" + paperID + ".pdf", sha256: sha,
     paper_id: paperID, quote: evidence.quote, locator: {page: 8},
   });
   assert.equal(calls[1].url, "/api/research/papers/" + paperID + "/verify-evidence");
   assert.equal(calls[1].options.method, "POST");
-  assert.equal(calls[1].options.body.selectionStart, 0);
+  assert.equal(calls[1].options.headers.get("X-Sci-Station"), "1");
+  assert.equal(JSON.parse(calls[1].options.body).selectionStart, 0);
   paper.project_ids = [];
   calls.length = 0;
-  assert.equal(await api.pdfKnowledgeSource(project.id, evidence, request), null);
+  assert.equal(await api.pdfKnowledgeSource(project.id, evidence), null);
   assert.equal(calls.length, 1);
 });
 

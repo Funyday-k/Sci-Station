@@ -33,7 +33,7 @@ func openNavigationFixture(t *testing.T, dir string) *apiServer {
 func navigationRequest(t *testing.T, api *apiServer, method, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, strings.NewReader(body))
-	r.Header.Set("X-Roundtable", "1")
+	r.Header.Set(localRequestHeader, "1")
 	r.Header.Set("Content-Type", "application/json")
 	result := httptest.NewRecorder()
 	api.serve(8765).ServeHTTP(result, r)
@@ -46,7 +46,7 @@ func navigationRequest(t *testing.T, api *apiServer, method, path, body string, 
 func assertWorkspaceScriptOrder(t *testing.T, route, page, surface string) {
 	t.Helper()
 	tags := []string{`<script src="/static/theme-bootstrap.js"></script>`, `<script type="module" src="/static/modules/shell/entry.js"></script>`}
-	if surface != "api" && surface != "session-transcript" {
+	if surface != "session-transcript" {
 		tags = append(tags, `<script type="module" src="/static/modules/`+surface+`/entry.js"></script>`)
 	}
 	if count := strings.Count(page, "<script"); count != len(tags) {
@@ -551,7 +551,7 @@ func TestWorkspaceNativeMenuScopeFollowsNativeNavigation(t *testing.T) {
 	} {
 		body := `{"route":` + strconv.Quote(test.route) + `,"event":` + strconv.Itoa(test.event) + `}`
 		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/workspace/navigation", strings.NewReader(body))
-		request.Header.Set("X-Roundtable", "1")
+		request.Header.Set(localRequestHeader, "1")
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("User-Agent", test.agent)
 		response := httptest.NewRecorder()

@@ -1,3 +1,4 @@
+import {requestJSON} from "./http.js";
 import {SciStationI18n} from "./interface-language.js";
 
 function endpoint(projectID) {
@@ -9,20 +10,10 @@ function isEnabled(state, id) {
   return state?.modules?.find(module => module.id === id)?.effective === true;
 }
 
-async function request(url, init) {
-  const response = await fetch(url, init);
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw Object.assign(new Error(result.error || response.statusText), {status: response.status});
-  }
-  return result;
-}
-
-const load = projectID => request(endpoint(projectID));
-const change = (projectID, revision, patch) => request(endpoint(projectID), {
+const load = projectID => requestJSON(endpoint(projectID));
+const change = (projectID, revision, patch) => requestJSON(endpoint(projectID), {
   method: "PATCH",
-  headers: {"Content-Type": "application/json", "X-Roundtable": "1"},
-  body: JSON.stringify({revision, ...patch}),
+  body: {revision, ...patch},
 });
 export const SciStationModules = Object.freeze({endpoint, load, change, isEnabled});
 
@@ -188,7 +179,7 @@ export function initializeResearchModules() {
     render();
     try {
       if (projects || !projectOptionsLoaded) {
-        const options = await request("/api/research/projects");
+        const options = await requestJSON("/api/research/projects");
         const previous = projectOptionsLoaded ? project.value : new URL(location.href).searchParams.get("project");
         project.replaceChildren(new Option(text("工作区默认", "Workspace defaults"), ""), ...options.map(item => new Option(item.name, item.id)));
         project.value = options.some(item => item.id === previous) ? previous : "";

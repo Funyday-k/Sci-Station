@@ -187,7 +187,7 @@ func TestDirectProviderUsesNormalMeetingAndModelCatalog(t *testing.T) {
 		t.Helper()
 		data, _ := json.Marshal(input)
 		r := httptest.NewRequest(method, "http://127.0.0.1:18765"+path, bytes.NewReader(data))
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set(desktopCredentialHeader, proof)
 		w := httptest.NewRecorder()

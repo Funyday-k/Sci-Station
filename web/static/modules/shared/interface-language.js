@@ -1,3 +1,4 @@
+import { requestJSON } from "./http.js";
 import { adaptPlatformCopy, applyPlatformAttributes } from "./platform.js";
 
 export function resolve(preference, system) {
@@ -62,9 +63,8 @@ function update(next) {
 }
 
 async function request(init) {
-  const response = await fetch("/api/research/interface", init);
-  if (!response.ok) throw new Error(text("无法读取或保存界面语言。", "Could not read or save the interface language."));
-  return (await response.json()).language;
+  const result = await requestJSON("/api/research/interface", init);
+  return result.language;
 }
 
 async function refresh() {
@@ -100,8 +100,7 @@ export const SciStationI18n = Object.freeze({
 
 export function initializeLanguage() {
   if (ready) return ready;
-  catalogReady = fetch("/static/interface-catalog.json")
-    .then(response => response.ok ? response.json() : {})
+  catalogReady = requestJSON("/static/interface-catalog.json")
     .then(entries => { catalog = entries; })
     .catch(() => {});
   ready = document.readyState === "loading"
@@ -132,8 +131,7 @@ export function initializeLanguage() {
       try {
         update(await request({
           method: "PATCH",
-          headers: {"Content-Type": "application/json", "X-Roundtable": "1"},
-          body: JSON.stringify({language: next}),
+          body: {language: next},
         }));
         status.textContent = text("已保存", "Saved");
       } catch (error) {

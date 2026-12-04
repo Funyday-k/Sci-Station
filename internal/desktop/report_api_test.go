@@ -53,7 +53,7 @@ func TestReportHTTPFromOpenSessionToMarkdown(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/sessions/"+s.ID+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != want {

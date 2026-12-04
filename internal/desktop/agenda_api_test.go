@@ -36,7 +36,7 @@ func TestStudioAgendaActionsAndStaleRunThroughHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest(method, "http://127.0.0.1:8765/api/studio/sessions/"+s.ID+"/"+suffix, strings.NewReader(string(body)))
-		req.Header.Set("X-Roundtable", "1")
+		req.Header.Set(localRequestHeader, "1")
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)

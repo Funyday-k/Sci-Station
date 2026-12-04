@@ -229,7 +229,8 @@ function mount({loadModels, write, acceptSession, membersOf, displayName}) {
       dialog.close();
     } catch (error) {
       if (token !== generation || !dialog.open) return;
-      if (error.session?.id === id) acceptSession(error.session);
+      const latest = error.payload?.session;
+      if (latest?.id === id) acceptSession(latest);
       failure = error.message || "席位更改未保存。";
     } finally {
       if (token === generation && dialog.open) {

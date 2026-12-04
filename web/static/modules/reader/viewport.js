@@ -1,5 +1,6 @@
+import {requestJSON} from "../shared/http.js";
 import {SciStationNav} from "../shell/workspace-nav.js";
-import {apiRoot, by, errorText, fetchJSON, local, message, node, paperID, place, rememberPosition, scrollExtent, state, text} from "./state.js";
+import {apiRoot, by, errorText, local, message, node, paperID, place, rememberPosition, scrollExtent, state, text} from "./state.js";
 import {hasAnnotationDraft, resetSelection, setRegionMode} from "./selection.js";
 
 let fontContext = null;
@@ -210,7 +211,7 @@ export async function goPage(number, {restore = false, track = true, scroll = 0,
   by('pageImage').removeAttribute('src');
   by('pageSurface').hidden = true;
   try {
-    const data = state.recognized.get(page) || await fetchJSON(apiRoot + '/pages/' + page + (ocr ? '/ocr' : ''));
+    const data = state.recognized.get(page) || await requestJSON(apiRoot + '/pages/' + page + (ocr ? '/ocr' : ''));
     if (ocr)
       state.recognized.set(page, data);
     if (ticket !== state.requestNumber)

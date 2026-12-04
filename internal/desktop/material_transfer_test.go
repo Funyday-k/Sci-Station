@@ -74,7 +74,7 @@ func TestAITransferChecksPendingAndCommittedMaterials(t *testing.T) {
 		}
 		r := httptest.NewRequest(http.MethodPost, "http://localhost:8765/api/studio/materials/transfer-check", bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Roundtable", "1")
+		r.Header.Set(localRequestHeader, "1")
 		w := httptest.NewRecorder()
 		server.ServeHTTP(w, r)
 		if w.Code != status {
