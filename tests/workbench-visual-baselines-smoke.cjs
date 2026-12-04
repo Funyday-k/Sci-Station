@@ -566,7 +566,7 @@ function isReaderComparisonView(step) {
 function checksWorkspaceLayout(step, readerComparison) {
   return readerComparison !== "historical" &&
     step.locale === "zh" && step.theme === "light" && step.colorTheme === DEFAULT_COLOR_THEME &&
-    ["home", "project-overview", "roundtable-room", "reader"].includes(step.screen);
+    ["home", "project-overview", "single-chat", "roundtable-room", "reader"].includes(step.screen);
 }
 
 async function checkReaderRows(session, step) {
@@ -981,15 +981,37 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
         assert.ok(closedState.overflowX <= 1, `${step.screen}@${step.viewport} rail-closed horizontal overflow: ${closedState.overflowX}px`);
         assert.deepEqual(closedState.issues, [], `${step.screen}@${step.viewport} rail-closed control overlap/clipping`);
 
-        const wideMeeting = step.screen === "roundtable-room" && step.viewport === "1380x900";
-        if (wideMeeting) {
+        if (step.screen === "roundtable-room" && step.viewport === "1380x900") {
           await expectMeetingPane(session, "chat");
-          await eventually(() => session.evaluate(() => !document.getElementById("shell-assist").disabled),
-            "meeting context rail available");
+          await session.evaluate(() => {
+            const note = document.getElementById("run-note");
+            note.value = "Synthetic meeting draft";
+            note.dispatchEvent(new Event("input", {bubbles: true}));
+            document.getElementById("room-chat-toggle").click();
+          });
+          await expectMeetingPane(session, "board");
+          await session.evaluate(() => document.getElementById("room-chat-toggle").click());
+          await expectMeetingPane(session, "chat");
+          const retainedDraft = await session.evaluate(() => {
+            const note = document.getElementById("run-note");
+            const draft = note.value;
+            note.value = "";
+            note.dispatchEvent(new Event("input", {bubbles: true}));
+            return draft;
+          });
+          assert.equal(retainedDraft, "Synthetic meeting draft");
+        }
+        if (["single-chat", "roundtable-room"].includes(step.screen)) {
+          const railHidden = await session.evaluate(() => {
+            const toggle = document.getElementById("shell-assist");
+            return !toggle?.getClientRects().length && document.getElementById("context-rail")?.hidden;
+          });
+          assert.ok(railHidden, `${step.screen}@${step.viewport} must hide Ask AI and its rail`);
+          continue;
         }
         const canToggle = await session.evaluate(() => {
           const btn = document.getElementById("shell-assist");
-          if (!btn || btn.disabled) return false;
+          if (!btn?.getClientRects().length || btn.disabled) return false;
           btn.focus();
           btn.click();
           return true;
@@ -1008,26 +1030,6 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
           assert.equal(openState.railVisible, true, `${step.screen}@${step.viewport} context rail should be open`);
           assert.ok(openState.overflowX <= 1, `${step.screen}@${step.viewport} rail-open horizontal overflow: ${openState.overflowX}px`);
           assert.deepEqual(openState.issues, [], `${step.screen}@${step.viewport} rail-open control overlap/clipping`);
-          if (wideMeeting) {
-            await expectMeetingPane(session, "chat");
-            await session.evaluate(() => {
-              const note = document.getElementById("run-note");
-              note.value = "Synthetic meeting draft";
-              note.dispatchEvent(new Event("input", {bubbles: true}));
-              document.getElementById("room-chat-toggle").click();
-            });
-            await expectMeetingPane(session, "board");
-            await session.evaluate(() => document.getElementById("room-chat-toggle").click());
-            await expectMeetingPane(session, "chat");
-            const retainedDraft = await session.evaluate(() => {
-              const note = document.getElementById("run-note");
-              const draft = note.value;
-              note.value = "";
-              note.dispatchEvent(new Event("input", {bubbles: true}));
-              return draft;
-            });
-            assert.equal(retainedDraft, "Synthetic meeting draft");
-          }
           await session.screenshot(path.join(outputDir, `${step.screen}__${step.viewport}__rail-open.png`));
           await session.evaluate(() => {
             const btn = document.getElementById("shell-assist");
@@ -1041,7 +1043,6 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
             `context rail closed on ${step.screen}@${step.viewport}`,
             5000
           );
-          if (wideMeeting) await expectMeetingPane(session, "chat");
         }
       }
     }
