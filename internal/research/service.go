@@ -38,6 +38,9 @@ type Entity struct {
 type Project struct {
 	ConversationGeneration   uint64          `json:"conversationGeneration,omitempty"`
 	ConversationResetPending bool            `json:"conversationResetPending,omitempty"`
+	BadgeShape               string          `json:"badgeShape,omitempty"`
+	BadgeLabel               string          `json:"badgeLabel,omitempty"`
+	AdditionalFolders        []ProjectFolder `json:"additionalFolders,omitempty"`
 	ColorHex                 string          `json:"colorHex,omitempty"`
 	IconName                 string          `json:"iconName,omitempty"`
 	ManagedDirectory         bool            `json:"managedDirectory,omitempty"`
@@ -138,13 +141,14 @@ type Service struct {
 	resetConversations         func(string, func() error) error
 	dir                        string
 	knowledge                  *knowledge.Repository
-	knowledgeRootIdentity      DirectoryGrant
+	rootIdentity               DirectoryGrant
 	knowledgeProjections       map[string]*graphKnowledgeProjection
 	mux                        *http.ServeMux
 	papers                     *PaperLibrary
 	mu                         sync.RWMutex
 	projects                   map[string]projectData
 	workspaceTasks             workspaceTaskData
+	commitSelections           func(map[string]DirectoryGrant, func() error) error
 	pathValidator              func(string, DirectoryGrant) bool
 	newTaskReminder            func(Task) (string, error)
 	retrievalWorker            chan struct{}
@@ -174,7 +178,7 @@ func New(dir string) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		dir: absolute, knowledge: knowledge.New(absolute), knowledgeRootIdentity: identity,
+		dir: absolute, knowledge: knowledge.New(absolute), rootIdentity: identity,
 		knowledgeProjections: map[string]*graphKnowledgeProjection{},
 		mux:                  http.NewServeMux(), projects: map[string]projectData{}, retrievalWorker: make(chan struct{}, 1),
 	}
@@ -204,7 +208,7 @@ func New(dir string) (*Service, error) {
 		if err = DecodeRecordJSON(b, &d); err != nil {
 			return nil, fmt.Errorf("科研项目文件无法读取 %q: %w", name, err)
 		}
-		if d.Project.ID != id || d.Project.Revision < 1 || d.Notes == nil || d.Tasks == nil || d.Materials == nil || d.NoteKeys == nil || d.TaskKeys == nil {
+		if d.Project.ID != id || !d.Project.validAdditionalFolders() || d.Project.Revision < 1 || d.Notes == nil || d.Tasks == nil || d.Materials == nil || d.NoteKeys == nil || d.TaskKeys == nil {
 			return nil, fmt.Errorf("科研项目文件无法读取 %q", name)
 		}
 		d.disk = b
@@ -440,12 +444,15 @@ func (s *Service) ActiveProject(id string) (Project, bool) {
 }
 
 type projectInput struct {
-	ColorHex    *string `json:"colorHex"`
-	IconName    *string `json:"iconName"`
-	Name        *string `json:"name"`
-	Description *string `json:"description"`
-	Path        *string `json:"path"`
-	Revision    int     `json:"revision"`
+	Folders     *[]folderSelection `json:"folders"`
+	BadgeShape  *string            `json:"badgeShape"`
+	BadgeLabel  *string            `json:"badgeLabel"`
+	ColorHex    *string            `json:"colorHex"`
+	IconName    *string            `json:"iconName"`
+	Name        *string            `json:"name"`
+	Description *string            `json:"description"`
+	Path        *string            `json:"path"`
+	Revision    int                `json:"revision"`
 }
 
 func updateProject(p *Project, in projectInput) bool {
@@ -469,42 +476,26 @@ func (s *Service) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	managed := in.Path == nil || strings.TrimSpace(*in.Path) == ""
-	if managed {
-		p.ManagedDirectory = true
-		p.Path = s.managedDirectory(p.ID, false)
-		if err := workspace.ManagedMkdir(p.Path, 0700); err != nil {
-			jsonFail(w, 500, "无法建立项目文件夹")
-			return
+	var folders []folderSelection
+	if in.Folders == nil {
+		primary := folderSelection{Primary: true}
+		if in.Path != nil {
+			primary.Path = strings.TrimSpace(*in.Path)
 		}
+		folders = []folderSelection{primary}
 	} else {
-		path := *in.Path
-		grant, err := s.externalDirectory(path)
-		if err != nil {
-			jsonFail(w, 400, "项目文件夹不可用")
+		if in.Path != nil {
+			jsonFail(w, 400, "请仅提供一组项目文件夹")
 			return
 		}
-		for _, existing := range s.projects {
-			if !existing.Archived && existing.Project.Path == path {
-				jsonFail(w, 409, "这个文件夹已关联科研项目")
-				return
-			}
-		}
-		if s.pathValidator == nil || !s.pathValidator(path, grant) {
-			jsonFail(w, 403, "请重新选择授权文件夹")
-			return
-		}
-		p.Path = path
-		p.DirectoryGrant = &grant
+		folders = *in.Folders
 	}
 	d := newProjectData(p)
-	if !s.save(w, d) {
-		if managed {
-			_ = workspace.ManagedRemove(p.Path)
-		}
+	if err := s.commitProjectFolders(&d, folders, true); err != nil {
+		projectFoldersError(w, err)
 		return
 	}
-	jsonReply(w, 201, p)
+	jsonReply(w, 201, d.Project)
 }
 func (s *Service) project(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("project")
@@ -549,6 +540,14 @@ func (s *Service) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Project.bump()
+	if in.Folders != nil {
+		if err := s.commitProjectFolders(&d, *in.Folders, false); err != nil {
+			projectFoldersError(w, err)
+			return
+		}
+		jsonReply(w, 200, d.Project)
+		return
+	}
 	if s.save(w, d) {
 		jsonReply(w, 200, d.Project)
 	}
@@ -583,8 +582,8 @@ func (s *Service) restoreProject(w http.ResponseWriter, r *http.Request) {
 	if !found(w, ok && d.Archived) || !revisionOK(w, d.Project.Revision, in.Revision) {
 		return
 	}
-	for _, other := range s.projects {
-		if !other.Archived && other.Project.Path == d.Project.Path {
+	for _, folder := range d.Project.allFolders() {
+		if s.folderInUse(d.Project.ID, folder.Path, folder.DirectoryGrant) {
 			jsonFail(w, 409, "同一目录已被另一个活动项目使用")
 			return
 		}

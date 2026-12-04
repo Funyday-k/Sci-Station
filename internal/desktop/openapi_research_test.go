@@ -378,6 +378,12 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	run("getResearchProject", 200, "", nil)
 	project = fields(run("updateResearchProject", 200, "", object{"revision": project["revision"], "description": "updated"}))
 
+	run("readResearchProjectFiles", 200, "", nil)
+	run("saveResearchProjectFile", 200, "", object{"path": "contract.md", "text": "Project file fixture", "version": "missing"})
+	if file := fields(run("readResearchProjectFiles", 200, "?path=contract.md", nil)); file["text"] != "Project file fixture" {
+		t.Fatal("project file roundtrip", file)
+	}
+
 	run("getResearchDashboardProjects", 200, projectQuery, nil)
 	note := fields(run("createResearchNote", 201, "", object{"title": "Observation", "body": "A saved project source."}))
 	noteID = note["id"].(string)

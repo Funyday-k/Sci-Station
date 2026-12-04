@@ -50,8 +50,10 @@ type apiServer struct {
 	prefs               *settingsStore
 	meetings            *meeting.Engine
 	research            *research.Service
+	selectionMu         sync.Mutex
 	selectedPaths       sync.Map
 	pickMu              sync.RWMutex
+	pickParent          func(string) (string, error)
 	pick                func() (string, error)
 	projectAccess       sync.Once
 	materialActions     *projectMaterialActions
@@ -375,38 +377,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "pick-project" && r.Method == "POST" {
-		a.pickMu.RLock()
-		pick := a.pick
-		a.pickMu.RUnlock()
-		if pick == nil {
-			reject(w, 409, "当前在浏览器模式，请输入项目的绝对路径，也可打开 Mac App 选择文件夹。")
-			return
-		}
-		selected, err := pick()
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		if selected != "" {
-			selected, err = filepath.EvalSymlinks(selected)
-			if err != nil {
-				fail(w, err)
-				return
-			}
-			if lab := a.research; lab != nil {
-				if err := lab.ValidateExternalDirectory(selected); err != nil {
-					fail(w, err)
-					return
-				}
-			}
-			grant, err := research.IdentifyDirectory(selected)
-			if err != nil {
-				fail(w, err)
-				return
-			}
-			a.selectedPaths.Store(selected, grant)
-		}
-		reply(w, 200, map[string]string{"path": selected})
+		a.pickProjectFolder(w, r)
 		return
 	}
 	if path == "sessions" {
@@ -715,5 +686,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 // A picker result belongs to this live root. A successful grant consumes the
 // selection so revocation or reassignment always requires a new user action.
 func (a *apiServer) approvedResearchPath(path string, grant research.DirectoryGrant) bool {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
 	return a.selectedPaths.CompareAndDelete(path, grant)
 }

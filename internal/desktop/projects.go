@@ -307,7 +307,7 @@ func (a *apiServer) registerProjectImports(entries []projectImport) ([]projectSu
 			return nil, err
 		}
 		completed = append(completed, entry.path)
-		a.selectedPaths.CompareAndDelete(entry.path, entry.grant)
+		a.approvedResearchPath(entry.path, entry.grant)
 	}
 	return a.activeProjectSummaries()
 }

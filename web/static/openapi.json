@@ -166,6 +166,48 @@
         }
       }
     },
+    "/api/research/projects/{project}/files": {
+      "parameters": [
+        {"$ref": "#/components/parameters/ResearchProject"},
+        {"name": "folder", "in": "query", "description": "Additional folder ID. Omit for the primary directory.", "schema": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}
+      ],
+      "get": {
+        "operationId": "readResearchProjectFiles", "summary": "List project files or read a file", "tags": ["科研项目"],
+        "parameters": [
+          {"name": "path", "in": "query", "schema": {"type": "string"}},
+          {"name": "view", "in": "query", "schema": {"enum": ["materials", "preview"]}}
+        ],
+        "responses": {
+          "200": {"description": "Text-file list, versioned text file, materials catalog or binary preview according to the query.",
+            "content": {
+              "application/json": {"schema": {"anyOf": [
+                {"type": ["array", "null"], "items": {"anyOf": [
+                  {"type": "string"}, {"type": "object", "required": ["path", "kind", "size", "modified"],
+                    "properties": {"path": {"type": "string"}, "kind": {"type": "string"}, "size": {"type": "integer"}, "modified": {"type": "string", "format": "date-time"}}}
+                ]}},
+                {"type": "object", "required": ["path", "text", "version"], "properties": {"path": {"type": "string"}, "text": {"type": "string"}, "version": {"type": "string"}}}
+              ]}},
+              "image/*": {}, "application/pdf": {}, "text/plain": {}
+            }
+          },
+          "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"}, "404": {"$ref": "#/components/responses/Research404"}
+        }
+      },
+      "patch": {
+        "operationId": "saveResearchProjectFile", "summary": "Save a version-checked project text file", "tags": ["科研项目"],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["path", "text", "version"],
+          "properties": {"path": {"type": "string"}, "text": {"type": "string"}, "version": {"type": "string"}}
+        }}}},
+        "responses": {
+          "200": {"description": "File saved.", "content": {"application/json": {"schema": {"type": "object", "required": ["saved"], "properties": {"saved": {"const": true}}}}}}, "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"}, "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"}
+        }
+      }
+    },
     "/api/research/projects/{project}/restore": {
       "parameters": [{"$ref": "#/components/parameters/ResearchProject"}],
       "post": {
@@ -1572,11 +1614,14 @@
     "/api/studio/pick-project": {
       "post": {
         "operationId": "pickProject",
-        "summary": "打开 Mac App 文件夹选择器",
+        "summary": "选择项目文件夹或在选定位置创建新文件夹",
         "tags": [
           "项目"
         ],
         "description": "需要已连接原生选择器的桌面应用。选择器不可用返回 409。不会创建会话或请求模型；取消选择的返回取决于原生选择器。",
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "additionalProperties": false,
+          "properties": {"newFolderName": {"type": "string", "minLength": 1, "description": "Single new child name. The native panel selects its parent."}}
+        }}}},
         "responses": {
           "200": {
             "description": "成功。",
@@ -4241,6 +4286,16 @@
         "maximum": 18446744073709551615,
         "description": "项目会话代次。缺省表示 0；每次确认替换为不同目录时递增。"
       },
+      "ProjectFolderSelection": {
+        "type": "array", "minItems": 1, "maxItems": 64,
+        "description": "Choose one primary. An empty primary path creates a managed directory. New external folders require live desktop selections.",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["path"],
+          "properties": {"path": {"type": "string"}, "primary": {"type": "boolean", "default": false}}
+        },
+        "contains": {"type": "object", "required": ["primary"], "properties": {"primary": {"const": true}}},
+        "minContains": 1, "maxContains": 1
+      },
       "ResearchProject": {
         "type": "object",
         "properties": {
@@ -4252,7 +4307,17 @@
           "description": {"type": "string"},
           "path": {"type": "string"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
+          "additionalFolders": {
+            "type": "array", "items": {"type": "object", "required": ["id", "path"], "properties": {
+              "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "path": {"type": "string"},
+              "directoryGrant": {"type": "object", "required": ["device", "inode"], "properties": {
+                "device": {"type": "integer", "minimum": 0}, "inode": {"type": "integer", "minimum": 0}
+              }}
+            }}
+          },
           "managedDirectory": {"type": "boolean"},
           "conversationGeneration": {"$ref": "#/components/schemas/ConversationGeneration"},
           "conversationResetPending": {"const": true, "description": "目录已变更，旧会话清理尚未完成。清理完成后省略。"},
@@ -4265,11 +4330,14 @@
         "required": ["id", "revision", "createdAt", "updatedAt", "name", "description", "path"]
       },
       "ResearchProjectCreate": {
-        "type": "object",
+        "type": "object", "not": {"required": ["path", "folders"]},
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "description": {"type": "string"},
+          "folders": {"$ref": "#/components/schemas/ProjectFolderSelection"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
           "path": {"type": "string", "description": "省略或留空会创建工作区受管目录。外部目录须从桌面的项目选择器登记。"}
         },
@@ -4282,7 +4350,10 @@
           "revision": {"type": "integer", "minimum": 1},
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "description": {"type": "string"},
+          "folders": {"$ref": "#/components/schemas/ProjectFolderSelection"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
           "path": {"type": "string", "description": "可原样回传已登记的目录。变更外部目录使用专门的授权接口。"}
         },

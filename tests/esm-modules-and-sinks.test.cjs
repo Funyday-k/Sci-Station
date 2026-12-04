@@ -193,10 +193,12 @@ test("studio and research ESM DOM helpers treat untrusted XSS strings as literal
   assert.equal(collectTags(conflictHost).includes("SCRIPT"), false);
 
   const box = env.makeNode("p");
-  researchFiles.renderProjectFilesList(box, { projectPath: payload, files: [payload] });
-  assert.equal(box.replacedWith.length, 3);
-  assert.equal(box.replacedWith[0].textContent, payload);
-  assert.equal(collectTags(box.replacedWith[2]).includes("SCRIPT"), false);
+  researchFiles.renderProjectFilesList(box, { folder: "secondary", files: [payload], copy: (_zh, en) => en });
+  assert.equal(box.children.length, 2);
+  assert.equal(box.children[0].dataset.folder, "secondary");
+  assert.equal(box.children[1].children[0].dataset.folder, "secondary");
+  assert.ok(collectText(box.children[1]).includes(payload));
+  assert.equal(collectTags(box).includes("SCRIPT"), false);
 });
 
 test("a new Roundtable renders its first seat and neutral model icon", () => {

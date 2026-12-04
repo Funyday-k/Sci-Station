@@ -235,23 +235,35 @@ func (h *desktopHost) installPickers(host *apiServer) {
 	// PromptForSingleSelection dispatches the panel creation to the UI thread
 	// itself. Do not wrap this entire blocking call in InvokeSync: the native
 	// completion callback must be free to run on that same thread.
-	host.setPicker(func() (string, error) {
+	pickProjectFolder := func(child string) (string, error) {
 		h.panelMu.Lock()
 		defer h.panelMu.Unlock()
 		if h.closing.Load() {
 			return "", context.Canceled
 		}
 		language := h.currentLanguage()
+		message := interfaceText(language, "pickProjectPrompt")
+		if child != "" {
+			if language == "en" {
+				message = "Choose where to create “" + child + "”."
+			} else {
+				message = "选择新文件夹「" + child + "」的上级目录。"
+			}
+		}
 		return app.Dialog.OpenFile().
 			CanChooseDirectories(true).
 			CanChooseFiles(false).
 			CanCreateDirectories(true).
 			AttachToWindow(window).
 			SetTitle(interfaceText(language, "pickProjectFolder")).
-			SetMessage(interfaceText(language, "pickProjectPrompt")).
+			SetMessage(message).
 			SetButtonText(interfaceText(language, "chooseFolder")).
 			PromptForSingleSelection()
-	})
+	}
+	host.setPicker(func() (string, error) { return pickProjectFolder("") })
+	host.pickMu.Lock()
+	host.pickParent = pickProjectFolder
+	host.pickMu.Unlock()
 	host.setSavePicker(func(filename, _ string) (string, error) {
 		h.panelMu.Lock()
 		defer h.panelMu.Unlock()

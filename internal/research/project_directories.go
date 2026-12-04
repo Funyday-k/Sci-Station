@@ -72,11 +72,15 @@ func (s *Service) externalDirectory(path string) (DirectoryGrant, error) {
 }
 
 func (s *Service) checkExternalDirectory(selected *os.Root) (DirectoryGrant, error) {
-	path := selected.Name()
-	grant, err := DirectoryIdentity(selected)
-	if err != nil {
+	if err := s.checkExternalLocation(selected, ""); err != nil {
 		return DirectoryGrant{}, err
 	}
+	return DirectoryIdentity(selected)
+}
+
+// child is either empty or a validated single name to be created below selected.
+func (s *Service) checkExternalLocation(selected *os.Root, child string) error {
+	path := selected.Name()
 	root := s.dir
 	if filepath.Base(s.dir) == "research" {
 		root = filepath.Dir(s.dir)
@@ -84,36 +88,38 @@ func (s *Service) checkExternalDirectory(selected *os.Root) (DirectoryGrant, err
 	// Compare Windows paths using their physical volume so mapped drive letters
 	// cannot hide a workspace or its markers during an ancestor scan.
 	if runtime.GOOS == "windows" {
+		var err error
 		path, err = finalDirectoryPath(selected)
 		if err != nil {
-			return DirectoryGrant{}, err
+			return err
 		}
 		active, err := workspace.ManagedOpenDirectory(root)
 		if err != nil {
-			return DirectoryGrant{}, err
+			return err
 		}
 		defer active.Close()
 		root, err = finalDirectoryPath(active)
 		if err != nil {
-			return DirectoryGrant{}, err
+			return err
 		}
 	}
 	// A grant must exclude managed workspace data, its ancestors and other
 	// marked workspaces.
+	path = filepath.Join(path, child)
 	if pathContains(root, path) || pathContains(path, root) {
-		return DirectoryGrant{}, os.ErrPermission
+		return os.ErrPermission
 	}
 	for curr := path; ; curr = filepath.Dir(curr) {
 		for _, marker := range []string{workspace.RootMarker, ".sci-station"} {
 			if _, err := os.Lstat(filepath.Join(curr, marker)); !os.IsNotExist(err) {
-				return DirectoryGrant{}, os.ErrPermission
+				return os.ErrPermission
 			}
 		}
 		if filepath.Dir(curr) == curr {
 			break
 		}
 	}
-	return grant, nil
+	return nil
 }
 
 func finalDirectoryPath(root *os.Root) (string, error) {
@@ -134,18 +140,27 @@ func (s *Service) openProjectRoot(d projectData) (*os.Root, error) {
 	if d.Project.ConversationResetPending {
 		return nil, errResetPending
 	}
-	if d.Project.ManagedDirectory {
-		return openGrantDirectory(s.managedDirectory(d.Project.ID, false))
+	root, err := s.openCurrentRoot()
+	if err != nil {
+		return nil, err
 	}
-	if d.Project.DirectoryGrant == nil {
+	defer root.Close()
+	if d.Project.ManagedDirectory {
+		return platformfs.OpenDirectoryAt(root, filepath.Join("workspaces", d.Project.ID))
+	}
+	return s.openExternalFolder(d.Project.Path, d.Project.DirectoryGrant)
+}
+
+func (s *Service) openExternalFolder(path string, saved *DirectoryGrant) (*os.Root, error) {
+	if saved == nil {
 		return nil, os.ErrPermission
 	}
-	selected, err := openGrantDirectory(d.Project.Path)
+	selected, err := openGrantDirectory(path)
 	if err != nil {
 		return nil, err
 	}
 	grant, err := s.checkExternalDirectory(selected)
-	if err == nil && grant != *d.Project.DirectoryGrant {
+	if err == nil && grant != *saved {
 		err = os.ErrPermission
 	}
 	if err != nil {
@@ -217,6 +232,14 @@ func (s *Service) selectedRuleFolder(path, expectedID string) (projectData, Dire
 	var owner projectData
 	known := false
 	for _, d := range s.projects {
+		for _, folder := range d.Project.AdditionalFolders {
+			if folder.Path == path {
+				if !d.Archived {
+					return projectData{}, DirectoryGrant{}, fmt.Errorf("%w: 此目录已作为附加目录关联科研项目", workspace.ErrConflict)
+				}
+				known = true
+			}
+		}
 		if d.Project.Path != path {
 			continue
 		}
@@ -244,6 +267,9 @@ func (s *Service) selectedRuleFolder(path, expectedID string) (projectData, Dire
 		return projectData{}, DirectoryGrant{}, os.ErrNotExist
 	}
 	grant, err := s.externalDirectory(path)
+	if err == nil && s.folderInUse("", path, &grant) {
+		return projectData{}, DirectoryGrant{}, workspace.ErrConflict
+	}
 	return projectData{}, grant, err
 }
 

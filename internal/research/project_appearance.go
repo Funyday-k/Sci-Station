@@ -3,7 +3,10 @@ package research
 import (
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const defaultProjectColor = "#4F7CAC"
@@ -16,6 +19,18 @@ func newProject() Project {
 var symbolName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,79}$`)
 
 func updateAppearance(p *Project, in projectInput) bool {
+	if in.BadgeShape != nil {
+		if !slices.Contains([]string{"rounded", "circle", "hex", "shield", "cat", "cloud"}, *in.BadgeShape) {
+			return false
+		}
+		p.BadgeShape = *in.BadgeShape
+	}
+	if in.BadgeLabel != nil {
+		if utf8.RuneCountInString(*in.BadgeLabel) > 1 || strings.IndexFunc(*in.BadgeLabel, unicode.IsControl) >= 0 {
+			return false
+		}
+		p.BadgeLabel = *in.BadgeLabel
+	}
 	if in.ColorHex != nil {
 		color := strings.ToUpper(strings.TrimSpace(*in.ColorHex))
 		if color == "" {

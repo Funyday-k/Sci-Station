@@ -13,11 +13,12 @@ import (
 func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	path := r.URL.Query().Get("path")
+	folder := r.URL.Query().Get("folder")
 	if r.Method == "GET" || r.Method == "HEAD" {
 		switch r.URL.Query().Get("view") {
 		case "materials":
 			var materials []workspace.MaterialFile
-			err := s.WithProjectDirectory(project, func(directory *os.Root) error {
+			err := s.withProjectFolder(project, folder, func(directory *os.Root) error {
 				var err error
 				materials, err = workspace.MaterialCatalogAt(directory)
 				return err
@@ -28,9 +29,9 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 			}
 			jsonReply(w, 200, materials)
 		case "preview":
-			s.projectMaterialPreview(w, r, project, path)
+			s.projectMaterialPreview(w, r, project, folder, path)
 		case "":
-			s.projectTextFile(w, project, path)
+			s.projectTextFile(w, project, folder, path)
 		default:
 			jsonFail(w, 400, "未知的项目文件视图")
 		}
@@ -48,7 +49,7 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 		jsonFail(w, 400, "请提供文件路径、文本和读取时的版本")
 		return
 	}
-	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
+	err := s.withProjectFolder(project, folder, func(directory *os.Root) error {
 		_, err := workspace.WriteAt(directory, in.Path, *in.Text, in.Version)
 		return err
 	})
@@ -59,9 +60,9 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, 200, map[string]bool{"saved": true})
 }
 
-func (s *Service) projectTextFile(w http.ResponseWriter, project, path string) {
+func (s *Service) projectTextFile(w http.ResponseWriter, project, folder, path string) {
 	var result any
-	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
+	err := s.withProjectFolder(project, folder, func(directory *os.Root) error {
 		if path == "" {
 			files, err := workspace.CatalogAt(directory)
 			result = files
@@ -84,11 +85,11 @@ func (s *Service) projectTextFile(w http.ResponseWriter, project, path string) {
 	jsonReply(w, 200, result)
 }
 
-func (s *Service) projectMaterialPreview(w http.ResponseWriter, r *http.Request, project, path string) {
+func (s *Service) projectMaterialPreview(w http.ResponseWriter, r *http.Request, project, folder, path string) {
 	var file *os.File
 	var material workspace.MaterialFile
 	var mediaType string
-	err := s.WithProjectDirectory(project, func(directory *os.Root) error {
+	err := s.withProjectFolder(project, folder, func(directory *os.Root) error {
 		var err error
 		file, material, mediaType, err = workspace.MaterialPreviewAt(directory, path)
 		return err
