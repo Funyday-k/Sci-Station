@@ -138,19 +138,27 @@ async function main(binary) {
     const projectLink=id=>projectRow(id).locator('[data-row-part="link"]');
     const modulesFor=id=>projectRow(id).locator(".project-modules");
     const treeSection = page.locator("#workspace-projects");
-    const allProjects = treeSection.locator("#workspace-all-projects");
     const globalNavigation = page.locator("#workspace-sidebar [data-workspace-nav]");
+    const projects = globalNavigation.locator("[data-section=projects]");
+    const projectsToggle = page.locator("#btn-toggle-my-projects");
     const onlyAI = globalNavigation.locator('[href^="/lab"],[href^="/studio"]');
     await goto("/research");
-    await allProjects.waitFor();
-    assert.equal(await allProjects.count(), 1);
-    assert.equal(await globalNavigation.locator("[data-section=projects]").count(), 0);
+    await projects.waitFor();
+    assert.deepEqual(await globalNavigation.locator("[data-section]").evaluateAll(links =>
+      links.map(link => link.dataset.section)), ["home", "projects", "library", "lab"]);
+    assert.equal(await treeSection.locator("#workspace-all-projects").count(), 0);
     assert.equal(await onlyAI.count(), 1);
     assert.equal(await onlyAI.getAttribute("data-section"), "lab");
+    await projectsToggle.click();
+    await projectLink(a.id).waitFor({state:"hidden"});
+    assert.equal(await projectsToggle.getAttribute("aria-expanded"), "false");
+    await projectsToggle.click();
+    await projectLink(a.id).waitFor();
     const y = (await treeSection.boundingBox()).y;
-    await allProjects.click();
+    await projects.click();
     await page.waitForURL("**/research?view=projects");
-    await allProjects.and(page.locator('[aria-current="page"]')).waitFor();
+    await projects.and(page.locator('[aria-current="page"]')).waitFor();
+    await page.locator("#view-projects").waitFor();
     assert.equal((await treeSection.boundingBox()).y, y);
     await page.goto(host.origin + "/tools?tab=discover");
     await page.locator(".tools-navigation").waitFor();
@@ -242,6 +250,7 @@ async function main(binary) {
     await page.waitForFunction(()=>document.querySelector("#shell-divider").getAttribute("aria-valuenow")==="376");
     const tabs=page.locator("#project-modules");
     const tree=page.locator("#projectnav"),toggle=page.locator("#workspace-nav-toggle");
+    const sidebar=page.locator("#workspace-sidebar"),collapse=sidebar.locator("#btn-sidebar-collapse");
     assert.equal(await tree.locator("a[data-project]").count(),2);
     assert.equal(await tree.locator("a[data-project][aria-current]").getAttribute("data-project"),a.id);
     assert.equal(await tabs.evaluate(node=>node.parentElement.querySelector("[data-project]")?.dataset.project),a.id);
@@ -252,14 +261,18 @@ async function main(binary) {
     await tabs.locator('a:nth-of-type(2)[data-tab-key="papers"]').waitFor();
     assert.equal(await page.locator(":focus").getAttribute("data-tab-key"),"notes");
     const withTree=await width("#workarea");
-    await toggle.click();
+    assert.equal(await width("#workspace-sidebar"),232);
+    await collapse.click();
     await tree.waitFor({state:"hidden"});
-    assert.ok(await width("#workarea")>withTree+180);
+    assert.equal(await width("#workspace-sidebar"),52);
+    assert.ok(Math.abs(await width("#workarea") - withTree - 180) <= 1);
+    await projects.waitFor();
+    await toggle.waitFor({state:"hidden"});
     await page.reload();
     await page.locator('#shell-divider[aria-valuenow="376"]').waitFor({state:"attached"});
-    await page.locator('#workspace-nav-toggle[aria-expanded="false"]').waitFor();
+    await collapse.and(page.locator('[aria-expanded="false"]')).waitFor();
     await mode("hidden");
-    await toggle.click();
+    await collapse.click();
     await tree.locator('[data-project="'+a.id+'"]').waitFor();
     for(const compactWidth of [760,900,999]){
       await page.setViewportSize({width:compactWidth,height:620});
@@ -269,6 +282,7 @@ async function main(binary) {
       await toggle.click();
       await tree.locator('[data-project][aria-current]').waitFor();
       assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+      assert.equal(await toggle.isHidden(),true);
       assert.equal(await page.locator("#workspace-nav-scrim").isVisible(),true);
       if(compactWidth===900)await capture("compact-projects");
       assert.equal(await width("#workarea"),compactWidth);
@@ -276,7 +290,7 @@ async function main(binary) {
       await tree.waitFor({state:"hidden"});
       assert.equal(await page.locator(":focus").getAttribute("id"),"workspace-nav-toggle");
     }
-    for(const dismiss of ["#workspace-nav-close","#workspace-nav-scrim"]){
+    for(const dismiss of ["#btn-sidebar-collapse","#workspace-nav-scrim"]){
       await toggle.click();
       await page.locator(dismiss).click(dismiss.endsWith("scrim") ? {position:{x:page.viewportSize().width-8,y:8}} : {});
       await tree.waitFor({state:"hidden"});
@@ -365,18 +379,29 @@ async function main(binary) {
     assert.ok(room.materials[0].excerpt.includes(paper.file_sha256));
     assert.ok(!room.materials[0].excerpt.includes("Unselected context"));
     if(process.env.SCI_STATION_SMOKE_SCREENSHOT)await page.screenshot({path:process.env.SCI_STATION_SMOKE_SCREENSHOT});
-    // An explicit AI action is local unless the user deliberately pins it.
+    const expandDraft = "Keep this draft when moving to Chat.";
+    await page.locator("#rail-prompt").fill(expandDraft);
+    await page.locator("#rail-expand").click();
+    await page.waitForURL(url=>url.pathname === "/lab" && url.searchParams.get("run") === id);
+    await page.locator("#lab-reply").waitFor();
+    assert.equal(await page.locator("#lab-reply").inputValue(),expandDraft);
+    assert.equal(new URL(page.url()).searchParams.get("project"),a.id);
+    await page.getByText(/first seat traced/i).waitFor();
+    assert.equal(await page.locator("#context-rail").isVisible(),false);
+    assert.equal(await page.locator("#shell-assist").isVisible(),false);
+
+    // Revisiting research restores access to the thread through the local AI action.
     await goto("/research?project="+a.id);
     await mode("hidden");
     await page.locator("#shell-assist").click();
     await page.locator("#rail-transcript").getByText(/first seat traced/i).waitFor();
-    await page.locator("#shell-pin").click();
-    await page.locator('#shell-pin[aria-pressed="true"]').waitFor();
     await page.goto(host.origin+"/research?project="+b.id);
     await page.waitForFunction(()=>document.body.dataset.railMode==="hidden" && !!document.querySelector("#project-modules a"));
     assert.equal(await page.locator("#shell-assist").isVisible(), false);
     assert.equal(await page.locator("#context-rail").isVisible(), false);
     await page.goto(host.origin+"/research?project="+a.id);
+    await mode("hidden");
+    await page.locator("#shell-assist").click();
     await mode("ai");
     await page.setViewportSize({width:900,height:700});
     await page.locator("#context-rail").waitFor();
@@ -385,11 +410,11 @@ async function main(binary) {
     await page.setViewportSize({width:1440,height:900});
     await page.locator("#context-rail").waitFor();await page.locator("#projectnav").waitFor();
     await host.close();host=await startHost();await page.goto(url);
+    await mode("hidden");
+    await page.locator("#shell-assist").click();
     await page.locator("#rail-transcript").getByText(/first seat traced/i).waitFor({timeout:25000});
     assert.equal((await host.request("/api/research/interface/layout")).width,376);
-    await page.locator("#shell-pin").click();
-    await page.locator('#shell-pin[aria-pressed="false"]').waitFor();
-    await page.reload();await mode("hidden");
+    await page.locator("#rail-close").click();await mode("hidden");
     await page.locator("#new-project").click();
     await edit.locator('[name="name"]').fill("Disposable editor lifecycle");
     await edit.locator('[type="submit"]').click();

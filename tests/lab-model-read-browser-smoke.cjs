@@ -62,7 +62,7 @@ async function main(origin, project, other, log, approved, denied, cancelled) {
     const lab = page.locator("#lab-read-review");
     await verifyRequest(lab);
     // A project switch clears the older request and emits no approval.
-    await page.locator("#lab-assistant-settings > summary").click();
+    await page.locator("#lab-draft-trigger").click();
     await page.locator("#project").selectOption(other);
     await lab.waitFor({state: "hidden"});
     assert.equal(observedSessions.length, 1);

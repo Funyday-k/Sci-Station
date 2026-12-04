@@ -189,18 +189,22 @@ async function smoke(binary) {
       await expect(page.locator("#question")).toHaveCSS("background-color", theme.surface);
       await assertReadable(page.locator("#question"), theme.text);
       await assertReadable(page.locator('label:has(#question)'), theme.small);
-      await page.locator("#lab-assistant-settings > summary").click();
+      await page.locator("#lab-draft-trigger").click();
       await page.locator("#project").selectOption(project.id);
       await expect(page.locator("#lab-start")).toBeEnabled();
       await expect(page.locator("#lab-start")).toHaveCSS("background-color", theme.accent);
       await assertReadable(page.locator("#lab-start"), theme.text);
 
-      const assistant = page.locator("#shell-assist");
-      if (await assistant.getAttribute("aria-pressed") !== "true") await assistant.click();
+      await expect(page.locator("#shell-assist")).toBeHidden();
+      await expect(page.locator("#context-rail")).toBeHidden();
+      if (process.env.SCI_STATION_SMOKE_SCREENSHOTS && theme.mode === "dark") {
+        await page.screenshot({path: path.join(process.env.SCI_STATION_SMOKE_SCREENSHOTS, "appearance-lab.png")});
+      }
+      await page.goto(origin + "/research?project=" + project.id);
+      await page.locator("#shell-assist").click();
       await expect(page.locator("#context-rail")).toHaveCSS("background-color", theme.inset);
       await assertReadable(page.locator("#rail-prompt"), theme.text);
       if (process.env.SCI_STATION_SMOKE_SCREENSHOTS && theme.mode === "dark") {
-        await page.screenshot({path: path.join(process.env.SCI_STATION_SMOKE_SCREENSHOTS, "appearance-lab.png")});
         await page.setViewportSize({width: 900, height: 620});
         await page.goto(origin + "/research?view=tasks");
         await expect(item.locator(".status-tag")).toBeVisible();

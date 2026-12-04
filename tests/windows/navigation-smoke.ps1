@@ -1346,7 +1346,7 @@ try {
         $libraryMenu = if ($localized) { '文献库' } else { 'Library' }
         # The Win32 menu string escapes a literal ampersand with two ampersands.
         $calendarMenu = if ($localized) { '日历与任务' } else { 'Calendar && tasks' }
-        $projectsMenu = if ($localized) { '所有项目' } else { 'All projects' }
+        $projectsMenu = if ($localized) { '项目' } else { 'Projects' }
         $roundtableMenu = if ($localized) { '圆桌' } else { 'Roundtable' }
         $settingsMenu = if ($localized) { '设置…' } else { 'Settings…' }
         $fixtureOutput = & node (Join-Path $ScriptDirectory 'import-reader-fixture.cjs') $registry
@@ -1384,13 +1384,13 @@ try {
         Invoke-WorkspaceMenu $windowElement $workspaceMenu @('AI', 'Chat') '/lab?scope=global'
         Invoke-WorkspaceMenu $windowElement $workspaceMenu @('AI', $roundtableMenu) '/studio?scope=global'
         Invoke-WorkspaceMenu $windowElement $workspaceMenu @($settingsMenu) '/settings'
-        Write-Output 'PASS the native Workspace menu opened Home, Library, Calendar & tasks, All projects, Chat, Roundtable and Settings.'
+        Write-Output 'PASS the native Workspace menu opened Home, Projects, Library, Chat, Roundtable, Calendar & tasks and Settings.'
         [void](Wait-NamedElement $windowElement @('General & Appearance', '通用与外观') 'General & Appearance heading' -ControlType 'ControlType.Text')
         Invoke-Element (Wait-NamedElement $windowElement @('Models & Providers', '模型与服务商') 'Models & Providers tab' -ControlType 'ControlType.TabItem' -IncludeOffscreen)
-        [void](Wait-NamedElement $windowElement @('Direct providers', '直连服务商') 'Native provider settings' -IncludeOffscreen)
+        [void](Wait-NamedElement $windowElement @('Active models', '启用中的模型') 'Native provider settings' -IncludeOffscreen)
         # The empty-profile status is rendered only after the authenticated GET
         # succeeds. It can be below the fold on a small runner display.
-        [void](Wait-NamedElement $windowElement @('No direct providers yet', '尚未添加直连服务商') 'Authenticated provider list' -IncludeOffscreen)
+        [void](Wait-NamedElement $windowElement @('Add a model directly', '单独添加模型') 'Authenticated provider list' -IncludeOffscreen)
         Write-Output 'PASS native WebView2 document received its capability and read the isolated provider list.'
 
         Invoke-Element (Wait-NamedElement $windowElement @('Workspace & Storage', '工作区与存储') 'Workspace & Storage tab' -ControlType 'ControlType.TabItem' -IncludeOffscreen)

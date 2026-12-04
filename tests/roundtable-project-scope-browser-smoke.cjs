@@ -238,6 +238,7 @@ async function main() {
     const pendingReply = "Keep this unsent single-chat follow-up.";
     await ui.set("#lab-reply",pendingReply);
     await ui.click("#lab-attach");
+    await ui.click("#lab-attach-open");
     const option = await eventually(() => ui.evaluate(title => [...document.querySelector("#local-record").options]
       .find(item=>item.text.includes(title))?.value, pendingNote), "pending note is in the project source picker");
     await ui.set("#local-record",option);
@@ -251,7 +252,7 @@ async function main() {
     await ui.click("#lab-materials-dialog footer [data-lab-close]");
     await ui.visible("#local-list",pendingNote);
 
-    await disclose("#lab-assistant-settings");
+    await ui.click("#lab-draft-trigger");
     await ui.click("#lab-transfer-out");
     await ui.visible("#lab-transfer-dialog");
     await ui.visible("#lab-transfer-materials",pendingNote);

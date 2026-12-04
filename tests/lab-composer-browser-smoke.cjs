@@ -59,9 +59,11 @@ async function main(binary) {
     const $=id=>page.locator("#"+id);
     const assistant=$("lab-assistant-settings");
     async function openAssistant() {
-      if (!await assistant.evaluate(details => details.open)) {
-        await assistant.locator("summary").first().click();
-      }
+      if (!await assistant.isVisible()) await $("lab-draft-trigger").click();
+    }
+    async function openMaterials() {
+      await $("lab-attach").click();
+      await $("lab-attach-open").click();
     }
     const screenshotDir=process.env.SCI_STATION_LAB_SCREENSHOTS;
     if(screenshotDir) await mkdir(screenshotDir,{recursive:true});
@@ -72,13 +74,15 @@ async function main(binary) {
     assert.equal(await $("project").inputValue(),"@global");
     assert.equal(await $("ai-session-scope").innerText(),"不关联项目");
     assert.equal(await $("workspace-session-sidebar").isHidden(),true);
-    assert.equal(await assistant.evaluate(details => details.open),false);
+    assert.equal(await assistant.isHidden(),true);
     const inspect=()=>page.evaluate(()=>{
       const box=selector=>document.querySelector(selector).getBoundingClientRect();
-      const [main,heading,composer,actions]=["#lab-workspace","#ai-session-title","#lab-composer",".lab-composer-tools"].map(box);
+      const toolbar=document.querySelector(".ai-composer-toolbar");
+      const [main,heading,composer,actions]=["#lab-workspace","#ai-session-title","#lab-composer",".ai-composer-toolbar"].map(box);
       return {headingAtTop:heading.top-main.top<80,
         composerAtBottom:main.bottom-composer.bottom<40,
         actionsInside:actions.bottom<=composer.bottom&&actions.right<=composer.right,
+        singleRow:getComputedStyle(toolbar).flexWrap==="nowrap",
         aligned:Math.abs(heading.left-composer.left)<=1,
         noOverflow:document.documentElement.scrollWidth<=innerWidth&&main.bottom<=innerHeight+1};
     });
@@ -90,23 +94,21 @@ async function main(binary) {
       await screenshot(`lab-blank-${width}x${height}`);
     }
     await page.setViewportSize({width:900,height:620});
-    await openAssistant();
+    await $("lab-model-trigger").click();
     const slider=$("lab-effort");
     await page.locator("#lab-effort:enabled").waitFor();
     await slider.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
     assert.equal(await $("lab-effort-value").innerText(),"高");
-    await $("lab-model-trigger").click();
     await $("lab-model").selectOption("external-magpie/fixture/automatic");
-    await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.ok(await slider.isDisabled());
     assert.equal(await $("lab-effort-value").innerText(),"自动");
-    await $("lab-model-trigger").click();
     await $("lab-model").selectOption("external-magpie/fixture/first");
-    await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     assert.equal(await slider.getAttribute("aria-valuetext"),"高");
+    await $("lab-model-close").click();
 
     await $("lab-tools").click();
+    await $("lab-tools-open").click();
     await $("lab-tools-directory").waitFor();
     assert.equal(await page.locator("#lab-tool-page-discovery").count(), 0);
     await page.locator('[data-lab-tool="discovery"] .lab-tool-nav-arrow').waitFor();
@@ -121,14 +123,14 @@ async function main(binary) {
     await $("lab-tools-directory").waitFor();
     await page.locator("#lab-tools-dialog footer [data-lab-close]").click();
     await page.waitForFunction(()=>document.activeElement?.id==="lab-tools");
-    await openAssistant();
 
-    await $("lab-attach").click();
+    await openMaterials();
     assert.ok(await $("lab-file-picker").isVisible());
     assert.ok(await $("local-sources").isHidden());
     await page.locator("#lab-materials-dialog footer [data-lab-close]").click();
+    await openAssistant();
     await $("project").selectOption(project.id);
-    await $("lab-attach").click();
+    await openMaterials();
     const chooser=page.waitForEvent("filechooser");
     await $("lab-file-picker").click();
     await (await chooser).setFiles({name:"composer-fixture.txt",mimeType:"text/plain",buffer:Buffer.from("Known local file content.")});
@@ -143,9 +145,9 @@ async function main(binary) {
     assert.equal(calls.length,0);
     await $("lab-model-trigger").click();
     await $("lab-model").selectOption("external-magpie/fixture/second");
-    await page.locator("#lab-model-dialog footer [data-lab-close]").click();
     await slider.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"),"极高");
+    await $("lab-model-close").click();
     const question="Analyze the two fixture sources.";
     await $("question").fill(question);
     const draftRoute=page.url();
@@ -155,6 +157,7 @@ async function main(binary) {
       assert.equal(await $("lab-model").inputValue(),"external-magpie/fixture/second");
       await page.waitForFunction(value=>document.getElementById("question").value===value,question);
     }
+    await openAssistant();
     await $("project").selectOption(other.id);
     await page.locator("#question:enabled").waitFor();
     assert.equal(await $("question").inputValue(),"");
@@ -165,6 +168,7 @@ async function main(binary) {
     assert.ok(stashed);
     assert.doesNotMatch(stashed,/Known project excerpt/);
     assert.match(JSON.parse(stashed).imports[0].revision,/\S+/);
+    await openAssistant();
     await $("project").selectOption(project.id);
     await restoredQuestion();
     const from = page.url();
@@ -203,20 +207,22 @@ async function main(binary) {
     const id=new URL(page.url()).searchParams.get("run");
     const before=await app.request("/api/studio/sessions/"+id);
     assert.equal(before.members[0].effort,"xhigh");
-    await openAssistant();
+    await $("lab-existing-model").click();
     await $("lab-edit-model").click();
     await $("member-editor-model").selectOption("external-magpie/fixture/first");
     await $("member-editor-effort").press("End");
     assert.equal(await $("member-editor-effort").getAttribute("aria-valuetext"),"高");
     await page.locator(".member-editor button[type=submit]").click();
-    await $("lab-existing-model-label").getByText("Fixture first · 高",{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.getElementById("lab-existing-model-label").textContent.trim()==="Fixture first · 高");
     const after=await app.request("/api/studio/sessions/"+id);
     assert.equal(after.members[0].model,"external-magpie/fixture/first");assert.equal(after.members[0].effort,"high");
     assert.deepEqual(after.rounds,before.rounds);
     await $("lab-reply").fill("Wait for fixture followup.");
     await $("lab-resume").click();
+    await $("lab-existing-model").click();
     await page.getByText("本轮结束后可更改。",{exact:true}).waitFor();
     assert.ok(await $("lab-edit-model").isDisabled());
+    await page.keyboard.press("Escape");
     releaseFollowup();
     await page.getByText("Fixture reply from fixture/first",{exact:true}).waitFor();
     assert.equal(calls[1].model,"fixture/first");assert.equal(calls[1].effort,"high");
@@ -255,6 +261,7 @@ async function main(binary) {
     await $("lab-new-thread").click();
     await openAssistant();
     await $("project").selectOption(other.id);
+    await openAssistant();
     await $("project").selectOption(project.id);
     await page.locator(`[data-lab-thread="${id}"]`).click();
     await page.waitForFunction(value=>document.getElementById("lab-reply").value===value,"Retain this unsent follow-up.");
@@ -272,7 +279,7 @@ async function main(binary) {
     assert.ok(messageBottom.y > 360);
     await screenshot("lab-existing-900x620");
 
-    await $("lab-attach").click();
+    await openMaterials();
     const pendingPicker=page.waitForEvent("filechooser");
     await $("lab-file-picker").click();
     const stalePicker=await pendingPicker;
