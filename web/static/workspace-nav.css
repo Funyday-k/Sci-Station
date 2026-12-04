@@ -384,10 +384,6 @@ body[data-workspace-surface=reader]:not([data-rail-mode=inspector]) .layout>asid
 .project-fold .ui-icon { width: 12px; height: 12px; }
 .project-fold[aria-expanded="true"] .ui-icon { transform: rotate(90deg); }
 #workspace-projects .project-item { padding-inline: 4px; }
-#workspace-projects .project-badge, .project-editor-preview .project-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb,var(--project-color) 32%,var(--bg-surface));
-}
 @media (max-width:999px), (hover:none) {
   #workspace-context .shell-project-row > .project-more { opacity: 1; }
 }
@@ -395,22 +391,46 @@ body[data-workspace-surface=reader]:not([data-rail-mode=inspector]) .layout>asid
 #project-row-menu:not(:popover-open) { display: none; }
 #project-editor, #project-directory-reset { inline-size: min(480px, calc(100vw - 32px)); }
 .project-editor-fields { display: grid; gap: var(--space-3); }
-#project-editor label { display: grid; gap: var(--space-1); }
-#project-editor .project-directory-settings { margin: 0; padding: 0; border: 0; }
+#project-editor :is(.project-editor-fields > label, .project-label-field) { display: grid; gap: var(--space-1); }
+#project-editor .project-editor-group { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+#project-editor .project-editor-group[hidden] { display: none; }
+.project-editor-group legend { font-weight: 600; color: var(--ink-strong); margin-block-end: var(--space-1); padding: 0; }
+.project-folder-list { display: grid; gap: var(--space-1); min-width: 0; }
+.project-folder-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2);
+}
+.project-folder-row > :first-child {
+  display: flex; align-items: baseline; gap: var(--space-2); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere;
+}
+.project-folder-row input[type="radio"] { flex: none; }
+.project-primary-folder { color: var(--ink-strong); background: var(--accent-soft); }
+#project-create-folder input { flex: 1 1 140px; }
+#project-create-folder[hidden] { display: none; }
+#project-editor .project-directory-settings { margin: 0; }
 #project-editor .project-directory-settings summary { cursor: pointer; margin: 0; color: var(--ink-muted); }
-#project-editor .project-directory-settings[open] p { margin: 6px 0; }
-#project-editor input,#project-editor textarea {
-  box-sizing: border-box; width: 100%; padding: var(--space-1) var(--space-2);
+#project-editor .project-directory-settings[open] p { margin-block: var(--space-2); }
+#project-editor input:not([type="radio"],[type="color"]), #project-editor textarea {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: var(--space-1) var(--space-2);
 }
 #project-editor p { margin: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
 #project-editor [data-error]:empty { display: none; }
 #project-editor [data-error] { color: var(--danger); }
 .project-editor-actions, .project-editor-options, .project-editor-preview {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0;
 }
-.project-editor-preview .project-badge { width:26px; height:26px; border-radius: var(--radius-sm); }
-.project-editor-preview img,.project-editor-options img { width: 17px; height: 17px; }
-.project-editor-options [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.project-editor-preview { flex: 1 1 8ch; flex-wrap: nowrap; overflow-wrap: anywhere; }
+.project-editor-preview strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-label-field { flex: 0 1 auto; }
+#project-editor .project-label-field input { width: 5ch; }
+.project-editor-options [data-color] { border-color: var(--border-control); border-radius: var(--radius-pill); }
+.project-editor-options [aria-pressed="true"], .project-custom-color:focus-within {
+  outline: 2px solid var(--focus-ring); outline-offset: 2px;
+}
+.project-custom-color { position: relative; cursor: pointer; }
+.project-custom-color input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+}
 #project-directory-reset p { margin: 0; overflow-wrap: anywhere; }
 #project-directory-reset #project-directory-reset-path { margin-block-start: var(--space-3); color: var(--ink-muted); }
 

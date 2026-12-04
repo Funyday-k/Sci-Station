@@ -3,6 +3,7 @@ import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationModules } from "../shared/research-modules.js";
 import { RoundtableIcons } from "../shared/ui-icons.js";
 import { SciWorkspaceSetup } from "./workspace-setup.js";
+import { projectBadgeNode } from "./project-badge.js";
 
 let shellLayout, projectSidebar, contextRail;
 
@@ -35,23 +36,6 @@ const projectNames = {
   get writing() { return label("写作", "Writing"); },
   get theory() { return label("理论笔记", "Theory Notes"); },
 };
-function projectBadge(project) {
-  const color = /^#[0-9a-f]{6}$/i.test(project.colorHex) ? project.colorHex : "#4F7CAC";
-  const symbol = /^[a-z0-9][a-z0-9.-]{0,79}$/i.test(project.iconName || "") ? project.iconName : "folder";
-  return '<span class="project-badge" style="--project-color:' + color + '"><img alt="" src="/api/workspace/symbol/' + encodeURIComponent(symbol) + '"></span>';
-}
-function projectBadgeNode(project) {
-  const color = /^#[0-9a-f]{6}$/i.test(project?.colorHex || "") ? project.colorHex : "#4F7CAC";
-  const symbol = /^[a-z0-9][a-z0-9.-]{0,79}$/i.test(project?.iconName || "") ? project.iconName : "folder";
-  const span = document.createElement("span");
-  span.className = "project-badge";
-  span.style?.setProperty?.("--project-color", color);
-  const img = document.createElement("img");
-  img.alt = "";
-  img.src = "/api/workspace/symbol/" + encodeURIComponent(symbol);
-  span.append(img);
-  return span;
-}
 const icons = {home:"dashboard",projects:"folder",library:"book",lab:"chat",settings:"settings"};
 function destinationLink({key,name,href,active}) {
   const link=document.createElement("a"), caption=document.createElement("span");
@@ -315,7 +299,7 @@ function keyCommand(event) {
   if (key === "b" && !event.target?.closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return "toggleSidebar";
   return {n:"newProject",o:"openWorkspace",f:"find",s:"save",i:"inspector",",":"settings","[":"back","]":"forward",backspace:"deletePaper",delete:"deletePaper"}[key] || "";
 }
-export const SciStationNav=Object.freeze({projectNames,projectBadge,projectBadgeNode,route,research,isSettings,aiAvailable,aiMode,modeURL,destinations,update,commitURL,setHistoryGuard,command,keyCommand,viewModules,enabled});
+export const SciStationNav=Object.freeze({projectNames,projectBadgeNode,route,research,isSettings,aiAvailable,aiMode,modeURL,destinations,update,commitURL,setHistoryGuard,command,keyCommand,viewModules,enabled});
 export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
   shellLayout = layout;
   projectSidebar = sidebar;

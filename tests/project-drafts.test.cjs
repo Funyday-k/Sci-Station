@@ -472,19 +472,31 @@ test("setup restores workspace drafts and leaves unscoped topic and continuous d
   await new Promise(resolve => setImmediate(resolve));
 });
 
-test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
+function projectEditorDOM() {
   const { $, document } = fakeDOM();
+  const createNode = document.createElement;
+  document.createElement = document.createElementNS = () => {
+    const node = createNode();
+    node.style.setProperty = (key, value) => { node.style[key] = value; };
+    return node;
+  };
   const editor=$("project-editor"),confirm=$("project-directory-reset"),form=editor.querySelector("form");
   for(const dialog of [editor,confirm]) {
     dialog.showModal=()=>{dialog.open=true;};
     dialog.close=value=>{dialog.open=false;dialog.returnValue=value;dialog.listeners.close?.();};
     dialog.querySelectorAll=()=>[];
   }
-  const fields=new Map(["name","description","colorHex","iconName"].map(name=>[name,$(name)]));
+  const fields=new Map(["name","description","colorHex","badgeShape","badgeLabel","newFolderName"].map(name=>[name,$(name)]));
   form.elements=[...fields.values()];
   form.elements.namedItem=name=>fields.get(name);
   form.reset=()=>{};
   form.reportValidity=()=>true;
+  editor.querySelector("[data-custom-color]").parentElement = createNode();
+  return {document, editor, confirm, form, fields};
+}
+
+test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
+  const {document, editor, confirm, form, fields} = projectEditorDOM();
 
   let project={id:"p",name:"Fixture",path:"/fixture/A",revision:1,directoryGrant:{}};
   let chosen=project.path;
@@ -527,7 +539,7 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   }, {mocks: {
     "modules/shell/shell-navigation.js": {SciShellLayout: {request}},
     "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
-    "modules/shell/workspace-nav.js": {SciStationNav: {projectBadge: () => "", isSettings: () => false}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {isSettings: () => false}},
   }});
   const projectEditor = initializeProjectEditor();
   const open = () => projectEditor.open("p"), select = () => editor.querySelector("[data-folder]").onclick();
@@ -583,6 +595,73 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
     "other|local":{topic:"Other"}, "@global|local":{topic:"Global"},
   });
   assert.deepEqual(plain(events.filter(event=>event.type==="sci:project-conversations-reset").map(event=>event.detail)),[{id:"p",generation:1}]);
+});
+
+test("the project editor submits one primary with native folder selections and supports grant removal on edit", async () => {
+  const {document, editor, form, fields} = projectEditorDOM();
+  const calls = [];
+  let pickedPath = "/fixture/selection";
+  let project;
+  const requests = async (route, method, body) => {
+    calls.push({route, method, body: plain(body || {})});
+    if (route.endsWith("/pick-project")) return {path: pickedPath};
+    if (method === "POST" || method === "PATCH") {
+      project = {
+        ...project, ...body,
+        id: "fixture", revision: 2, managedDirectory: true, path: "/managed/fixture",
+        additionalFolders: body.folders.filter(item => !item.primary).map(({path}) => ({path}))
+      };
+    }
+    return project;
+  };
+  const { initializeProjectEditor } = loadESMInContext("modules/shell/project-editor.js", {
+    window: {addEventListener() {}, dispatchEvent() {}}, document, URL,
+    location: {assign() {}}, CustomEvent: class {}
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {request: requests}},
+    "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {research: () => "/fixture"}},
+  }});
+  const projectEditor = initializeProjectEditor();
+  const click = selector => editor.querySelector(selector).onclick();
+  const rows = () => editor.querySelector("[data-folder-list]").children;
+  const radios = () => rows().map(row => row.children[0].children[0]);
+  await projectEditor.open();
+  fields.get("name").value = "Solar capture";
+  await click("[data-add-folder]");
+  pickedPath = "/fixture/Spectra & data";
+  click("[data-new-folder]");
+  fields.get("newFolderName").value = "Spectra & data";
+  await click("[data-create-folder]");
+  assert.deepEqual(calls[1].body, {newFolderName: "Spectra & data"});
+  assert.equal(radios().filter(radio => radio.checked).length, 1);
+  radios()[0].onchange();
+  assert.equal(radios()[0].checked, true);
+  assert.ok(radios().slice(1).every(radio => !radio.checked));
+
+  const label = fields.get("badgeLabel");
+  label.value = "星云";
+  label.listeners.input({isComposing: true});
+  assert.equal(label.value, "星云");
+  label.listeners.compositionend();
+  assert.equal(label.value, "星");
+  editor.querySelector("[data-shapes]").children.find(button => button.dataset.shape === "cat").onclick();
+  const color = editor.querySelector("[data-custom-color]");
+  color.value = "#029975";
+  color.oninput();
+  await form.onsubmit({preventDefault() {}});
+  const create = calls.find(call => call.route === "/api/research/projects");
+  assert.deepEqual(create.body, {
+    name: "Solar capture", description: "", colorHex: "#029975", badgeShape: "cat", badgeLabel: "星",
+    folders: [{path: "", primary: true}, {path: "/fixture/selection", primary: false}, {path: pickedPath, primary: false}]
+  });
+  await projectEditor.open("fixture");
+  rows()[1].children.find(child => child.dataset.removeFolder).onclick();
+  await form.onsubmit({preventDefault() {}});
+  const edit = calls.at(-1);
+  assert.equal(edit.method, "PATCH");
+  assert.equal(edit.body.revision, 2);
+  assert.deepEqual(edit.body.folders, [{path: "/managed/fixture", primary: true}, {path: pickedPath, primary: false}]);
 });
 
 test("the draft seat slider sends the chosen catalog level and resets it when the model changes", async () => {

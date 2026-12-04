@@ -1362,71 +1362,67 @@ details>summary {
   overflow-wrap: anywhere;
 }
 
-.project-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--project-color) 42%, transparent);
-  flex-shrink: 0;
-}
-
 h1 > .project-badge {
   vertical-align: 0.1em;
   margin-inline-end: 8px;
 }
 
-.project-badge img,
-.project-symbols img {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
+#view-projects, .projects-grid, .project-card { min-width: 0; }
 
-.project-design {
+.projects-grid {
   display: grid;
-  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-3);
 }
 
-.project-swatches,
-.project-symbols,
-[data-project-preview] {
+.project-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.project-card h2 {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
 }
 
-.project-swatches button,
-.project-symbols button {
-  border: 1px solid var(--border-hairline);
+.project-card h2 > a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card-description {
+  margin: 0;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.project-card .project-folder-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.project-folder-chip {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: transparent;
-  cursor: pointer;
-  padding: 5px;
+  background: var(--bg-subtle);
+  font-size: var(--text-sm);
 }
 
-.project-swatches button {
-  width: 26px;
-  height: 26px;
-  background: var(--project-color);
-  border-radius: var(--radius-pill);
-}
-
-.project-design button[aria-pressed="true"] {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-[data-project-preview] {
-  padding: 9px 0;
-}
-
-:root[data-theme="dark"] .project-badge img,
-:root[data-theme="dark"] .project-symbols img {
-  filter: invert(1);
-}
+.project-folder-chip > .badge { flex: none; }
+.project-folder-chip > :last-child { min-width: 0; overflow-wrap: anywhere; }
 
 .more-actions {
   position: relative;

@@ -101,14 +101,37 @@
       </header>
       <div class="dialog-body project-editor-fields">
         <label><span data-en="Project name">项目名称</span><input name="name" maxlength="160" required autofocus></label>
-        <label><span data-en="Project description">项目简介</span><textarea name="description" maxlength="12000" rows="3"></textarea></label>
-        <label><span data-en="Project color">项目颜色</span><input name="colorHex" pattern="#[0-9a-fA-F]{6}" maxlength="7" required></label>
-        <div class="project-editor-options" data-colors></div>
-        <label><span data-en="Symbol name">图标名称</span><input name="iconName" maxlength="80" required></label>
-        <div class="project-editor-options" data-symbols></div>
-        <div class="project-editor-preview" data-preview></div>
-        <details class="project-directory-settings"><summary data-en="Project folder and management">项目文件夹与管理</summary>
-          <p data-path></p>
+        <fieldset class="project-editor-group" data-directories>
+          <legend data-en="Project folders">项目文件夹</legend>
+          <p data-primary-hint data-en="Select one primary folder. Other folders are attached as additional folders.">请选择一个主文件夹。其余文件夹将作为附加目录。</p>
+          <div class="project-folder-list" data-folder-list></div>
+          <div class="project-editor-actions">
+            <button type="button" class="button secondary small" data-add-folder data-en="+ Add existing folder…">+ 添加已有文件夹…</button>
+            <button type="button" class="button secondary small" data-new-folder aria-expanded="false" aria-controls="project-create-folder" data-en="+ Create folder…">+ 新建并添加文件夹…</button>
+          </div>
+          <div id="project-create-folder" class="project-editor-actions" hidden>
+            <input name="newFolderName" maxlength="255" aria-label="新文件夹名称" data-en-aria-label="New folder name">
+            <button type="button" class="button secondary small" data-create-folder data-en="Choose location and create…">选择位置并创建…</button>
+          </div>
+        </fieldset>
+        <fieldset class="project-editor-group" data-appearance>
+          <legend data-en="Color and logo">颜色与 Logo</legend>
+          <input type="hidden" name="colorHex">
+          <input type="hidden" name="badgeShape">
+          <div class="project-editor-options">
+            <div class="project-editor-options" data-colors></div>
+            <label class="btn-icon project-custom-color">
+              <span aria-hidden="true">+</span><input type="color" data-custom-color aria-label="自定义颜色" data-en-aria-label="Custom color">
+            </label>
+          </div>
+          <div class="project-editor-options" data-shapes role="group" aria-label="徽章形状" data-en-aria-label="Badge shape"></div>
+          <div class="project-editor-options">
+            <label class="project-label-field"><span data-en="Logo character (optional)">Logo 单字（选填）</span><input name="badgeLabel"></label>
+            <div class="project-editor-preview" data-preview></div>
+          </div>
+        </fieldset>
+        <label><span data-en="Project description (optional)">项目简介（选填）</span><textarea name="description" maxlength="12000" rows="2"></textarea></label>
+        <details class="disclosure project-directory-settings" hidden><summary data-en="Project folder and management">项目文件夹与管理</summary>
           <p data-reset-pending role="status" hidden data-en="The folder was changed. Retry to finish clearing this project’s old conversations and drafts.">文件夹已切换。请重试，完成清理此项目的旧会话和草稿。</p>
           <div class="project-editor-actions">
             <button type="button" class="button secondary small" data-folder></button>
