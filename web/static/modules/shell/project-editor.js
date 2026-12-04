@@ -98,6 +98,10 @@ export function initializeProjectEditor() {
       const caption = path || text("Sci-Station 管理的文件夹", "Sci-Station managed folder");
       const row = document.createElement("div");
       row.className = "project-folder-row";
+      const name = document.createElement("span");
+      name.className = "project-folder-path";
+      name.textContent = caption;
+      name.title = caption;
       if (!project) {
         const label = document.createElement("label");
         const radio = document.createElement("input");
@@ -111,12 +115,10 @@ export function initializeProjectEditor() {
           renderFolders();
           folderPanel.querySelector("input:checked")?.focus();
         };
-        label.append(radio, caption);
+        label.append(radio, name);
         row.append(label);
       } else {
-        const label = document.createElement("span");
-        label.textContent = caption;
-        row.append(label);
+        row.append(name);
       }
       const role = document.createElement("span");
       role.className = primary ? "badge project-primary-folder" : "badge";

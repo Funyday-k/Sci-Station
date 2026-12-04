@@ -401,9 +401,11 @@ body[data-workspace-surface=reader]:not([data-rail-mode=inspector]) .layout>asid
   min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2);
 }
 .project-folder-row > :first-child {
-  display: flex; align-items: baseline; gap: var(--space-2); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere;
+  flex: 1 1 180px; min-width: 0;
 }
+.project-folder-row > label { display: flex; align-items: center; gap: var(--space-2); }
 .project-folder-row input[type="radio"] { flex: none; }
+.project-folder-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-primary-folder { color: var(--ink-strong); background: var(--accent-soft); }
 #project-create-folder input { flex: 1 1 140px; }
 #project-create-folder[hidden] { display: none; }
