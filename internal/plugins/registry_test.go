@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 )
 
 func openRegistry(t *testing.T, dir string) *Store {
@@ -411,5 +415,160 @@ func TestRegistryRefreshCannotResurrectRemovedSource(t *testing.T) {
 	close(wait)
 	if err := <-done; err == nil || removeErr != nil || addErr != nil {
 		t.Fatalf("stale refresh: %v, remove: %v, re-add: %v", err, removeErr, addErr)
+	}
+}
+
+func TestBuiltinCanonicalLFFSNormalizesCRLFWithoutAffectingRemoteVerification(t *testing.T) {
+	files := builtinFiles()
+	catalogRaw, err := fs.ReadFile(files, "catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := ParseCatalog(catalogRaw, "")
+	if err != nil || len(catalog.Plugins) == 0 {
+		t.Fatalf("builtin catalog invalid: %+v %v", catalog, err)
+	}
+
+	// Simulate a Windows autocrlf checkout where every embedded built-in JSON file uses CRLF.
+	crlfMap := fstest.MapFS{
+		"catalog.json": &fstest.MapFile{Data: bytes.ReplaceAll(catalogRaw, []byte("\n"), []byte("\r\n"))},
+	}
+	for _, entry := range catalog.Plugins {
+		pkgRaw, err := fs.ReadFile(files, entry.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checksum(pkgRaw) != entry.SHA256 {
+			t.Fatalf("builtin %s digest = %s, want %s", entry.ID, checksum(pkgRaw), entry.SHA256)
+		}
+		crlfMap[entry.URL] = &fstest.MapFile{Data: bytes.ReplaceAll(pkgRaw, []byte("\n"), []byte("\r\n"))}
+	}
+
+	wrapped := canonicalLFFS{base: crlfMap}
+	for _, entry := range catalog.Plugins {
+		viaReadFile, err := fs.ReadFile(wrapped, entry.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checksum(viaReadFile) != entry.SHA256 {
+			t.Fatalf("ReadFile(%s) digest = %s, want %s", entry.URL, checksum(viaReadFile), entry.SHA256)
+		}
+		f, err := wrapped.Open(entry.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		viaOpen, err := io.ReadAll(f)
+		if err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		if int64(len(viaOpen)) != info.Size() {
+			t.Fatalf("Open(%s) Stat.Size() = %d, read %d bytes", entry.URL, info.Size(), len(viaOpen))
+		}
+		if checksum(viaOpen) != entry.SHA256 {
+			t.Fatalf("Open(%s) digest = %s, want %s", entry.URL, checksum(viaOpen), entry.SHA256)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Read(make([]byte, 1)); !errors.Is(err, fs.ErrClosed) {
+			t.Fatalf("Read after Close = %v, want fs.ErrClosed", err)
+		}
+		if _, err := f.Stat(); !errors.Is(err, fs.ErrClosed) {
+			t.Fatalf("Stat after Close = %v, want fs.ErrClosed", err)
+		}
+		statInfo, err := fs.Stat(wrapped, entry.URL)
+		if err != nil {
+			t.Fatalf("fs.Stat(%s): %v", entry.URL, err)
+		}
+		if statInfo.Size() != int64(len(viaOpen)) {
+			t.Fatalf("fs.Stat(%s).Size() = %d, want %d", entry.URL, statInfo.Size(), len(viaOpen))
+		}
+	}
+
+	// Directory entries (both via fs.ReadDir and Open(".").ReadDir) must report
+	// the normalized LF file sizes rather than the underlying CRLF lengths.
+	dirEntries, err := fs.ReadDir(wrapped, ".")
+	if err != nil {
+		t.Fatalf("fs.ReadDir(.): %v", err)
+	}
+	dirFile, err := wrapped.Open(".")
+	if err != nil {
+		t.Fatalf("Open(.): %v", err)
+	}
+	openDirEntries, err := dirFile.(fs.ReadDirFile).ReadDir(-1)
+	if closeErr := dirFile.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatalf("Open(.).ReadDir(-1): %v", err)
+	}
+	for _, list := range [][]fs.DirEntry{dirEntries, openDirEntries} {
+		if len(list) == 0 {
+			t.Fatal("expected directory entries")
+		}
+		for _, de := range list {
+			if de.IsDir() {
+				continue
+			}
+			info, err := de.Info()
+			if err != nil {
+				t.Fatalf("DirEntry(%s).Info(): %v", de.Name(), err)
+			}
+			want, err := fs.ReadFile(wrapped, de.Name())
+			if err != nil {
+				t.Fatalf("ReadFile(%s): %v", de.Name(), err)
+			}
+			if info.Size() != int64(len(want)) {
+				t.Fatalf("DirEntry(%s).Info().Size() = %d, want normalized %d", de.Name(), info.Size(), len(want))
+			}
+		}
+	}
+
+	// Concurrent Read, Stat, and Close on a shared handle must be race-free.
+	shared, err := wrapped.Open("catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		buf := make([]byte, 16)
+		for range 16 {
+			_, _ = shared.Read(buf)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 16 {
+			_, _ = shared.Stat()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		_ = shared.Close()
+	}()
+	wg.Wait()
+
+	// Remote HTTP plugin downloads must never normalize line endings; a CRLF-mutated
+	// remote package with an LF catalog digest must still fail SHA-256 verification.
+	s := openRegistry(t, t.TempDir())
+	f := newLocalCatalog(t)
+	entry, rawLF := marketPackage(t, "dev.example.remote-lf", "1.0.0", "guidance", "")
+	rawLF = append(bytes.ReplaceAll(rawLF, []byte(","), []byte(",\n")), '\n')
+	entry.SHA256 = checksum(rawLF)
+	f.publish(t, entry, bytes.ReplaceAll(rawLF, []byte("\n"), []byte("\r\n")))
+	if err := s.AddSource(t.Context(), f.server.URL+"/catalog.json"); err != nil {
+		t.Fatal(err)
+	}
+	src := registryView(t, s).Sources[1].ID
+	if err := s.Install(t.Context(), src, entry.ID, entry.SHA256, entry.Capabilities); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("remote CRLF-mutated package = %v, want SHA-256 mismatch error", err)
 	}
 }

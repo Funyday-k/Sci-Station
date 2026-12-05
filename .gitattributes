@@ -1,0 +1,4 @@
+# Built-in plugin catalogs and packages are embedded via //go:embed and verified
+# by exact SHA-256 digests in internal/plugins/builtin/catalog.json. Keep
+# canonical LF line endings across Windows and Unix checkouts.
+internal/plugins/builtin/*.json text eol=lf

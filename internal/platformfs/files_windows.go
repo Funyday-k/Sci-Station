@@ -258,9 +258,14 @@ func openWithSecurity(root *os.Root, name string, flags int, mode fs.FileMode, d
 }
 
 func Identity(f *os.File) (FileID, error) {
-	var info windows.ByHandleFileInformation
-	err := windows.GetFileInformationByHandle(windows.Handle(f.Fd()), &info)
+	id, err := identityFromHandle(windows.Handle(f.Fd()))
 	runtime.KeepAlive(f)
+	return id, err
+}
+
+func identityFromHandle(h windows.Handle) (FileID, error) {
+	var info windows.ByHandleFileInformation
+	err := windows.GetFileInformationByHandle(h, &info)
 	if err != nil {
 		return FileID{}, err
 	}
@@ -271,8 +276,7 @@ func Identity(f *os.File) (FileID, error) {
 		Volume uint64
 		Index  [16]byte
 	}
-	err = windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), windows.FileIdInfo, (*byte)(unsafe.Pointer(&id)), uint32(unsafe.Sizeof(id)))
-	runtime.KeepAlive(f)
+	err = windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, (*byte)(unsafe.Pointer(&id)), uint32(unsafe.Sizeof(id)))
 	if err != nil {
 		return FileID{}, err
 	}
@@ -315,14 +319,24 @@ func Unlock(f *os.File) error {
 func SyncDirectory(f *os.File) error { return nil }
 
 func RenameNoReplaceAt(from *os.File, old string, to *os.File, next string) error {
-	return renameAt(from, old, to, next, false)
+	return renameAt(from, old, to, next, false, nil)
+}
+
+// RenameNoReplaceIdentity atomically renames old to next within dir only if
+// the opened source handle's volume and inode still match expected and next
+// does not already exist.
+func RenameNoReplaceIdentity(dir *os.File, old, next string, expected FileID) error {
+	if expected.Inode == 0 {
+		return fs.ErrInvalid
+	}
+	return renameAt(dir, old, dir, next, false, &expected)
 }
 
 func Rename(from *os.File, old string, to *os.File, next string) error {
-	return renameAt(from, old, to, next, true)
+	return renameAt(from, old, to, next, true, nil)
 }
 
-func renameAt(from *os.File, old string, to *os.File, next string, replace bool) error {
+func renameAt(from *os.File, old string, to *os.File, next string, replace bool, expected *FileID) error {
 	if !ValidName(next) {
 		return fs.ErrInvalid
 	}
@@ -335,6 +349,15 @@ func renameAt(from *os.File, old string, to *os.File, next string, replace bool)
 		return err
 	}
 	defer windows.CloseHandle(h)
+	if expected != nil {
+		id, err := identityFromHandle(h)
+		if err != nil {
+			return err
+		}
+		if id.Device != expected.Device || id.Inode != expected.Inode {
+			return fs.ErrPermission
+		}
+	}
 	// FILE_RENAME_INFORMATION stores the target relative to RootDirectory.
 	var data struct {
 		Flags  uint32
