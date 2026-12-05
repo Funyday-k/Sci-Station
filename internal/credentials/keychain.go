@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -64,6 +65,21 @@ func accountForDirectory(dir string) (string, error) {
 // Backend names the OS vault used for stored secrets. It is empty when this
 // build cannot store them. The name is not a file path.
 func Backend() string { return vaultName() }
+
+// DisplayNameZh returns the localized Chinese display name of the OS
+// credential vault for user-facing error and log messages.
+func DisplayNameZh() string { return displayNameZh(runtime.GOOS) }
+
+func displayNameZh(goos string) string {
+	switch goos {
+	case "darwin":
+		return "钥匙串"
+	case "windows":
+		return "Windows 凭据管理器"
+	default:
+		return "系统凭据库"
+	}
+}
 
 // Available reports whether Backend can accept a secret. False means callers
 // fail closed and do not create a replacement file.
