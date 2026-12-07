@@ -1,10 +1,11 @@
 import { loadAsset } from "../shared/assets.js";
 
-// Preserve stylesheet precedence regardless of which view opens first.
-const order = ["studio-setup.css", "studio-diff.css", "plugin-market.css", "studio-room.css", "workspace-nav.css"];
-
+// The inert manifest preserves cascade order even when the room opens before setup.
 export function loadStudioStyle(file) {
-  const laterSheets = order.slice(order.indexOf(file) + 1);
-  const before = document.querySelector(laterSheets.map(name => `link[rel="stylesheet"][href$="/static/${name}"]`).join(", "));
-  return loadAsset("/static/" + file, before);
+  const paths = Array.from(document.querySelectorAll("template[data-view-assets]"),
+    template => template.content.querySelector("link").getAttribute("href"));
+  const href = "/static/" + file;
+  const later = paths.slice(paths.indexOf(href) + 1).concat("/static/workspace-nav.css");
+  const before = document.querySelector(later.map(path => `link[rel="stylesheet"][href="${path}"]`).join(", "));
+  return loadAsset(href, before);
 }

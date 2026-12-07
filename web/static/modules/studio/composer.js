@@ -7,10 +7,10 @@ export function mountCommandMenu({ root, button, commands } = {}) {
   if (!root || !button || !root.contains(button) || typeof commands !== "function") {
     throw new TypeError("RoundtableCommands.mount requires a root containing button and a commands callback");
   }
-  if (root.__roundtableCommands) return root.__roundtableCommands;
+  if (button.__roundtableCommands) return button.__roundtableCommands;
 
   const panel = document.createElement("div");
-  panel.className = "roundtable-commands";
+  panel.className = "roundtable-commands menu";
   panel.hidden = true;
   panel.setAttribute("role", "menu");
   panel.setAttribute("aria-label", button.getAttribute("aria-label") || "输入工具");
@@ -160,7 +160,7 @@ export function mountCommandMenu({ root, button, commands } = {}) {
     }
   }, listen);
   document.addEventListener("pointerdown", (event) => {
-    if (open && !root.contains(event.target) && !panel.contains(event.target)) close();
+    if (open && !button.contains(event.target) && !panel.contains(event.target)) close();
   }, { capture: true, ...listen });
   document.addEventListener("focusin", (event) => {
     if (open && event.target !== button && !panel.contains(event.target)) close();
@@ -181,10 +181,10 @@ export function mountCommandMenu({ root, button, commands } = {}) {
       close();
       listeners.abort();
       panel.remove();
-      delete root.__roundtableCommands;
+      delete button.__roundtableCommands;
     },
   };
-  root.__roundtableCommands = api;
+  button.__roundtableCommands = api;
   return api;
 }
 
@@ -219,4 +219,30 @@ export function mountComposerCommands({
       ];
     },
   });
+}
+
+export function mountRoomCommands({ $, materials, mention, mountMenu = mountCommandMenu }) {
+  const root = $("run-form");
+  const t = SciStationI18n.text;
+  const files = mountMenu({
+    root, button: $("run-commands"),
+    commands() {
+      const items = [
+        {label: t("添加文件", "Attach file"), icon: "file", run: () => materials.pick("file")},
+        {label: t("添加图片", "Add image"), icon: "image", run: () => materials.pick("image")},
+      ];
+      if (!$("files-toggle").hidden) items.push({
+        label: t("文件改动", "File changes"), icon: "folder", run: () => $("files-toggle").click(),
+      });
+      return items;
+    },
+  });
+  const plugins = mountMenu({
+    root, button: $("run-plugins"),
+    commands: () => [{
+      label: t("插件工具", "Plugin tools"), icon: "pluginsGrid", run: () => $("plugin-tools-open").click(),
+    }],
+  });
+  $("studio-mention-seat").addEventListener("click", () => mention.open());
+  return { close() { files.close(); plugins.close(); } };
 }

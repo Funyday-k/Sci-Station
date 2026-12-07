@@ -108,9 +108,9 @@ function fakeDOM() {
   return { $, document: { createElement: node, createTextNode: text => Object.assign(node(), {textContent:text}), getElementById: $, querySelectorAll: () => [] } };
 }
 
-function loadStudioSetup(document) {
+function loadStudioSetup(document, window = {addEventListener() {}}) {
   const sandbox = {
-    window: {addEventListener() {}},
+    window,
     document,
     Option: function(text, value) { this.text = text; this.value = value; },
   };
@@ -705,7 +705,7 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
 });
 
-test("setup orders presets first, centers Add model until a seat is added, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
+test("setup orders presets first, anchors Add seat in the section heading, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
   const html = read("partials/studio-setup.html");
   assert.ok(html.indexOf('id="preset-options"') < html.indexOf('id="create-composer"'), "presets must sit at the top");
   assert.equal(html.includes('id="create-attach"'), false, "redundant inline attach button removed");
@@ -743,12 +743,11 @@ test("setup orders presets first, centers Add model until a seat is added, group
   setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
 
-  // Empty seats stage: Add model centered in #seating-empty-cta, quick-picks available, Advanced closed.
+  // The same header action remains aligned with both the empty and populated roster.
   assert.equal($("setup-advanced").open, false);
   assert.equal($("seating-empty").hidden, false);
   assert.equal($("seating-workspace").hidden, true);
-  assert.equal($("seating-empty-cta").children[0], $("member-picker"));
-  assert.equal($("member-header-actions").children.length, 0);
+  assert.equal($("member-header-actions").children[0], $("member-picker"));
   assert.equal($("member-quick-picks").hidden, false);
   assert.equal($("single-seat-hint").hidden, true);
 
@@ -774,7 +773,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const codexOptions = $("member-options").children.filter(node => node.className?.includes("model-option"));
   assert.equal(codexOptions.length, 1);
 
-  // Selecting 1 model moves Add model to the header side and reveals the single-seat sub-agent notice.
+  // Selecting one model reveals the single-seat sub-agent notice.
   const checkbox = codexOptions[0].children[0];
   checkbox.checked = true;
   checkbox.listeners.change();
@@ -796,11 +795,11 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const toggle = $("create-continuous-enabled");
   toggle.checked = true;
   toggle.listeners.change();
-  assert.equal($("setup-advanced").open, true);
+  assert.equal($("setup-advanced").open, false);
   setup.open(two, fixtureWorkspace);
   assert.equal($("setup-advanced").open, false);
   setup.open(one, fixtureWorkspace);
-  assert.equal($("setup-advanced").open, true);
+  assert.equal($("setup-advanced").open, false);
   assert.ok(setup.payload().continuous);
 });
 
@@ -1055,7 +1054,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   const sent = [];
   let uploadsInProgress = true, attached = [{id:"material-1", name:"constraint.md"}];
   let rejected = 0, boardReady = false, revealedBoardDrafts = 0;
-  const state = {writing:false, selected:"session", session:{id:"session", topic:"Meeting topic", status:"ready", agenda_version:9, rounds:[]}, agendaNote:""};
+  const state = {catalogStatus:"ready", writing:false, selected:"session", session:{id:"session", topic:"Meeting topic", status:"ready", agenda_version:9, rounds:[]}, agendaNote:""};
   const { executeRoundRun } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
   const runDeps = {
     $, state, continuousUI:runContinuous, sessionWorking:() => false,
@@ -1130,7 +1129,7 @@ test("a token-budget pause requires explicit continuation and leaves the compose
   const paused = {status:"paused", reason:"token_budget_reached", start_round:1, config};
   const previous = {number:3, preset:"review", phase:"proposal"};
   const room = {id:"session", topic:"Topic", status:"ready", agenda_version:9, continuous:paused, rounds:[previous]};
-  const state = {selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
+  const state = {catalogStatus:"ready", selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
   const reason = $("run-continuous-budget-reason");
   const notice = $("run-continuous-budget-notice");
   const button = $("run-continuous-resume");
@@ -1305,4 +1304,30 @@ test("missing recalled rooms clear selection and transient reads keep retry and 
   assert.equal(state.loadingSession,false);
   assert.equal(typeof errors.at(-1).retry,"function");
   assert.deepEqual(remembered,[""],"a transient read cannot retire the remembered room");
+});
+
+test("empty model catalog gates adding a seat and starting even with a saved roster", async () => {
+  const {$, document} = fakeDOM();
+  const window = new EventTarget();
+  const {RoundtableSetup} = loadStudioSetup(document, window);
+  let models = [];
+  const store = new Map([["studio.setup-drafts.v1", JSON.stringify({
+    [one.id + "|" + fixtureWorkspace]: {members: [{model: "restored", effort: "auto"}]},
+  })]]);
+  const setup = RoundtableSetup.mount({
+    api: async () => ({models}),
+    assetFor: () => "", storageGet: key => store.get(key), storageSet: (key, value) => store.set(key, value),
+  });
+  setup.open(one, fixtureWorkspace);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("setup-empty-models").hidden, false);
+  assert.equal($("member-picker").disabled, true);
+  assert.equal($("create-submit").disabled, true);
+  assert.equal(setup.canSubmit(), false);
+  models = [{id: "restored", source: "group"}];
+  window.dispatchEvent(new Event("roundtable:models-changed"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("setup-empty-models").hidden, true);
+  assert.equal($("member-picker").disabled, false);
+  assert.equal($("create-submit").disabled, false);
 });

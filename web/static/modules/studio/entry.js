@@ -6,7 +6,8 @@ import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationNav } from "../shell/workspace-nav.js";
 import { registerMeetingContext } from "../shell/context-rail.js";
 import { lastSession, rememberSession } from "../ai-session.js";
-import { mountComposerCommands } from "./composer.js";
+import { assembleSetup, assembleRoom } from "./phase-layout.js";
+import { mountRoomCommands, mountComposerCommands } from "./composer.js";
 import { bindComposerEnterSubmit } from "./composer-input.js";
 import { mountContinuous } from "./continuous.js";
 import { setIcon } from "./dom.js";
@@ -37,6 +38,8 @@ const state = createStudioState();
 const api = createStudioApi();
 const sessionPath = (suffix) => `/sessions/${encodeURIComponent(state.selected)}${suffix || ""}`;
 
+assembleSetup($);
+assembleRoom($);
 setIcon($("dismiss-notice"), "close");
 bindComposerEnterSubmit();
 
@@ -199,6 +202,7 @@ flow = createSessionFlowController({
   getContinuousUI: () => continuousUI,
   getCreateCommands: () => createCommands,
   prepareRoom: () => integrations.prepareRoom(),
+  refreshRoomModels: () => integrations.refreshRoomModels(),
   prepareSetup: () => integrations.prepareSetup(),
   syncBoardPresence: () => integrations.syncBoardPresence(),
   openRoomTab: (tab, opts) => layout.openRoomTab(tab, opts),
@@ -255,38 +259,21 @@ continuousUI = mountContinuous("run", {
   },
 });
 
-function mountStudioCommands(prefix, root, materials, mention, mentionsAvailable, otherCommands) {
-  return mountComposerCommands({
-    prefix,
-    root,
-    materials,
-    mention,
-    mentionsAvailable,
-    otherCommands,
-    $,
-  });
-}
-
-createCommands = mountStudioCommands(
-  "create",
-  $("create-composer"),
-  createMaterials,
-  topicMention,
-  () => integrations.getSetup().mentionMembers().length,
-  () => [{
+createCommands = mountComposerCommands({
+  prefix: "create",
+  root: $("create-composer"),
+  materials: createMaterials,
+  mention: topicMention,
+  mentionsAvailable: () => integrations.getSetup().mentionMembers().length,
+  otherCommands: () => [{
     label: SciStationI18n.text("插件", "Plugins"),
     group: SciStationI18n.text("扩展", "Tools"),
     icon: "plugins",
     run: () => SciStationNav.command("plugins"),
   }],
-);
-runCommands = mountStudioCommands(
-  "run",
-  $("run-form"),
-  runMaterials,
-  seatMention,
-  () => identity.sessionMembers().length,
-);
+  $,
+});
+runCommands = mountRoomCommands({ $, materials: runMaterials, mention: seatMention });
 
 projects = mountProjects({
   api,
@@ -299,7 +286,7 @@ projects = mountProjects({
 });
 
 function translateStudioActions() {
-  for (const id of ["create-submit", "run-commands", "create-commands", "cancel-run", "meeting-actions-toggle"]) {
+  for (const id of ["run-plugins", "run-commands", "create-commands", "cancel-run", "meeting-actions-toggle"]) {
     const button = $(id);
     button.title = button.getAttribute("aria-label") || "";
   }
