@@ -4,13 +4,26 @@ release_zip() {
   /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$1" "$2"
 }
 
+run_hdiutil_with_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if /usr/bin/hdiutil "$@"; then
+      return 0
+    fi
+    if [[ "$attempt" -lt 3 ]]; then
+      sleep 2
+    fi
+  done
+  return 1
+}
+
 release_dmg() {
   local app="$1" dmg="$2" staging="$3"
   mkdir -p "$staging"
   /usr/bin/ditto "$app" "$staging/Sci-Station.app"
   ln -s /Applications "$staging/Applications"
-  /usr/bin/hdiutil create -volname Sci-Station -srcfolder "$staging" -ov -format UDZO "$dmg"
-  /usr/bin/hdiutil verify "$dmg"
+  run_hdiutil_with_retry create -volname Sci-Station -srcfolder "$staging" -ov -format UDZO "$dmg"
+  run_hdiutil_with_retry verify "$dmg"
 }
 
 release_checksum() {
