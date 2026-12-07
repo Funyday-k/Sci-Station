@@ -60,17 +60,21 @@ func (a *apiServer) cliHealth(w http.ResponseWriter, r *http.Request) {
 		reject(w, http.StatusForbidden, "请从本机圆桌检查")
 		return
 	}
+	home, candidates := a.verifiedClientInventory()
+	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	defer cancel()
+	clients := checkInstalledClients(ctx, home, candidates)
+	reply(w, http.StatusOK, map[string]any{"clients": clients, "checked_at": time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+func (a *apiServer) verifiedClientInventory() (string, []installedClient) {
 	home, dirs, overrides := a.clientInventorySources()
 	if home != "" {
 		for _, dir := range []string{".kimi-code/bin", ".local/lib/qwen-code/bin", ".local/share/gh/copilot", ".local/share/pipx/venvs/aider-chat/bin"} {
 			dirs = append(dirs, filepath.Join(home, dir))
 		}
 	}
-	candidates := detectClientsBy(home, dirs, overrides, cli.Discover, installedCLIIdentity)
-	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
-	defer cancel()
-	clients := checkInstalledClients(ctx, home, candidates)
-	reply(w, http.StatusOK, map[string]any{"clients": clients, "checked_at": time.Now().UTC().Format(time.RFC3339Nano)})
+	return home, detectClientsBy(home, dirs, overrides, cli.Discover, installedCLIIdentity)
 }
 
 // Unlike the compatibility inventory, a runnable candidate needs evidence
@@ -109,20 +113,8 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 		}
 	}
 
-	brewName := map[string][]string{
-		"codex": {"codex"}, "claude": {"claude-code"}, "gemini": {"gemini-cli"},
-		"copilot": {"copilot-cli", "copilot-cli@prerelease"}, "opencode": {"opencode", "opencode-v2"},
-		"qwen": {"qwen-code"}, "aider": {"aider"}, "pi": {"pi-coding-agent"},
-		"amp": {"amp"}, "droid": {"droid"},
-	}
-	for _, name := range brewName[def.id] {
-		for _, brew := range []string{"/opt/homebrew", "/usr/local"} {
-			if matchesCLIPath(brew, "Cellar/"+name+"/*/bin/"+def.commands[0], resolved) ||
-				matchesCLIPath(brew, "Cellar/"+name+"/*/libexec/bin/"+def.commands[0], resolved) ||
-				matchesCLIPath(brew, "Caskroom/"+name+"/*/"+def.commands[0], resolved) {
-				return true
-			}
-		}
+	if prefix, _, _ := brewInstallation(def, resolved); prefix != "" {
+		return true
 	}
 
 	if realHome, err := filepath.EvalSymlinks(home); err == nil {
@@ -158,6 +150,28 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 		}
 	}
 	return false
+}
+
+func brewInstallation(def clientDefinition, resolved string) (prefix, packageName string, cask bool) {
+	brewName := map[string][]string{
+		"codex": {"codex"}, "claude": {"claude-code"}, "gemini": {"gemini-cli"},
+		"copilot": {"copilot-cli", "copilot-cli@prerelease"}, "opencode": {"opencode", "opencode-v2"},
+		"qwen": {"qwen-code"}, "aider": {"aider"}, "pi": {"pi-coding-agent"},
+		"amp": {"amp"}, "droid": {"droid"},
+	}
+	for _, name := range brewName[def.id] {
+		for _, brew := range []string{"/opt/homebrew", "/usr/local"} {
+			if matchesCLIPath(brew, "Cellar/"+name+"/*/bin/"+def.commands[0], resolved) ||
+				matchesCLIPath(brew, "Cellar/"+name+"/*/libexec/bin/"+def.commands[0], resolved) {
+				return brew, name, false
+			}
+			if matchesCLIPath(brew, "Caskroom/"+name+"/*/"+def.commands[0], resolved) {
+				return brew, name, true
+			}
+		}
+	}
+
+	return "", "", false
 }
 
 func matchesCLIPath(root, pattern, executable string) bool {

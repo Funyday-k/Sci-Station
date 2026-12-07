@@ -193,8 +193,13 @@ function initializePromptWorkbench() {
     }));
   }
 
+  function manualEditsMessage() {
+    return text("请先保存手动修改，或选择一个已保存的模板。", "Save your manual edits first, or select a saved template.");
+  }
+
   async function preview(action, template, trigger, {fromAI = false, revision = library.revision} = {}) {
     if (busy || pending) return;
+    if (fromAI && isDirty()) return status(manualEditsMessage());
     busy = true;
     enableControls();
     status("");
@@ -224,6 +229,10 @@ function initializePromptWorkbench() {
 
   async function decide(action) {
     if (!pending || busy) return;
+    if (action === "apply" && pending.fromAI && isDirty()) {
+      node("prompt-patch-status").textContent = manualEditsMessage();
+      return;
+    }
     busy = true;
     enableControls();
     let completed = false;
@@ -362,7 +371,7 @@ function initializePromptWorkbench() {
   });
   assist.addEventListener("click", () => {
     if (isDirty()) {
-      status(text("请先保存手动修改，或选择一个已保存的模板。", "Save your manual edits first, or select a saved template."));
+      status(manualEditsMessage());
       return;
     }
     openAuthor();

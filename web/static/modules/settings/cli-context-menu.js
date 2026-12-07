@@ -14,38 +14,32 @@ export function bindCLIContextMenu({list, requestJSON, text, onRefresh, onStatus
     if (!menu) return;
     menu.remove();
     menu = null;
-    if (activeRow) {
-      activeRow.setAttribute("aria-expanded", "false");
-      activeRow.removeAttribute("aria-controls");
-      if (restoreFocus) activeRow.focus();
-    }
+    activeRow.setAttribute("aria-expanded", "false");
+    activeRow.removeAttribute("aria-controls");
+    if (restoreFocus) activeRow.focus();
     activeRow = null;
   };
 
-  const copyText = async (value) => {
+  const copyWithSelection = (value) => {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
     try {
-      if (globalThis.navigator?.clipboard?.writeText) {
-        await globalThis.navigator.clipboard.writeText(value);
-        return true;
-      }
-    } catch { /* Try the local document fallback. */ }
-    try {
-      const area = document.createElement("textarea");
-      area.value = value;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.append(area);
       area.select();
-      const copied = document.execCommand("copy");
+      return document.execCommand("copy");
+    } finally {
       area.remove();
-      return copied;
-    } catch { return false; }
+    }
   };
 
+  const copyText = value => navigator.clipboard
+    ? navigator.clipboard.writeText(value).then(() => true, () => copyWithSelection(value))
+    : copyWithSelection(value);
+
   const open = (row, x, y) => {
-    const id = row?.dataset.cliId;
-    if (!id) return;
     close();
     activeRow = row;
     row.setAttribute("aria-expanded", "true");
@@ -72,17 +66,17 @@ export function bindCLIContextMenu({list, requestJSON, text, onRefresh, onStatus
     const viewportHeight = document.documentElement.clientHeight;
     menu.style.left = `${Math.max(8, Math.min(x, viewportWidth - rect.width - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(y, viewportHeight - rect.height - 8))}px`;
-    menu.querySelector("[role=menuitem]")?.focus();
+    menu.querySelector("[role=menuitem]").focus();
   };
 
   const onContextMenu = (event) => {
-    const row = event.target.closest?.(".client-row[data-cli-id]");
+    const row = event.target.closest(".client-row[data-cli-id]");
     if (!row || !list.contains(row)) return;
     event.preventDefault();
     open(row, event.clientX, event.clientY);
   };
   const onKeyDown = (event) => {
-    const row = event.target.closest?.(".client-row[data-cli-id]");
+    const row = event.target.closest(".client-row[data-cli-id]");
     if (!row || !list.contains(row)) return;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
@@ -104,7 +98,7 @@ export function bindCLIContextMenu({list, requestJSON, text, onRefresh, onStatus
   };
   const onClick = async (event) => {
     if (!menu) return;
-    const button = event.target.closest?.("[data-cli-action]");
+    const button = event.target.closest("[data-cli-action]");
     if (!button || !menu.contains(button)) return;
     const client = {id: activeRow.dataset.cliId, path: activeRow.querySelector(".client-identity small")?.textContent || ""};
     const action = button.dataset.cliAction;
@@ -114,7 +108,12 @@ export function bindCLIContextMenu({list, requestJSON, text, onRefresh, onStatus
         onStatus(await copyText(client.path) ? text("路径已复制", "Path copied") : text("无法复制路径", "Could not copy path"));
         return;
       }
-      const result = await requestJSON("/api/cli/action", {method: "POST", body: {id: client.id, action}});
+      const session = window.sciStationCredentialSession;
+      if (!session) throw new Error(text("请从 Sci-Station 桌面窗口发起 CLI 操作", "Open Settings in the desktop app to run CLI actions."));
+      const result = await requestJSON("/api/cli/action", {
+        method: "POST", body: {id: client.id, action},
+        headers: {"X-Sci-Station-Credential-Session": session},
+      });
       if (action === "update") await onRefresh();
       onStatus(result.message || text("操作已完成", "Action completed"));
     } catch (error) {

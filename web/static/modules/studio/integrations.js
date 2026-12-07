@@ -23,7 +23,7 @@ export function createIntegrationsController(deps) {
     try {
       const catalog = await api("/models");
       if (request === catalogRequest) {
-        state.catalogStatus = catalog.models?.some(model => typeof model?.id === "string" && model.id) ? "ready" : "empty";
+        state.catalogStatus = catalog.models.length > 0 ? "ready" : "empty";
       }
       return catalog;
     } catch (error) {

@@ -217,9 +217,7 @@ export function initializeContextRail() {
     if(sourceRequest && (active!=="ai" || sourceRequest.contextKey!==sourceContextKey(next))) sourceRequest.controller.abort();
     const {body}=document, rail=node("context-rail"), divider=node("shell-divider");
     if (active !== "ai") closePopover();
-    if (expandButton) {
-      expandButton.hidden = active !== "ai";
-    }
+    expandButton.hidden = active !== "ai";
     body.dataset.railMode=active;
     rail.hidden=active==="hidden" || nativeInspector;
     divider.hidden=active==="hidden" || narrow.matches;
@@ -327,20 +325,18 @@ export function initializeContextRail() {
     const model = models.find(item => item.id === modelId);
     const effort = member?.effort || node("rail-effort").value;
     const empty = catalogLoaded && !models.length;
-    if (modelTrigger) {
-      const caption = [model?.label || modelId, effort].filter(Boolean).join(" · ");
-      modelTrigger.textContent = empty ? text("未配置模型", "No models configured") : caption || text("模型", "Model");
-      modelTrigger.title = modelTrigger.textContent;
-      node("rail-model-empty").hidden = node("rail-model-cue").hidden = !empty;
-      node("rail-context-info").textContent = author ? text("提示词管理", "Prompt management")
-        : [c.title, c.page && text(`第 ${c.page} 页`, `Page ${c.page}`),
-          c.citation && text("已引用当前选段", "Current selection cited")].filter(Boolean).join(" · ");
-      const hasObject = context.quote || context.paper || context.note || context.task || context.meeting;
-      node("rail-file-context").textContent = hasObject ? context.title : text("当前没有选中的资料", "No material selected");
-      node("rail-attach").disabled = Boolean(author) || !hasObject || busy;
-      node("rail-plugins-link").href = SciStationNav.route("/settings", {section:"extensions", project:c.project});
-      expandButton.disabled = busy || c.projectGeneration === null || !catalogLoaded;
-    }
+    const caption = [model?.label || modelId, effort].filter(Boolean).join(" · ");
+    modelTrigger.textContent = empty ? text("未配置模型", "No models configured") : caption || text("模型", "Model");
+    modelTrigger.title = modelTrigger.textContent;
+    node("rail-model-empty").hidden = node("rail-model-cue").hidden = !empty;
+    node("rail-context-info").textContent = author ? text("提示词管理", "Prompt management")
+      : [c.title, c.page && text(`第 ${c.page} 页`, `Page ${c.page}`),
+        c.citation && text("已引用当前选段", "Current selection cited")].filter(Boolean).join(" · ");
+    const hasObject = context.quote || context.paper || context.note || context.task || context.meeting;
+    node("rail-file-context").textContent = hasObject ? context.title : text("当前没有选中的资料", "No material selected");
+    node("rail-attach").disabled = Boolean(author) || !hasObject || busy;
+    node("rail-plugins-link").href = SciStationNav.route("/settings", {section:"extensions", project:c.project});
+    expandButton.disabled = busy || c.projectGeneration === null || !catalogLoaded;
     node("rail-send").disabled=busy || !moduleEnabled || !catalogLoaded || !model || c.projectGeneration===null ||
       Boolean(!author && room && (!["ready","partial"].includes(room.status) || room.lab_thread?.archived_at));
     node("rail-new").hidden=Boolean(author) || !room;node("rail-new").disabled=busy;
@@ -545,6 +541,41 @@ export function initializeContextRail() {
       }
     }
   }
+  const chatDraftLimit = 2500;
+  function trimChatDraft(value) {
+    const dialog = document.createElement("dialog");
+    const label = document.createElement("label");
+    label.className = "dialog-body";
+    const title = text("缩短要转入对话的草稿", "Shorten the draft to transfer");
+    dialog.setAttribute("aria-label", title);
+    const editor = document.createElement("textarea");
+    editor.rows = 10;
+    editor.value = value;
+    label.append(title, editor);
+    const count = document.createElement("output");
+    const footer = document.createElement("footer");
+    footer.className = "dialog-footer";
+    const cancel = button(text("取消", "Cancel"), () => dialog.close());
+    const confirm = button(text("转入对话", "Transfer to Chat"), () => dialog.close("transfer"));
+    editor.oninput = () => {
+      const length = Array.from(editor.value).length;
+      count.textContent = text(`${length} / ${chatDraftLimit} 字符`, `${length} / ${chatDraftLimit} characters`);
+      confirm.disabled = length > chatDraftLimit;
+    };
+    editor.oninput();
+    footer.append(count, cancel, confirm);
+    dialog.append(label, footer);
+    document.body.append(dialog);
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        resolve(dialog.returnValue === "transfer" ? editor.value : null);
+      }, {once: true});
+      dialog.showModal();
+      editor.focus();
+    });
+  }
+
   async function expandToChat() {
     if (expanding || expandButton.disabled || mode() !== "ai") return;
     const c = context, thread = author ? "" : room?.id || "";
@@ -566,19 +597,23 @@ export function initializeContextRail() {
         const saved = await req(path);
         if (!current()) return;
         if (saved.text !== addition) {
-          await req(path, "PUT", {revision: saved.revision, text: [saved.text, addition].filter(Boolean).join("\n\n")});
+          let text = [saved.text, addition].filter(Boolean).join("\n\n");
+          if (Array.from(text).length > chatDraftLimit) {
+            text = await trimChatDraft(text);
+            if (text === null || !current()) return;
+          }
+          await req(path, "PUT", {revision: saved.revision, text});
         }
       }
       if (!current()) return;
       await closePanel();
       location.assign(target.href);
     } catch (error) {
-      expanding = false;
-      update();
       status(error.message);
-      node("rail-prompt").focus();
     } finally {
       expanding = false;
+      update();
+      if (mode() === "ai") node("rail-prompt").focus();
     }
   }
   function showMode(next,trigger=document.activeElement){
@@ -620,18 +655,16 @@ export function initializeContextRail() {
     requestedMode=mode();
     return layout.save({mode:requestedMode,panelPinned:!layout.state.panelPinned}).catch(()=>{});
   }
-  if (expandButton) expandButton.onclick = expandToChat;
-  if (modelTrigger) {
-    node("rail-options").onclick = () => openPopover(modelTrigger);
-    node("rail-attach").onclick = () => {
-      draftContext = {...context};
-      rememberDraft();
-      closePopover();
-      drawAI();
-      node("rail-prompt").focus();
-    };
-  }
-  if(node("rail-close"))node("rail-close").onclick=closePanel;
+  expandButton.onclick = expandToChat;
+  node("rail-options").onclick = () => openPopover(modelTrigger);
+  node("rail-attach").onclick = () => {
+    draftContext = {...context};
+    rememberDraft();
+    closePopover();
+    drawAI();
+    node("rail-prompt").focus();
+  };
+  node("rail-close").onclick=closePanel;
   node("rail-prompt").oninput=()=>{if(!draftContext)draftContext={...context};rememberDraft();};
   node("rail-prompt").onkeydown=e=>{if(e.key==="Enter" && (e.metaKey || e.ctrlKey)){e.preventDefault();send();}};
   node("rail-effort").onchange=drawAI;

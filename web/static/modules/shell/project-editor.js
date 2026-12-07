@@ -23,6 +23,7 @@ export function initializeProjectEditor() {
   const {text} = SciStationI18n;
   const {request}=SciShellLayout, nav=SciStationNav;
   let project=null, folder="", attachedPaths=[], restore=null, busy=false, generation=0;
+  const repicked = new Set();
   const colors = find("[data-colors]");
   const shapes = find("[data-shapes]");
   const customColor = find("[data-custom-color]");
@@ -133,6 +134,7 @@ export function initializeProjectEditor() {
         remove.textContent = text("移除", "Remove");
         remove.setAttribute("aria-label", text("移除文件夹", "Remove folder") + " " + caption);
         remove.onclick = () => {
+          repicked.delete(path);
           attachedPaths = attachedPaths.filter(value => value !== path);
           if (primary) folder = attachedPaths[0] || "";
           renderFolders();
@@ -184,6 +186,7 @@ export function initializeProjectEditor() {
     const ticket=++generation;
     const opener=document.activeElement;
     restore=focus || (()=>{if(opener?.isConnected)opener.focus();});
+    repicked.clear();
     project=null;folder="";attachedPaths=[];form.reset();find(".project-directory-settings").open=false;find("[data-error]").textContent="";
     mountOptions();
     showNewFolder(false);
@@ -248,11 +251,13 @@ export function initializeProjectEditor() {
       const creating=!project;
       if(project) values.revision=project.revision;
       const persisted = extraPaths(project);
-      if (creating || persisted.length !== attachedPaths.length || persisted.some(path => !attachedPaths.includes(path))) {
+      if (creating || repicked.size || persisted.length !== attachedPaths.length || persisted.some(path => !attachedPaths.includes(path))) {
         values.folders = [{path: folder, primary: true},
-          ...attachedPaths.filter(path => path !== folder).map(path => ({path, primary: false}))];
+          ...attachedPaths.filter(path => path !== folder).map(path =>
+            repicked.has(path) ? {path, primary: false, repicked: true} : {path, primary: false})];
       }
       const item=await request("/api/research/projects"+(project?"/"+encodeURIComponent(project.id):""),creating?"POST":"PATCH",values);
+      repicked.clear();
       project=item;folder=item.path;attachedPaths=extraPaths(item);controls();
       await notifyChanged(item,creating);dialog.close();
     });
@@ -396,6 +401,7 @@ export function initializeProjectEditor() {
         throw new Error(text("该文件夹已添加。", "This folder is already attached."));
       }
       if (!project && attachedPaths.length === 0) folder = picked.path;
+      if (extraPaths(project).includes(picked.path)) repicked.add(picked.path);
       attachedPaths.push(picked.path);
       renderFolders();
       if (input.newFolderName) showNewFolder(false);

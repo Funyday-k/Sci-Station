@@ -19,14 +19,18 @@ class Element extends EventTarget {
   setAttribute(key, value) { this.attrs.set(key, String(value)); }
   getAttribute(key) { return this.attrs.get(key); }
   replaceChildren(...children) { this.children = children; }
-  append(...children) { this.children.push(...children); }
+  append(...children) {
+    for (const child of children) if (child instanceof Element) child.parent = this;
+    this.children.push(...children);
+  }
+  remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
   querySelectorAll() { return this.children; }
   closest() { return null; }
   contains() { return false; }
   focus() {}
   click() { this.onclick?.(); this.dispatchEvent(new Event("click")); }
   showModal() { this.open = true; }
-  close() { this.open = false; this.dispatchEvent(new Event("close")); }
+  close(value) { this.returnValue = value; this.open = false; this.dispatchEvent(new Event("close")); }
 }
 
 function mount({path = "/research", models = [{id: "external-magpie/example", label: "Example"}], room, request} = {}) {
@@ -123,6 +127,61 @@ test("a failed draft handoff keeps the question editable in Ask", async () => {
   assert.equal(env.location.pathname, "/research");
 });
 
+test("long Chat transfers preserve both drafts until an edited preview is confirmed", async () => {
+  const saved = "😀".repeat(2498);
+  const {rail, get, env, calls} = mount({request: () => ({text:saved, revision:7})});
+  rail.show("ai");
+  await tick();
+  const input = get("rail-prompt");
+  input.value = "Ask draft";
+  async function openPreview() {
+    const pending = get("context-rail-expand").onclick();
+    await tick();
+    const dialog = env.document.body.children.at(-1);
+    const [label, footer] = dialog.children;
+    const [count, cancel, confirm] = footer.children;
+    const editor = label.children[1];
+    assert.equal(editor.value, saved + "\n\nAsk draft");
+    assert.equal(count.textContent, "2509 / 2500 字符");
+    assert.equal(confirm.disabled, true);
+    return {pending, editor, cancel, confirm};
+  }
+  const first = await openPreview();
+  first.cancel.click();
+  await first.pending;
+  assert.equal(input.value, "Ask draft");
+  assert.equal(env.location.pathname, "/research");
+  assert.ok(calls.every(call => call.method === "GET"));
+
+  const {pending, editor, confirm} = await openPreview();
+  editor.value = "😀".repeat(2500);
+  editor.oninput();
+  assert.equal(confirm.disabled, false);
+  confirm.click();
+  await pending;
+  assert.equal(calls.at(-1).payload.text, editor.value);
+  assert.equal(calls.at(-1).payload.revision, 7);
+  assert.equal(env.location.pathname, "/lab");
+});
+
+test("cancelling an oversized interview transfer preserves the transcript and unsent prompt", async () => {
+  const {rail, get, env, calls} = mount({path:"/prompts", request: () => ({text:"", revision:0})});
+  const reply = "访".repeat(2500);
+  rail.openPromptAuthor({trigger:get("btn-ai-assist-prompts"), initialPrompt:"Question", send:async () => reply, onClose() {}});
+  await tick();
+  await get("rail-send").onclick();
+  get("rail-prompt").value = "Follow-up";
+  const expanding = get("context-rail-expand").onclick();
+  await tick();
+  const dialog = env.document.body.children.at(-1);
+  assert.equal(dialog.children[0].children[1].value, `用户 · Question\n\nAI · ${reply}\n\nFollow-up`);
+  dialog.close();
+  await expanding;
+  assert.equal(get("rail-transcript").children[1].textContent, reply);
+  assert.equal(get("rail-prompt").value, "Follow-up");
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
 test("empty catalog disables Send and exposes model settings from the toolbar", async () => {
   const {rail, get, calls, triggers} = mount({models:[]});
   rail.show("ai");
@@ -188,12 +247,26 @@ test("Prompt management interviews in the rail, then previews and applies only t
   await get("rail-send").onclick();
   assert.equal(requests.at(-1).body.turns.length,3);
   assert.equal(get("rail-author-review").hidden,false);
+  get("prompt-body").value = "Manual edit during the interview";
+  get("rail-author-review").click();
+  await tick();
+  assert.equal(requests.at(-1).suffix, "/author");
+  assert.match(get("prompt-status").textContent, /请先保存手动修改/);
+  assert.equal(get("prompt-body").value, "Manual edit during the interview");
+  get("prompt-body").value = "";
   get("rail-author-review").click();
   await tick();
   assert.deepEqual(requests.map(r => r.suffix), ["","/author","/author","/preview"]);
   assert.equal(requests.at(-1).body.revision,3);
   assert.equal(requests.at(-1).body.template.body,draft.body);
   assert.equal(get("prompt-patch-review").open,true);
+  get("prompt-body").value = "Manual edit while reviewing";
+  get("prompt-patch-apply").click();
+  await tick();
+  assert.equal(requests.at(-1).suffix, "/preview");
+  assert.match(get("prompt-patch-status").textContent, /请先保存手动修改/);
+  assert.equal(get("prompt-body").value, "Manual edit while reviewing");
+  get("prompt-body").value = "";
   get("prompt-patch-apply").click();
   await tick();
   assert.equal(requests.at(-1).suffix,"/decision");

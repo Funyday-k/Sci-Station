@@ -490,7 +490,9 @@ async function main(binary) {
       const conversations = page.locator("#workspace-session-sidebar");
       assert.equal(await conversations.isHidden(), true);
       await page.locator("#workspace-session-toggle").click();
-      await page.locator("#history-open-"+archive.id).click();
+      await page.locator("#new-session:enabled").waitFor();
+      assert.equal(await page.locator("#history-open-"+archive.id).count(), 0);
+      await page.goto(host.origin+"/studio?session="+archive.id);
       await page.locator('body[data-workspace-surface="session-transcript"]').waitFor();
       await page.getByRole("heading",{name:archive.title}).waitFor();
       await page.getByText(archive.rounds[0].turns[0].text,{exact:true}).waitFor();

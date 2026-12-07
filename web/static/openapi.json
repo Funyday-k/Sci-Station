@@ -1177,14 +1177,14 @@
           "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["id", "action"], "properties": {"id": {"type": "string", "enum": ["claude", "codex", "cursor", "pi", "gemini", "copilot", "opencode", "aider", "amp", "kimi", "qwen", "droid"]}, "action": {"type": "string", "enum": ["open_terminal", "update"]}}}}}
         },
         "responses": {
-          "200": {"description": "操作已启动，或返回当前平台不支持/CLI 未安装状态。", "content": {"application/json": {"schema": {"type": "object", "required": ["ok", "message"], "properties": {"ok": {"type": "boolean"}, "message": {"type": "string"}, "command": {"type": "string"}, "client": {"$ref": "#/components/schemas/CLIClient"}}}}}},
+          "200": {"description": "操作已启动，或返回当前平台或安装方式不支持的状态。", "content": {"application/json": {"schema": {"type": "object", "required": ["ok", "message"], "properties": {"ok": {"type": "boolean"}, "message": {"type": "string"}, "command": {"type": "string"}, "client": {"$ref": "#/components/schemas/CLIClient"}}}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "405": {"$ref": "#/components/responses/MethodNotAllowed"},
-          "404": {"$ref": "#/components/responses/Research404"},
+          "404": {"description": "CLI 未安装或安装路径未经验证。"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [{"name": "X-Sci-Station-Credential-Session", "in": "header", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
     "/api/studio/cli-health": {
@@ -4437,7 +4437,11 @@
         "description": "Choose one primary. An empty primary path creates a managed directory. New external folders require live desktop selections.",
         "items": {
           "type": "object", "additionalProperties": false, "required": ["path"],
-          "properties": {"path": {"type": "string"}, "primary": {"type": "boolean", "default": false}}
+          "properties": {
+            "path": {"type": "string"},
+            "primary": {"type": "boolean", "default": false},
+            "repicked": {"type": "boolean", "default": false, "description": "Use the fresh native selection and replace the additional folder's ID and grant."}
+          }
         },
         "contains": {"type": "object", "required": ["primary"], "properties": {"primary": {"const": true}}},
         "minContains": 1, "maxContains": 1

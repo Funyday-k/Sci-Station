@@ -80,9 +80,19 @@ async function main() {
     }
     const wiki = app.origin+"/research?project="+a.id;
     const aRoute = app.origin+"/studio?project="+a.id;
+    async function chooseProject(id) {
+      await ui.evaluate(id => {
+        const chooser = document.getElementById("create-project");
+        chooser.value = id;
+        chooser.dispatchEvent(new Event("change", {bubbles:true}));
+      }, id);
+    }
     const checkDraft = async (expected, draft, protect) => {
-      await eventually(async () => (await ui.evaluate(() => document.querySelector("#create-project")?.value)) === expected,
-        "selected optional project " + expected);
+      await eventually(() => ui.evaluate(project => {
+        const scope = new URL(location.href).searchParams.get("project") || "@global";
+        return scope === project && document.querySelector("#create-project option:checked")?.value === project &&
+          !document.querySelector("#new-session").disabled;
+      }, expected), "restored Roundtable draft for " + expected);
       assert.equal((await ui.visible(composer)).value, draft);
       await disclose(setupControls);
       if (!await ui.evaluate(() => document.getElementById("setup-advanced").open)) {
@@ -115,11 +125,11 @@ async function main() {
     await ui.visible("#create-materials", "A original");
     assert.equal((await ui.visible(projectSelect)).value, a.id);
 
-    await ui.set(projectSelect, b.id);
+    await chooseProject(b.id);
     await checkDraft(b.id, "", true);
     assert.equal(await ui.evaluate(() => document.querySelector("#create-materials").textContent.includes("A original")), false);
     await ui.set(composer, "B isolated draft");
-    await ui.set(projectSelect, optional);
+    await chooseProject(optional);
     await checkDraft(optional, "", false);
     assert.equal(await ui.evaluate(() => document.querySelector("#create-materials").textContent.includes("A original")), false);
 
@@ -157,7 +167,7 @@ async function main() {
     await eventually(async () => (await route()).searchParams.get("session") === unscoped.id, "unscoped Roundtable selection restored");
     await newRoundtable();
     await checkDraft(optional, "", false);
-    await ui.set(projectSelect, b.id);
+    await chooseProject(b.id);
     await checkDraft(b.id, "B isolated draft", true);
     const roomB = await create(undefined, b.id, []);
     await ui.navigate(app.origin+"/studio?session="+unscoped.id);
