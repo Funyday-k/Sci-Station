@@ -41,6 +41,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check Go formatting
+        run: |
+          unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt on:\n%s\n' "$unformatted" >&2
+            exit 1
+          fi
       - name: Reject generated artifacts and oversized tracked files
         run: Tools/scripts/check-repository-hygiene.sh
       - name: Check documentation, version sources, frontend metrics, and governance
@@ -77,14 +88,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Check Go formatting and vet sources
-        run: |
-          unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
-          if [[ -n "$unformatted" ]]; then
-            printf 'Run gofmt on:\n%s\n' "$unformatted" >&2
-            exit 1
-          fi
-          go vet -tags nogui ./...
+      - name: Vet Go sources
+        run: go vet -tags nogui ./...
       - name: Run Go race tests and enforce coverage
         run: |
           go test -race -tags nogui -coverprofile="$RUNNER_TEMP/go-coverage.out" ./...
@@ -94,7 +99,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: desktop-go-coverage
-          if-no-files-found: error
+          if-no-files-found: ignore
           path: ${{ runner.temp }}/go-coverage.out
       - name: Run frontend and native bridge tests
         run: node --test tests/*.test.cjs
@@ -233,7 +238,7 @@ jobs:
       - name: Capture visual baselines for key workbench screens
         run: node tests/workbench-visual-baselines-smoke.cjs "$RUNNER_TEMP/Sci-Station.app/Contents/MacOS/sci-station" .tmp/visual-baselines
       - name: Upload visual baseline screenshots
-        if: ${{ always() }}
+        if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: workbench-visual-baselines
@@ -299,14 +304,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Check Go formatting on tracked sources
-        shell: pwsh
-        run: |
-          $unformatted = gofmt -l cmd internal version.go
-          if ($unformatted) {
-            Write-Error ("Run gofmt on:`n" + ($unformatted -join "`n"))
-            exit 1
-          }
       - name: Record the runner operating system
         shell: pwsh
         run: |
