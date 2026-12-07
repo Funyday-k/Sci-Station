@@ -7,10 +7,10 @@ import { RoundtableSeating } from "./seating-plan.js";
 
 const $ = (id) => document.getElementById(id);
 const presetDefs = [
-  ["work", "项目协作", "Collaboration", "接续工作，复核改动", "Continue work and review changes", '<path d="M14 20h17m11-1 10-7m-10 9 10 8m10-16 10 6m-10 9 10-7"/><rect x="4" y="15" width="11" height="10" rx="2"/><rect x="30" y="15" width="12" height="10" rx="2"/><circle cx="57" cy="10" r="4"/><circle cx="57" cy="30" r="4"/><rect x="72" y="15" width="12" height="10" rx="2"/>'],
-  ["review", "方案评审", "Design review", "提出方案，检验异议", "Propose options and test objections", '<rect x="8" y="7" width="29" height="26" rx="3"/><path d="M14 14h15m-15 6h11m-11 6h8m18-6h9"/><circle cx="58" cy="18" r="10"/><path d="m65 26 8 7m-19-15 3 3 5-6"/>'],
-  ["prioritize", "优先级排序", "Prioritize", "比较标准，排列次序", "Compare criteria and rank items", '<circle cx="12" cy="10" r="2"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="30" r="2"/><path d="M19 10h48M19 20h34M19 30h18m39-22v23m-5-5 5 5 5-5"/>'],
-  ["forum", "多方权衡", "Trade-offs", "比较立场，保留分歧", "Compare stances and keep disagreements", '<path d="m22 10 20 7m-20 13 20-7m-1-15 4 6m7 6 17-2m-18 6 14 7"/><circle cx="17" cy="8" r="5"/><circle cx="17" cy="32" r="5"/><circle cx="38" cy="6" r="3"/><circle cx="47" cy="20" r="6"/><circle cx="75" cy="17" r="5"/><circle cx="70" cy="33" r="3"/>'],
+  ["work", "项目协作", "Collaboration", "接续工作，复核改动", "Continue work and review changes", "route"],
+  ["review", "方案评审", "Design review", "提出方案，检验异议", "Propose options and test objections", "search"],
+  ["prioritize", "优先级排序", "Prioritize", "比较标准，排列次序", "Compare criteria and rank items", "agenda"],
+  ["forum", "多方权衡", "Trade-offs", "比较立场，保留分歧", "Compare stances and keep disagreements", "chat"],
 ];
 const effortName = value => SciModelEffort.label(value);
 const {text} = SciStationI18n;
@@ -33,7 +33,7 @@ function modelOptionDetails(model) {
   return details;
 }
 
-function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange, subagentsEnabled = () => true}) {
+function mount({api, loadModels = () => api("/models"), assetFor, storageGet, storageSet, materials, onRosterChange, subagentsEnabled = () => true}) {
   const form = $("create-form");
   const continuous = mountContinuous("create", {storageGet, storageSet});
   const continuousToggle = $("create-continuous-enabled");
@@ -79,14 +79,8 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     $("seats-section").classList.toggle("is-empty", empty);
     $("seating-empty").hidden = !empty;
     $("seating-workspace").hidden = empty;
-    picker.className = empty ? "button secondary" : "button secondary small";
-    if (empty) {
-      $("member-header-actions").replaceChildren();
-      $("seating-empty-cta").replaceChildren(picker);
-    } else {
-      $("seating-empty-cta").replaceChildren();
-      $("member-header-actions").replaceChildren(picker);
-    }
+    picker.className = "button secondary small";
+    $("member-header-actions").replaceChildren(picker);
   }
   function syncTriggerExpanded(open) {
     $("member-picker").setAttribute("aria-expanded", String(open && !editingMember));
@@ -128,11 +122,18 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       members.every(validMember) && !materials?.busy() && !materials?.failed();
   }
   function paintStatus() {
+    const emptyCatalog = directoryLoaded && !loading && !models.length;
+    $("setup-empty-models").hidden = !emptyCatalog;
+    $("member-picker").disabled = loading || !models.length;
+    if (emptyCatalog) {
+      $("seating-empty").hidden = true;
+      $("seating-workspace").hidden = true;
+    }
     const unavailable = members.some(member => !validMember(member));
     $("member-status").textContent = loading
       ? text("正在读取模型…", "Loading models…")
-      : issue || (unavailable ? text("已选型号或思考程度不可用，请调整席位。", "A selected model or effort is unavailable.") : "");
-    $("retry-members").hidden = loading || !issue;
+      : emptyCatalog ? "" : issue || (unavailable ? text("已选型号或思考程度不可用，请调整席位。", "A selected model or effort is unavailable.") : "");
+    $("retry-members").hidden = loading || !issue || emptyCatalog;
     $("single-seat-hint").hidden = members.length !== 1 || !subagentsEnabled();
     $("create-submit").disabled = writing || !canSubmit();
   }
@@ -141,7 +142,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     form.inert = busy;
     form.setAttribute("aria-busy", String(busy));
     materials?.setDisabled(busy);
-    const label = busy ? text("正在创建…", "Starting…") : text("创建圆桌", "Start roundtable");
+    const label = busy ? text("正在创建…", "Starting…") : text("确认并开始圆桌", "Confirm and start roundtable");
     $("create-submit").title = label;
     $("create-submit").setAttribute("aria-label", label);
     paintStatus();
@@ -391,6 +392,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       const duplicate = make("button", "icon-button duplicate-member");
       duplicate.type = "button";
       duplicate.title = text("复制席位", "Duplicate seat");
+      duplicate.dataset.enAriaLabel = `Duplicate ${name}`;
       duplicate.setAttribute("aria-label", text(`复制 ${name} 的席位`, `Duplicate ${name}`));
       const svg = RoundtableIcons.iconNode("copy"); if (svg) duplicate.replaceChildren(svg);
       duplicate.addEventListener("click", () => {
@@ -407,6 +409,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       const removeSvg = RoundtableIcons.iconNode("close"); if (removeSvg) remove.replaceChildren(removeSvg);
       remove.type = "button";
       remove.title = text(`移除 ${name}`, `Remove ${name}`);
+      remove.dataset.enAriaLabel = `Remove ${name}`;
       remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", () => {
         if (editingMember === member) closeDirectory(false);
@@ -438,13 +441,14 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     const rail = $("member-source-rail");
     const nodes = [];
     const makeRailButton = (value, labelText, iconContent, index) => {
-      const btn = make("button", "directory-rail-item");
+      const btn = make("button", "icon-button directory-rail-item");
       btn.type = "button";
       btn.id = `member-provider-${index}`;
       btn.dataset.source = value;
       btn.title = labelText;
       btn.setAttribute("role", "tab");
       btn.setAttribute("aria-label", labelText);
+      btn.dataset.enAriaLabel = value ? sourceTitle(value) : "All providers";
       btn.setAttribute("aria-controls", "member-options");
       const active = activeSource === value;
       btn.tabIndex = active ? 0 : -1;
@@ -551,7 +555,7 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     const current = ++request;
     loading = true; issue = ""; paintStatus(); paintOptions();
     try {
-      const result = await api("/models");
+      const result = await loadModels();
       if (current !== request) return;
       models = (result.models || []).filter(model => model && typeof model.id === "string");
       defaultModel = result.default_model || "";
@@ -596,7 +600,8 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
       ? text("此会话无项目文件权限", "This session has no project file access")
       : text("讨论仅读取项目文件", "Discussion has read-only access to project files");
     continuous.open(key);
-    $("setup-advanced").open = continuousToggle.checked;
+    $("studio-standard-rounds").checked = !continuousToggle.checked;
+    $("setup-advanced").open = false;
     const draft = readDrafts()[key] || {};
     members = restoreMembers(draft.members, draft.lastDraftSeat);
     preset = presetDefs.some(([id]) => id === draft.preset) ? draft.preset : "work";
@@ -644,12 +649,12 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     if (configured) result.continuous = configured;
     return result;
   }
-  for (const [id, zhTitle, enTitle, zhCaption, enCaption, drawing] of presetDefs) {
+  for (const [id, zhTitle, enTitle, zhCaption, enCaption, iconName] of presetDefs) {
     const label = make("label", "preset-card");
     const input = make("input"); input.type = "radio"; input.name = "create-preset"; input.value = id; input.id = "preset-" + id;
     const art = make("span", "preset-figure");
-    /* html-sink: static built-in preset illustration SVG from constant table */
-    art.innerHTML = '<svg viewBox="0 0 90 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + drawing + "</svg>";
+    const glyph = RoundtableIcons.iconNode(iconName);
+    if (glyph) art.append(glyph);
     const caption = text(zhCaption, enCaption);
     const titleNode = make("strong", "", text(zhTitle, enTitle));
     const srNode = make("span", "sr-only", caption);
@@ -689,9 +694,11 @@ function mount({api, assetFor, storageGet, storageSet, materials, onRosterChange
     }
   });
   $("retry-members").addEventListener("click", refresh);
-  continuousToggle.addEventListener("change", () => {
-    if (continuousToggle.checked) $("setup-advanced").open = true;
+  $("studio-standard-rounds").addEventListener("change", () => {
+    continuousToggle.checked = false;
+    continuousToggle.dispatchEvent(new Event("change"));
   });
+
   form.addEventListener("invalid", event => {
     if ($("studio-setup-controls").contains?.(event.target)) $("studio-setup-controls").open = true;
     if ($("setup-advanced").contains?.(event.target)) {

@@ -1,8 +1,8 @@
 // Session history list, title generation, context menu, and project path dialog (#79).
 
-import { RoundtableIcons } from "../shared/ui-icons.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { adaptPlatformCopy } from "../shared/platform.js";
+import { projectBadgeColor } from "../shell/project-badge.js";
 import { sessionProjectKey } from "./projects.js";
 import { setIcon } from "./dom.js";
 import { cleanTitle, historyId } from "./state.js";
@@ -124,6 +124,7 @@ export function createHistoryController(deps) {
     if (key === state.historyKey) return;
     state.historyKey = key;
     const rows = [];
+    const projects = new Map(deps.getProjects().available().map(project => [project.id, project]));
     for (const session of scopedRoundtables(state.sessions, state.activeProject)) {
       const row = document.createElement("div");
       row.className = `history-row${session.id === state.selected ? " selected" : ""}`;
@@ -136,15 +137,24 @@ export function createHistoryController(deps) {
       const title = document.createElement("span");
       title.className = "history-topic";
       title.textContent = identity.sessionTitle(session);
-      const icon = RoundtableIcons.iconNode("roundtable");
-      if (icon) button.append(icon);
-      button.append(title);
+      const project = projects.get(session.project_id);
+      const tag = document.createElement("span");
+      tag.className = "studio-history-project";
+      tag.textContent = project?.name || (session.project_id
+        ? SciStationI18n.text("项目不可用", "Project unavailable") : SciStationI18n.text("通用讨论", "General discussion"));
+      tag.title = tag.textContent;
+      if (project) tag.style.setProperty("--project-color", projectBadgeColor(project.colorHex));
+      const badge = document.createElement("span");
+      badge.className = "badge studio-history-mode";
+      badge.textContent = SciStationI18n.text("圆桌", "Roundtable");
+      button.append(title, tag, badge);
       button.addEventListener("click", () => deps.openSession(session.id));
       const more = document.createElement("button");
       more.className = "history-more icon-button";
       more.type = "button";
       more.id = historyId("more", session.id);
       more.setAttribute("aria-label", SciStationI18n.text("更多操作", "More actions") + " · " + title.textContent);
+      more.dataset.enAriaLabel = "More actions · " + title.textContent;
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", String(state.menuSession === session.id));
       more.title = more.getAttribute("aria-label");

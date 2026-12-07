@@ -12,8 +12,10 @@ const element = (tag, className, text) => {
   return node;
 };
 
-const iconButton = (glyph, label, className = "") => {
-  const button = element("button", `icon-button ${className}`);
+const iconButton = (glyph, zh, en) => {
+  const label = SciStationI18n.text(zh, en);
+  const button = element("button", "icon-button");
+  button.dataset.enAriaLabel = en;
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
@@ -44,9 +46,9 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
   let registered = [];
   let research = [];
   const actions = document.getElementById("studio-project-management");
-  const addButton = iconButton("folderPlus", "添加项目");
-  const importButton = iconButton("import", "导入项目配置");
-  const rulesButton = iconButton("file", "项目规则");
+  const addButton = iconButton("folderPlus", "添加项目", "Add project");
+  const importButton = iconButton("import", "导入项目配置", "Import project configuration");
+  const rulesButton = iconButton("file", "项目规则", "Project rules");
   rulesButton.hidden = true;
   actions.append(addButton, importButton, rulesButton);
   let rulesProject;
@@ -57,7 +59,7 @@ export function mountProjects({ api, loadResearch, rerender, projectsChanged }) 
   const heading = element("header", "dialog-head");
   const title = element("h2");
   title.id = "project-management-heading";
-  const close = iconButton("close", SciStationI18n.text("关闭", "Close"));
+  const close = iconButton("close", "关闭", "Close");
   close.setAttribute("data-l10n-aria-label", "close");
   close.setAttribute("data-l10n-title", "close");
   close.dataset.projectAction = "";

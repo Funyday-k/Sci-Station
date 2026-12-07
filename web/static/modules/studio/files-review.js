@@ -697,7 +697,7 @@ export function createFilesReviewController(deps) {
     });
     $("files-toggle").addEventListener("click", () => {
       if (state.filePanelOpen) closeChanges();
-      else openChanges(null, $("meeting-actions-toggle"));
+      else openChanges(null, $("run-commands").getClientRects().length ? $("run-commands") : $("meeting-actions-toggle"));
     });
     $("close-changes").addEventListener("click", () => closeChanges());
     $("file-filter").addEventListener("input", renderFiles);

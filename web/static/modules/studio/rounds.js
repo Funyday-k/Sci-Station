@@ -673,7 +673,8 @@ export function createRoundsController(deps) {
 
   function paintRunSubmit() {
     const runMaterials = deps.getRunMaterials();
-    $("run-submit").disabled = state.writing || sessionWorking(state.session) || !state.session ||
+    $("run-empty-models").hidden = state.catalogStatus !== "empty";
+    $("run-submit").disabled = state.catalogStatus !== "ready" || state.writing || sessionWorking(state.session) || !state.session ||
       state.session.status === "closed" || state.session.agenda_draft_status === "drafting" ||
       budgetContinuationPending() ||
       runMaterials.busy() || runMaterials.failed();
@@ -697,6 +698,9 @@ export function createRoundsController(deps) {
     paintSeatAvailability();
     const runLocked = state.writing || running || !state.session || state.session.status === "closed";
     $("run-commands").disabled = runLocked;
+    $("run-plugins").disabled = runLocked;
+    if (state.catalogStatus !== "ready") $("run-continuous-resume").disabled = true;
+    $("studio-mention-seat").disabled = runLocked;
     runMaterials.setDisabled(runLocked);
     if (runLocked) runCommands.close();
     if (state.writing || running) seatMention.setContext();
