@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,6 +35,13 @@ func installStudioFixtureCatalog(t *testing.T, prefs *settingsStore, models ...s
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	if runtime.GOOS == "windows" {
+		localAppData := filepath.Join(home, "AppData", "Local")
+		if err := os.MkdirAll(localAppData, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("LOCALAPPDATA", localAppData)
+	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	if prefs == nil {
 		var err error
@@ -119,11 +127,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if p := loaded.get(); p.Appearance != "dark" || p.ColorTheme != "teal" || p.TextSize != "extra-large" || p.Models["codex"] != "sample" || p.Models["cursor"] == "" {
 		t.Fatal(p)
 	}
-	project, err := os.MkdirTemp("/private/tmp", "roundtable-api-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(project)
+	project := projectTestDir(t)
 	testMeetingProject(t, host, project)
 	create, _ := json.Marshal(map[string]any{"topic": "Choose a project", "project": project, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false})
 	w := do("POST", "/api/studio/sessions", string(create), true)
@@ -178,11 +182,7 @@ func TestStudioTitleExplicitPOSTPersistsAndGETDoesNotGenerate(t *testing.T) {
 		api.ServeHTTP(w, r)
 		return w
 	}
-	project, err := os.MkdirTemp("/private/tmp", "roundtable-title-api-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(project)
+	project := projectTestDir(t)
 	const topic = "Keep the complete original task, including its detailed constraints."
 	testMeetingProject(t, host, project)
 	body, _ := json.Marshal(map[string]any{"topic": topic, "project": project, "members": studioFixtureMembers("peer", studioFixtureModel), "start_agenda_draft": false})
@@ -265,11 +265,7 @@ func TestStudioTitleHTTPReportsMissingFailureAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project, err := os.MkdirTemp("/private/tmp", "roundtable-title-errors-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(project)
+	project := projectTestDir(t)
 	session, err := engine.CreateConfigured("Original task", project, []meeting.Member{{Model: studioFixtureModel}}, "work")
 	if err != nil {
 		t.Fatal(err)
@@ -294,5 +290,26 @@ func TestStudioTitleHTTPReportsMissingFailureAndShutdown(t *testing.T) {
 	}
 	if w := post(session.ID); w.Code != 409 || calls.Load() != 1 {
 		t.Fatalf("shutdown title = %d calls=%d %s", w.Code, calls.Load(), w.Body)
+	}
+}
+
+func TestPickProjectBrowserModeMessageByPlatform(t *testing.T) {
+	if got := pickProjectBrowserModeMessage("darwin"); !strings.Contains(got, "Mac App") {
+		t.Fatalf("darwin message = %q, want Mac App copy preserved", got)
+	}
+	for _, goos := range []string{"windows", "linux"} {
+		got := pickProjectBrowserModeMessage(goos)
+		if strings.Contains(got, "Mac App") || !strings.Contains(got, "桌面端应用") {
+			t.Fatalf("%s message = %q, want desktop app copy without Mac App", goos, got)
+		}
+	}
+	api := (&apiServer{}).serve(8765)
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8765/api/studio/pick-project", strings.NewReader("{}"))
+	req.Header.Set(localRequestHeader, "1")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, req)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), pickProjectBrowserModeMessage(runtime.GOOS)) {
+		t.Fatalf("pick-project browser mode = %d %s", w.Code, w.Body.String())
 	}
 }

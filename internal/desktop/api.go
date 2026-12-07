@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -379,7 +380,7 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 		pick := a.pick
 		a.pickMu.RUnlock()
 		if pick == nil {
-			reject(w, 409, "当前在浏览器模式，请输入项目的绝对路径，也可打开 Mac App 选择文件夹。")
+			reject(w, 409, pickProjectBrowserModeMessage(runtime.GOOS))
 			return
 		}
 		selected, err := pick()
@@ -716,4 +717,11 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 // selection so revocation or reassignment always requires a new user action.
 func (a *apiServer) approvedResearchPath(path string, grant research.DirectoryGrant) bool {
 	return a.selectedPaths.CompareAndDelete(path, grant)
+}
+
+func pickProjectBrowserModeMessage(goos string) string {
+	if goos == "darwin" {
+		return "当前在浏览器模式，请输入项目的绝对路径，也可打开 Mac App 选择文件夹。"
+	}
+	return "当前在浏览器模式，请输入项目的绝对路径，也可打开桌面端应用选择文件夹。"
 }

@@ -106,7 +106,17 @@ func TestWindowsAppIconAndThemeMapping(t *testing.T) {
 }
 
 func TestWindowsAppearanceReadinessAndAttachedWorkspace(t *testing.T) {
-	// Appearance updates before App.Run marks appReady must be safe no-ops.
+	// Appearance updates before App.Run marks appReady or before WebView2
+	// initializes its controller (webviewReady) must be safe no-ops so Wails
+	// never invokes SetBackgroundColour on a nil ICoreWebView2Controller.
+	origHandle := windowsNativeWindowHandle
+	var handleLookups int
+	windowsNativeWindowHandle = func(*application.WebviewWindow) uintptr {
+		handleLookups++
+		return 0
+	}
+	t.Cleanup(func() { windowsNativeWindowHandle = origHandle })
+
 	h := new(desktopHost)
 	api := &apiServer{}
 	staleAPI := &apiServer{}
@@ -114,11 +124,29 @@ func TestWindowsAppearanceReadinessAndAttachedWorkspace(t *testing.T) {
 	h.session.active = &workspaceInstance{api: api}
 	h.applyWindowAppearanceForAPI(api)
 	h.syncActiveWindowAppearance()
-
-	// A late settings callback from a previous workspace must not invalidate an
-	// active appearanceUpdate ticket.
 	h.appReady.Store(true)
 	h.appearanceUpdate.Store(7)
+	h.applyWindowAppearanceForAPI(api)
+	h.syncActiveWindowAppearance()
+	h.applyWindowsAppearanceChoice("dark")
+	if handleLookups != 0 {
+		t.Fatalf("pre-webviewReady appearance update queried native window %d times, want 0", handleLookups)
+	}
+	if got := h.appearanceUpdate.Load(); got != 7 {
+		t.Fatalf("pre-webviewReady appearance update mutated ticket: got %d want 7", got)
+	}
+	if got := h.appliedTheme.Load(); got != 0 {
+		t.Fatalf("pre-webviewReady appearance update cached appliedTheme: got %d want 0", got)
+	}
+
+	// Once WebView2 is ready, direct appearance updates reach the native window
+	// check and a late settings callback from a previous workspace must still
+	// not invalidate an active appearanceUpdate ticket.
+	h.webviewReady.Store(true)
+	h.applyWindowsAppearanceChoice("dark")
+	if handleLookups != 1 {
+		t.Fatalf("post-webviewReady appearance update queried native window %d times, want 1", handleLookups)
+	}
 	h.applyWindowAppearanceForAPI(staleAPI)
 	if got := h.appearanceUpdate.Load(); got != 7 {
 		t.Fatalf("stale workspace callback mutated appearanceUpdate ticket: got %d want 7", got)

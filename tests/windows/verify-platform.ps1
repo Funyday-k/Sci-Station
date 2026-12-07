@@ -10,9 +10,9 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     go vet -tags nogui ./...
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    go test ./internal/platformfs ./internal/platformproc ./internal/credentials ./internal/deliberation ./internal/sessionstore ./internal/mineru ./internal/discovery ./internal/connectors ./internal/cli ./internal/cliedit
+    go test ./internal/platformfs ./internal/platformproc ./internal/credentials ./internal/deliberation ./internal/sessionstore ./internal/mineru ./internal/discovery ./internal/connectors ./internal/cli ./internal/cliedit ./internal/plugins
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    go test ./internal/workspace ./internal/research ./internal/desktop -run '^(TestWindows|TestWebView|TestWindowCloseDrainsBeforeAllowingQuit|TestOfficialCLIBaseMatchesCrossPlatform|TestSettingsAndDiagnosticsAcceptNativeCLIOverrides|TestNativeMenuLabelsAdaptForWindowsAndKeepMacOS|TestConcurrentProcessesAllowOneCommit|TestConcurrentWritersAllowOneCommit|TestMissingFileCreationAndStaleMissingVersion|TestLocalWorkspaceURIWindowsAndPOSIX|TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation|TestSelectedPythonEnvironmentIsProjectSpecific|TestRevokedDirectoryBlocksPreviewEditingAndDesktopHandoff)'
+    go test ./internal/workspace ./internal/research ./internal/desktop -run '^(TestWindows|TestWebView|TestWindowCloseDrainsBeforeAllowingQuit|TestOfficialCLIBaseMatchesCrossPlatform|TestSettingsAndDiagnosticsAcceptNativeCLIOverrides|TestNativeMenuLabelsAdaptForWindowsAndKeepMacOS|TestConcurrentProcessesAllowOneCommit|TestConcurrentWritersAllowOneCommit|TestMissingFileCreationAndStaleMissingVersion|TestLocalWorkspaceURIWindowsAndPOSIX|TestProjectMaterialsUseActiveGrantedProjectAndNativeConfirmation|TestSelectedPythonEnvironmentIsProjectSpecific|TestRevokedDirectoryBlocksPreviewEditingAndDesktopHandoff|TestRenameMaintainsIdentityRecordAndMeetingDirectory|TestRecentBindingRecoversRenameBeforeRecentPathIsUpdated|TestResolveRenameRollbackLocation|TestPickProjectBrowserModeMessageByPlatform|TestStudioSettingsAndVersionedFileThroughHTTP|TestStudioManagedCatalogAndRequests|TestStudioRoundAccessAndUnicodeInputLimits)'
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 } finally {
     $env:TEMP, $env:TMP = $previousTemp, $previousTmp

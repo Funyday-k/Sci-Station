@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"scistation.local/desktop/internal/credentials"
 	"scistation.local/desktop/internal/platformproc"
 	"scistation.local/desktop/internal/research"
 )
@@ -522,5 +523,33 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 	}
 	if called.(map[string]string)["text"] != "node:光谱 λ=532nm" {
 		t.Fatalf("unexpected Node MCP output: %+v", called)
+	}
+}
+
+func TestConnectorVaultHintsMatchHostPlatform(t *testing.T) {
+	_, err := Clean(research.LabConnector{
+		ID:        "bad",
+		Transport: "https",
+		Endpoint:  "https://example.com/mcp",
+		Arguments: []string{"sk-live-secret-token-value-1234567890"},
+	})
+	if err == nil || !strings.Contains(err.Error(), credentials.DisplayNameZh()) {
+		t.Fatalf("Clean secret error = %v, want %q", err, credentials.DisplayNameZh())
+	}
+	if runtime.GOOS == "windows" && strings.Contains(err.Error(), "钥匙串") {
+		t.Fatalf("Windows Clean error still mentioned macOS Keychain: %v", err)
+	}
+
+	_, err = Execute(context.Background(), nil, Request{Action: "tools/list"}, research.LabConnector{
+		ID:        "remote",
+		Transport: "https",
+		Endpoint:  "https://example.com/mcp",
+		Bearer:    true,
+	}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), credentials.DisplayNameZh()) {
+		t.Fatalf("Execute missing bearer error = %v, want %q", err, credentials.DisplayNameZh())
+	}
+	if runtime.GOOS == "windows" && strings.Contains(err.Error(), "钥匙串") {
+		t.Fatalf("Windows Execute error still mentioned macOS Keychain: %v", err)
 	}
 }

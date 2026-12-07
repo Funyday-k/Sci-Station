@@ -149,8 +149,9 @@ func runDesktopHost(explicit string, port int, reportStartupError func(error)) e
 	options.BackgroundColour = application.NewRGB(r, g, b)
 	// Always initialize Wails with Light so Wails does not retain an immutable
 	// internal dark menubarTheme that re-applies a dark menu brush after live
-	// switches to Light or High Contrast. ApplicationStarted applies the exact
-	// title bar, menu theme, and menu brush before the hidden window is shown.
+	// switches to Light or High Contrast. WebViewNavigationCompleted applies the
+	// exact title bar, menu theme, and menu brush once WebView2's controller is
+	// initialized and before the hidden window is shown.
 	options.Windows.Theme = application.Light
 	h.window = h.app.Window.NewWithOptions(options)
 	if h.session.active != nil {
@@ -158,7 +159,6 @@ func runDesktopHost(explicit string, port int, reportStartupError func(error)) e
 	}
 	h.app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
 		h.appReady.Store(true)
-		go h.syncActiveWindowAppearance()
 	})
 	h.app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) {
 		go h.syncActiveWindowAppearance()
@@ -181,6 +181,8 @@ func runDesktopHost(explicit string, port int, reportStartupError func(error)) e
 		go h.syncActiveWindowAppearance()
 	})
 	h.configureNativeLaunch(func() {
+		h.appReady.Store(true)
+		h.webviewReady.Store(true)
 		h.session.mu.Lock()
 		current := h.session.active
 		h.session.mu.Unlock()
@@ -305,7 +307,7 @@ func (h *desktopHost) presentWelcomeWindow(welcome *workspaceInstance) {
 }
 
 func (h *desktopHost) syncActiveWindowAppearance() {
-	if h.closing.Load() || !h.appReady.Load() || h.window == nil {
+	if h.closing.Load() || !h.appReady.Load() || !h.webviewReady.Load() || h.window == nil {
 		return
 	}
 	h.session.mu.Lock()
@@ -317,7 +319,7 @@ func (h *desktopHost) syncActiveWindowAppearance() {
 }
 
 func (h *desktopHost) applyWindowAppearanceForAPI(host *apiServer) {
-	if h.closing.Load() || !h.appReady.Load() || h.window == nil {
+	if h.closing.Load() || !h.appReady.Load() || !h.webviewReady.Load() || h.window == nil {
 		return
 	}
 	h.session.mu.Lock()
@@ -347,12 +349,19 @@ func (h *desktopHost) scheduleWindowsAppearance(ticket uint64, expected *workspa
 	})
 }
 
+var windowsNativeWindowHandle = func(w *application.WebviewWindow) uintptr {
+	return uintptr(w.NativeWindow())
+}
+
 // applyWindowsAppearanceChoice must run on the Windows UI thread.
 func (h *desktopHost) applyWindowsAppearanceChoice(appearance string) {
-	if h.window == nil {
+	if h.window == nil || !h.webviewReady.Load() {
+		// Wails' Chromium.SetBackgroundColour dereferences ICoreWebView2Controller
+		// without a nil check. Defer appearance updates until WebView2 finishes
+		// initializing (WebViewNavigationCompleted sets webviewReady before Show).
 		return
 	}
-	hwnd := uintptr(h.window.NativeWindow())
+	hwnd := windowsNativeWindowHandle(h.window)
 	if hwnd == 0 {
 		// Do not cache appliedTheme before Wails creates the HWND, otherwise a
 		// later retry with a valid HWND would skip DWM and menu brush updates.

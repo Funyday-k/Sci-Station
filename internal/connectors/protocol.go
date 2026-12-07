@@ -17,6 +17,22 @@ import (
 	"scistation.local/desktop/internal/research"
 )
 
+func vaultSecretHint() string {
+	vault := credentials.DisplayNameZh()
+	if strings.HasPrefix(vault, "Windows ") {
+		return "连接信息含有无效字符或疑似凭据。请使用 " + vault + "保存令牌"
+	}
+	return "连接信息含有无效字符或疑似凭据。请使用" + vault + "保存令牌"
+}
+
+func vaultMissingTokenHint() string {
+	vault := credentials.DisplayNameZh()
+	if strings.HasPrefix(vault, "Windows ") {
+		return "请在 " + vault + "中设置此连接的令牌"
+	}
+	return "请在" + vault + "中设置此连接的令牌"
+}
+
 var (
 	connectorIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 	bearerTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
@@ -104,7 +120,7 @@ func Clean(c research.LabConnector) (research.LabConnector, error) {
 	}
 	for _, s := range append(slices.Clone(c.Arguments), c.ID, c.Endpoint, c.Program) {
 		if UnsafeText(s) || len(s) > 2048 || credentials.ContainsSecret(s) {
-			return c, errors.New("连接信息含有无效字符或疑似凭据。请使用钥匙串保存令牌")
+			return c, errors.New(vaultSecretHint())
 		}
 	}
 	switch c.Transport {
@@ -181,11 +197,11 @@ func Execute(ctx context.Context, client *http.Client, in Request, c research.La
 		}
 		if c.Bearer {
 			if resolveBearer == nil {
-				return nil, errors.New("请在钥匙串中设置此连接的令牌")
+				return nil, errors.New(vaultMissingTokenHint())
 			}
 			value, err := resolveBearer()
 			if err != nil || !ValidBearerToken(value) {
-				return nil, errors.New("请在钥匙串中设置此连接的令牌")
+				return nil, errors.New(vaultMissingTokenHint())
 			}
 			m.bearer = value
 		}
