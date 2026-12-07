@@ -202,6 +202,8 @@ func (a *apiServer) serve(port int) http.Handler {
 			knowledgeRoutes.ServeHTTP(w, r)
 		case path == projectMaterialActionPath:
 			a.serveProjectMaterial(w, r)
+		case path == "/api/cli/action":
+			a.cliAction(w, r)
 		case strings.HasPrefix(path, "/api/research/tools/"):
 			a.serveScienceTools(w, r)
 		case path == "/api/research/papers/bibtex/save" && a.research != nil:

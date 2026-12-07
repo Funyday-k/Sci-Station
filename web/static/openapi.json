@@ -1166,6 +1166,27 @@
         "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
+    "/api/cli/action": {
+      "post": {
+        "operationId": "performCLIAction",
+        "summary": "在本机 Terminal 中打开或更新已验证的 CLI",
+        "tags": ["诊断"],
+        "description": "只接受 CLI inventory 中的稳定 ID 和 open_terminal/update 操作。目标路径由本机安装 inventory 重新核实；命令仅从内置 allowlist 选择，不接受用户提供的 shell 命令。macOS 会在 Terminal 中启动操作；其他平台返回不支持状态。",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["id", "action"], "properties": {"id": {"type": "string", "enum": ["claude", "codex", "cursor", "pi", "gemini", "copilot", "opencode", "aider", "amp", "kimi", "qwen", "droid"]}, "action": {"type": "string", "enum": ["open_terminal", "update"]}}}}}
+        },
+        "responses": {
+          "200": {"description": "操作已启动，或返回当前平台不支持/CLI 未安装状态。", "content": {"application/json": {"schema": {"type": "object", "required": ["ok", "message"], "properties": {"ok": {"type": "boolean"}, "message": {"type": "string"}, "command": {"type": "string"}, "client": {"$ref": "#/components/schemas/CLIClient"}}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "404": {"$ref": "#/components/responses/Research404"},
+          "500": {"$ref": "#/components/responses/Research500"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
+      }
+    },
     "/api/studio/cli-health": {
       "get": {
         "operationId": "getCLIHealth",

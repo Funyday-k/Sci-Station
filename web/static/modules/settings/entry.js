@@ -9,6 +9,8 @@ import { initializeSettingsNav } from "./settings-nav.js";
 import { initializeCalendarPreferences } from "./calendar-preferences.js";
 import { initializePromptSettings } from "./prompt-settings.js";
 import { initializeProviderProfiles } from "./provider-profiles.js";
+import { RoundtableIcons } from "../shared/ui-icons.js";
+import { bindCLIContextMenu } from "./cli-context-menu.js";
 
 function initializeSettings() {
   const $ = (id) => document.getElementById(id);
@@ -27,15 +29,7 @@ function initializeSettings() {
   };
   const { text } = SciStationI18n;
 
-  const clientLogos = {
-    codex: "/static/openai.svg",
-    claude: "/static/claude.svg",
-    gemini: "/static/gemini.svg",
-    copilot: "/static/github-copilot.svg",
-    opencode: "/static/opencode.svg",
-    magpie: "/static/magpie-avatar.svg",
-  };
-  const assetFor = (id) => clientLogos[String(id || "").toLowerCase()] || "";
+  const assetFor = (id) => RoundtableIcons.sourceMark(id);
 
   const state = {
     settings: null,
@@ -337,18 +331,31 @@ function initializeSettings() {
     for (const client of installed) {
       const row = document.createElement("li");
       row.className = "client-row";
+      row.dataset.cliId = client.id;
+      row.tabIndex = 0;
+      row.setAttribute("aria-haspopup", "menu");
+      row.setAttribute("aria-expanded", "false");
+      row.setAttribute("aria-label", text(`${client.name} 操作菜单`, `${client.name} actions`));
       const src = assetFor(client.id);
+      const tile = document.createElement("span");
+      tile.className = "client-logo";
+      const fallbackLogo = () => {
+        const icon = RoundtableIcons.iconNode("model");
+        icon.setAttribute("data-ui-icon", "model");
+        return icon;
+      };
       if (src) {
-        const tile = document.createElement("span");
-        tile.className = "client-logo";
         const image = document.createElement("img");
         image.src = src;
         image.alt = "";
         image.width = 24;
         image.height = 24;
+        image.addEventListener("error", () => tile.replaceChildren(fallbackLogo()), {once: true});
         tile.append(image);
-        row.append(tile);
+      } else {
+        tile.append(fallbackLogo());
       }
+      row.append(tile);
       const identity = document.createElement("div");
       identity.className = "client-identity";
       const name = document.createElement("strong");
@@ -378,6 +385,14 @@ function initializeSettings() {
     }
     setNote("clients-state", installed.length ? "" : text("未找到已安装的 CLI", "No installed CLIs detected"));
   }
+
+  bindCLIContextMenu({
+    list: $("clients-list"),
+    requestJSON,
+    text,
+    onRefresh: () => loadClients(),
+    onStatus: (message) => setNote("clients-state", message),
+  });
 
   async function loadClients() {
     try {
