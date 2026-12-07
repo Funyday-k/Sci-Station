@@ -9,11 +9,15 @@ Use Go 1.26, Node.js for frontend tests and Python 3 for repository and packagin
 The macOS commands below require Apple Silicon, macOS 15 or newer, and Xcode Command Line Tools. The Windows Beta targets Windows 11 x64 with the Evergreen WebView2 Runtime. Its release job builds and exercises the native Wails executable on a Windows x64 runner. [WebView2 Runtime distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 ```sh
-make run
-make test
+make run          # build and open the desktop app
+make test         # fast Go + pure Node unit tests
+make check        # repository hygiene, docs, versions, frontend metrics, governance tests
+make test-ci      # full CI-parity local check (check + gofmt + vet + race + coverage + Node)
+make test-smoke   # build .app and run all macOS native smokes
+make test-browser # build headless binary once and run standalone Playwright browser smokes
 ```
 
-`make run` builds and opens the desktop application. `make app` builds it without opening it, and `make verify` checks the resulting bundle. Use the same `APP_OUTPUT` for both if you choose a separate build location. The app reads its version and build number from [VERSION](../VERSION) and [BUILD_NUMBER](../BUILD_NUMBER). Normal development needs no DMG or ZIP.
+`make run` builds and opens the desktop application. `make app` builds and verifies it without opening it (`packaging/macos/build.sh` runs `verify.sh` automatically), and `make verify` re-checks an existing bundle. Use the same `APP_OUTPUT` for both if you choose a separate build location. The app reads its version and build number from [VERSION](../VERSION) and [BUILD_NUMBER](../BUILD_NUMBER). Normal development needs no DMG or ZIP.
 
 Use a disposable workspace for manual checks. The desktop application accepts an explicit root; its native folder chooser and the Workspace menu also let you create and open roots. Browser-only testing uses the same services through a loopback server. Choose a new or disposable data path.
 
@@ -152,28 +156,23 @@ The Go host embeds the authored JavaScript and CSS directly. `workspace-shell.ht
 For a new check, test the narrowest owning package first. Use isolated roots and fixtures. Run the repository checks when changing scripts, governance, versions or documentation.
 
 ```sh
-Tools/scripts/check-repository-hygiene.sh
-python3 Tools/scripts/check-docs-hygiene.py
-python3 Tools/scripts/check-version-consistency.py
-python3 Tools/scripts/check-frontend-metrics.py
-python3 -m unittest discover -s Tools/tests -v
-go test -race -tags nogui -coverprofile=coverage.out ./...
-Tools/scripts/check-go-coverage.sh coverage.out
-go vet -tags nogui ./...
-node --test tests/*.test.cjs
+make test-ci
 ```
 
-The coverage check enforces a 75.5% statement coverage floor. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, exercise startup, window gestures, trusted callbacks and persistent writes against a freshly built bundle.
+The command above runs `make check` (`check-repository-hygiene.sh`, `check-docs-hygiene.py`, `check-version-consistency.py`, `check-frontend-metrics.py`, `Tools/tests`, shell syntax, and release build-number checks), `gofmt`, `go vet -tags nogui ./...`, `go test -race -tags nogui -coverprofile` with the 75.5% coverage floor, and `node --test tests/*.test.cjs`. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, run `make test-smoke` (or individual smokes below) against a freshly built bundle.
 
 ```sh
-make app verify
+make app
 app=build/Sci-Station.app
+node tests/scientific-markdown-wkwebview-smoke.cjs
 python3 tests/macos-close-smoke.py "$app"
 node tests/workstation-workflow-smoke.cjs --native "$app"
 node tests/workstation-workbench-smoke.cjs "$app" "$TMPDIR/workbench-ui"
 node tests/workstation-native-menu-smoke.cjs "$app"
 node tests/workstation-storage-smoke.cjs "$app"
 ```
+
+When Playwright is available (or pointed to via `NODE_PATH`), run `make test-browser` or `Tools/scripts/run-browser-smokes.sh <name>` to exercise the standalone browser smoke scripts against one freshly built headless binary.
 
 The shutdown smoke checks the signed app process and uses a separate test driver for window gestures. The workflow smoke exercises native PDF selection, a two-seat discussion, a refusal, confirmed writeback and return to the original passage after reopen, using a local model fixture. The workbench smoke checks calendar navigation, library search and selection, project switching and saved AI Lab appearance at 900×620 and 1440×900 in WKWebView. On the shorter GitHub virtual display, CI passes `--short-display` to exercise the same interactions at exactly 900×620 and 1440×620. It saves screenshots and observed results in the supplied output directory. The storage smoke starts the native app without command-line arguments in a disposable macOS home. It exercises default and custom data locations, scoped reopens, and recovery for missing or damaged selections. The native menu smoke exercises actual menu navigation and revocation of a window capability after switching roots. The Go and Node suites exercise CLI approval protocols with fixtures. To exercise an installed Codex executable against the isolated model fixture, run `SCI_STATION_TEST_CODEX=/path/to/codex node tests/workstation-cli-edit-smoke.cjs --native "$app"`. Name the binary, model or CLI, OS version and test mode in validation reports. Finder approval, Keychain and EventKit prompts require separate observation.
 

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,13 +39,40 @@ def has_reference(body: str, root: Path) -> bool:
     return False
 
 
+def fetch_live_pr_body(event: dict, env: dict[str, str] | None = None) -> str | None:
+    """Fetch the current PR body so workflow re-runs see description edits made after initial trigger."""
+    source = os.environ if env is None else env
+    token = source.get("GITHUB_TOKEN") or source.get("GH_TOKEN") or ""
+    repo = source.get("GITHUB_REPOSITORY") or ""
+    number = event.get("pull_request", {}).get("number")
+    if not token or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not isinstance(number, int) or number <= 0:
+        return None
+    api_url = (source.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+    req = urllib.request.Request(
+        f"{api_url}/repos/{repo}/pulls/{number}",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "sci-station-traceability",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    body = payload.get("body")
+    return body if isinstance(body, str) else ""
+
+
 def main() -> int:
     """Read GitHub's JSON event file as data, never as executable shell text."""
     if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
         print("PR traceability applies on pull_request events.")
         return 0
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    body = event.get("pull_request", {}).get("body") or ""
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    live_body = fetch_live_pr_body(event)
+    body = live_body if live_body is not None else (event.get("pull_request", {}).get("body") or "")
     if has_reference(body, ROOT):
         print("PR requirement reference found; relevance remains part of review.")
         return 0
