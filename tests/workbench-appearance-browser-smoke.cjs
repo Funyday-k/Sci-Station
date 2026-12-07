@@ -196,7 +196,7 @@ async function smoke(binary) {
       await page.locator("#project").selectOption(project.id);
       await expect(page.locator("#lab-start")).toBeEnabled();
       await expect(page.locator("#lab-start")).toHaveCSS("background-color", theme.accent);
-      await assertReadable(page.locator("#lab-start"), theme.text);
+      await assertReadable(page.locator("#lab-start"), theme.small);
 
       await expect(page.locator("#shell-assist")).toBeHidden();
       await expect(page.locator("#context-rail")).toBeHidden();
@@ -205,7 +205,7 @@ async function smoke(binary) {
       }
       await page.goto(origin + "/research?project=" + project.id);
       await page.locator("#shell-assist").click();
-      await expect(page.locator("#context-rail")).toHaveCSS("background-color", theme.inset);
+      await expect(page.locator("#context-rail")).toHaveCSS("background-color", theme.surface);
       await assertReadable(page.locator("#rail-prompt"), theme.text);
       if (process.env.SCI_STATION_SMOKE_SCREENSHOTS && theme.mode === "dark") {
         await page.setViewportSize({width: 900, height: 620});

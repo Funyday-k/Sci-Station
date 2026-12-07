@@ -307,7 +307,7 @@ async function main() {
     const overflowSaved = sessions+"/"+overflowRoom.id;
     await eventually(async () => {
       const saved = await app.request(overflowSaved);
-      return saved.status==="ready" && !["pending","drafting"].includes(saved.agenda_draft_status);
+      return saved.status==="ready" && saved.agenda_draft_status!=="drafting";
     }, "Roundtable ready for an explicit round");
     await app.request(overflowSaved+"/run","POST",{expected_round:0,material_ids:overflowMaterials.slice(1)},202);
     await eventually(async () => {

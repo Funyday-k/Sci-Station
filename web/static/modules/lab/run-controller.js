@@ -768,6 +768,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     $("question").value = next;
     $("question").dispatchEvent(new Event("input", {bubbles: true}));
     sources.setImportedMaterials(materials);
+    rememberChat("");
   }
 
   function retireProject(id) {

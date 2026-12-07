@@ -492,6 +492,8 @@ async function main(binary) {
       await page.locator("#workspace-session-toggle").click();
       await page.locator("#new-session:enabled").waitFor();
       assert.equal(await page.locator("#history-open-"+archive.id).count(), 0);
+      await page.locator("#workspace-session-close").click();
+      await conversations.waitFor({state: "hidden"});
       await page.goto(host.origin+"/studio?session="+archive.id);
       await page.locator('body[data-workspace-surface="session-transcript"]').waitFor();
       await page.getByRole("heading",{name:archive.title}).waitFor();
