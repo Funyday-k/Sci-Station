@@ -50,7 +50,7 @@ export async function prepareQuestionSources(req, project, workflow, question, c
   if (signal?.aborted) return null;
   const request = {workflow, projectId: project.id, scope: project.global ? "global" : "", citations};
   try {
-    if (question?.trim()) {
+    if (options.autoRetrieve !== false && question?.trim()) {
       const found = await req(base + "question", "POST", {...request, question,
         currentPaper: options.currentPaper, visiblePaperIds: options.visiblePaperIds}, signal) || [];
       if (signal?.aborted) return null;

@@ -1,6 +1,6 @@
 import {SciStationI18n} from "../shared/interface-language.js";
 
-export function mount({dialog, trigger, onNavigate}) {
+export function mount({dialog, trigger, restoreFocus = trigger, onNavigate}) {
   const directory = "directory";
   const heading = dialog.querySelector("#lab-tools-title");
   const back = dialog.querySelector("#lab-tool-back");
@@ -8,7 +8,7 @@ export function mount({dialog, trigger, onNavigate}) {
   const status = dialog.querySelector("[data-lab-status]");
   const pages = new Map([...dialog.querySelectorAll("[data-lab-tool-page]")].map(page => [page.dataset.labToolPage, page]));
   const cards = new Map([...dialog.querySelectorAll("[data-lab-tool]")].map(card => [card.dataset.labTool, card]));
-  let active = directory, trail = [];
+  let active = directory, trail = [], opener = restoreFocus;
 
   function updateHeading() {
     const {zhTitle, enTitle} = pages.get(active).dataset;
@@ -25,8 +25,9 @@ export function mount({dialog, trigger, onNavigate}) {
     if (dialog.open) focus.focus({preventScroll: true});
   }
 
-  function open(page = directory, focus = heading) {
+  function open(page = directory, focus = heading, source = restoreFocus) {
     if (dialog.open) return;
+    opener = source;
     const target = pages.has(page) ? page : directory;
     const initialFocus = !pages.has(page) && cards.has(page) ? cards.get(page) : focus;
     trail = target === directory ? [] : [{page: directory, focus: () => cards.get(target)}];
@@ -65,7 +66,7 @@ export function mount({dialog, trigger, onNavigate}) {
   });
   dialog.addEventListener("close", () => {
     if (typeof document !== "undefined" && !document.querySelector("dialog[open]")) {
-      trigger.focus({preventScroll: true});
+      opener.focus({preventScroll: true});
     }
   });
   if (typeof window !== "undefined") window.addEventListener("sci:language", updateHeading);
