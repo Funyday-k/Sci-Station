@@ -75,3 +75,19 @@ func TestNativeProviderSlotRoundTrip(t *testing.T) {
 		t.Fatal("OS credential still configured after deletion", err)
 	}
 }
+
+func TestDisplayNameZhByPlatform(t *testing.T) {
+	cases := map[string]string{
+		"darwin":  "钥匙串",
+		"windows": "Windows 凭据管理器",
+		"linux":   "系统凭据库",
+	}
+	for goos, want := range cases {
+		if got := displayNameZh(goos); got != want {
+			t.Errorf("displayNameZh(%q) = %q, want %q", goos, got, want)
+		}
+	}
+	if DisplayNameZh() == "" {
+		t.Fatal("DisplayNameZh returned empty string")
+	}
+}

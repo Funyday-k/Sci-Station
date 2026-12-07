@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,21 +106,81 @@ func folderIdentity(path string) (rootBinding, error) {
 		return rootBinding{}, err
 	}
 	defer root.Close()
-	directory, err := root.Open(".")
+	return readRootIdentity(root, info)
+}
+
+func folderIdentityAt(parent *os.Root, name string) (rootBinding, error) {
+	info, err := parent.Lstat(name)
 	if err != nil {
 		return rootBinding{}, err
+	}
+	if platformfs.IsLink(info) || !info.IsDir() {
+		return rootBinding{}, os.ErrPermission
+	}
+	root, err := platformfs.OpenDirectoryAt(parent, name)
+	if err != nil {
+		return rootBinding{}, err
+	}
+	defer root.Close()
+	return readRootIdentity(root, info)
+}
+
+func directoryIdentity(path string) (platformfs.FileID, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	if platformfs.IsLink(info) || !info.IsDir() {
+		return platformfs.FileID{}, os.ErrPermission
+	}
+	root, err := workspace.ManagedOpenDirectory(path)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	defer root.Close()
+	return readDirectoryIdentity(root, info)
+}
+
+func directoryIdentityAt(parent *os.Root, name string) (platformfs.FileID, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	if platformfs.IsLink(info) || !info.IsDir() {
+		return platformfs.FileID{}, os.ErrPermission
+	}
+	root, err := platformfs.OpenDirectoryAt(parent, name)
+	if err != nil {
+		return platformfs.FileID{}, err
+	}
+	defer root.Close()
+	return readDirectoryIdentity(root, info)
+}
+
+func readDirectoryIdentity(root *os.Root, info os.FileInfo) (platformfs.FileID, error) {
+	directory, err := root.Open(".")
+	if err != nil {
+		return platformfs.FileID{}, err
 	}
 	defer directory.Close()
 	opened, err := directory.Stat()
 	if err != nil || !os.SameFile(info, opened) {
-		return rootBinding{}, os.ErrPermission
+		return platformfs.FileID{}, os.ErrPermission
 	}
 	id, err := platformfs.Identity(directory)
 	if err != nil {
-		return rootBinding{}, err
+		return platformfs.FileID{}, err
 	}
 	if id.Inode == 0 {
-		return rootBinding{}, os.ErrPermission
+		return platformfs.FileID{}, os.ErrPermission
+	}
+	return id, nil
+}
+
+func readRootIdentity(root *os.Root, info os.FileInfo) (rootBinding, error) {
+	id, err := readDirectoryIdentity(root, info)
+	if err != nil {
+		return rootBinding{}, err
 	}
 	identity := rootBinding{Device: id.Device, Directory: id.Inode}
 	marker, err := platformfs.OpenFile(root, rootMarker, os.O_RDONLY, 0)
@@ -241,7 +302,9 @@ func (r desktopRoots) recordedRoot(recent recentWorkspace) (rootChoice, error) {
 	}
 }
 
-// Hold the original process lock throughout the actual move. Record the
+// Acquire the original process lock before moving (kept open across the rename
+// on Unix; released right before an identity-checked rename on Windows, where
+// NTFS rejects renaming a directory with open child handles). Record the
 // directory identity before publishing its new name so a crash is recoverable.
 func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 	if filepath.Dir(from) != filepath.Dir(to) || from == to || !validWorkspaceName(filepath.Base(to)) || strings.HasPrefix(filepath.Base(to), ".") {
@@ -251,7 +314,11 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 	if err != nil {
 		return err
 	}
-	defer guard.Close()
+	defer func() {
+		if guard != nil {
+			_ = guard.Close()
+		}
+	}()
 	if err = platformfs.Lock(guard, true, true); err != nil {
 		return err
 	}
@@ -294,8 +361,29 @@ func (r desktopRoots) moveRoot(from, to string, expected rootBinding) error {
 			return err
 		}
 		defer fd.Close()
-		return platformfs.RenameNoReplace(fd, filepath.Base(from), filepath.Base(to))
+		return renameWorkspaceRoot(dir, fd, from, to, current, &guard)
 	})
+}
+
+func matchesDirectoryFileID(actual platformfs.FileID, expected rootBinding) bool {
+	return expected.Directory != 0 && actual.Device == expected.Device && actual.Inode == expected.Directory
+}
+
+// resolveRenameRollbackLocation inspects actual directory identities after a
+// failed reverse rename so the desktop shell neither strands an already-returned
+// workspace on the Welcome screen nor claims the workspace remains at a missing
+// path, even when the marker file inside the directory cannot be opened.
+func resolveRenameRollbackLocation(oldDir, targetDir string, identity rootBinding, openErr, rollbackErr error) (reopenOld bool, err error) {
+	if actual, statErr := folderIdentity(oldDir); statErr == nil && identity.matches(actual) {
+		return true, errors.Join(openErr, rollbackErr)
+	}
+	if id, statErr := directoryIdentity(oldDir); statErr == nil && matchesDirectoryFileID(id, identity) {
+		return false, errors.Join(openErr, fmt.Errorf("回滚重命名失败，工作区当前位于 %s / Rollback failed; workspace is at %s: %w", oldDir, oldDir, rollbackErr))
+	}
+	if id, statErr := directoryIdentity(targetDir); statErr == nil && matchesDirectoryFileID(id, identity) {
+		return false, errors.Join(openErr, fmt.Errorf("回滚重命名失败，工作区当前位于 %s / Rollback failed; workspace remains at %s: %w", targetDir, targetDir, rollbackErr))
+	}
+	return false, errors.Join(openErr, fmt.Errorf("回滚重命名失败，工作区已不在 %s 或 %s / Rollback failed and workspace is no longer at %s or %s: %w", oldDir, targetDir, oldDir, targetDir, rollbackErr))
 }
 func (a *apiServer) rootIdentity() string {
 	return a.boundRootID
