@@ -1,0 +1,23 @@
+name: PR Traceability
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-traceability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  traceability:
+    name: Change traceability check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Require a linked requirement or decision
+        run: python3 Tools/scripts/check-pr-traceability.py

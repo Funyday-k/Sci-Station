@@ -10,15 +10,18 @@ The current owner is `@Funyday-k`, recorded in [CODEOWNERS](../.github/CODEOWNER
 
 ## Required CI
 
-The [required CI workflow](../.github/workflows/macos-ci.yml) has no path filters. Its `Required CI` aggregate runs with `always()` and requires the shared checks and both native platform gates to succeed.
+The [required CI workflow](../.github/workflows/macos-ci.yml) runs a path classifier ([classify-ci-changes.py](../Tools/scripts/classify-ci-changes.py)) alongside always-on repository hygiene and change traceability checks, while [PR Traceability](../.github/workflows/pr-traceability.yml) validates PR description edits immediately without re-running native desktop jobs. Its `Required CI` aggregate runs with `always()`, checks every job against the classified change scope, and fails if any expected job did not succeed.
 
-| Job | Evidence |
+| Job | Scope & Evidence |
 | --- | --- |
-| Repository hygiene | Tracked artifact checks, documentation links, app version and build number consistency, frontend metrics ratchet, and governance tool tests. |
-| Change traceability | A PR description links a real Issue, a versioned decision or a backlog item. |
-| macOS workstation | Go race, coverage and vet, frontend tests, signed arm64 bundle and deployment target, native shutdown and relaunch, PDF-to-Roundtable writeback, native menu navigation, and compact and wide WKWebView editing and appearance checks. Go and Node fixtures cover the CLI approval protocol. |
-| macOS install, upgrade and rollback | Verified ZIP, DMG and SHA-256 from the same checkout on Apple Silicon macOS 15, with a lower-build fixture and a disposable workspace. XCTest launches the installed bundle and verifies visible Home and Library navigation after both the initial install and upgrade. |
-| Windows workstation | Build and verify the x64 package and checksum. Launch the packaged native Wails/WebView2 app with a disposable Windows profile and exercise core window and workspace workflows. Record the runner OS separately from the Windows 11 client acceptance evidence. |
+| Detect changed scope | Classifies changed files (`run_macos`, `run_windows`, `run_ui_baselines`, `macos_install_mode`); falls back to a full run on `workflow_dispatch` or unavailable diffs. |
+| Repository hygiene | Always runs. Tracked artifact checks, documentation links, app version and build number consistency, frontend metrics ratchet, shell syntax, and governance tool tests. |
+| Change traceability | Always runs on PRs (`macos-ci.yml` gates merges; `pr-traceability.yml` re-checks PR description edits). A PR description links a real Issue, a versioned decision or a backlog item. |
+| Desktop tests and macOS build | Runs unless changes are docs/hygiene-only or Windows-only. Go formatting, vet, race tests and coverage floor, pure Node frontend/bridge unit tests, signed arm64 bundle build and verification, plus conditional candidate/rollback archive packaging. |
+| macOS native smokes (2 parallel jobs) | Runs alongside build output (`macos-smoke-core` and `macos-smoke-workbench`). Offline WKWebView scientific Markdown rendering, native shutdown and relaunch, storage selection and recovery, native menu navigation and capability revocation, PDF-to-Roundtable writeback, and compact/wide WKWebView workbench checks. |
+| Visual baselines for UI changes | Runs in parallel when `web/static/` or visual-baseline scripts change (or on manual dispatch). Captures the current workbench visual matrix without rebuilding historical pre-redesign binaries. |
+| macOS install, upgrade and rollback | Runs on Apple Silicon macOS 15 in parallel with smokes: `.zip` on desktop runtime PRs, `.zip` and `.dmg` on packaging/version/workflow PRs and `push` to `main`, and skipped on pure frontend/domain/docs PRs (full `.zip` + `.dmg` always runs in the release workflow). |
+| Windows workstation | Runs unless changes are docs/hygiene-only or macOS-only. Checks `gofmt`, builds and verifies the x64 package and checksum, launches the packaged native Wails/WebView2 app with a disposable profile, and exercises core window and installer workflows. |
 
 Reviewers verify the requirement link and the behavior claimed by each change. For a new runtime or permission boundary, the relevant RFC and ADR must record acceptance before implementation. See [developer verification](DEVELOPER.md) for local checks and the limits of controlled fixtures.
 

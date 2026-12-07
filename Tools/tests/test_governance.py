@@ -193,6 +193,16 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertIn("if: ${{ always() }}", aggregate)
         self.assertNotIn("continue-on-error: true", workflow)
 
+    def test_pr_description_edits_do_not_retrigger_full_desktop_ci(self) -> None:
+        ci = (ROOT / ".github/workflows/macos-ci.yml").read_text(encoding="utf-8")
+        trace = (ROOT / ".github/workflows/pr-traceability.yml").read_text(encoding="utf-8")
+        pr_section = ci.split("pull_request:", 1)[1].split("permissions:", 1)[0]
+        self.assertNotIn("edited", pr_section)
+        self.assertIn("edited", trace)
+        self.assertIn("check-pr-traceability.py", trace)
+        self.assertNotIn("a6582a09e1a87d6aa26e4f7660109b2e6ce76327", ci)
+        self.assertNotIn("make verify", ci)
+
     def test_public_release_is_certificate_free(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         build_script = (ROOT / "packaging/macos/build.sh").read_text(encoding="utf-8")
