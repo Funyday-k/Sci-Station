@@ -260,11 +260,15 @@ test("global Ask AI context rail scopes to the active Roundtable meeting", () =>
     closest() { return null; }
   }
   for (const id of [
-    "context-rail", "shell-divider", "shell-assist", "shell-pin", "rail-close",
-    "rail-title", "rail-context", "rail-inspect", "rail-ai", "rail-prompt",
-    "rail-status", "rail-retry", "rail-excerpt", "rail-actions", "rail-send",
-    "rail-new", "rail-stop", "rail-lab", "rail-model", "rail-effort",
-    "rail-read-review", "rail-transcript",
+    "context-rail", "shell-divider", "shell-assist", "context-rail-expand",
+    "context-rail-model-trigger", "rail-close", "rail-title", "rail-context",
+    "rail-inspect", "rail-ai", "rail-prompt", "rail-status", "rail-retry",
+    "rail-excerpt", "rail-actions", "rail-send", "rail-new", "rail-stop",
+    "rail-model", "rail-effort", "rail-read-review", "rail-transcript",
+    "rail-options", "rail-attach", "rail-model-cue", "rail-model-empty",
+    "rail-context-info", "rail-file-context", "rail-plugins-link",
+    "rail-author-review", "rail-model-popover", "rail-files-popover",
+    "rail-plugins-popover", "rail-more-popover",
   ]) {
     nodes.set(id, new Element(id));
   }
