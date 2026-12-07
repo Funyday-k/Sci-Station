@@ -1387,10 +1387,10 @@ try {
         Write-Output 'PASS the native Workspace menu opened Home, Projects, Library, Chat, Roundtable, Calendar & tasks and Settings.'
         [void](Wait-NamedElement $windowElement @('General & Appearance', '通用与外观') 'General & Appearance heading' -ControlType 'ControlType.Text')
         Invoke-Element (Wait-NamedElement $windowElement @('Models & Providers', '模型与服务商') 'Models & Providers tab' -ControlType 'ControlType.TabItem' -IncludeOffscreen)
-        [void](Wait-NamedElement $windowElement @('Active models', '启用中的模型') 'Native provider settings' -IncludeOffscreen)
-        # The empty-profile status is rendered only after the authenticated GET
+        [void](Wait-NamedElement $windowElement @('Enabled Providers & Models', '已启用的服务商与模型') 'Native provider settings' -IncludeOffscreen)
+        # The empty-state action is shown only after the authenticated GET
         # succeeds. It can be below the fold on a small runner display.
-        [void](Wait-NamedElement $windowElement @('Add a model directly', '单独添加模型') 'Authenticated provider list' -IncludeOffscreen)
+        [void](Wait-NamedElement $windowElement @('Add model provider', '单独添加模型') 'Authenticated provider list' -IncludeOffscreen)
         Write-Output 'PASS native WebView2 document received its capability and read the isolated provider list.'
 
         Invoke-Element (Wait-NamedElement $windowElement @('Workspace & Storage', '工作区与存储') 'Workspace & Storage tab' -ControlType 'ControlType.TabItem' -IncludeOffscreen)
