@@ -331,6 +331,27 @@ test("Roundtable defaults to no project and honors only explicit project selecti
   assert.equal(resolveSelection([], "").global, true);
 });
 
+test("the project chooser identifies the visible draft while scope navigation is pending", async () => {
+  const {$} = fakeDOM();
+  let flush, destination;
+  const sidebar = new Promise(resolve => { flush = resolve; });
+  const location = {assign: url => { destination = url; }};
+  const {createSessionFlowController} = loadESMInContext("modules/studio/session-flow.js", {location}, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {dismissSessionNav() {}, flushSessionSidebar: () => sidebar}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {route: (path, {project}) => path + "?project=" + project}},
+  }});
+  const state = {draftOpen:true, activeProject:"@global"};
+  const flow = createSessionFlowController({$, state, retainDraft: () => true});
+  flow.setRestoringRoute(false);
+  $("create-project").value = two.id;
+  const switching = flow.openDraft(two.id);
+  assert.equal($("create-project").value, "@global");
+  assert.equal(destination, undefined);
+  flush();
+  await switching;
+  assert.equal(destination, "/studio?project=" + two.id);
+});
+
 test("project switching restores only that project's draft and drops legacy path and agenda values", async () => {
   const { $, document } = fakeDOM();
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
@@ -363,6 +384,13 @@ test("project switching restores only that project's draft and drops legacy path
   assert.equal($("new-topic").value, "second project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
   assert.equal(setup.payload().projectId, two.id);
+  $("new-topic").value = "B isolated draft";
+  $("new-topic").listeners.input();
+  setup.open({id:"@global", global:true}, fixtureWorkspace);
+  assert.equal($("new-topic").value, "");
+  setup.complete();
+  setup.open(two, fixtureWorkspace);
+  assert.equal($("new-topic").value, "B isolated draft");
   setup.suspend();
   assert.equal(setup.canSubmit(), false);
   setup.open(one, fixtureWorkspace);
@@ -372,7 +400,7 @@ test("project switching restores only that project's draft and drops legacy path
   setup.open(one, fixtureWorkspace);
   assert.equal($("new-topic").value, "");
   setup.open(two, fixtureWorkspace);
-  assert.equal($("new-topic").value, "second project draft");
+  assert.equal($("new-topic").value, "B isolated draft");
 });
 
 test("Roundtable topics, attachments and continuous setup are scoped to the current folder generation", async () => {
@@ -662,6 +690,13 @@ test("the project editor submits one primary with native folder selections and s
   assert.equal(edit.method, "PATCH");
   assert.equal(edit.body.revision, 2);
   assert.deepEqual(edit.body.folders, [{path: "/managed/fixture", primary: true}, {path: pickedPath, primary: false}]);
+  await projectEditor.open("fixture");
+  rows()[1].children.find(child => child.dataset.removeFolder).onclick();
+  await click("[data-add-folder]");
+  await form.onsubmit({preventDefault() {}});
+  assert.deepEqual(calls.at(-1).body.folders, [
+    {path: "/managed/fixture", primary: true}, {path: pickedPath, primary: false, repicked: true}
+  ]);
 });
 
 test("the draft seat slider sends the chosen catalog level and resets it when the model changes", async () => {

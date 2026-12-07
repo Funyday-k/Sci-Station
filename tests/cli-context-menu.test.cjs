@@ -32,7 +32,7 @@ const document = global.document = {
   removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(item => item !== fn); },
   execCommand: () => true,
 };
-const window = {innerWidth: 800, innerHeight: 600, listeners: {}, addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }, removeEventListener() {}};
+const window = {sciStationCredentialSession: "fixture", innerWidth: 800, innerHeight: 600, listeners: {}, addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }, removeEventListener() {}};
 const event = (target, values = {}) => ({target, preventDefault() { this.defaultPrevented = true; }, ...values});
 
 function setup() {
@@ -70,7 +70,7 @@ test("CLI row context menu opens, clamps, and sends allowlisted UI actions", asy
   document.listeners.click[0](event(update));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.call[0], "/api/cli/action");
-  assert.deepEqual(JSON.parse(JSON.stringify(state.call[1])), {method: "POST", body: {id: "claude", action: "update"}});
+  assert.deepEqual(JSON.parse(JSON.stringify(state.call[1])), {method: "POST", body: {id: "claude", action: "update"}, headers: {"X-Sci-Station-Credential-Session": "fixture"}});
   assert.equal(state.refreshed, 1);
   assert.equal(state.status, "started");
 });

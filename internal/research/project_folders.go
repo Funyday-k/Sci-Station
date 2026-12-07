@@ -1,8 +1,11 @@
 package research
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,8 +26,9 @@ type ProjectFolder struct {
 }
 
 type folderSelection struct {
-	Path    string `json:"path"`
-	Primary bool   `json:"primary"`
+	Path     string `json:"path"`
+	Primary  bool   `json:"primary"`
+	Repicked bool   `json:"repicked,omitempty"`
 }
 
 func (p Project) allFolders() []ProjectFolder {
@@ -123,7 +127,7 @@ func (s *Service) commitProjectFolders(d *projectData, selections []folderSelect
 		}
 		old := slices.IndexFunc(p.AdditionalFolders, func(f ProjectFolder) bool { return f.Path == path })
 		var folder ProjectFolder
-		if !creating && old >= 0 {
+		if !creating && old >= 0 && !selected.Repicked {
 			folder = p.AdditionalFolders[old]
 		} else {
 			grant, err := s.externalDirectory(path)
@@ -158,16 +162,7 @@ func (s *Service) commitProjectFolders(d *projectData, selections []folderSelect
 			return err
 		}
 		defer current.Close()
-		if creating && p.ManagedDirectory {
-			if err := workspace.ManagedMkdir(p.Path, 0700); err != nil {
-				return err
-			}
-		}
-		err = s.commit(*d)
-		if err != nil && creating && p.ManagedDirectory {
-			_ = workspace.ManagedRemove(p.Path)
-		}
-		return err
+		return s.publishProjectFolders(current, *d, creating)
 	}
 	if len(grants) == 0 {
 		return save()
@@ -184,6 +179,86 @@ func (s *Service) commitProjectFolders(d *projectData, selections []folderSelect
 		}
 	}
 	return os.ErrPermission
+}
+
+func (s *Service) publishProjectFolders(current *os.Root, d projectData, creating bool) error {
+	id := d.Project.ID
+	records, err := platformfs.OpenDirectoryAt(current, "records")
+	if err != nil {
+		return err
+	}
+	defer records.Close()
+	dir, err := records.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := id + ".json"
+	data, err := json.Marshal(projectRecord{SchemaVersion: researchRecordSchemaVersion, projectData: d})
+	if err != nil {
+		return err
+	}
+	if !creating {
+		record, err := platformfs.OpenFile(records, name, os.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		disk, err := io.ReadAll(record)
+		record.Close()
+		if err != nil {
+			return err
+		}
+		old := s.projects[id]
+		if !bytes.Equal(old.disk, disk) {
+			return errProjectRecordChanged
+		}
+		before, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		data = mergeRecordFields(disk, before, data)
+	}
+	temp := ".write-" + makeID()
+	file, err := platformfs.OpenStagedFile(records, temp, name, 0600, !creating)
+	if err != nil {
+		return err
+	}
+	defer records.Remove(temp)
+	if _, err = file.Write(data); err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+
+	var workspaces *os.Root
+	if creating && d.Project.ManagedDirectory {
+		workspaces, err = platformfs.OpenDirectoryAt(current, "workspaces")
+		if err != nil {
+			return err
+		}
+		defer workspaces.Close()
+		if err = platformfs.Mkdir(workspaces, id, 0700); err != nil {
+			return err
+		}
+	}
+	if creating {
+		err = platformfs.RenameNoReplace(dir, temp, name)
+		if errors.Is(err, os.ErrExist) {
+			err = errProjectRecordChanged
+		}
+	} else {
+		err = platformfs.Rename(dir, temp, dir, name)
+	}
+	if err != nil {
+		if workspaces != nil {
+			return errors.Join(err, workspaces.Remove(id))
+		}
+		return err
+	}
+	d.disk = data
+	s.projects[id] = d
+	return platformfs.SyncDirectory(dir)
 }
 
 func projectFoldersError(w http.ResponseWriter, err error) {

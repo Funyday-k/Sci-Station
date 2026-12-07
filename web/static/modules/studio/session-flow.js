@@ -227,7 +227,7 @@ export function createSessionFlowController(deps) {
     state.session = session;
     room.readReview.update($("studio-read-review"), session);
     state.selected = session.id;
-    if (current?.id !== session.id && !deps.getSetup()) deps.refreshRoomModels();
+    if (current?.id !== session.id && state.catalogStatus !== "ready") deps.refreshRoomModels();
     state.draftOpen = false;
     $("setup-view").hidden = true;
     $("board-workspace").hidden = false;
@@ -432,10 +432,9 @@ export function createSessionFlowController(deps) {
   async function openDraft(project = new URL(location.href).searchParams.get("project") || "@global") {
     if (state.writing) return;
     if (!restoringRoute && (state.selected || project !== state.activeProject)) {
-      if (!deps.retainDraft()) {
-        if (state.draftOpen) $("create-project").value = state.activeProject;
-        return;
-      }
+      // The visible form still edits the outgoing project's draft until navigation commits.
+      if (state.draftOpen) $("create-project").value = state.activeProject;
+      if (!deps.retainDraft()) return;
       SciShellLayout.dismissSessionNav(false, true);
       await SciShellLayout.flushSessionSidebar();
       location.assign(SciStationNav.route("/studio", { project: project === "@global" ? undefined : project, new: "1" }));

@@ -3,8 +3,10 @@ package research
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -31,14 +33,14 @@ func TestProjectFolderSelectionAndVersionedFileAccess(t *testing.T) {
 		return commit()
 	}
 	s.SetDirectorySelectionCommit(approved)
-	for _, folders := range [][]folderSelection{{}, {{first, false}}, {{first, true}, {second, true}}, {{first, true}, {first, false}}, {{first, true}, {"", false}}} {
+	for _, folders := range [][]folderSelection{{}, {{Path: first}}, {{Path: first, Primary: true}, {Path: second, Primary: true}}, {{Path: first, Primary: true}, {Path: first}}, {{Path: first, Primary: true}, {}}} {
 		callResearch(t, s, "POST", "/projects", map[string]any{"name": "incomplete", "folders": folders}, 400)
 	}
 	for _, badge := range []map[string]any{{"name": "badge", "badgeShape": "other"}, {"name": "badge", "badgeLabel": "AB"}} {
 		callResearch(t, s, "POST", "/projects", badge, 400)
 	}
 	p := decodeResearch[Project](t, callResearch(t, s, "POST", "/projects", map[string]any{
-		"name": "Multiple folders", "folders": []folderSelection{{first, false}, {"", true}},
+		"name": "Multiple folders", "folders": []folderSelection{{Path: first}, {Primary: true}},
 		"badgeShape": "hex", "badgeLabel": "星",
 	}, 201))
 	if !p.ManagedDirectory || p.BadgeShape != "hex" || p.BadgeLabel != "星" || len(p.AdditionalFolders) != 1 {
@@ -75,7 +77,7 @@ func TestProjectFolderSelectionAndVersionedFileAccess(t *testing.T) {
 		t.Helper()
 		return decodeResearch[Project](t, callResearch(t, s, "PATCH", base, map[string]any{"revision": rev, "folders": folders}, status))
 	}
-	patch(p.Revision, []folderSelection{{first, false}, {p.Path, true}, {second, false}}, 200)
+	patch(p.Revision, []folderSelection{{Path: first}, {Path: p.Path, Primary: true}, {Path: second}}, 200)
 	got, err := os.ReadFile(s.recordPath(p.ID))
 	if err != nil || !bytes.Contains(got, []byte(`"future":"preserve"`)) {
 		t.Fatal(string(got), err)
@@ -97,8 +99,8 @@ func TestProjectFolderSelectionAndVersionedFileAccess(t *testing.T) {
 	defer os.Remove(first)
 	callResearch(t, s, "GET", secondary, nil, 403)
 	callResearch(t, s, "PATCH", secondary, write, 403)
-	patch(p.Revision, []folderSelection{{p.Path, true}}, 409)
-	p = patch(p.Revision+1, []folderSelection{{p.Path, true}, {second, false}}, 200)
+	patch(p.Revision, []folderSelection{{Path: p.Path, Primary: true}}, 409)
+	p = patch(p.Revision+1, []folderSelection{{Path: p.Path, Primary: true}, {Path: second}}, 200)
 	if len(p.AdditionalFolders) != 1 || p.AdditionalFolders[0].Path != second {
 		t.Fatal(p)
 	}
@@ -121,7 +123,7 @@ func TestProjectFoldersRejectReplacedWorkspaceAndRetainMalformedRecord(t *testin
 	}
 	s.SetPathValidator(func(path string, _ DirectoryGrant) bool { return path == ext })
 	p := decodeResearch[Project](t, callResearch(t, s, "POST", "/projects", map[string]any{
-		"name": "Access", "folders": []folderSelection{{"", true}, {ext, false}},
+		"name": "Access", "folders": []folderSelection{{Primary: true}, {Path: ext}},
 	}, 201))
 	if err = os.Rename(dir, dir+".old"); err != nil {
 		t.Fatal(err)
@@ -154,5 +156,91 @@ func TestProjectFoldersRejectReplacedWorkspaceAndRetainMalformedRecord(t *testin
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(after, raw) {
 		t.Fatal(err)
+	}
+}
+
+func TestRepickedFolderReplacesOnlyItsOwnGrant(t *testing.T) {
+	s := newResearch(t, filepath.Join(t.TempDir(), "research"))
+	path, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folders := []folderSelection{{Primary: true}, {Path: path}, {Path: other}}
+	s.SetDirectorySelectionCommit(func(_ map[string]DirectoryGrant, save func() error) error { return save() })
+	p := decodeResearch[Project](t, callResearch(t, s, "POST", "/projects", map[string]any{"name": "Re-pick", "folders": folders}, 201))
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(path + ".old")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	folders[1].Repicked = true
+	input := map[string]any{"revision": p.Revision, "folders": folders}
+	base := "/projects/" + p.ID
+	s.SetDirectorySelectionCommit(nil)
+	callResearch(t, s, "PATCH", base, input, 403)
+	var picked DirectoryGrant
+	s.SetDirectorySelectionCommit(func(grants map[string]DirectoryGrant, save func() error) error {
+		if len(grants) != 1 || grants[path] == *p.AdditionalFolders[0].DirectoryGrant {
+			t.Fatalf("unexpected grants: %v", grants)
+		}
+		picked = grants[path]
+		return save()
+	})
+	updated := decodeResearch[Project](t, callResearch(t, s, "PATCH", base, input, 200))
+	replaced, kept := updated.AdditionalFolders[0], updated.AdditionalFolders[1]
+	if replaced.ID == p.AdditionalFolders[0].ID || *replaced.DirectoryGrant != picked ||
+		kept.ID != p.AdditionalFolders[1].ID || *kept.DirectoryGrant != *p.AdditionalFolders[1].DirectoryGrant {
+		t.Fatal(updated.AdditionalFolders)
+	}
+	callResearch(t, s, "GET", base+"/files?folder="+p.AdditionalFolders[0].ID, nil, 404)
+	callResearch(t, s, "GET", base+"/files?folder="+replaced.ID, nil, 200)
+}
+
+func TestPublishProjectFoldersUsesOpenedWorkspace(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "research")
+	s := newResearch(t, dir)
+	current, err := s.openCurrentRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer current.Close()
+	original := dir + ".original"
+	if err := os.Rename(dir, original); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows holds the open directory in place")
+		}
+		t.Fatal(err)
+	}
+	newResearch(t, dir)
+	p := newProject()
+	p.ManagedDirectory = true
+	p.Path = s.managedDirectory(p.ID, false)
+	d := newProjectData(p)
+	if err := s.publishProjectFolders(current, d, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{filepath.Join("records", p.ID+".json"), filepath.Join("workspaces", p.ID)} {
+		if _, err := os.Stat(filepath.Join(original, part)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, part)); !os.IsNotExist(err) {
+			t.Fatalf("replacement workspace changed: %s, %v", part, err)
+		}
+	}
+	// A conflicting record rolls back only the newly created directory.
+	if err := os.Remove(filepath.Join(original, "workspaces", p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.publishProjectFolders(current, d, true); !errors.Is(err, errProjectRecordChanged) {
+		t.Fatal(err)
+	}
+	if _, err := current.Stat(filepath.Join("workspaces", p.ID)); !os.IsNotExist(err) {
+		t.Fatalf("rollback left a directory: %v", err)
 	}
 }
