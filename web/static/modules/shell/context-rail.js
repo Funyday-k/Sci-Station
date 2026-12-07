@@ -20,6 +20,9 @@ export function registerReaderContext(getSelection) {
 const loadRunTools = retryableImport(suffix => import("../lab/lab-run.js" + suffix));
 const loadReadReview = retryableImport(suffix => import("../shared/model-read-review.js" + suffix));
 
+const loadCatalogTools = retryableImport(suffix => import("../shared/model-catalog.js" + suffix));
+const loadEffort = retryableImport(suffix => import("../shared/model-effort.js" + suffix));
+
 export let SciContextRail;
 
 export function initializeContextRail() {
@@ -47,7 +50,47 @@ export function initializeContextRail() {
   const projectRecords=new Map();
   let context, draftContext, key="", generation=0, room=null, busy=false, models=[], poll=0;
   let catalogScope="", moduleEnabled=false, runLookup="";
-  let sourceRequest;
+  let sourceRequest, author, activePopover, expanding = false;
+  let effortTools, catalogLoaded = false, catalogRequest = 0;
+  const modelTrigger = node("context-rail-model-trigger");
+  const expandButton = node("context-rail-expand");
+  const popoverButtons = Array.from(document.querySelectorAll("#rail-ai .composer-toolbar [aria-controls]"));
+
+  function closePopover(focus = false) {
+    if (!activePopover) return;
+    const trigger = activePopover;
+    activePopover = null;
+    node(trigger.getAttribute("aria-controls")).hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (focus) trigger.focus();
+  }
+  function openPopover(trigger) {
+    const wasOpen = activePopover === trigger;
+    closePopover();
+    if (wasOpen) return;
+    const panel = node(trigger.getAttribute("aria-controls"));
+    panel.hidden = false;
+    panel.style.setProperty("--popover-offset", trigger.offsetLeft + "px");
+    trigger.setAttribute("aria-expanded", "true");
+    activePopover = trigger;
+    const first = Array.from(panel.querySelectorAll("a, select:enabled, button:enabled"))
+      .find(control => !control.closest("[hidden]"));
+    first?.focus();
+  }
+  for (const trigger of popoverButtons) trigger.onclick = () => openPopover(trigger);
+  document.addEventListener("pointerdown", event => {
+    if (activePopover && !event.target.closest(".composer-popover, #rail-ai [aria-controls]")) closePopover();
+  });
+  document.addEventListener("focusin", event => {
+    if (activePopover && !event.target.closest(".composer-popover, #rail-ai [aria-controls]")) closePopover();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && activePopover) {
+      event.preventDefault();
+      event.stopPropagation();
+      closePopover(true);
+    }
+  }, true);
   const projectOf=c=>({id:c.project,global:!c.project,conversationGeneration:c.projectGeneration});
   const storage={
     get(key){try{return sessionStorage.getItem(key);}catch{return null;}},
@@ -126,7 +169,7 @@ export function initializeContextRail() {
     } catch{}
   }
   function rememberDraft(){
-    if(key)storage.set(key,node("rail-prompt").value ? JSON.stringify({value:node("rail-prompt").value,context:draftContext || context}):"");
+    if(key && !author)storage.set(key,node("rail-prompt").value ? JSON.stringify({value:node("rail-prompt").value,context:draftContext || context}):"");
   }
   function status(message,retry=false){node("rail-status").textContent=message || "";node("rail-retry").hidden=!retry;}
   function button(label,action) {
@@ -139,8 +182,9 @@ export function initializeContextRail() {
   function routeLink(c,id){return SciStationNav.route("/research",{project:c.project,view:id});}
   function mode(){
     const state=layout.state;
-    if(!state || SciStationNav.isSettings?.(new URL(location.href)))return "hidden";
-    const active = requestedMode || (state.panelPinned ? state.mode : "hidden");
+    const url = new URL(location.href);
+    if (!state || expanding || SciStationNav.aiMode?.(url) || (SciStationNav.isSettings?.(url) && !author)) return "hidden";
+    const active = requestedMode || (state.panelPinned && state.mode === "inspector" ? state.mode : "hidden");
     return active === "ai" && !SciStationNav.aiAvailable(context?.project) ? "hidden" : active;
   }
   function loadProject(id) {
@@ -158,18 +202,24 @@ export function initializeContextRail() {
   function update() {
     const next=contextOf(), nextKey=draftKey(next);
     const route=panelRoute();
-    if(requestedRoute!==route){requestedMode=null;requestedRoute=route;returnFocus=null;}
+    if(requestedRoute!==route){
+      endAuthor();requestedMode=null;requestedRoute=route;returnFocus=null;
+    }
     if(next.projectGeneration===null)loadProject(next.project);
     const changedScope=context?.project!==next.project || context.projectGeneration!==next.projectGeneration;
-    if(nextKey!==key){
+    if(nextKey!==key && !author){
       rememberDraft(); key=nextKey;draftContext=null;node("rail-prompt").value="";
       try{const old=key && JSON.parse(storage.get(key));if(old?.context?.project===next.project){node("rail-prompt").value=old.value;draftContext={...old.context,projectGeneration:next.projectGeneration};}}catch{}
     }
     context=next;
-    if(changedScope){generation++;clearTimeout(poll);room=null;busy=false;runLookup="";catalogScope="";moduleEnabled=false;status("");}
+    if(changedScope){generation++;clearTimeout(poll);room=null;busy=false;runLookup="";catalogScope="";moduleEnabled=false;catalogLoaded=false;status("");}
     const active=mode(), nativeInspector=reader() && active==="inspector";
     if(sourceRequest && (active!=="ai" || sourceRequest.contextKey!==sourceContextKey(next))) sourceRequest.controller.abort();
     const {body}=document, rail=node("context-rail"), divider=node("shell-divider");
+    if (active !== "ai") closePopover();
+    if (expandButton) {
+      expandButton.hidden = active !== "ai";
+    }
     body.dataset.railMode=active;
     rail.hidden=active==="hidden" || nativeInspector;
     divider.hidden=active==="hidden" || narrow.matches;
@@ -181,7 +231,7 @@ export function initializeContextRail() {
     node("shell-assist").hidden = !SciStationNav.aiAvailable(next.project);
     node("shell-assist").disabled = !layout.state || node("shell-assist").hidden;
     const pinned=Boolean(layout.state?.panelPinned);
-    for(const id of ["shell-pin","reader-pin"]){
+    for(const id of ["reader-pin"]){
       const pin=node(id);if(!pin)continue;
       pin.hidden=active==="hidden";
       pin.setAttribute("aria-pressed",String(pinned));
@@ -197,7 +247,7 @@ export function initializeContextRail() {
       detail.setAttribute("aria-pressed",String(active==="inspector" && context[detail.dataset.inspectObject]===detail.dataset.id));
     }
     node("rail-title").textContent=active==="ai"?"AI":text("详情","Details");
-    node("rail-context").textContent=[context.projectName || context.project,context.title,context.page?text("第 "+context.page+" 页","Page "+context.page):""].filter(Boolean).join(" · ");
+    node("rail-context").textContent=author ? text("提示词管理", "Prompt management") : [context.projectName || context.project,context.title,context.page?text("第 "+context.page+" 页","Page "+context.page):""].filter(Boolean).join(" · ");
     node("rail-inspect").hidden=active!=="inspector";
     node("rail-ai").hidden=active!=="ai";
     if(active==="inspector" && !nativeInspector)drawInspector();
@@ -240,6 +290,19 @@ export function initializeContextRail() {
     }
     node("rail-inspect").replaceChildren(...items);
   }
+  function bubble(role, message) {
+    const element = document.createElement(role === "user" ? "p" : "article");
+    element.className = "chat-bubble " + role;
+    if (role === "assistant" && markdown) markdown.render(element, message);
+    else element.textContent = message;
+    return element;
+  }
+  function renderTurns(turns) {
+    const scroller = node("rail-conversation");
+    const follow = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
+    node("rail-transcript").replaceChildren(...turns);
+    if (follow) scroller.scrollTop = scroller.scrollHeight;
+  }
   function drawAI() {
     const c=draftContext || context;
     const hint=node("rail-excerpt");hint.hidden=!c.quote;hint.textContent=c.quote;
@@ -257,20 +320,46 @@ export function initializeContextRail() {
       });
       b.disabled=busy || c.projectGeneration===null || (i>0 && !context.quote);return b;
     }));
+    node("rail-actions").hidden = Boolean(author);
     node("rail-prompt").disabled=c.projectGeneration===null;
-    node("rail-send").disabled=busy || !moduleEnabled || (!room && !node("rail-model").value) || Boolean(room && (!["ready","partial"].includes(room.status) || room.lab_thread?.archived_at));
-    node("rail-new").hidden=!room;node("rail-new").disabled=busy;
-    node("rail-stop").hidden=room?.status!=="running";
-    node("rail-lab").href=SciStationNav.route("/lab",{project:c.project,run:room?.id});
-    node("rail-model").disabled=Boolean(room) || busy;
-    node("rail-effort").disabled=Boolean(room) || busy;
+    const member = !author && room?.members?.[0];
+    const modelId = member?.model || node("rail-model").value;
+    const model = models.find(item => item.id === modelId);
+    const effort = member?.effort || node("rail-effort").value;
+    const empty = catalogLoaded && !models.length;
+    if (modelTrigger) {
+      const caption = [model?.label || modelId, effort].filter(Boolean).join(" · ");
+      modelTrigger.textContent = empty ? text("未配置模型", "No models configured") : caption || text("模型", "Model");
+      modelTrigger.title = modelTrigger.textContent;
+      node("rail-model-empty").hidden = node("rail-model-cue").hidden = !empty;
+      node("rail-context-info").textContent = author ? text("提示词管理", "Prompt management")
+        : [c.title, c.page && text(`第 ${c.page} 页`, `Page ${c.page}`),
+          c.citation && text("已引用当前选段", "Current selection cited")].filter(Boolean).join(" · ");
+      const hasObject = context.quote || context.paper || context.note || context.task || context.meeting;
+      node("rail-file-context").textContent = hasObject ? context.title : text("当前没有选中的资料", "No material selected");
+      node("rail-attach").disabled = Boolean(author) || !hasObject || busy;
+      node("rail-plugins-link").href = SciStationNav.route("/settings", {section:"extensions", project:c.project});
+      expandButton.disabled = busy || c.projectGeneration === null || !catalogLoaded;
+    }
+    node("rail-send").disabled=busy || !moduleEnabled || !catalogLoaded || !model || c.projectGeneration===null ||
+      Boolean(!author && room && (!["ready","partial"].includes(room.status) || room.lab_thread?.archived_at));
+    node("rail-new").hidden=Boolean(author) || !room;node("rail-new").disabled=busy;
+    node("rail-stop").hidden=Boolean(author) || room?.status!=="running";
+    node("rail-model").disabled=Boolean(!author && room) || busy || empty;
+    node("rail-effort").disabled=node("rail-model").disabled;
+    if (author) {
+      renderTurns(author.turns.map(({role, message}) => bubble(role, message)));
+      node("rail-read-review").hidden = true;
+      return;
+    }
     const turns=[];
-    if(room?.topic){const first=document.createElement("p");first.textContent=room.topic;turns.push(first);}
+    if(room?.topic) turns.push(bubble("user", room.topic));
     for(const round of room?.rounds || []) {
-      if(round.note){const p=document.createElement("p");p.textContent=round.note;turns.push(p);}
+      if(round.note) turns.push(bubble("user", round.note));
       for(const turn of round.turns || []){
         if(!turn.text && !turn.error)continue;
         const block=document.createElement("article");
+        block.className = "chat-bubble assistant";
         const h=document.createElement("strong");h.textContent=turn.model_label || turn.model || "AI";
         const answer=document.createElement("div");
         if(markdown && turn.text)markdown.render(answer,turn.text,{cache:turn.status!=="running"});
@@ -286,36 +375,40 @@ export function initializeContextRail() {
       }
     }
     readReview?.update(node("rail-read-review"), room);
-    node("rail-transcript").replaceChildren(...turns);
+    renderTurns(turns);
   }
   async function loadScope() {
     const c=context, project=c.project,id=project || "@global",ticket=generation;
     if(c.projectGeneration===null)return;
     if(catalogScope===id)return;
     catalogScope=id;
+    const serial = ++catalogRequest;
     try {
       const config=await SciStationModules.load(project);
-      if(ticket!==generation)return;
+      if(ticket!==generation || serial !== catalogRequest)return;
       moduleEnabled=SciStationModules.isEnabled(config,"ai-lab");
       if(!moduleEnabled){status(text("AI 实验室模块已停用。","AI Lab is disabled."));drawAI();return;}
-      const saved=roomPointer(c);
-      if(saved)await readRoom(saved,ticket);
-      if(!models.length){
-        const catalog=await req("/api/studio/models");
-        if(ticket!==generation)return;
-        models=catalog.models || [];
-        node("rail-model").replaceChildren(...models.map(m=>new Option(m.label || m.id,m.id)));
-        if(models.some(m=>m.id===catalog.default_model))node("rail-model").value=catalog.default_model;
-        effortOptions();
-      }
-      if(!models.length)status(text("模型目录为空，请检查 AI 实验室设置。","No models are available. Check AI Lab settings."));
+      const saved = !author && roomPointer(c);
+      if (saved && room?.id !== saved) await readRoom(saved, ticket);
+      const [catalog, catalogTools, effortModule] = await Promise.all([
+        req("/api/studio/models"), loadCatalogTools(), loadEffort()
+      ]);
+      if (ticket !== generation || serial !== catalogRequest) return;
+      effortTools = effortModule.SciModelEffort;
+      models = catalog.models || [];
+      const input = node("rail-model");
+      const preferred = room?.members?.[0]?.model || input.value;
+      input.replaceChildren(...catalogTools.modelOptions(models));
+      input.value = [preferred, catalog.default_model, models[0]?.id].find(id => models.some(m => m.id === id)) || "";
+      effortOptions(room?.members?.[0]?.effort || node("rail-effort").value);
+      catalogLoaded = true;
       drawAI();
-    } catch(err){if(ticket===generation){status(err.message,true);catalogScope="";}}
+    } catch(err){if(ticket===generation && serial === catalogRequest){status(err.message,true);catalogScope="";}}
   }
-  function effortOptions() {
-    const model=models.find(m=>m.id===node("rail-model").value);
-    node("rail-effort").replaceChildren(...(model?.efforts || []).map(e=>new Option(e,e)));
-    if(model?.efforts?.includes("auto"))node("rail-effort").value="auto";
+  function effortOptions(preferred = "auto") {
+    const options = effortTools.available(models.find(m => m.id === node("rail-model").value));
+    node("rail-effort").replaceChildren(...options.map(value => new Option(effortTools.label(value), value)));
+    node("rail-effort").value = options.includes(preferred) ? preferred : options[0] || "";
   }
   async function readRoom(id,ticket) {
     runLookup=id;
@@ -329,12 +422,20 @@ export function initializeContextRail() {
       roomPointer(context,"");runLookup="";setRoom(null);
       status(text("已清除不属于当前项目的会话位置。","Cleared a conversation pointer belonging to another project."));drawAI();return;
     }
+    if (!markdown && snapshot.rounds?.some(round => round.turns?.some(turn => turn.text))) {
+      await loadMarkdown({deferMath: true});
+      if (ticket !== generation || runLookup !== id) return;
+      markdown = SciMarkdown;
+    }
     setRoom(snapshot);drawAI();
     clearTimeout(poll);
     if(room.status==="running")poll=setTimeout(()=>readRoom(id,ticket).catch(err=>{if(ticket===generation)status(err.message);}),1000);
   }
   async function send() {
     const c=draftContext || context, prompt=node("rail-prompt").value.trim(), ticket=generation, submittedKey=key;
+    if (!prompt || node("rail-send").disabled || mode() !== "ai") return;
+    closePopover();
+    if (author) return sendAuthor(author, prompt);
     if(!prompt || busy || !moduleEnabled || !SciStationNav.aiAvailable(c.project) || c.project!==context.project ||
         c.projectGeneration!==context.projectGeneration || room && (!["ready","partial"].includes(room.status) || room.lab_thread?.archived_at))return;
     const model=node("rail-model").value, effort=node("rail-effort").value;
@@ -386,21 +487,120 @@ export function initializeContextRail() {
       if(ticket===generation){busy=false;drawAI();}
     }
   }
+  function openPromptAuthor({trigger, initialPrompt, send, onClose}) {
+    if (author || context.path !== "/prompts" || !layout.state || !SciStationNav.aiAvailable(context.project)) return null;
+    const session = {send, onClose, turns: []};
+    author = session;
+    draftContext = null;
+    node("rail-prompt").value = initialPrompt;
+    showMode("ai", trigger);
+    node("rail-prompt").focus();
+    return {
+      close() { if (author === session) closePanel(); },
+      setAction(label, action) {
+        if (author !== session) return;
+        const review = node("rail-author-review");
+        review.textContent = label || "";
+        review.hidden = !label;
+        review.onclick = label ? () => action(review) : null;
+      }
+    };
+  }
+  function endAuthor() {
+    if (!author) return;
+    author.onClose();
+    author = null;
+    busy = false;
+    node("rail-author-review").hidden = true;
+    node("rail-author-review").onclick = null;
+    node("rail-prompt").value = "";
+    draftContext = null;
+    status("");
+  }
+  async function sendAuthor(session, message) {
+    const input = node("rail-prompt");
+    const choice = {model: node("rail-model").value, effort: node("rail-effort").value};
+    busy = true;
+    status("");
+    session.turns.push({role: "user", message});
+    drawAI();
+    try {
+      const reply = await session.send(message, choice);
+      if (session !== author) return;
+      session.turns.push({role: "assistant", message: reply});
+      if (input.value.trim() === message) input.value = "";
+      // Plain text remains readable while the Markdown assets initialize.
+      if (!markdown) {
+        await loadMarkdown({deferMath: true}).then(() => { markdown = SciMarkdown; }).catch(() => {});
+      }
+    } catch (error) {
+      if (session !== author) return;
+      session.turns.pop();
+      status(error.message);
+    } finally {
+      if (session === author) {
+        busy = false;
+        drawAI();
+        input.focus();
+      }
+    }
+  }
+  async function expandToChat() {
+    if (expanding || expandButton.disabled || mode() !== "ai") return;
+    const c = context, thread = author ? "" : room?.id || "";
+    const draft = node("rail-prompt").value;
+    const interview = author?.turns.map(({role, message}) =>
+      (role === "user" ? text("用户", "User") : "AI") + " · " + message) || [];
+    const addition = [...interview, draft].filter(Boolean).join("\n\n");
+    const target = new URL(SciStationNav.modeURL("single", c.project), location.href);
+    // An explicit empty run opens the new-chat draft even when Chat remembers a previous thread.
+    target.searchParams.set("run", thread);
+    const origin = panelRoute(), ticket = generation;
+    const current = () => origin === panelRoute() && ticket === generation;
+    expanding = true;
+    update();
+    try {
+      if (addition) {
+        const {SciLabRun: runs} = await loadRunTools();
+        const path = runs.draftURL(projectOf(c), thread);
+        const saved = await req(path);
+        if (!current()) return;
+        if (saved.text !== addition) {
+          await req(path, "PUT", {revision: saved.revision, text: [saved.text, addition].filter(Boolean).join("\n\n")});
+        }
+      }
+      if (!current()) return;
+      await closePanel();
+      location.assign(target.href);
+    } catch (error) {
+      expanding = false;
+      update();
+      status(error.message);
+      node("rail-prompt").focus();
+    } finally {
+      expanding = false;
+    }
+  }
   function showMode(next,trigger=document.activeElement){
-    if(!layout.state || SciStationNav.isSettings?.(new URL(location.href)))return;
+    const url = new URL(location.href);
+    if(!layout.state || SciStationNav.aiMode?.(url) || (SciStationNav.isSettings?.(url) && !author))return;
     if(next === "ai" && !SciStationNav.aiAvailable(context?.project))return;
     const previous=mode();
     if(next!=="hidden" && trigger && !trigger.closest?.("#context-rail,#reader-inspector"))returnFocus=trigger;
     requestedRoute=panelRoute();
     requestedMode=next;
-    if(next==="hidden")rememberDraft();
+    if(next==="hidden"){
+      rememberDraft();
+      endAuthor();
+    }
+    if(next==="ai" && previous!=="ai"){catalogScope="";catalogLoaded=false;}
     update();
     if(next==="hidden" && previous!=="hidden"){
       const fallback=reader() && previous==="inspector"?node("reader-inspect"):node("shell-assist");
       (returnFocus?.isConnected?returnFocus:fallback)?.focus();
     }
     if(layout.state.panelPinned && (layout.state.mode!==next || next==="hidden")){
-      return layout.save({mode:next,panelPinned:next!=="hidden"}).catch(()=>{});
+      return layout.save({mode:next,panelPinned:next==="inspector"}).catch(()=>{});
     }
   }
   function toggle(next,trigger){return showMode(mode()===next ? "hidden" : next,trigger);}
@@ -416,14 +616,25 @@ export function initializeContextRail() {
   }
   node("shell-assist").onclick=event=>toggle("ai",event?.currentTarget || node("shell-assist"));
   function pinPanel(){
-    if(!layout.state || mode()==="hidden")return;
+    if(!layout.state || mode()!=="inspector")return;
     requestedMode=mode();
     return layout.save({mode:requestedMode,panelPinned:!layout.state.panelPinned}).catch(()=>{});
   }
-  node("shell-pin").onclick=pinPanel;
+  if (expandButton) expandButton.onclick = expandToChat;
+  if (modelTrigger) {
+    node("rail-options").onclick = () => openPopover(modelTrigger);
+    node("rail-attach").onclick = () => {
+      draftContext = {...context};
+      rememberDraft();
+      closePopover();
+      drawAI();
+      node("rail-prompt").focus();
+    };
+  }
   if(node("rail-close"))node("rail-close").onclick=closePanel;
   node("rail-prompt").oninput=()=>{if(!draftContext)draftContext={...context};rememberDraft();};
   node("rail-prompt").onkeydown=e=>{if(e.key==="Enter" && (e.metaKey || e.ctrlKey)){e.preventDefault();send();}};
+  node("rail-effort").onchange=drawAI;
   node("rail-model").onchange=()=>{effortOptions();drawAI();};
   node("rail-send").onclick=send;
   node("rail-retry").onclick=()=>{
@@ -432,7 +643,7 @@ export function initializeContextRail() {
       update();
     } else {catalogScope="";status("");loadScope();}
   };
-  node("rail-new").onclick=()=>{clearTimeout(poll);runLookup="";setRoom(null);roomPointer(context,"");status("");drawAI();};
+  node("rail-new").onclick=()=>{closePopover();clearTimeout(poll);runLookup="";setRoom(null);roomPointer(context,"");status("");drawAI();node("rail-prompt").focus();};
   node("rail-stop").onclick=async()=>{
     if(!room || busy)return;
     const id=room.id,ticket=generation;
@@ -452,12 +663,13 @@ export function initializeContextRail() {
     if(context?.view==="papers")return;
     e.preventDefault();toggle("inspector");
   });
-  SciContextRail={update,selectObject,show:showMode,toggle,close:closePanel,pin:pinPanel};
+  SciContextRail={openPromptAuthor,update,selectObject,show:showMode,toggle,close:closePanel,pin:pinPanel};
   window.addEventListener("sci:project-conversations-reset",({detail})=>{
     projectRecords.delete(detail.id);
     if(context?.project!==detail.id)return;
     sourceRequest?.controller.abort();
-    generation++;clearTimeout(poll);room=null;busy=false;moduleEnabled=false;
+    endAuthor();
+    generation++;clearTimeout(poll);room=null;busy=false;moduleEnabled=false;catalogLoaded=false;catalogScope="";
     key="";draftContext=null;node("rail-prompt").value="";
   });
   window.addEventListener("pagehide",()=>sourceRequest?.controller.abort());
