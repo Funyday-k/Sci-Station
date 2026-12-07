@@ -8,7 +8,14 @@ const {listen,closeServer,localGateway,enableExternalMagpieFixture,fixtureHome,l
 
 async function main(binary) {
   const base=await mkdtemp(path.join(await realpath(tmpdir()),"sci-shell-layout-"));
-  const gateway=await localGateway();
+  const templateTitle = "Fixture research brief";
+  const gateway=await localGateway({responseFor({prompt}) {
+    if (!prompt.startsWith('{"surface":')) return;
+    const interview = JSON.parse(prompt);
+    if (!Array.isArray(interview.conversation)) return;
+    return interview.conversation.length === 1 ? {message:"Who will read the brief?"}
+      : {message:"Review the proposed template.", draft:{title:templateTitle, description:"", system:"", body:"Prepare an evidence-based brief."}};
+  }});
   let host,browser,page;
   try {
     const spec=path.join(base,"Smoke.app","Contents","Resources","sci-station.agent.js");
@@ -57,9 +64,9 @@ async function main(binary) {
     const effortAsset="/static/modules/shared/model-effort.js";
     const requestedAssets=()=>page.evaluate(()=>performance.getEntriesByType("resource")
       .map(entry=>new URL(entry.name).pathname));
-    async function assertRailAssetsDeferred() {
+    async function assertRailAssetsDeferred(pickerOpened = false) {
       const requested=await requestedAssets();
-      for(const asset of [mathAsset,runAsset,readReviewAsset,effortAsset]) {
+      for(const asset of [mathAsset,runAsset,readReviewAsset,...(pickerOpened ? [] : [effortAsset])]) {
         assert.ok(!requested.includes(asset), "Unexpected early request for " + asset);
       }
     }
@@ -351,7 +358,9 @@ async function main(binary) {
     },[first,last,start-source.words[first].start,end-source.words[last].start]);
     await page.locator("#selectedText").filter({hasText:quote}).waitFor();
     await page.locator("#shell-assist").click();
+    await page.locator('[aria-controls="rail-files-popover"]').click();
     await page.locator("#rail-excerpt").filter({hasText:quote}).waitFor();
+    await page.keyboard.press("Escape");
     await page.waitForFunction(()=>!!document.querySelector("#rail-model")?.value);
     assert.equal(await page.locator("#rail-model").inputValue(),"external-magpie/fixture/first");
     await page.locator("#rail-prompt").fill("Explain this fixture's scope without changing any files.");
@@ -361,8 +370,10 @@ async function main(binary) {
     await page.locator("#shell-assist").click();
     await mode("ai");
     assert.equal(await page.locator("#rail-prompt").inputValue(),"Explain this fixture's scope without changing any files.");
+    await page.locator('[aria-controls="rail-files-popover"]').click();
     await page.locator("#rail-excerpt").filter({hasText:quote}).waitFor();
-    await assertRailAssetsDeferred();
+    await page.keyboard.press("Escape");
+    await assertRailAssetsDeferred(true);
     // Retry the failed run module in the same reader without losing the question.
     await page.route("**"+runAsset,route=>route.abort(),{times:1});
     await page.locator("#rail-send").click();
@@ -373,21 +384,43 @@ async function main(binary) {
     const railAssets=await requestedAssets();
     assert.ok(railAssets.includes(runAsset));
     assert.ok(railAssets.includes(readReviewAsset));
-    const link=new URL(await page.locator("#rail-lab").getAttribute("href"),host.origin);
-    assert.equal(link.searchParams.get("project"),a.id);
-    const id=link.searchParams.get("run");assert.ok(id);
+    const id=await page.evaluate(project => localStorage.getItem("sci.shell.conversation."+project),a.id);
+    assert.ok(id);
     const room=await api("/api/studio/sessions/"+id);
     assert.equal(room.project_id,a.id);assert.equal(room.seats.length,1);
     assert.equal(room.materials.length,1);assert.ok(room.materials[0].excerpt.includes(quote));
     assert.ok(room.materials[0].excerpt.includes(paper.file_sha256));
     assert.ok(!room.materials[0].excerpt.includes("Unselected context"));
     if(process.env.SCI_STATION_SMOKE_SCREENSHOT)await page.screenshot({path:process.env.SCI_STATION_SMOKE_SCREENSHOT});
+    for (const [width, height] of [[1380, 900], [900, 620]]) {
+      await page.setViewportSize({width, height});
+      const toolbar = page.locator("#rail-ai .composer-toolbar");
+      const boxes = await toolbar.locator(":scope > button").evaluateAll(buttons => buttons.map(button => {
+        const {left, right, top, bottom} = button.getBoundingClientRect();
+        return {left, right, top, bottom};
+      }));
+      assert.equal(boxes.length, 5);
+      assert.ok(boxes.every(box => box.top < boxes[0].bottom && box.bottom > boxes[0].top));
+      assert.ok(boxes.every((box, index) => box.right > box.left && (!index || box.left >= boxes[index-1].right)));
+      const bounds = await toolbar.boundingBox();
+      assert.ok(boxes[4].right <= bounds.x + bounds.width + 1);
+      for (const trigger of await toolbar.locator("[aria-controls]").all()) {
+        await trigger.click();
+        const panel = page.locator("#" + await trigger.getAttribute("aria-controls"));
+        const popover = await panel.boundingBox();
+        assert.ok(popover && popover.y >= 0 && popover.y + popover.height <= boxes[0].top + 1);
+        assert.ok(popover.x >= 0 && popover.x + popover.width <= width + 1);
+        await page.keyboard.press("Escape");
+        assert.ok(await panel.isHidden());
+      }
+      await capture("rail-composer-" + width);
+    }
     const expandDraft = "Keep this draft when moving to Chat.";
     await page.locator("#rail-prompt").fill(expandDraft);
-    await page.locator("#rail-expand").click();
+    await page.locator("#context-rail-expand").click();
     await page.waitForURL(url=>url.pathname === "/lab" && url.searchParams.get("run") === id);
     await page.locator("#lab-reply").waitFor();
-    assert.equal(await page.locator("#lab-reply").inputValue(),expandDraft);
+    await page.waitForFunction(draft => document.querySelector("#lab-reply").value === draft, expandDraft);
     assert.equal(new URL(page.url()).searchParams.get("project"),a.id);
     await page.getByText(/first seat traced/i).waitFor();
     assert.equal(await page.locator("#context-rail").isVisible(),false);
@@ -474,6 +507,31 @@ async function main(binary) {
       await page.getByRole("link",{name:"返回圆桌"}).click();
       await page.locator("#create-form").waitFor();
     }
+    await page.goto(host.origin+"/prompts");
+    const assist = page.locator("#btn-ai-assist-prompts:enabled");
+    await assist.waitFor();
+    const catalogRoute = "**/api/studio/models";
+    await page.route(catalogRoute, route => route.fulfill({json:{models:[]}}));
+    await assist.click();
+    await page.locator("#rail-model-cue").waitFor();
+    assert.ok(await page.locator("#rail-send").isDisabled());
+    await page.locator("#context-rail-model-trigger").click();
+    assert.equal(await page.locator("#rail-model-empty a:visible").getAttribute("href"),"/settings?section=models");
+    await page.locator("#rail-close").click();
+    await page.unroute(catalogRoute);
+    await assist.click();
+    await page.locator("#rail-context").filter({hasText:/提示词管理|Prompt management/}).waitFor();
+    assert.match(await page.locator("#rail-prompt").inputValue(),/角色约束|role constraints/);
+    await page.locator("#rail-send:enabled").click();
+    await page.locator("#rail-transcript .assistant").getByText("Who will read the brief?").waitFor();
+    await page.locator("#rail-prompt").fill("The lab group. Please draft it.");
+    await page.locator("#rail-send:enabled").click();
+    await page.locator("#rail-author-review").click();
+    await page.locator("#prompt-patch-review[open]").waitFor();
+    await page.locator("#prompt-patch-apply").click();
+    await mode("hidden");
+    await page.reload();
+    await page.locator("#prompt-template-list").getByText(templateTitle).waitFor();
     assert.deepEqual(errors,[]);assert.deepEqual(gateway.errors,[]);
     console.log("Shell inspector, reader inspector, project tree, width, tab order, narrow layout, scoped single-seat AI and restart passed.");
   }catch(err){

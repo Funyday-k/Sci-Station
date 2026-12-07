@@ -173,28 +173,54 @@
   <section id="context-rail" aria-labelledby="rail-title" hidden>
     <div class="rail-heading">
       <h2 id="rail-title"></h2>
-      <button id="shell-pin" class="workspace-icon" type="button" aria-pressed="false" aria-label="固定侧栏" title="固定侧栏" hidden><svg class="ui-icon" data-ui-icon="pin" aria-hidden="true"></svg></button>
-      <button id="rail-close" class="workspace-icon" type="button" aria-label="关闭侧栏" title="关闭侧栏" data-l10n-aria-label="closePanel" data-l10n-title="closePanel"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+      <span id="rail-context" class="badge"></span>
+      <button id="context-rail-expand" class="icon-button" type="button" aria-label="在 AI 对话中展开" data-en-aria-label="Expand to AI Chat" hidden><svg class="ui-icon" data-ui-icon="expand" aria-hidden="true"></svg></button>
+      <button id="rail-close" class="icon-button" type="button" aria-label="关闭侧栏" data-en-aria-label="Close panel"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
     </div>
-    <p id="rail-context"></p>
     <div id="rail-inspect"></div>
     <div id="rail-ai" hidden>
-      <div id="rail-actions"></div>
-      <blockquote id="rail-excerpt" hidden></blockquote>
-      <label for="rail-prompt" data-en="Message">消息</label>
-      <textarea id="rail-prompt" rows="3"></textarea>
-      <div class="rail-tools">
-        <select id="rail-model" aria-label="模型"></select>
-        <select id="rail-effort" aria-label="思考强度"></select>
-        <button id="rail-send" type="button" class="button primary small" data-en="Send">发送</button>
+      <div id="rail-conversation" class="rail-conversation">
+        <div id="rail-actions"></div>
+        <div id="rail-transcript" class="chat-stream" role="log" aria-label="对话" data-en-aria-label="Conversation"></div>
+        <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
+        <button id="rail-author-review" type="button" class="button secondary small" hidden></button>
       </div>
-      <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
-      <div id="rail-transcript"></div>
-      <div class="rail-tools">
+      <div class="ai-composer-surface">
+        <div id="rail-model-cue" class="empty-model-notice" hidden data-en="Add a model to send messages.">添加模型后即可发送消息。</div>
+        <label for="rail-prompt" class="sr-only" data-en="Message">消息</label>
+        <textarea id="rail-prompt" rows="2"></textarea>
+        <div class="composer-toolbar">
+          <button id="context-rail-model-trigger" type="button" class="button secondary small model-picker-trigger" aria-expanded="false" aria-controls="rail-model-popover">模型</button>
+          <button type="button" class="icon-button" aria-label="文件" data-en-aria-label="Files" aria-expanded="false" aria-controls="rail-files-popover"><svg class="ui-icon" data-ui-icon="paperclip" aria-hidden="true"></svg></button>
+          <button type="button" class="icon-button" aria-label="插件" data-en-aria-label="Plugins" aria-expanded="false" aria-controls="rail-plugins-popover"><svg class="ui-icon" data-ui-icon="pluginsGrid" aria-hidden="true"></svg></button>
+          <button type="button" class="icon-button" aria-label="其他与对话设置" data-en-aria-label="More and chat settings" aria-expanded="false" aria-controls="rail-more-popover"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
+          <button id="rail-send" type="button" class="button primary small" data-en="Send" disabled>发送</button>
+          <div id="rail-model-popover" class="menu composer-popover" hidden>
+            <div id="rail-model-empty" class="empty-model-notice" hidden>
+              <span data-en="No models are configured. You cannot send messages yet.">当前未配置可用模型，暂时无法发送消息</span>
+              <a class="button secondary small" href="/settings?section=models" data-en="Add a model">前往添加模型</a>
+            </div>
+            <label><span data-en="Model">模型</span><select id="rail-model"></select></label>
+            <label><span data-en="Thinking effort">思考强度</span><select id="rail-effort"></select></label>
+            <small id="rail-context-info"></small>
+          </div>
+          <div id="rail-files-popover" class="menu composer-popover" hidden>
+            <span id="rail-file-context"></span>
+            <blockquote id="rail-excerpt" hidden></blockquote>
+            <button type="button" class="menu-item" id="rail-attach" data-en="Use current selection">使用当前所选内容</button>
+          </div>
+          <div id="rail-plugins-popover" class="menu composer-popover" hidden>
+            <a id="rail-plugins-link" class="menu-item" href="/settings?section=extensions" data-en="Manage plugins">管理插件</a>
+          </div>
+          <div id="rail-more-popover" class="menu composer-popover" hidden>
+            <button id="rail-options" type="button" class="menu-item" data-en="Model and context">模型与上下文</button>
+            <button id="rail-new" type="button" class="menu-item" hidden data-en="New conversation">新会话</button>
+          </div>
+        </div>
+      </div>
+      <div class="rail-run-actions">
         <button id="rail-retry" type="button" class="button secondary small" hidden data-en="Reconnect">重新连接</button>
         <button id="rail-stop" type="button" class="button secondary small" hidden data-en="Stop">停止</button>
-        <button id="rail-new" type="button" class="button secondary small" hidden data-en="New conversation">新会话</button>
-        <a id="rail-lab" href="/lab" data-en="Open in AI Lab">在 AI 实验室中打开</a>
       </div>
     </div>
     <p id="rail-status" role="status"></p>

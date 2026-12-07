@@ -265,15 +265,12 @@ function initializePromptWorkbench() {
     const revision = library.revision;
     const item = selected();
     const purpose = promptSurfaceLabel(surface);
-    const initialPrompt = item
-      ? text(
-        `请访谈我，帮我改进用于「${purpose}」的已保存模板「${item.title}」。先询问适用的研究场景与预期输出，再核对需求并给出可审核的草稿。`,
-        `Interview me to improve the saved template “${item.title}” for ${purpose}. Start by asking about its research context and the desired output. Clarify requirements before proposing a draft I can review.`
-      )
-      : text(
-        `请访谈我，帮我定制用于「${purpose}」的科研提示词模板。先询问适用的研究场景与预期输出，再核对需求并给出可审核的草稿。`,
-        `Interview me to write a reusable research prompt for ${purpose}. Start by asking about its research context and the desired output. Clarify requirements before proposing a draft I can review.`
-      );
+    const target = item ? text(`已保存的模板「${item.title}」`, `the saved template “${item.title}”`)
+      : text("一套新的提示词模板", "a new prompt template");
+    const initialPrompt = text(
+      `请通过访谈帮我为「${purpose}」完善${target}。请先询问具体场景、角色约束、输出结构与边界要求，逐步和我核对。等我确认满意后，再生成可审核保存的提示词修改建议。`,
+      `Interview me to develop ${target} for ${purpose}. Ask about the scenario, role constraints, output structure and boundaries. Refine the requirements with me. Once I confirm them, propose a template I can review and save.`
+    );
     const turns = [];
     const controller = new AbortController();
     const activeSurface = surface;
@@ -316,6 +313,7 @@ function initializePromptWorkbench() {
         }
       },
     });
+    if (!author) status(text("此范围未启用 AI 对话。", "AI Chat is unavailable in this scope."));
   }
 
   node("prompt-surface-tabs").addEventListener("click", event => {
