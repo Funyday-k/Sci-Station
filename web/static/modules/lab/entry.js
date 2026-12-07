@@ -11,6 +11,8 @@ import {mount as mountConnectors} from "./connectors.js";
 import {mountRunController} from "./run-controller.js";
 import {createTemplateController} from "./templates.js";
 import {createGraphController} from "./graph.js";
+import {mountComposerPopovers} from "./composer-ui.js";
+import {createThreadCard} from "./history.js";
 
 const $ = id => document.getElementById(id);
 const api = "/api/research/lab/";
@@ -22,7 +24,7 @@ let handingOff = false, previousScope = null;
 let pendingTransfer = null, transferReview = null, transferSequence = 0, leavingForDiscovery = false, openingTransfer = false, changingMode = false;
 
 function tell(message) {
-  const activeStatus = document.querySelector(".lab-dialog[open] [data-lab-status]");
+  const activeStatus = document.querySelector(".lab-dialog[open] [data-lab-status], .lab-popover:popover-open [data-lab-status]");
   (activeStatus || $("status")).textContent = message;
 }
 
@@ -79,9 +81,11 @@ function showScopeStatus() {
 }
 const transferQuery = id => new URLSearchParams(id ? {project: id} : {scope: "global"});
 
+const popovers = mountComposerPopovers($("lab-composer"));
 const toolPanel = mountTools({
   dialog: $("lab-tools-dialog"),
-  trigger: $("lab-tools"),
+  trigger: $("lab-tools-open"),
+  restoreFocus: $("lab-tools"),
   onNavigate: id => { if (id === "discovery") openDiscoveryTool(); }
 });
 const projectContext = mountContext({req, tell, resetResource, settingsChanged: (id, rev) => connections.updateRevision(id, rev)});
@@ -98,6 +102,7 @@ const runs = mountRunController({
   resetTemplate: templates.resetTemplate,
   checkedMaterials, canLeaveTemplate: templates.canLeave,
   workspace: () => draftWorkspace,
+  threadCard: (room, current, open) => createThreadCard(room, projects.find(project => project.id === room.project_id), current, open),
   scopeLabel: () => $("project").selectedOptions[0]?.textContent || text("正在加载…", "Loading…"),
   skillForRun: projectContext.resolve,
   currentResource: () => source,
@@ -433,22 +438,41 @@ $("project").onchange = () => {
   }
   projectSelection({commit: true});
 };
-for (const [trigger, dialog] of [
-  ["lab-attach", "lab-materials-dialog"],
-  ["lab-model-trigger", "lab-model-dialog"],
-  ["lab-draft-trigger", "lab-draft-dialog"],
+for (const [id, field] of [
+  ["lab-attach-open", "lab-file-picker"],
+  ["lab-attach-project", "local-record"],
+  ["lab-attach-search", "local-query"],
 ]) {
-  $(trigger).addEventListener("click", () => {
-    $("status").textContent = ""; $(dialog).showModal();
-    if (trigger === "lab-model-trigger") runs.ensureModels();
+  $(id).addEventListener("click", () => {
+    popovers.close($("lab-attach-menu"));
+    const dialog = $("lab-materials-dialog");
+    dialog.querySelector("[data-lab-status]").textContent = "";
+    if (id === "lab-attach-search") $("local-search").open = true;
+    dialog.showModal();
+    $(field).focus({preventScroll: true});
   });
-  $(dialog).addEventListener("close", () => {
-    if (!document.querySelector("dialog[open]")) $(trigger).focus({preventScroll: true});
+}
+$("lab-materials-dialog").addEventListener("close", () => $("lab-attach").focus({preventScroll: true}));
+$("lab-tools-open").addEventListener("click", () => popovers.close($("lab-tools-menu")), {capture: true});
+for (const button of document.querySelectorAll("[data-lab-tool-open]")) {
+  button.addEventListener("click", () => {
+    const panel = button.closest("[popover]");
+    popovers.close(panel);
+    toolPanel.open(button.dataset.labToolOpen, undefined,
+      panel.id === "lab-tools-menu" ? $("lab-tools") : $("lab-draft-trigger"));
   });
+}
+$("lab-retrieval-settings").addEventListener("click", () => {
+  popovers.close($("lab-assistant-settings"), false);
+  $("lab-model-trigger").focus({preventScroll: true});
+  $("lab-model-trigger").click();
+});
+for (const id of ["lab-transfer-out", "lab-rename-thread"]) {
+  $(id).addEventListener("click", () => popovers.close($("lab-assistant-settings")), {capture: true});
 }
 $("lab-transfer-dialog").addEventListener("close", ({currentTarget: dialog}) => {
   if (dialog.returnValue === "imported" || document.querySelector("dialog[open]")) return;
-  $(transferReview?.direction === "in" ? "lab-transfer-preview" : "lab-transfer-out").focus({preventScroll: true});
+  $(transferReview?.direction === "in" ? "lab-transfer-preview" : "lab-draft-trigger").focus({preventScroll: true});
 });
 for (const close of document.querySelectorAll("[data-lab-close]")) close.addEventListener("click", () => close.closest("dialog").close());
 
@@ -486,7 +510,7 @@ window.addEventListener("sci:projects-changed", () => {
   const ticket = ++scopeRefresh;
   initialScope.then(() => req("/api/research/projects")).then(list => {
     if (ticket !== scopeRefresh) return;
-    projects = list; scopeOptions(); showScopeStatus(); runs.updateComposer();
+    projects = list; scopeOptions(); showScopeStatus(); runs.updateComposer(); runs.displayHistory();
   }).catch(error => { if (ticket === scopeRefresh) tell(error.message); });
 });
 window.addEventListener("sci:project-conversations-reset", event => {
