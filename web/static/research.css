@@ -397,6 +397,7 @@ p {
   min-width: 0;
   padding: 2px 0;
   color: var(--ink-primary);
+  font-size: var(--text-md);
   text-align: left;
   white-space: normal;
   display: block

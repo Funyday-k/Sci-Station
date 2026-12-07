@@ -33,6 +33,58 @@ test("the empty catalog locks sending and offers a model settings link", () => {
   assert.match(html, /id="lab-empty-model-notice"[^>]*hidden[\s\S]*?href="\/settings\?section=models"[^>]*>前往添加模型</);
 });
 
+test("restoring Chat from the back-forward cache refreshes an empty model catalog", async () => {
+  const document = createTestDocument();
+  const window = new EventTarget();
+  const nodes = new Map([...`${html}${read("workspace-shell.html")}`.matchAll(/<(\w+)[^>]*?\sid="([^"]+)"/g)]
+    .map(([, tag, id]) => [id, Object.assign(document.createElement(tag), {id, value: ""})]));
+  nodes.set("lab-new-thread", document.createElement("button"));
+  document.getElementById = id => nodes.get(id);
+  document.documentElement = {lang: "en"};
+  nodes.get("lab-model-dialog").hidePopover = () => {};
+  Object.defineProperty(nodes.get("lab-audit-round"), "options", {get() { return this.children; }});
+  function Option(label, value) {
+    return Object.assign(document.createElement("option"), {textContent: label, value});
+  }
+  const {mountRunController} = loadESMInContext("modules/lab/run-controller.js", {
+    document, window, Option, URL, URLSearchParams, AbortController, clearTimeout,
+    location: {href: "http://localhost/lab"},
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {}},
+    "modules/shared/research-modules.js": {SciStationModules: {load: async () => true, isEnabled: config => config}},
+  }});
+  let catalog = {models: []}, catalogReads = 0;
+  const controller = mountRunController({
+    req: async url => {
+      if (url === "/api/studio/models") {
+        catalogReads++;
+        return catalog;
+      }
+      assert.match(url, /^\/api\/research\/lab\/draft\?/);
+      return {text: "", revision: "fixture"};
+    },
+    scopeAvailable: () => true, scopeLabel: () => "Global", workspace: () => "",
+    setResource() {}, resetTemplate() {}, currentResource() {}, restoreModeDraft() {},
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await controller.selectProject({id: "", global: true}, [], {restoreRemembered: true});
+  await settle();
+  assert.equal(nodes.get("lab-empty-model-notice").hidden, false);
+  assert.equal(nodes.get("lab-start").disabled, true);
+
+  catalog = {models: [{id: "fixture/model"}]};
+  const pageshow = persisted => window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted}));
+  pageshow(false);
+  assert.equal(catalogReads, 1);
+  pageshow(true);
+  await settle();
+  assert.equal(catalogReads, 2);
+  assert.equal(nodes.get("lab-model").value, "fixture/model");
+  assert.equal(nodes.get("lab-empty-model-notice").hidden, true);
+  assert.equal(nodes.get("lab-start").disabled, false);
+});
+
 test("each toolbar action targets an anchored popover and uses a localized SVG control", () => {
   for (const [id, target, icon] of [
     ["lab-model-trigger", "lab-model-dialog", "chevronDown"],

@@ -64,8 +64,8 @@ export function profileVendor(profile) {
 }
 
 export async function requestMagpieModels() {
-  const catalog = await requestJSON("/api/models");
-  if (catalog?.magpie_error || !Array.isArray(catalog?.models)) return [];
+  const catalog = await requestJSON("/api/studio/models");
+  if (catalog.magpie_error) throw new Error(catalog.magpie_error);
   return catalog.models.filter(model => typeof model?.id === "string" && modelOrigin(model) === "magpie");
 }
 

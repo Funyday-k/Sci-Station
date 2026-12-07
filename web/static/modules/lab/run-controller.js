@@ -747,9 +747,9 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
   }
   drawLanguage(); window.addEventListener("sci:language", drawLanguage);
-  window.addEventListener("roundtable:models-changed", () => {
-    if (project) void loadModels().catch(() => {});
-  });
+  function refreshModels() { if (project) void loadModels().catch(() => {}); }
+  window.addEventListener("roundtable:models-changed", refreshModels);
+  window.addEventListener("pageshow", event => { if (event.persisted) refreshModels(); });
 
   async function importTransfer(transfer, message) {
     if (retired || active || !project || project.id !== transfer.projectId ||

@@ -297,10 +297,14 @@ async function main(binary) {
     assert.equal(await topic.inputValue(), "");
     const roundtableDraft = "A separate empty Roundtable draft.";
     await topic.fill(roundtableDraft);
+    // Focusing the setup form dismisses the compact history drawer.
+    await pane.waitFor({state: "hidden"});
     await page.locator('[data-ai-mode="single"]').click();
     await readyReply.waitFor();
     assert.equal(new URL(page.url()).searchParams.get("run"), savedThread);
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
+    await pane.waitFor({state: "hidden"});
+    await toggle.click();
     await pane.locator("#lab-history button").filter({hasText:original}).waitFor();
     await page.keyboard.press("Escape");
     await pane.waitFor({state: "hidden"});

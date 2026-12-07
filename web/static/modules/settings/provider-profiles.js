@@ -12,6 +12,10 @@ import { initializeProviderRoutes } from "./provider-routes.js";
 const copy = {
   loading: ["正在读取模型配置…", "Loading model configuration…"],
   loadFailed: ["无法读取模型配置。请重新读取。", "Could not load the model configuration. Reload and try again."],
+  magpieLoadFailed: [
+    "无法读取 Magpie 模型目录。请确认 Magpie 正在所设端口运行。",
+    "Could not load the Magpie model catalog. Check that Magpie is running on the configured port.",
+  ],
   configurationUnavailable: [
     "无法读取现有配置。请关闭应用，在原工作区恢复已验证的 provider-profiles.json 备份，再重新打开。",
     "Could not read the existing configuration. Close the app, restore a verified provider-profiles.json backup in this workspace, and reopen it.",
@@ -79,7 +83,8 @@ export function initializeProviderProfiles() {
 
   function say(id, message) {
     feedbackMessages.set(id, message);
-    feedback(id, message ? text(...message) : "");
+    const warning = id === "status" && magpieModels === null ? text(...copy.magpieLoadFailed) : "";
+    feedback(id, [message && text(...message), warning].filter(Boolean).join(" "));
   }
 
   function purgeKeys() {
@@ -207,7 +212,7 @@ export function initializeProviderProfiles() {
 
   function syncSourceVisibility() {
     const hasDirect = Boolean(snapshot?.config.profiles.length);
-    const hasMagpie = magpieModels.length > 0;
+    const hasMagpie = Boolean(magpieModels?.length);
     const showFilters = hasDirect && hasMagpie;
     if (!showFilters) sourceFilter = "all";
     control("source-filters").hidden = !showFilters;
@@ -216,26 +221,26 @@ export function initializeProviderProfiles() {
     }
     control("list").hidden = !hasDirect || sourceFilter === "magpie";
     control("magpie-list").hidden = !hasMagpie || sourceFilter === "direct";
-    const showEmpty = Boolean(snapshot) && !hasDirect && !hasMagpie && !bridgeRequest;
+    const showEmpty = Boolean(snapshot) && !hasDirect && magpieModels?.length === 0 && !bridgeRequest;
     control("empty").hidden = !showEmpty;
     control("new").hidden = !session || showEmpty;
   }
 
   function showMagpieModels(models) {
     magpieModels = models;
-    renderMagpieProviders(models);
+    say("status", feedbackMessages.get("status"));
+    renderMagpieProviders(models ?? []);
     syncSourceVisibility();
   }
 
-  function refreshMagpieModels() {
+  async function refreshMagpieModels() {
     if (!bridgePort || bridgeRequest || !current()) return;
-    const request = requestMagpieModels().catch(() => []);
+    const request = requestMagpieModels().catch(() => null);
     bridgeRequest = request;
-    return request.then(models => {
-      if (bridgeRequest !== request || !current()) return;
-      bridgeRequest = undefined;
-      showMagpieModels(models);
-    });
+    const models = await request;
+    if (bridgeRequest !== request || !current()) return;
+    bridgeRequest = undefined;
+    showMagpieModels(models);
   }
 
   function syncMagpieCatalog() {
@@ -630,7 +635,7 @@ export function initializeProviderProfiles() {
 
   window.addEventListener("sci:language", () => {
     syncList();
-    renderMagpieProviders(magpieModels);
+    renderMagpieProviders(magpieModels ?? []);
     routes.localize();
     if (draft && !busy) {
       if (!editing) renderPresetCatalog(selectPreset);

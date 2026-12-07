@@ -142,8 +142,8 @@ function auditAppearance({scope, id, reference}) {
   }
   if (!reference && id === "chat-history") {
     const bubbles = document.querySelector("#lab-turns");
-    const user = bubbles?.querySelector(".ai-bubble--user");
-    const assistant = bubbles?.querySelector(".lab-turn-answer.ai-bubble");
+    const user = bubbles?.querySelector(".lab-turn-user");
+    const assistant = bubbles?.querySelector(".lab-turn-answer");
     if (user && assistant) {
       const parent = bubbles.getBoundingClientRect();
       const userBox = user.getBoundingClientRect();
@@ -162,9 +162,9 @@ function auditAppearance({scope, id, reference}) {
     }
   }
   const toolbarSelector = {
-    "ask-ai": "#context-rail .ai-composer-toolbar",
-    "chat": "#lab-composer .ai-composer-toolbar",
-    "roundtable-discussion": "#run-form .ai-composer-toolbar",
+    "ask-ai": "#context-rail .composer-toolbar",
+    "chat": "#lab-composer .lab-composer-tools",
+    "roundtable-discussion": "#run-form .composer-bottom",
   }[id];
   if (!reference && toolbarSelector) {
     const toolbar = document.querySelector(toolbarSelector);

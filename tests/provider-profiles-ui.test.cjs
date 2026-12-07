@@ -126,10 +126,13 @@ function mount({
   window.addEventListener("roundtable:models-changed", () => events.push("models"));
   const get = (id) => document.getElementById("provider-" + id);
   function response(data, status = 200) {
-    return {ok: status < 400, status, json: async () => structuredClone(data)};
+    return {ok: status < 400, status, json: async () => structuredClone(data), text: async () => JSON.stringify(data)};
   }
   const fetch = async (url, options) => {
-    if (url === "/api/models") return response(await models());
+    if (url === "/api/studio/models") {
+      const catalog = await models();
+      return response(catalog, catalog.error ? 502 : 200);
+    }
     assert.equal(url, "/api/settings/provider-profiles?version=2");
     assert.equal(options.headers.get("X-Sci-Station-Credential-Session"), window.sciStationCredentialSession);
     assert.equal(options.headers.get("X-Sci-Station"), "1");
@@ -325,6 +328,20 @@ if (require.main === module) {
     assert.equal(magpie.hidden, true);
     assert.equal(filters.hidden, true);
     assert.equal(direct.hidden, false);
+    assert.match(ui.get("status").textContent, /无法读取 Magpie 模型目录/);
+  });
+
+  test("a failed Magpie catalog is visible and a successful empty catalog clears the warning", async () => {
+    let catalog = {error: "fixture unavailable"};
+    const ui = mount({initial: emptyConfig(true), models: () => catalog});
+    await turn();
+    assert.match(ui.get("status").textContent, /Could not load the Magpie model catalog/);
+    assert.equal(ui.get("empty").hidden, true);
+    catalog = {models: []};
+    ui.window.dispatchEvent(new Event("roundtable:models-changed"));
+    await turn();
+    assert.equal(ui.get("status").textContent, "");
+    assert.equal(ui.get("empty").hidden, false);
   });
 
   test("bridge catalog alone replaces onboarding and stale reads do not survive opt-out", async () => {
