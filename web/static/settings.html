@@ -277,32 +277,15 @@
         </section>
         <section class="settings-section" id="settings-section-prompts" tabindex="-1" aria-labelledby="prompts-heading">
           <h2 id="prompts-heading" data-en="Workspace prompts">工作区提示词</h2>
-          <fieldset class="settings-card settings-options" id="prompt-editor" disabled>
-            <label class="setting-row" for="prompt-surface"><span data-en="Used for">用途</span><select id="prompt-surface">
-              <option value="planner" data-en="Agenda planning">议程规划</option>
-              <option value="tool_loop" data-en="Discussion and follow-ups">讨论与追问</option>
-              <option value="paper_summary" data-en="Single-seat paper reading">单席论文精读</option>
-            </select></label>
-            <label class="setting-row" for="prompt-template"><span data-en="Template">模板</span><select id="prompt-template"></select></label>
-            <label class="setting-row" for="prompt-title"><span data-en="Template name">模板名称</span><input id="prompt-title" maxlength="80"></label>
-            <label class="setting-row" for="prompt-description"><span data-en="Description">说明</span><input id="prompt-description" maxlength="1000"></label>
-            <div class="settings-field-stack">
-              <label for="prompt-system"><span data-en="Additional system guidance">附加角色指引</span><textarea id="prompt-system" rows="2" maxlength="4000"></textarea></label>
-              <label for="prompt-body"><span data-en="Instructions">正文</span><textarea id="prompt-body" rows="7" maxlength="6500"></textarea></label>
+          <div class="settings-card">
+            <div class="setting-row settings-prompt-entry">
+              <div>
+                <strong data-en="Default templates">默认模板</strong>
+                <p id="settings-prompt-summary" class="setting-help" role="status">管理议程规划、讨论与论文精读模板。</p>
+              </div>
+              <a id="open-prompt-workbench" class="button secondary" href="/prompts" data-en="Open prompt management…">打开提示词管理…</a>
             </div>
-            <label class="setting-row" for="prompt-enabled"><span data-en="Enabled">启用</span><input type="checkbox" role="switch" id="prompt-enabled" checked></label>
-            <label class="setting-row" for="prompt-active"><span data-en="Use for new runs">用于新发起的工作</span><input type="checkbox" role="switch" id="prompt-active"></label>
-            <div class="settings-footer prompt-actions">
-              <button id="prompt-preview" type="button" class="button secondary" data-en="Review changes">预览修改</button>
-              <button id="prompt-suggest" type="button" class="button secondary" data-en="Suggest evidence guidance">建议证据指引</button>
-              <details class="disclosure">
-                <summary data-en="More actions">更多操作</summary>
-                <button id="prompt-restore" type="button" class="button secondary" data-en="Restore built-in prompt">恢复内置提示词</button>
-                <button id="prompt-remove" type="button" class="button secondary" data-en="Remove template">移除模板</button>
-              </details>
-            </div>
-          </fieldset>
-          <p class="settings-note" id="prompt-status" role="status"></p>
+          </div>
         </section>
       </section>
 
@@ -525,25 +508,6 @@
   </footer>
 </dialog>
 
-<dialog id="prompt-patch-review" class="prompt-patch-review" aria-labelledby="prompt-patch-title">
-  <header class="dialog-head">
-    <h2 id="prompt-patch-title" data-en="Review prompt changes">审核提示词修改</h2>
-    <button id="prompt-patch-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
-  </header>
-  <div class="dialog-body">
-    <p id="prompt-patch-reason"></p>
-    <p id="prompt-patch-scope"></p>
-    <div id="prompt-patch-changes"></div>
-    <p class="settings-note" data-en="Restore the built-in prompt in this workspace or restore the previous wording from the preview.">需要回滚时，可从预览保留原文，或在工作区恢复内置提示词。</p>
-    <p id="prompt-patch-status" role="status"></p>
-  </div>
-  <footer class="dialog-footer">
-    <div class="dialog-footer-trailing">
-      <button id="prompt-patch-discard" type="button" class="button secondary" data-en="Reject proposal" autofocus>拒绝提案</button>
-      <button id="prompt-patch-apply" type="button" class="button primary" data-en="Confirm and apply">确认应用</button>
-    </div>
-  </footer>
-</dialog>
 <dialog id="plugin-confirm-dialog" class="plugin-dialog" aria-labelledby="plugin-confirm-title" aria-describedby="plugin-confirm-description">
   <form id="plugin-confirm-form">
     <header class="dialog-head">

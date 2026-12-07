@@ -331,7 +331,7 @@ export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
     sessionStorage.removeItem("sci.settings.entry");
     if (entry?.to === location.href && isSettings(currentURL())) {
       initial.settingsReturn = entry.from;
-      initial.settingsReturnPosition = -1;
+      initial.settingsReturnPosition = entry.withinSettings ? null : -1;
     }
   } catch {}
   history.replaceState(initial,"");
@@ -345,6 +345,15 @@ export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
   });
   document.addEventListener("click",event=>{
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const link = event.target.closest("a[href]");
+    if (!event.defaultPrevented && event.button === 0 && link && !link.target && !link.hasAttribute("download") &&
+        isSettings(currentURL()) && history.state?.settingsReturn) {
+      const next = new URL(link.href, location.href);
+      if (next.origin === location.origin && isSettings(next) && next.href !== location.href) {
+        const entry = {from:settingsReturnRoute(), to:next.href, withinSettings:true};
+        try { sessionStorage.setItem("sci.settings.entry", JSON.stringify(entry)); } catch {}
+      }
+    }
     const rootButton = event.target.closest("[data-root-action]");
     if (rootButton) {
       event.preventDefault();

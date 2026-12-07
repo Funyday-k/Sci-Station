@@ -60,7 +60,9 @@ Unsent input lives in version 1 files under the workspace meeting store's `lab-d
 
 The research root's `settings.json` may contain a version 1 `prompt_library` with its own revision and an optional `tool_budget`. Older settings open with an empty prompt library and the standard budget. Saving a reviewed proposal atomically updates the library. Each template keeps a stable ID and adds a revision and SHA-256 fingerprint for edited content. Each new discussion round stores the prompt selected for that round and its effective budget. The active agenda draft stores its selected prompt. A rejected preview is transient, and a read decision applies to one running session request. Committed discussion history records the decision without granting permission to read again.
 
-Restore the built-in prompt for a workflow from Settings. Existing round records retain the instructions and budgets used at the time. Keep `settings.json` and the meeting store together when making a workspace backup. A copy created before this update is the rollback source for older app versions.
+Open Prompt Management from Settings → AI, CLI & Prompts to choose a default for agenda planning, discussion and follow-ups, or single-seat paper reading. Each use with saved templates must retain at least one. Restoring the built-in default deactivates the custom default and retains the saved templates. Existing round records retain the instructions and budgets used at the time.
+
+The AI interview sends the current conversation and, when editing, the selected saved template to the chosen workspace model. Interview turns and unapplied drafts live in the current view. Confirm a revision-bound review to save the draft and use it as the default for new runs. If the library changes during the interview or before confirmation, reload before preparing another review. Keep `settings.json` and the meeting store together when making a workspace backup.
 
 See [workspaces and recovery](workspaces.md) for folder selection, collections, reading position and direct-provider profiles.
 

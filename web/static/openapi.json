@@ -3457,6 +3457,131 @@
         }
       }
     },
+    "/api/studio/prompt-settings": {
+      "get": {
+        "operationId": "getWorkspacePromptLibrary",
+        "summary": "读取工作区提示词模板及当前版本",
+        "tags": ["设置"],
+        "responses": {
+          "200": {
+            "description": "版本 1 的模板库。尚未保存模板时返回版本号 0 和空列表。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptLibrary"}}}
+          }
+        }
+      }
+    },
+    "/api/studio/prompt-settings/author": {
+      "post": {
+        "operationId": "interviewWorkspacePromptAuthor",
+        "summary": "通过工作区模型访谈并起草提示词",
+        "description": "所选模板和访谈内容会传给请求指定的已链接模型。首轮返回问题，后续答复可包含草稿。此接口不写入模板。",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptInterview"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "访谈问题或带有建议草稿的答复。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "message": {"type": "string"},
+                "draft": {"$ref": "#/components/schemas/WorkspacePromptDraft"}
+              },
+              "required": ["message"]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "502": {
+            "description": "模型返回了无效的访谈答复。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/studio/prompt-settings/preview": {
+      "post": {
+        "operationId": "previewWorkspacePromptPatch",
+        "summary": "预览提示词模板变更",
+        "description": "预览针对当前模板库版本，不写入磁盘。新建及复制使用空 ID，编辑和删除提供现有 ID。每个已有模板的用途至少保留一个模板。",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {
+            "revision": {"type": "integer", "minimum": 0},
+            "action": {"enum": ["edit", "suggest", "remove", "restore"]},
+            "template": {"$ref": "#/components/schemas/WorkspacePromptTemplate"}
+          },
+          "required": ["revision", "action", "template"]
+        }}}},
+        "responses": {
+          "200": {
+            "description": "将 ID 传给 decision 接口来应用或取消审核。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+                "source": {"type": "string"},
+                "rationale": {"type": "string"},
+                "changes": {"type": "array", "items": {
+                  "type": "object",
+                  "properties": {
+                    "before": {"anyOf": [{"$ref": "#/components/schemas/WorkspacePromptTemplate"}, {"type": "null"}]},
+                    "after": {"anyOf": [{"$ref": "#/components/schemas/WorkspacePromptTemplate"}, {"type": "null"}]}
+                  }
+                }}
+              },
+              "required": ["id", "surface", "source", "rationale", "changes"]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/studio/prompt-settings/decision": {
+      "post": {
+        "operationId": "decideWorkspacePromptPatch",
+        "summary": "确认保存或取消提示词模板变更",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {"id": {"type": "string"}, "action": {"enum": ["apply", "discard"]}},
+          "required": ["id", "action"]
+        }}}},
+        "responses": {
+          "200": {
+            "description": "审核决定后的模板库。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptLibrary"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "500": {
+            "description": "保存失败。若审核仍然有效，可以重试确认。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/studio/settings": {
       "get": {
         "operationId": "getSettings",
@@ -5110,6 +5235,73 @@
             ]
           }
         ]
+      },
+      "WorkspacePromptSurface": {
+        "type": "string",
+        "enum": ["planner", "tool_loop", "paper_summary"]
+      },
+      "WorkspacePromptDraft": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "maxLength": 80},
+          "description": {"type": "string", "maxLength": 1000},
+          "system": {"type": "string", "maxLength": 4000},
+          "body": {"type": "string", "maxLength": 6500}
+        },
+        "required": ["title", "body"]
+      },
+      "WorkspacePromptTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "已保存模板的 ID。新建模板时省略或留空。"},
+          "version": {"type": "integer", "minimum": 1, "readOnly": true},
+          "digest": {"type": "string", "readOnly": true},
+          "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+          "title": {"type": "string", "maxLength": 80},
+          "description": {"type": "string", "maxLength": 1000},
+          "system": {"type": "string", "maxLength": 4000},
+          "body": {"type": "string", "maxLength": 6500},
+          "enabled": {"type": "boolean"},
+          "active": {"type": "boolean", "description": "此模板已设为相应用途的默认模板。"}
+        },
+        "required": ["surface"]
+      },
+      "WorkspacePromptLibrary": {
+        "type": "object",
+        "properties": {
+          "schema_version": {"const": 1},
+          "revision": {"type": "integer", "minimum": 0},
+          "templates": {"type": "array", "items": {"$ref": "#/components/schemas/WorkspacePromptTemplate"}}
+        },
+        "required": ["schema_version", "revision", "templates"]
+      },
+      "WorkspacePromptInterview": {
+        "type": "object",
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0},
+          "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+          "template_id": {"type": "string", "description": "现有模板的 ID。生成新模板时省略或留空。"},
+          "project": {"type": "string", "description": "检查 AI 模块是否可用的项目范围。全局范围留空。"},
+          "model": {"type": "string", "description": "当前工作区模型目录中的模型 ID。"},
+          "effort": {"type": "string"},
+          "language": {"enum": ["en", "zh-Hans"]},
+          "turns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "description": "保留当前访谈的相关消息。首尾为用户消息，用户和模型消息交替排列。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {"enum": ["user", "assistant"]},
+                "text": {"type": "string", "minLength": 1, "maxLength": 4000}
+              },
+              "required": ["role", "text"]
+            }
+          },
+          "prior_draft": {"$ref": "#/components/schemas/WorkspacePromptDraft"}
+        },
+        "required": ["revision", "surface", "model", "language", "turns"]
       },
       "SettingsPatch": {
         "type": "object",
