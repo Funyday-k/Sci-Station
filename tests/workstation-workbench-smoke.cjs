@@ -659,8 +659,10 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await checkAIShell("roundtable", false, "#studio-session-sidebar");
       await checkStudioResources("Direct meeting", ["modules/studio/entry.js", "modules/studio/composer.js", "studio-room.css", "modules/studio/meeting-board.js"],
         ["studio-setup.css", "modules/studio/seating-plan.js", "studio-diff.css", "modules/shared/plugin-market.js"]);
-      await ui.click("#meeting-actions-toggle");
-      await ui.click("#plugin-tools-open");
+      if (!await visible("#run-note")) await ui.click("#room-chat-toggle");
+      await ui.click("#run-plugins");
+      const pluginMenu = await ui.evaluate(() => document.getElementById("run-plugins").getAttribute("aria-controls"));
+      await ui.click(`#${pluginMenu} [role="menuitem"]`);
       await ui.visible("#plugin-tools-dialog[open]");
       await checkStudioResources("Meeting tools", ["modules/shared/plugin-market.js", "plugin-market.css"], ["studio-diff.css"]);
       await ui.click("#plugin-tools-close");
@@ -720,8 +722,10 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.set("#new-topic", "Synthetic Studio resource transition");
       await ui.click("#member-picker");
       await ui.click("#member-options .model-option input:not(:checked)");
-      await ui.visible("#seating-room .seated-person");
+      await ui.visible("#chosen-members .chosen-member");
       await ui.click("#member-picker");
+      await ui.click(".studio-seating-diagram > summary");
+      await ui.visible("#seating-room .seated-person");
       const timeOrigin = await ui.evaluate(() => performance.timeOrigin);
       await ui.click("#create-submit");
       await ui.visible("#chat-header");
