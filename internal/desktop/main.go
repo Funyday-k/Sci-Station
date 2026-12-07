@@ -249,7 +249,7 @@ func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding,
 		store, keys, err := credentials.WorkspaceStores(binding.ID)
 		api.labConnect.key = keys
 		if err != nil {
-			log.Print("无法为此数据目录启用 MinerU 钥匙串")
+			log.Printf("无法为此数据目录启用 MinerU %s", credentials.DisplayNameZh())
 		} else if store != nil {
 			api.minerCreds = newMinerCredentials(store)
 			engine.SetResearchReads(api)

@@ -45,6 +45,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ### Fixed
 
+- Fix an intermittent Windows desktop startup crash caused by invoking WebView2 `SetBackgroundColour` before `ICoreWebView2Controller` finishes initializing, fix Windows workspace rename failing with `Access is denied.` by releasing the verified process lock immediately before an identity-checked NTFS directory rename with pinned post-move binding verification and rollback, preserve canonical LF digests for embedded built-in plugins on Windows checkouts so built-in plugins install cleanly, and display platform-accurate credential vault and desktop app messages on Windows while keeping macOS copy unchanged.
 - Fix a desktop startup crash when workspace settings change before the native menu is ready, and stop menu updates as soon as the app starts quitting.
 - Suppress console window flashes when launching supervised background tools and CLI probes on Windows (`CREATE_NO_WINDOW`) and route fallback `pdftotext` execution through `platformproc`.
 - Replace `explorer.exe /select,` shelling with Win32 `SHOpenFolderAndSelectItems` so revealing files and workspaces on Windows supports paths containing commas, avoids false exit-code-1 errors, and shares consistent path validation.

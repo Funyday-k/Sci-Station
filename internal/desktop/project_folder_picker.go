@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"scistation.local/desktop/internal/research"
 )
@@ -33,7 +34,7 @@ func (a *apiServer) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if pick == nil {
-		reject(w, 409, "请在桌面应用中选择项目文件夹。")
+		reject(w, 409, pickProjectBrowserModeMessage(runtime.GOOS))
 		return
 	}
 	selected, err := pick()
@@ -67,6 +68,13 @@ func (a *apiServer) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 		a.selectionMu.Unlock()
 	}
 	reply(w, 200, map[string]string{"path": selected})
+}
+
+func pickProjectBrowserModeMessage(goos string) string {
+	if goos == "darwin" {
+		return "当前在浏览器模式，请输入项目的绝对路径，也可打开 Mac App 选择文件夹。"
+	}
+	return "当前在浏览器模式，请输入项目的绝对路径，也可打开桌面端应用选择文件夹。"
 }
 
 // Check the entire selection before publication. Failed validation or storage

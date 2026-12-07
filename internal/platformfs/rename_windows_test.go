@@ -1,7 +1,9 @@
 package platformfs
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,5 +87,84 @@ func TestWindowsRenameRespectsDeniedDeleteSharing(t *testing.T) {
 		if got, err := r.ReadFile(path); err != nil || string(got) != want {
 			t.Fatalf("after failed rename %s: %q %v", path, got, err)
 		}
+	}
+}
+
+func TestWindowsRenameNoReplaceIdentity(t *testing.T) {
+	r, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := Mkdir(r, "src", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WriteFile(filepath.Join("src", "marker.txt"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := r.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	srcDir, err := r.Open("src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcID, err := Identity(srcDir)
+	_ = srcDir.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Zero inode must be rejected immediately.
+	if err := RenameNoReplaceIdentity(parent, "src", "dst", FileID{Device: srcID.Device, Inode: 0}); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("zero inode = %v, want fs.ErrInvalid", err)
+	}
+
+	// Mismatched inode or device must fail with fs.ErrPermission without renaming.
+	for _, wrong := range []FileID{
+		{Device: srcID.Device, Inode: srcID.Inode ^ 1},
+		{Device: srcID.Device ^ 1, Inode: srcID.Inode},
+	} {
+		if err := RenameNoReplaceIdentity(parent, "src", "dst", wrong); !errors.Is(err, fs.ErrPermission) {
+			t.Fatalf("wrong identity %+v = %v, want fs.ErrPermission", wrong, err)
+		}
+	}
+	if _, err := r.Stat("dst"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("mismatched identity created dst: %v", err)
+	}
+
+	// An open handle inside src prevents directory rename on NTFS and must fail closed.
+	openChild, err := OpenFile(r, filepath.Join("src", "marker.txt"), os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameNoReplaceIdentity(parent, "src", "dst", srcID); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		_ = openChild.Close()
+		t.Fatalf("rename with open child handle = %v, want ERROR_ACCESS_DENIED", err)
+	}
+	if err := openChild.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Existing target must never be replaced.
+	if err := Mkdir(r, "existing", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameNoReplaceIdentity(parent, "src", "existing", srcID); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("existing target = %v, want fs.ErrExist", err)
+	}
+
+	// Matching identity with no open child handles and free destination must succeed.
+	if err := RenameNoReplaceIdentity(parent, "src", "dst", srcID); err != nil {
+		t.Fatalf("matching identity rename failed: %v", err)
+	}
+	if _, err := r.Stat("src"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("src still exists after rename: %v", err)
+	}
+	got, err := r.ReadFile(filepath.Join("dst", "marker.txt"))
+	if err != nil || string(got) != "keep" {
+		t.Fatalf("dst content = %q %v", got, err)
 	}
 }

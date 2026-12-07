@@ -20,6 +20,7 @@ import (
 
 	"scistation.local/desktop/internal/deliberation"
 	"scistation.local/desktop/internal/gateway"
+	"scistation.local/desktop/internal/magpieconfig"
 	"scistation.local/desktop/internal/meeting"
 )
 
@@ -69,7 +70,11 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 	spec := filepath.Join(home, "Demo.app", "Contents", "Resources", "sci-station.agent.js")
 	write(spec, "// fixture")
 	registry := filepath.Join(home, ".config", "magpie", "plugins.json")
-	write(registry, `{"plugins":[{"spec":"`+spec+`"}]}`)
+	registryBody, err := json.Marshal(map[string]any{"plugins": []map[string]string{{"spec": spec}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(registry, string(registryBody))
 	connection := filepath.Join(home, ".config", "sci-station", "connection.json")
 	var postCount atomic.Int32
 	var auth atomic.Value
@@ -216,14 +221,18 @@ func TestStudioManagedCatalogAndRequests(t *testing.T) {
 		t.Fatal("unexpected request or credential disclosure for an unsupported connection")
 	}
 	connect("work/alpha", nil)
-	write(registry, `{"plugins":[{"spec":"`+spec+`","off":true}]}`)
+	disabledRegistryBody, err := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": spec, "off": true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(registry, string(disabledRegistryBody))
 	w = httptest.NewRecorder()
 	a.models(w, httptest.NewRequest("GET", "/api/studio/models", nil))
-	if w.Code != 502 || strings.Contains(w.Body.String(), "fixture-") {
-		t.Fatalf("stale connection: status %d", w.Code)
+	if w.Code != 502 || !strings.Contains(w.Body.String(), magpieconfig.ErrDisconnected.Error()) || strings.Contains(w.Body.String(), "fixture-") {
+		t.Fatalf("stale connection: status %d body %s", w.Code, w.Body.String())
 	}
-	if _, err = g.Generate(context.Background(), "external-magpie/work/beta", "auto", "", "test", "disconnected"); err == nil || postCount.Load() != 6 {
-		t.Fatal("disconnected agent still used the gateway")
+	if _, err = g.Generate(context.Background(), "external-magpie/work/beta", "auto", "", "test", "disconnected"); !errors.Is(err, magpieconfig.ErrDisconnected) || postCount.Load() != 6 {
+		t.Fatalf("disconnected agent: err=%v posts=%d, want ErrDisconnected and 6 posts", err, postCount.Load())
 	}
 }
 

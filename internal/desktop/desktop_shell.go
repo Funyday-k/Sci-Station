@@ -413,8 +413,16 @@ func (h *desktopHost) rename(expected *apiServer, name string) error {
 		}
 		next, openErr := h.start(rootChoice{dir: dir, expected: identity}, 0)
 		if openErr != nil && moveErr == nil {
-			moveErr = errors.Join(openErr, h.roots.moveRoot(target, current.dir, identity))
-			next, openErr = h.start(rootChoice{dir: current.dir, expected: identity}, 0)
+			if rollbackErr := h.roots.moveRoot(target, current.dir, identity); rollbackErr != nil {
+				var reopenOld bool
+				reopenOld, moveErr = resolveRenameRollbackLocation(current.dir, target, identity, openErr, rollbackErr)
+				if reopenOld {
+					next, openErr = h.start(rootChoice{dir: current.dir, expected: identity}, 0)
+				}
+			} else {
+				moveErr = openErr
+				next, openErr = h.start(rootChoice{dir: current.dir, expected: identity}, 0)
+			}
 		}
 		h.session.mu.Lock()
 		if h.session.closed {

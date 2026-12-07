@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -23,11 +22,7 @@ func TestStudioRoundAccessAndUnicodeInputLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project, err := os.MkdirTemp("/private/tmp", "roundtable-text-limit-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(project) })
+	project := projectTestDir(t)
 	t.Cleanup(func() {
 		if err := engine.Shutdown(context.Background()); err != nil {
 			t.Error(err)

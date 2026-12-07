@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -196,4 +197,127 @@ func TestRecentBindingRecoversRenameBeforeRecentPathIsUpdated(t *testing.T) {
 	if _, err := roots.initial(""); !errors.Is(err, errWorkspaceReplaced) {
 		t.Fatalf("opened a workspace with a missing installation binding: %v", err)
 	}
+}
+
+func TestResolveRenameRollbackLocation(t *testing.T) {
+	openErr := errors.New("reopen failed")
+	rollbackErr := os.ErrNotExist
+
+	t.Run("reopens original path when intact workspace already returned", func(t *testing.T) {
+		_, oldDir := identityTestRoot(t)
+		targetDir := filepath.Join(filepath.Dir(oldDir), "Renamed")
+		if err := markNewRoot(oldDir); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := folderIdentity(oldDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reopenOld, err := resolveRenameRollbackLocation(oldDir, targetDir, identity, openErr, rollbackErr)
+		if !reopenOld {
+			t.Fatalf("reopenOld = false, want true when intact workspace is already back at %s", oldDir)
+		}
+		if !errors.Is(err, openErr) || !errors.Is(err, rollbackErr) {
+			t.Fatalf("err = %v, want joined openErr and rollbackErr", err)
+		}
+	})
+
+	t.Run("reports target path when workspace remains at destination", func(t *testing.T) {
+		_, oldDir := identityTestRoot(t)
+		targetDir := filepath.Join(filepath.Dir(oldDir), "Renamed")
+		if err := markNewRoot(oldDir); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := folderIdentity(oldDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(oldDir, targetDir); err != nil {
+			t.Fatal(err)
+		}
+		reopenOld, err := resolveRenameRollbackLocation(oldDir, targetDir, identity, openErr, rollbackErr)
+		if reopenOld {
+			t.Fatal("reopenOld = true, want false when workspace remains at destination")
+		}
+		if !strings.Contains(err.Error(), "remains at "+targetDir) {
+			t.Fatalf("err = %q, want destination location %q", err.Error(), targetDir)
+		}
+	})
+
+	t.Run("reports original path without reopening when marker changed at original path", func(t *testing.T) {
+		_, oldDir := identityTestRoot(t)
+		targetDir := filepath.Join(filepath.Dir(oldDir), "Renamed")
+		if err := markNewRoot(oldDir); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := folderIdentity(oldDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(oldDir, rootMarker)); err != nil {
+			t.Fatal(err)
+		}
+		reopenOld, err := resolveRenameRollbackLocation(oldDir, targetDir, identity, openErr, rollbackErr)
+		if reopenOld {
+			t.Fatal("reopenOld = true, want false when marker is missing at original path")
+		}
+		if !strings.Contains(err.Error(), "is at "+oldDir) || strings.Contains(err.Error(), "remains at "+targetDir) {
+			t.Fatalf("err = %q, want verified original path %q", err.Error(), oldDir)
+		}
+	})
+
+	t.Run("does not claim missing destination after workspace moves elsewhere", func(t *testing.T) {
+		_, oldDir := identityTestRoot(t)
+		targetDir := filepath.Join(filepath.Dir(oldDir), "Renamed")
+		thirdDir := filepath.Join(filepath.Dir(oldDir), "Elsewhere")
+		if err := markNewRoot(oldDir); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := folderIdentity(oldDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(oldDir, thirdDir); err != nil {
+			t.Fatal(err)
+		}
+		reopenOld, err := resolveRenameRollbackLocation(oldDir, targetDir, identity, openErr, rollbackErr)
+		if reopenOld {
+			t.Fatal("reopenOld = true, want false when workspace moved elsewhere")
+		}
+		if strings.Contains(err.Error(), "remains at "+targetDir) {
+			t.Fatalf("err = %q falsely claimed workspace remains at missing %q", err.Error(), targetDir)
+		}
+		if !strings.Contains(err.Error(), "no longer at "+oldDir+" or "+targetDir) {
+			t.Fatalf("err = %q did not report workspace absent from both paths", err.Error())
+		}
+	})
+
+	t.Run("reports target path even when marker file inside destination cannot be opened", func(t *testing.T) {
+		_, oldDir := identityTestRoot(t)
+		targetDir := filepath.Join(filepath.Dir(oldDir), "Renamed")
+		if err := markNewRoot(oldDir); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := folderIdentity(oldDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(oldDir, targetDir); err != nil {
+			t.Fatal(err)
+		}
+		marker := filepath.Join(targetDir, rootMarker)
+		if err := os.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(marker, 0700); err != nil {
+			t.Fatal(err)
+		}
+		reopenOld, err := resolveRenameRollbackLocation(oldDir, targetDir, identity, openErr, rollbackErr)
+		if reopenOld {
+			t.Fatal("reopenOld = true, want false when workspace remains at destination")
+		}
+		if !strings.Contains(err.Error(), "remains at "+targetDir) {
+			t.Fatalf("err = %q did not report destination %q when marker is unreadable", err.Error(), targetDir)
+		}
+	})
 }
