@@ -1,11 +1,63 @@
-import {modelCapabilityBadges} from "../shared/model-catalog.js";
+import {magpieProviderGroup, modelCapabilityBadges} from "../shared/model-catalog.js";
+import {providerLogoURL} from "../shared/provider-logos.js";
 import {
   control, text, element, button, label, selectOptions, feedback, presets, defaultModel,
-  slotLabel, slotState, isLoopback,
+  slotLabel, slotState, isLoopback, presetCategories, providerPreset, providerPresetName, profileVendor,
 } from "./provider-profile-data.js";
 
 const protocolCopy = {responses: "Responses", chat: "Chat", messages: "Messages", gemini: "Gemini"};
 const efforts = new Set(["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+export function providerLogo(vendor) {
+  const image = element("img");
+  image.src = providerLogoURL(vendor);
+  image.alt = "";
+  image.width = 24;
+  image.height = 24;
+  return image;
+}
+
+function logoFrame(vendor) {
+  const frame = element("span", "client-logo");
+  frame.setAttribute("aria-hidden", "true");
+  frame.append(providerLogo(vendor));
+  return frame;
+}
+
+export function renderPresetCatalog(onSelect) {
+  control("preset-catalog").replaceChildren(...presetCategories.map(({title, vendors}) => {
+    const category = element("section", "provider-preset-category");
+    const grid = element("div", "provider-preset-grid");
+    for (const vendor of vendors) {
+      const tile = element("button", "button secondary provider-preset-tile");
+      tile.type = "button";
+      tile.dataset.providerPreset = vendor;
+      tile.onclick = () => onSelect(vendor);
+      tile.append(logoFrame(vendor), element("span", "", providerPresetName(vendor)));
+      grid.append(tile);
+    }
+    category.append(element("h3", "", text(...title)), grid);
+    return category;
+  }));
+}
+
+function providerIdentity(name, source) {
+  const identity = element("div", "client-identity");
+  const line = element("div", "provider-identity-line");
+  const direct = source === "direct";
+  const badge = element("span", direct ? "status-badge status-badge--accent" : "badge",
+    direct ? text("本软件添加", "Direct") : text("Magpie 提供", "Via Magpie"));
+  badge.dataset.en = direct ? "Direct" : "Via Magpie";
+  line.append(element("strong", "", name), badge);
+  identity.append(line);
+  return identity;
+}
+
+function appendModel(identity, name, model) {
+  const line = element("div", "provider-model-summary model-capabilities");
+  line.append(element("span", "provider-model-name", name), ...modelCapabilityBadges(model));
+  identity.append(line);
+}
 
 function newInput(type, value, id) {
   const input = element("input");
@@ -17,29 +69,13 @@ function newInput(type, value, id) {
 
 export function renderProviderList(snapshot, locked, openEditor) {
   const profiles = snapshot?.config.profiles || [];
-  control("list").hidden = profiles.length === 0;
-  control("empty").hidden = !snapshot || profiles.length !== 0;
   control("list").replaceChildren(...profiles.map(profile => {
     const row = element("li", "client-row provider-list-row");
-    const preset = presets[profile.kind];
-    const icon = element("span", "client-logo", preset?.icon ? "" : preset?.mark || "•");
-    icon.setAttribute("aria-hidden", "true");
-    if (preset?.icon) {
-      const image = element("img");
-      image.src = "/static/" + preset.icon;
-      image.alt = "";
-      image.width = 24;
-      image.height = 24;
-      icon.append(image);
-    }
-    const identity = element("div", "client-identity");
-    identity.append(element("strong", "", profile.name));
-    if (preset?.name && preset.name !== profile.name) identity.append(element("small", "", preset.name));
-    for (const model of profile.models) {
-      const line = element("div", "provider-model-summary model-capabilities");
-      line.append(element("span", "provider-model-name", model.model), ...modelCapabilityBadges(model));
-      identity.append(line);
-    }
+    const vendor = profileVendor(profile);
+    const name = providerPresetName(vendor);
+    const identity = providerIdentity(profile.name, "direct");
+    if (name && name !== profile.name) identity.append(element("small", "", name));
+    for (const model of profile.models) appendModel(identity, model.model, model);
     const count = profile.key_slots.length;
     const keys = profile.key_slots.map(id => slotState(snapshot, profile.id, id));
     const configured = keys.filter(status => status?.configured).length;
@@ -55,7 +91,50 @@ export function renderProviderList(snapshot, locked, openEditor) {
     edit.dataset.providerEdit = profile.id;
     edit.setAttribute("aria-label", text("编辑 ", "Edit ") + profile.name);
     edit.disabled = locked;
-    row.append(icon, identity, badges, edit);
+    row.append(logoFrame(vendor), identity, badges, edit);
+    return row;
+  }));
+}
+
+function magpieVendor(model) {
+  // Gateways can own a model from another vendor. Prefer the underlying
+  // model family when the alias or display name identifies one.
+  const families = [
+    ["openai", /^(?:openai|codex|chatgpt|gpt|o[134])\b/i],
+    ["anthropic", /^(?:anthropic|claude)\b/i],
+    ["gemini", /^(?:google|gemini)\b/i],
+    ["deepseek", /^deepseek\b/i],
+    ["kimi", /^(?:kimi|moonshot)\b/i],
+    ["qwen", /^(?:qwen|alibaba)\b/i],
+    ["xai", /^(?:xai|grok)\b/i],
+    ["ollama", /^ollama\b/i],
+    ["vllm", /^vllm\b/i],
+    ["openrouter", /^openrouter\b/i],
+  ];
+  const parts = model.id.split("/").slice(1);
+  for (const name of [parts.at(-1), model.label, model.source, ...parts]) {
+    const vendor = families.find(([, pattern]) => pattern.test(name))?.[0];
+    if (vendor) return vendor;
+  }
+  const group = magpieProviderGroup(model);
+  return group === "deepseek-cursor" ? "other" : group;
+}
+
+export function renderMagpieProviders(models) {
+  const groups = new Map();
+  for (const model of models) {
+    const vendor = magpieVendor(model);
+    if (!groups.has(vendor)) groups.set(vendor, []);
+    groups.get(vendor).push(model);
+  }
+  const order = [...presetCategories.flatMap(category => category.vendors), "other"];
+  control("magpie-list").replaceChildren(...order.filter(vendor => groups.has(vendor)).map(vendor => {
+    const row = element("li", "client-row provider-list-row");
+    row.dataset.magpieProvider = vendor;
+    const name = vendor === "other" ? text("其他", "Other") : providerPresetName(vendor);
+    const identity = providerIdentity(name, "magpie");
+    for (const model of groups.get(vendor)) appendModel(identity, model.label || model.id, model);
+    row.append(logoFrame(vendor === "other" ? "magpie" : vendor), identity);
     return row;
   }));
 }
@@ -135,13 +214,14 @@ function advancedModel(model, index, effectiveModel, changed) {
   return {advanced, syncCapabilities};
 }
 
-export function renderModels(draft, getModel, onChange, onStructureChange) {
+export function renderModels(draft, vendor, getModel, onChange, onStructureChange) {
   control("model-list").replaceChildren(...draft.models.map((model, index) => {
     const row = element("div", "provider-stack provider-model-row");
     const input = newInput("text", model.model, index === 0 ? "model" : "");
     input.required = true;
     input.maxLength = 512;
     input.spellcheck = false;
+    input.placeholder = providerPreset(vendor).model || text("输入服务端模型 ID", "Enter the served model ID");
     const badges = element("div", "model-capabilities");
     const effectiveModel = () => getModel(model);
     const refresh = () => {

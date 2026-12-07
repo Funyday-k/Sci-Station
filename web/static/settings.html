@@ -5,22 +5,22 @@
 {{end}}
 {{define "settingsSidebar"}}
 <nav class="settings-nav" aria-label="设置分类" data-en-aria-label="Settings categories" role="tablist" aria-orientation="vertical">
-  <button id="settings-tab-general" class="settings-nav-item" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-page="general" tabindex="0">
+  <button id="settings-tab-general" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-page="general" tabindex="0">
     <svg class="ui-icon" data-ui-icon="sliders" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryGeneral">通用与外观</span>
   </button>
-  <button id="settings-tab-models" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-models" data-settings-page="models" tabindex="-1">
+  <button id="settings-tab-models" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-models" data-settings-page="models" tabindex="-1">
     <svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryModels">模型与服务商</span>
   </button>
-  <button id="settings-tab-ai" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ai" data-settings-page="ai" tabindex="-1">
+  <button id="settings-tab-ai" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ai" data-settings-page="ai" tabindex="-1">
     <svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAi">AI、CLI 与提示词</span>
   </button>
-  <button id="settings-tab-storage" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-storage" data-settings-page="storage" tabindex="-1">
+  <button id="settings-tab-storage" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-storage" data-settings-page="storage" tabindex="-1">
     <svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryStorage">工作区与存储</span>
   </button>
-  <button id="settings-tab-extensions" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-extensions" data-settings-page="extensions" tabindex="-1">
+  <button id="settings-tab-extensions" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-extensions" data-settings-page="extensions" tabindex="-1">
     <svg class="ui-icon" data-ui-icon="plugins" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryExtensions">扩展</span>
   </button>
-  <button id="settings-tab-about" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-about" data-settings-page="about" tabindex="-1">
+  <button id="settings-tab-about" class="button ghost settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-about" data-settings-page="about" tabindex="-1">
     <svg class="ui-icon" data-ui-icon="info" aria-hidden="true"></svg><span data-l10n-text="settingsCategoryAbout">关于</span>
   </button>
 </nav>
@@ -53,7 +53,7 @@
               </select>
             </div>
             <p id="interface-language-status" class="settings-note" role="status"></p>
-            <fieldset id="appearance-preferences" aria-labelledby="appearance-heading" disabled>
+            <fieldset id="appearance-preferences" class="settings-fieldset" aria-labelledby="appearance-heading" disabled>
               <div class="setting-row">
                 <label for="setting-appearance" data-en="Theme">主题</label>
                 <select id="setting-appearance" name="appearance">
@@ -102,16 +102,29 @@
         </header>
         <section class="settings-section" id="provider-profiles" tabindex="-1" aria-labelledby="provider-heading">
           <div class="provider-section-head">
-            <h2 id="provider-heading" data-en="Direct providers">直连服务商</h2>
+            <h2 id="provider-heading" data-en="Enabled Providers &amp; Models">已启用的服务商与模型</h2>
             <button id="provider-new" class="button primary small" type="button" data-en="Add provider" hidden disabled>添加服务商</button>
           </div>
           <div id="provider-desktop-required" class="card card--compact">
             <p class="quiet" data-en="Open the Sci-Station desktop app to manage direct providers and their API keys.">请在 Sci-Station 桌面应用中管理直连服务商和 API 密钥。</p>
           </div>
           <div id="provider-controls" hidden>
-            <ul id="provider-list" class="settings-card clients-list" aria-labelledby="provider-heading" hidden></ul>
-            <div id="provider-empty" class="empty-row" hidden>
-              <span class="empty-row__title" data-en="No direct providers yet">尚未添加直连服务商</span>
+            <div id="provider-source-filters" class="provider-source-filters" role="group" aria-label="模型来源" data-en-aria-label="Model source" hidden>
+              <button class="button secondary small" type="button" data-provider-source="all" aria-pressed="true" aria-controls="provider-list provider-magpie-list" data-en="All">全部</button>
+              <button class="button secondary small" type="button" data-provider-source="direct" aria-pressed="false" aria-controls="provider-list provider-magpie-list" data-en="Direct">本软件添加</button>
+              <button class="button secondary small" type="button" data-provider-source="magpie" aria-pressed="false" aria-controls="provider-list provider-magpie-list" data-en="Via Magpie">Magpie 提供</button>
+            </div>
+            <ul id="provider-list" class="settings-card clients-list" aria-label="本软件添加" data-en-aria-label="Direct" hidden></ul>
+            <ul id="provider-magpie-list" class="settings-card clients-list" aria-label="Magpie 提供" data-en-aria-label="Via Magpie" hidden></ul>
+            <div id="provider-empty" class="provider-empty-grid" hidden>
+              <button id="btn-empty-add-model" class="button secondary provider-empty-tile" type="button" aria-haspopup="dialog" aria-controls="provider-editor">
+                <span class="provider-empty-icon" aria-hidden="true"><svg class="ui-icon" data-ui-icon="model"></svg></span>
+                <strong data-en="Add model provider">单独添加模型</strong>
+              </button>
+              <button id="btn-empty-link-magpie" class="button secondary provider-empty-tile" type="button" aria-controls="provider-bridge">
+                <span class="provider-empty-icon" aria-hidden="true"><img src="/static/magpie-avatar.svg" alt="" width="28" height="28" /></span>
+                <strong data-en="Connect Magpie">链接 Magpie</strong>
+              </button>
             </div>
             <p id="provider-status" class="settings-note provider-feedback" role="status"></p>
             <button id="provider-retry" class="button secondary small" type="button" data-en="Reload configuration" hidden>重新读取配置</button>
@@ -425,13 +438,17 @@
 <dialog id="provider-editor" aria-labelledby="provider-editor-title">
   <form id="provider-form" novalidate>
     <header class="dialog-head">
-      <h2 id="provider-editor-title"></h2>
+      <div class="provider-editor-heading">
+        <span id="provider-editor-logo" class="client-logo" aria-hidden="true"></span>
+        <h2 id="provider-editor-title"></h2>
+      </div>
       <button id="provider-editor-close" class="btn-icon" type="button" aria-label="关闭对话框" data-en-aria-label="Close dialog"><span aria-hidden="true">×</span></button>
     </header>
-    <div class="dialog-body provider-stack">
-      <fieldset id="provider-editor-fields" class="provider-stack">
+    <div id="provider-dialog" class="dialog-body provider-stack">
+      <fieldset id="provider-editor-fields" class="settings-fieldset provider-stack">
+        <div id="provider-preset-catalog" class="provider-stack" hidden></div>
         <div class="provider-field-grid">
-          <label class="provider-field" for="provider-preset">
+          <label id="provider-preset-field" class="provider-field" for="provider-preset">
             <span data-en="Provider preset">服务商预设</span>
             <select id="provider-preset">
               <option value="openai">OpenAI</option>
