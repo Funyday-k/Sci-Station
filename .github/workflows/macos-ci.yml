@@ -71,9 +71,14 @@ jobs:
     name: Change traceability
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Require a linked requirement or decision
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 Tools/scripts/check-pr-traceability.py
 
   workstation-build:

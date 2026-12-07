@@ -168,6 +168,28 @@ class TraceabilityGateTests(unittest.TestCase):
         for body in ["docs/BACKLOG.md#gov-001--repository-governance-and-delivery-gates", "docs/architecture/ADR-0001-repository-governance.md", "`docs/BACKLOG.md#gov-001--repository-governance-and-delivery-gates`"]:
             self.assertTrue(traceability.has_reference(body, ROOT))
 
+    def test_live_pr_body_fetch_handles_missing_token_and_reads_live_response(self) -> None:
+        self.assertIsNone(traceability.fetch_live_pr_body({"pull_request": {"number": 115}}, env={}))
+        import io
+        from unittest import mock
+
+        payload = json.dumps({"body": "docs/architecture/ADR-0001-repository-governance.md"}).encode("utf-8")
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with mock.patch.object(traceability.urllib.request, "urlopen", return_value=FakeResponse(payload)) as patched:
+            body = traceability.fetch_live_pr_body(
+                {"pull_request": {"number": 115}},
+                env={"GITHUB_TOKEN": "tok", "GITHUB_REPOSITORY": "Funyday-k/Sci-Station"},
+            )
+        self.assertEqual(body, "docs/architecture/ADR-0001-repository-governance.md")
+        self.assertEqual(patched.call_args.args[0].full_url, "https://api.github.com/repos/Funyday-k/Sci-Station/pulls/115")
+
 
 class WorkflowGovernanceTests(unittest.TestCase):
     def test_external_actions_use_immutable_refs(self) -> None:
