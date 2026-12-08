@@ -79,7 +79,9 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		}
 		return true
 	}
-	if path == "/settings" && (r.URL.Query().Get("ui") == "modern" || os.Getenv("SCI_STATION_MODERN_SETTINGS") == "1") {
+	modernSettings := path == "/settings" && (r.URL.Query().Get("ui") == "modern" || os.Getenv("SCI_STATION_MODERN_SETTINGS") == "1")
+	modernLab := path == "/lab" && (r.URL.Query().Get("ui") == "modern" || os.Getenv("SCI_STATION_MODERN_LAB") == "1")
+	if modernSettings || modernLab {
 		if body, err := web.ReadAsset("app/index.html"); err == nil {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)

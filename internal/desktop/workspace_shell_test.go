@@ -556,6 +556,10 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 		if !strings.Contains(modernSettings, `id="root"`) {
 			t.Errorf("/settings?ui=modern missing React root mount")
 		}
+		modernLab := navigationRequest(t, api, "GET", "/lab?ui=modern", "", http.StatusOK).Body.String()
+		if !strings.Contains(modernLab, `id="root"`) {
+			t.Errorf("/lab?ui=modern missing React root mount")
+		}
 	}
 }
 

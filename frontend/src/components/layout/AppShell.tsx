@@ -78,11 +78,11 @@ export function AppShell({
       },
       {
         id: "go-lab",
-        label: isEn ? "Go to AI Chat" : "前往 · AI 助手 (/lab)",
+        label: isEn ? "Go to AI Chat (Modern)" : "前往 · 现代 AI 助手 (/lab?ui=modern)",
         hint: "Chat",
         keywords: ["ai", "chat", "lab", "对话"],
         onSelect: () => {
-          window.location.assign("/lab");
+          window.location.assign("/lab?ui=modern");
         },
       },
       {
