@@ -13,6 +13,7 @@ type shellLayout struct {
 	Mode              string   `json:"mode"`
 	PanelPinned       bool     `json:"panelPinned"`
 	Width             int      `json:"width"`
+	HoverPeekEnabled  bool     `json:"hoverPeekEnabled"`
 	TreeExpanded      bool     `json:"treeExpanded"`
 	SessionSidebar    bool     `json:"sessionSidebar"`
 	TopOrder          []string `json:"topOrder"`
@@ -27,6 +28,7 @@ func defaultShellLayout() shellLayout {
 		Mode:              "hidden",
 		Width:             360,
 		TreeExpanded:      true,
+		HoverPeekEnabled:  true,
 		SessionSidebar:    false,
 		TopOrder:          []string{},
 		TabOrder:          []string{},
@@ -66,16 +68,17 @@ func readShellLayout(fields map[string]json.RawMessage) (shellLayout, error) {
 }
 
 type shellLayoutChange struct {
-	Mode           *string   `json:"mode"`
-	PanelPinned    *bool     `json:"panelPinned"`
-	Width          *int      `json:"width"`
-	TreeExpanded   *bool     `json:"treeExpanded"`
-	SessionSidebar *bool     `json:"sessionSidebar"`
-	TopOrder       *[]string `json:"topOrder"`
-	TabOrder       *[]string `json:"tabOrder"`
-	ProjectID      string    `json:"projectId"`
-	Pinned         *bool     `json:"pinned"`
-	Collapsed      *bool     `json:"collapsed"`
+	Mode             *string   `json:"mode"`
+	PanelPinned      *bool     `json:"panelPinned"`
+	Width            *int      `json:"width"`
+	HoverPeekEnabled *bool     `json:"hoverPeekEnabled"`
+	TreeExpanded     *bool     `json:"treeExpanded"`
+	SessionSidebar   *bool     `json:"sessionSidebar"`
+	TopOrder         *[]string `json:"topOrder"`
+	TabOrder         *[]string `json:"tabOrder"`
+	ProjectID        string    `json:"projectId"`
+	Pinned           *bool     `json:"pinned"`
+	Collapsed        *bool     `json:"collapsed"`
 }
 
 var shellSectionID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
@@ -152,6 +155,9 @@ func (s *Service) shellLayout(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Width != nil {
 		state.Width = *in.Width
+	}
+	if in.HoverPeekEnabled != nil {
+		state.HoverPeekEnabled = *in.HoverPeekEnabled
 	}
 	if in.TreeExpanded != nil {
 		state.TreeExpanded = *in.TreeExpanded

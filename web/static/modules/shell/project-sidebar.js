@@ -25,7 +25,7 @@ export function initializeProjectSidebar(openEditor) {
       observer.unobserve(entry.target);
       populate(entry.target);
     }
-  }, {root:document.querySelector(".workspace-sidebar-scroll"),rootMargin:"300px"});
+  }, {rootMargin:"300px"});
   function button(glyph,label) {
     const node=document.createElement("button");
     node.className="btn-icon";
@@ -85,7 +85,10 @@ export function initializeProjectSidebar(openEditor) {
   function rowFor(id){return tree.querySelector('[data-row-project="'+CSS.escape(id)+'"]');}
   function focusRow(id,part="link"){
     const target=rowFor(id)?.querySelector('[data-row-part="'+part+'"]');
-    (target?.checkVisibility() ? target : document.getElementById("workspace-nav-toggle"))?.focus();
+    const fallback = document.getElementById(
+      document.getElementById("workspace-sidebar").hidden ? "workspace-nav-toggle" : "btn-sidebar-collapse"
+    );
+    (target?.checkVisibility() ? target : fallback)?.focus();
   }
   function changeFold(id,collapsed,part) {
     return layout.save({projectId:id,collapsed}).then(()=>focusRow(id,part));

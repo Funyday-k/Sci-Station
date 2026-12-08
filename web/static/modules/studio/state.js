@@ -55,6 +55,7 @@ export function statusText(status) {
 export function createStudioState() {
   return {
     settings: null,
+    catalogStatus: "loading",
     workspace: "",
     sessions: [],
     selected: null,

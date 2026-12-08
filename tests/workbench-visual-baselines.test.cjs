@@ -127,7 +127,7 @@ test("only current capture plans exercise the post-redesign workspace containers
   assert.equal(baselines.checksWorkspaceLayout(reader, "historical"), false);
   assert.equal(baselines.checksWorkspaceLayout(reader, "current"), true);
   assert.equal(baselines.checksWorkspaceLayout(reader), true);
-  assert.equal(plan.filter(step => baselines.checksWorkspaceLayout(step, "current")).length, 8);
+  assert.equal(plan.filter(step => baselines.checksWorkspaceLayout(step, "current")).length, 10);
 });
 
 test("only the historical Reader sends the old request header when creating a fixture project", async t => {

@@ -169,8 +169,12 @@ async function main(binary) {
     const toolsDialog = page.locator("#lab-tools-dialog");
     const tool = name => toolsDialog.locator(`[data-lab-tool="${name}"]`);
     const closeTools = toolsDialog.locator("header [data-lab-close]");
-    async function roundTripRecommendations() {
+    async function openTools() {
       await page.locator("#lab-tools").click();
+      await page.locator("#lab-tools-open").click();
+    }
+    async function roundTripRecommendations() {
+      await openTools();
       await tool("discovery").click();
       const back = page.locator("#discovery-return-lab");
       await back.waitFor();
@@ -192,7 +196,7 @@ async function main(binary) {
     await roundTripRecommendations();
     assert.equal(await question.inputValue(),"");
     assert.equal(new URL(page.url()).searchParams.has("run"),false);
-    await page.locator("#lab-tools").click();
+    await openTools();
     assert.equal(await tool("graph").locator("svg").count(),1);
     await tool("graph").click();
     await page.locator("#graph-nodes").click();
@@ -204,6 +208,7 @@ async function main(binary) {
     await page.waitForFunction(()=>document.activeElement.id==="lab-tools");
     async function attachExcerpt(title) {
       await page.locator("#lab-attach").click();
+      await page.locator("#lab-attach-open").click();
       const record = page.locator("#local-record");
       const label = "笔记 · " + title;
       await record.locator("option").filter({hasText: new RegExp(label + "$")}).waitFor({state: "attached"});
@@ -217,7 +222,7 @@ async function main(binary) {
       await page.locator("#local-list").getByText(title, {exact: true}).waitFor();
     }
     await attachExcerpt("Capture");
-    await page.locator("#lab-tools").click();
+    await openTools();
     await tool("templates").click();
     await page.locator('#presets [data-id="research-question"]').waitFor();
     assert.equal(await page.locator('#presets [data-id="independent-check"]').count(), 0);
@@ -252,7 +257,8 @@ async function main(binary) {
     await page.locator("#lab-draft-trigger").click();
     await page.locator("#lab-save-reply-draft").click();
     await page.locator("#lab-reply-draft-state").filter({hasText:"草稿已保存"}).waitFor();
-    await page.locator("#lab-draft-dialog footer [data-lab-close]").click();
+    await page.keyboard.press("Escape");
+    await page.locator("#lab-assistant-settings").waitFor({state: "hidden"});
     await page.reload();
     await readyReply.waitFor();
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
@@ -291,10 +297,14 @@ async function main(binary) {
     assert.equal(await topic.inputValue(), "");
     const roundtableDraft = "A separate empty Roundtable draft.";
     await topic.fill(roundtableDraft);
+    // Focusing the setup form dismisses the compact history drawer.
+    await pane.waitFor({state: "hidden"});
     await page.locator('[data-ai-mode="single"]').click();
     await readyReply.waitFor();
     assert.equal(new URL(page.url()).searchParams.get("run"), savedThread);
     assert.equal(await reply.inputValue(), "Preserve this unsent follow-up.");
+    await pane.waitFor({state: "hidden"});
+    await toggle.click();
     await pane.locator("#lab-history button").filter({hasText:original}).waitFor();
     await page.keyboard.press("Escape");
     await pane.waitFor({state: "hidden"});
@@ -315,7 +325,7 @@ async function main(binary) {
     const transferCheckURL = app.origin + "/api/studio/materials/transfer-check";
     async function transferToRoundtable() {
       const settings = page.locator("#lab-assistant-settings");
-      if ((await settings.getAttribute("open")) === null) await settings.locator("summary").click();
+      if (!await settings.isVisible()) await page.locator("#lab-draft-trigger").click();
       await settings.locator("#lab-transfer-out").click();
     }
     async function rejectChangedRevision(transfer) {
@@ -377,7 +387,7 @@ async function main(binary) {
 
     const newChatURL = app.origin + "/lab?project=" + encodeURIComponent(project.id);
     await page.goto(newChatURL);
-    await page.locator("#lab-tools").click();
+    await openTools();
     await tool("templates").click();
     const gapPlanning = page.locator('#presets [data-id="gap-planning"]');
     await gapPlanning.click();

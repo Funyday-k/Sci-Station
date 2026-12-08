@@ -31,6 +31,7 @@ var workspaceSurfaces = func() map[string]workspaceSurface {
 		"/research": {name: "research", title: "科研工作台"},
 		"/studio":   {name: "studio", title: "科研圆桌", pane: true},
 		"/settings": {name: "settings", title: "设置"},
+		"/prompts":  {name: "prompts", title: "提示词管理"},
 		"/reader":   {name: "reader", title: "论文阅读", pane: true},
 		"/lab":      {name: "lab", title: "AI", pane: true},
 		"/tools":    {name: "science-tools", title: "科研工具"},
@@ -108,7 +109,7 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		}{
 			Title: surface.title, Surface: surface.name, Desktop: a.desktop, Pane: surface.pane,
 			AI:       surface.name == "lab" || surface.name == "studio",
-			Settings: surface.name == "settings",
+			Settings: surface.name == "settings" || surface.name == "prompts",
 			Storage:  storage, About: about, Archive: archive,
 		})
 	}

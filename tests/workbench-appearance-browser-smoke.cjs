@@ -6,7 +6,7 @@ const {mkdtemp, realpath, rm} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const path = require("node:path");
 const {chromium, expect} = require("playwright/test");
-const {listen, closeServer, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
+const {listen, closeServer, enableExternalMagpieFixture, localGateway, launch, sourcePDF} = require("./workstation-workflow-smoke.cjs");
 
 async function checkSettingsDeepLinks(page, origin) {
   await page.goto(origin + "/settings?section=calendar");
@@ -120,12 +120,15 @@ async function assertReadable(locator, expectedSize) {
 
 async function smoke(binary) {
   const base = await mkdtemp(path.join(await realpath(tmpdir()), "sci-workbench-appearance-"));
-  let host, browser;
+  let host, browser, gateway;
   try {
+    gateway = await localGateway();
+    const dataDir = path.join(base, "root");
+    await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const {port} = probe.address();
     await closeServer(probe);
-    host = await launch(binary, port, path.join(base, "root"), {
+    host = await launch(binary, port, dataDir, {
       HOME: base,
       XDG_CONFIG_HOME: path.join(base, "config"),
       SCI_STATION_WORKSPACE_REGISTRY: path.join(base, "registry")
@@ -189,18 +192,22 @@ async function smoke(binary) {
       await expect(page.locator("#question")).toHaveCSS("background-color", theme.surface);
       await assertReadable(page.locator("#question"), theme.text);
       await assertReadable(page.locator('label:has(#question)'), theme.small);
-      await page.locator("#lab-assistant-settings > summary").click();
+      await page.locator("#lab-draft-trigger").click();
       await page.locator("#project").selectOption(project.id);
       await expect(page.locator("#lab-start")).toBeEnabled();
       await expect(page.locator("#lab-start")).toHaveCSS("background-color", theme.accent);
-      await assertReadable(page.locator("#lab-start"), theme.text);
+      await assertReadable(page.locator("#lab-start"), theme.small);
 
-      const assistant = page.locator("#shell-assist");
-      if (await assistant.getAttribute("aria-pressed") !== "true") await assistant.click();
-      await expect(page.locator("#context-rail")).toHaveCSS("background-color", theme.inset);
-      await assertReadable(page.locator("#rail-prompt"), theme.text);
+      await expect(page.locator("#shell-assist")).toBeHidden();
+      await expect(page.locator("#context-rail")).toBeHidden();
       if (process.env.SCI_STATION_SMOKE_SCREENSHOTS && theme.mode === "dark") {
         await page.screenshot({path: path.join(process.env.SCI_STATION_SMOKE_SCREENSHOTS, "appearance-lab.png")});
+      }
+      await page.goto(origin + "/research?project=" + project.id);
+      await page.locator("#shell-assist").click();
+      await expect(page.locator("#context-rail")).toHaveCSS("background-color", theme.surface);
+      await assertReadable(page.locator("#rail-prompt"), theme.text);
+      if (process.env.SCI_STATION_SMOKE_SCREENSHOTS && theme.mode === "dark") {
         await page.setViewportSize({width: 900, height: 620});
         await page.goto(origin + "/research?view=tasks");
         await expect(item.locator(".status-tag")).toBeVisible();
@@ -232,6 +239,7 @@ async function smoke(binary) {
   } finally {
     await browser?.close();
     await host?.close();
+    if (gateway) await closeServer(gateway.server);
     await rm(base, {recursive: true, force: true});
   }
 }

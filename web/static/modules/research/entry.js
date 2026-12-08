@@ -28,7 +28,7 @@ E.openWikiNote = wikiForms.openWikiNote;
 E.openMaterialEvidence = taskMaterials.openMaterialEvidence;
 E.libraryForm = {field, input, area, select, bindForm, dialogForm, done, value};
 
-E.formAction = async function(action, id) {
+E.formAction = async function(action, id, target) {
   if (action === "close-dialog") return close();
   if (state.loading || state.loadError) return;
   if (action === "new-project" || action === "edit-project") return SciProjectEditor.open(action === "edit-project" ? (id || state.project?.id) : null);
@@ -105,7 +105,7 @@ E.formAction = async function(action, id) {
     return E.linkedMaterialsAction(action, id);
   }
   if (action === "project-files") return taskMaterials.browseFiles();
-  if (action === "open-project-file" || action === "new-project-file") return taskMaterials.editFile(action === "new-project-file" ? "" : id);
+  if (action === "open-project-file" || action === "new-project-file") return taskMaterials.editFile(action === "new-project-file" ? "" : id, target?.dataset.folder || "");
   if (action === "new-material") return taskMaterials.materialForm();
   if (action === "read-material" || action === "edit-material") {
     const m = look(state.materials);

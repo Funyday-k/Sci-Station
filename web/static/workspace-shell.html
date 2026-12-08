@@ -16,20 +16,19 @@
 <body{{if .Desktop}} data-native-workspace{{end}} data-workspace-surface="{{.Surface}}" data-workspace-layout="{{if .Pane}}pane{{else}}document{{end}}">
   <button id="workspace-nav-scrim" class="button ghost" type="button" aria-label="关闭导航" data-l10n-aria-label="closeNavigation" tabindex="-1" hidden></button>
   <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航" data-l10n-aria-label="workspaceNavigation">
-    <div class="workspace-sidebar-heading workspace-main-nav"{{if .Settings}} hidden{{end}}>
-      <a class="workspace-brand" href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
-      <button id="workspace-nav-close" class="workspace-icon" type="button" aria-label="关闭导航" title="关闭导航" data-l10n-aria-label="closeNavigation" data-l10n-title="closeNavigation"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+    <div class="workspace-sidebar-heading">
+      <a class="workspace-brand"{{if .Settings}} hidden{{end}} href="/research" aria-label="Sci-Station"><img src="/static/roundtable-mark.png" width="25" height="25" alt=""><span>Sci-Station</span></a>
+      <button id="btn-sidebar-collapse" class="workspace-icon" type="button" aria-keyshortcuts="Meta+B Control+B" aria-controls="{{if .Settings}}sidebar-settings-mode{{else}}sidebar-main-mode sidebar-hover-drawer{{end}}" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
     </div>
-    <div class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
+    <div id="sidebar-main-mode" class="workspace-sidebar-scroll workspace-main-nav"{{if .Settings}} hidden{{end}}>
       <nav data-workspace-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
       <div id="workspace-context" class="workspace-context">
         <section id="workspace-projects" aria-label="科研项目" data-l10n-aria-label="projectNavigation">
           <div class="project-heading">
-            <strong data-l10n-text="myProjects">我的项目</strong>
+            <button id="btn-toggle-my-projects" class="button ghost small" type="button" aria-controls="projectnav" aria-expanded="true"><svg class="ui-icon" data-ui-icon="chevronRight" aria-hidden="true"></svg><span data-l10n-text="myProjects">我的项目</span></button>
             <button type="button" id="new-project" class="icon-button" aria-label="新建项目" title="新建项目"
               data-l10n-title="toolbarNewProject" data-l10n-aria-label="toolbarNewProject"><svg class="ui-icon" data-ui-icon="plus" aria-hidden="true"></svg></button>
           </div>
-          <a id="workspace-all-projects" href="/research?view=projects" data-section="projects"><svg class="ui-icon" data-ui-icon="folder" aria-hidden="true"></svg><span class="workspace-nav-label" data-l10n-text="routeAllProjects">所有项目</span></a>
           <nav id="projectnav" aria-label="科研项目" data-l10n-aria-label="projectNavigation"></nav>
         </section>
         {{if not .AI}}{{block "sidebar" .}}{{end}}{{end}}
@@ -39,11 +38,25 @@
       <nav data-workspace-settings aria-label="设置" data-l10n-aria-label="routeSettings"></nav>
     </div>
     {{if .Settings}}
-    <div id="workspace-settings-nav">
-      <a id="workspace-settings-back" href="/research"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg><span data-en="Back">返回</span></a>
-      {{block "settingsSidebar" .}}{{end}}
+    <div id="sidebar-settings-mode" class="workspace-sidebar-scroll">
+      <div id="workspace-settings-nav">
+        <a id="workspace-settings-back" href="/research"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg><span data-en="Back">返回</span></a>
+        {{block "settingsSidebar" .}}{{end}}
+      </div>
     </div>
     {{end}}
+  </aside>
+  <aside id="sidebar-hover-drawer" class="workspace-sidebar" aria-label="悬停导航预览" data-en-aria-label="Navigation preview" hidden inert>
+    <div class="workspace-sidebar-heading">
+      <span class="workspace-brand">Sci-Station</span>
+      <button id="btn-pin-expand-sidebar" class="button secondary small" type="button" data-en="Pin sidebar">固定展开</button>
+    </div>
+    <div id="sidebar-hover-scroll" class="workspace-sidebar-scroll">
+      <nav data-workspace-peek-nav aria-label="工作区" data-l10n-aria-label="toolbarWorkspace"></nav>
+    </div>
+    <div class="workspace-sidebar-footer">
+      <nav data-workspace-peek-settings aria-label="设置" data-l10n-aria-label="routeSettings"></nav>
+    </div>
   </aside>
   {{if .AI}}
   <aside id="workspace-session-sidebar" class="workspace-sidebar session-sidebar" aria-labelledby="ai-conversations-title" hidden inert>
@@ -59,7 +72,7 @@
   {{end}}
   <header class="workspace-bar">
     <div class="workspace-bar-start">
-      <button id="workspace-nav-toggle" class="workspace-icon" type="button" aria-controls="workspace-sidebar" aria-expanded="true" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="sidebar" aria-hidden="true"></svg></button>
+      <button id="workspace-nav-toggle" class="workspace-icon" type="button" hidden aria-controls="workspace-sidebar" aria-expanded="false" aria-label="切换导航" title="切换导航" data-l10n-title="toggleNavigation" data-l10n-aria-label="toggleNavigation"><svg class="ui-icon" data-ui-icon="menu" aria-hidden="true"></svg></button>
       {{if .AI}}<button id="workspace-session-toggle" class="icon-button workspace-icon" type="button" aria-controls="workspace-session-sidebar" aria-expanded="false" aria-label="对话管理" title="对话管理" data-l10n-aria-label="toggleConversations" data-l10n-title="toggleConversations" hidden><svg class="ui-icon" data-ui-icon="history" aria-hidden="true"></svg></button>{{end}}
       <div class="workspace-history">
         <button type="button" class="workspace-icon" data-command="back" aria-label="后退" title="后退" data-l10n-aria-label="back" data-l10n-title="back"><svg class="ui-icon" data-ui-icon="chevronLeft" aria-hidden="true"></svg></button>
@@ -73,7 +86,7 @@
     </nav>{{end}}
     <div class="workspace-bar-end">
       <div id="workspace-tools">{{block "tools" .}}{{end}}</div>
-      {{if not .Archive}}<div class="shell-rail-controls">
+      {{if not .Archive}}<div class="shell-rail-controls"{{if or .AI .Settings (eq .Surface "prompts")}} hidden{{end}}>
         <button id="shell-assist" disabled class="workspace-icon" type="button" aria-controls="context-rail" aria-pressed="false" aria-label="询问 AI" title="询问 AI" data-l10n-aria-label="askAI" data-l10n-title="askAI"><svg class="ui-icon" data-ui-icon="chat" aria-hidden="true"></svg></button>
       </div>{{end}}
     </div>
@@ -88,14 +101,37 @@
       </header>
       <div class="dialog-body project-editor-fields">
         <label><span data-en="Project name">项目名称</span><input name="name" maxlength="160" required autofocus></label>
-        <label><span data-en="Project description">项目简介</span><textarea name="description" maxlength="12000" rows="3"></textarea></label>
-        <label><span data-en="Project color">项目颜色</span><input name="colorHex" pattern="#[0-9a-fA-F]{6}" maxlength="7" required></label>
-        <div class="project-editor-options" data-colors></div>
-        <label><span data-en="Symbol name">图标名称</span><input name="iconName" maxlength="80" required></label>
-        <div class="project-editor-options" data-symbols></div>
-        <div class="project-editor-preview" data-preview></div>
-        <details class="project-directory-settings"><summary data-en="Project folder and management">项目文件夹与管理</summary>
-          <p data-path></p>
+        <fieldset class="project-editor-group" data-directories>
+          <legend data-en="Project folders">项目文件夹</legend>
+          <p data-primary-hint data-en="Select one primary folder. Other folders are attached as additional folders.">请选择一个主文件夹。其余文件夹将作为附加目录。</p>
+          <div class="project-folder-list" data-folder-list></div>
+          <div class="project-editor-actions">
+            <button type="button" class="button secondary small" data-add-folder data-en="+ Add existing folder…">+ 添加已有文件夹…</button>
+            <button type="button" class="button secondary small" data-new-folder aria-expanded="false" aria-controls="project-create-folder" data-en="+ Create folder…">+ 新建并添加文件夹…</button>
+          </div>
+          <div id="project-create-folder" class="project-editor-actions" hidden>
+            <input name="newFolderName" maxlength="255" aria-label="新文件夹名称" data-en-aria-label="New folder name">
+            <button type="button" class="button secondary small" data-create-folder data-en="Choose location and create…">选择位置并创建…</button>
+          </div>
+        </fieldset>
+        <fieldset class="project-editor-group" data-appearance>
+          <legend data-en="Color and logo">颜色与 Logo</legend>
+          <input type="hidden" name="colorHex">
+          <input type="hidden" name="badgeShape">
+          <div class="project-editor-options">
+            <div class="project-editor-options" data-colors></div>
+            <label class="btn-icon project-custom-color">
+              <span aria-hidden="true">+</span><input type="color" data-custom-color aria-label="自定义颜色" data-en-aria-label="Custom color">
+            </label>
+          </div>
+          <div class="project-editor-options" data-shapes role="group" aria-label="徽章形状" data-en-aria-label="Badge shape"></div>
+          <div class="project-editor-options">
+            <label class="project-label-field"><span data-en="Logo character (optional)">Logo 单字（选填）</span><input name="badgeLabel"></label>
+            <div class="project-editor-preview" data-preview></div>
+          </div>
+        </fieldset>
+        <label><span data-en="Project description (optional)">项目简介（选填）</span><textarea name="description" maxlength="12000" rows="2"></textarea></label>
+        <details class="disclosure project-directory-settings" hidden><summary data-en="Project folder and management">项目文件夹与管理</summary>
           <p data-reset-pending role="status" hidden data-en="The folder was changed. Retry to finish clearing this project’s old conversations and drafts.">文件夹已切换。请重试，完成清理此项目的旧会话和草稿。</p>
           <div class="project-editor-actions">
             <button type="button" class="button secondary small" data-folder></button>
@@ -137,28 +173,54 @@
   <section id="context-rail" aria-labelledby="rail-title" hidden>
     <div class="rail-heading">
       <h2 id="rail-title"></h2>
-      <button id="shell-pin" class="workspace-icon" type="button" aria-pressed="false" aria-label="固定侧栏" title="固定侧栏" hidden><svg class="ui-icon" data-ui-icon="pin" aria-hidden="true"></svg></button>
-      <button id="rail-close" class="workspace-icon" type="button" aria-label="关闭侧栏" title="关闭侧栏" data-l10n-aria-label="closePanel" data-l10n-title="closePanel"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+      <span id="rail-context" class="badge"></span>
+      <button id="context-rail-expand" class="icon-button" type="button" aria-label="在 AI 对话中展开" data-en-aria-label="Expand to AI Chat" hidden><svg class="ui-icon" data-ui-icon="expand" aria-hidden="true"></svg></button>
+      <button id="rail-close" class="icon-button" type="button" aria-label="关闭侧栏" data-en-aria-label="Close panel"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
     </div>
-    <p id="rail-context"></p>
     <div id="rail-inspect"></div>
     <div id="rail-ai" hidden>
-      <div id="rail-actions"></div>
-      <blockquote id="rail-excerpt" hidden></blockquote>
-      <label for="rail-prompt" data-en="Message">消息</label>
-      <textarea id="rail-prompt" rows="3"></textarea>
-      <div class="rail-tools">
-        <select id="rail-model" aria-label="模型"></select>
-        <select id="rail-effort" aria-label="思考强度"></select>
-        <button id="rail-send" type="button" class="button primary small" data-en="Send">发送</button>
+      <div id="rail-conversation" class="rail-conversation">
+        <div id="rail-actions"></div>
+        <div id="rail-transcript" class="chat-stream" role="log" aria-label="对话" data-en-aria-label="Conversation"></div>
+        <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
+        <button id="rail-author-review" type="button" class="button secondary small" hidden></button>
       </div>
-      <section class="model-read-review" id="rail-read-review" aria-live="polite" hidden></section>
-      <div id="rail-transcript"></div>
-      <div class="rail-tools">
+      <div class="ai-composer-surface">
+        <div id="rail-model-cue" class="empty-model-notice" hidden data-en="Add a model to send messages.">添加模型后即可发送消息。</div>
+        <label for="rail-prompt" class="sr-only" data-en="Message">消息</label>
+        <textarea id="rail-prompt" rows="2"></textarea>
+        <div class="composer-toolbar">
+          <button id="context-rail-model-trigger" type="button" class="button secondary small model-picker-trigger" aria-expanded="false" aria-controls="rail-model-popover">模型</button>
+          <button type="button" class="icon-button" aria-label="文件" data-en-aria-label="Files" aria-expanded="false" aria-controls="rail-files-popover"><svg class="ui-icon" data-ui-icon="paperclip" aria-hidden="true"></svg></button>
+          <button type="button" class="icon-button" aria-label="插件" data-en-aria-label="Plugins" aria-expanded="false" aria-controls="rail-plugins-popover"><svg class="ui-icon" data-ui-icon="pluginsGrid" aria-hidden="true"></svg></button>
+          <button type="button" class="icon-button" aria-label="其他与对话设置" data-en-aria-label="More and chat settings" aria-expanded="false" aria-controls="rail-more-popover"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
+          <button id="rail-send" type="button" class="button primary small" data-en="Send" disabled>发送</button>
+          <div id="rail-model-popover" class="menu composer-popover" hidden>
+            <div id="rail-model-empty" class="empty-model-notice" hidden>
+              <span data-en="No models are configured. You cannot send messages yet.">当前未配置可用模型，暂时无法发送消息</span>
+              <a class="button secondary small" href="/settings?section=models" data-en="Add a model">前往添加模型</a>
+            </div>
+            <label><span data-en="Model">模型</span><select id="rail-model"></select></label>
+            <label><span data-en="Thinking effort">思考强度</span><select id="rail-effort"></select></label>
+            <small id="rail-context-info"></small>
+          </div>
+          <div id="rail-files-popover" class="menu composer-popover" hidden>
+            <span id="rail-file-context"></span>
+            <blockquote id="rail-excerpt" hidden></blockquote>
+            <button type="button" class="menu-item" id="rail-attach" data-en="Use current selection">使用当前所选内容</button>
+          </div>
+          <div id="rail-plugins-popover" class="menu composer-popover" hidden>
+            <a id="rail-plugins-link" class="menu-item" href="/settings?section=extensions" data-en="Manage plugins">管理插件</a>
+          </div>
+          <div id="rail-more-popover" class="menu composer-popover" hidden>
+            <button id="rail-options" type="button" class="menu-item" data-en="Model and context">模型与上下文</button>
+            <button id="rail-new" type="button" class="menu-item" hidden data-en="New conversation">新会话</button>
+          </div>
+        </div>
+      </div>
+      <div class="rail-run-actions">
         <button id="rail-retry" type="button" class="button secondary small" hidden data-en="Reconnect">重新连接</button>
         <button id="rail-stop" type="button" class="button secondary small" hidden data-en="Stop">停止</button>
-        <button id="rail-new" type="button" class="button secondary small" hidden data-en="New conversation">新会话</button>
-        <a id="rail-lab" href="/lab" data-en="Open in AI Lab">在 AI 实验室中打开</a>
       </div>
     </div>
     <p id="rail-status" role="status"></p>

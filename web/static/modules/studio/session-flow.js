@@ -32,7 +32,7 @@ export async function submitCreateForm(deps) {
   try {
     // Prepare the room before creating it so an asset retry cannot create a second meeting.
     await prepareRoom();
-    if (state.rebinding) return;
+    if (state.rebinding || !setup.canSubmit()) return;
     const session = await api("/sessions", { topic, ...payload, conversation_mode: "roundtable" });
     if (state.rebinding) return;
     setup.complete();
@@ -60,6 +60,7 @@ export async function executeRoundRun(deps, { resumeBudget = false } = {}) {
   } = deps;
   const isWorking = deps.sessionWorking || (() => sessionWorking(state.session));
   const needsBudgetConfirmation = () => isBudgetPaused(state.session) && $("run-continuous-enabled").checked;
+  if (state.catalogStatus !== "ready") return;
   if (state.writing || state.rebinding || !state.session || state.session.status === "closed" || isWorking() || state.session.agenda_draft_status === "drafting") {
     return;
   }
@@ -72,7 +73,7 @@ export async function executeRoundRun(deps, { resumeBudget = false } = {}) {
   }
   if (!continuousUI.valid((input) => {
     $("run-continuous-options").querySelector("details").open = true;
-    $("studio-room-controls").open = true;
+    deps.openRoundSettings?.(input);
     input.focus();
   }, { budgetOnly: resumeBudget })) return;
   if (!resumeBudget && !paintTextLimit("run-note")) {
@@ -93,7 +94,7 @@ export async function executeRoundRun(deps, { resumeBudget = false } = {}) {
       return;
     }
     if (
-      state.rebinding || !state.session || state.selected !== id || state.session.status === "closed" ||
+      state.catalogStatus !== "ready" || state.rebinding || !state.session || state.selected !== id || state.session.status === "closed" ||
       isWorking() || state.session.agenda_draft_status === "drafting"
     ) return;
     if (resumeBudget !== needsBudgetConfirmation() || (resumeBudget && state.session.status === "running")) return;
@@ -226,6 +227,7 @@ export function createSessionFlowController(deps) {
     state.session = session;
     room.readReview.update($("studio-read-review"), session);
     state.selected = session.id;
+    if (current?.id !== session.id && state.catalogStatus !== "ready") deps.refreshRoomModels();
     state.draftOpen = false;
     $("setup-view").hidden = true;
     $("board-workspace").hidden = false;
@@ -430,10 +432,9 @@ export function createSessionFlowController(deps) {
   async function openDraft(project = new URL(location.href).searchParams.get("project") || "@global") {
     if (state.writing) return;
     if (!restoringRoute && (state.selected || project !== state.activeProject)) {
-      if (!deps.retainDraft()) {
-        if (state.draftOpen) $("create-project").value = state.activeProject;
-        return;
-      }
+      // The visible form still edits the outgoing project's draft until navigation commits.
+      if (state.draftOpen) $("create-project").value = state.activeProject;
+      if (!deps.retainDraft()) return;
       SciShellLayout.dismissSessionNav(false, true);
       await SciShellLayout.flushSessionSidebar();
       location.assign(SciStationNav.route("/studio", { project: project === "@global" ? undefined : project, new: "1" }));
@@ -510,6 +511,7 @@ export function createSessionFlowController(deps) {
 
   async function run(options) {
     return executeRoundRun({
+      openRoundSettings: input => deps.getRoom()?.meetingActions.openSettings(input),
       $,
       state,
       continuousUI: deps.getContinuousUI(),

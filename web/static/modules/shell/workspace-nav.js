@@ -3,6 +3,7 @@ import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationModules } from "../shared/research-modules.js";
 import { RoundtableIcons } from "../shared/ui-icons.js";
 import { SciWorkspaceSetup } from "./workspace-setup.js";
+import { projectBadgeNode } from "./project-badge.js";
 
 let shellLayout, projectSidebar, contextRail;
 
@@ -35,24 +36,7 @@ const projectNames = {
   get writing() { return label("写作", "Writing"); },
   get theory() { return label("理论笔记", "Theory Notes"); },
 };
-function projectBadge(project) {
-  const color = /^#[0-9a-f]{6}$/i.test(project.colorHex) ? project.colorHex : "#4F7CAC";
-  const symbol = /^[a-z0-9][a-z0-9.-]{0,79}$/i.test(project.iconName || "") ? project.iconName : "folder";
-  return '<span class="project-badge" style="--project-color:' + color + '"><img alt="" src="/api/workspace/symbol/' + encodeURIComponent(symbol) + '"></span>';
-}
-function projectBadgeNode(project) {
-  const color = /^#[0-9a-f]{6}$/i.test(project?.colorHex || "") ? project.colorHex : "#4F7CAC";
-  const symbol = /^[a-z0-9][a-z0-9.-]{0,79}$/i.test(project?.iconName || "") ? project.iconName : "folder";
-  const span = document.createElement("span");
-  span.className = "project-badge";
-  span.style?.setProperty?.("--project-color", color);
-  const img = document.createElement("img");
-  img.alt = "";
-  img.src = "/api/workspace/symbol/" + encodeURIComponent(symbol);
-  span.append(img);
-  return span;
-}
-const icons = {home:"dashboard",library:"book",calendar:"agenda",lab:"model",settings:"settings"};
+const icons = {home:"dashboard",projects:"folder",library:"book",lab:"chat",settings:"settings"};
 function destinationLink({key,name,href,active}) {
   const link=document.createElement("a"), caption=document.createElement("span");
   link.href=href;
@@ -65,14 +49,10 @@ function destinationLink({key,name,href,active}) {
   caption.textContent=name;
   link.append(caption);
   if(active)link.setAttribute("aria-current","page");
-  if (key !== "lab" || !active) return link;
-  const row = document.createElement("div");
-  row.dataset.workspaceAiEntry = "";
-  row.append(link);
-  return row;
+  return link;
 }
 function isSettings(url) {
-  return url.pathname === "/settings";
+  return url.pathname === "/settings" || url.pathname === "/prompts";
 }
 function aiMode(url) {
   if (url.pathname === "/lab") return "single";
@@ -139,17 +119,16 @@ function destinations(url) {
     : aiMode(url) ? "lab"
     : project || view === "projects" ? "projects"
     : url.pathname === "/reader" || view === "papers" ? "library"
-    : view === "tasks" || url.searchParams.get("tab") === "calendar" ? "calendar"
     : url.pathname === "/tools" ? "library" : "home";
   return [
     ["home", local("routeHome","首页","Home"), research("overview")],
+    ["projects", local("routeProjects","项目","Projects"), research("projects")],
     ["library", local("routeLibrary","文献库","Library"), research("papers")],
-    ["calendar", local("routeCalendar","日历与任务","Calendar"), research("calendar")],
     ["lab", local("routeAI", "AI", "AI"), modeURL("single")],
     ["settings", local("routeSettings","设置","Settings"), route("/settings",{project})]
   ].map(([key,name,href]) => ({key,name,href,active:active===key}));
 }
-const globalSections={library:"paper-library",calendar:"calendar",lab:"ai-lab"};
+const globalSections={projects:"projects",library:"paper-library",lab:"ai-lab"};
 const viewModules={overview:"projects",papers:"paper-library",notes:"wiki",tasks:"tasks",calendar:"calendar",materials:"materials",knowledge:"citation-graph",graph:"citation-graph",recommendations:"recommendation",lab:"ai-lab",meetings:"ai-lab",code:"code",data:"datasets",experiments:"experiments",writing:"writing",theory:"theory-notes"};
 function enabled(config, id) {
   return !id || (!config && id !== "ai-lab") || config?.modules?.some(module=>module.id===id && module.effective === true) === true;
@@ -208,27 +187,20 @@ function update() {
     const pluginsOpen = document.getElementById("settings-tab-extensions")?.getAttribute("aria-selected") === "true";
     returnToTable.hidden = !pluginsOpen || !aiAvailable(url.searchParams.get("project"));
   }
-  const visible = destinations(url).filter(item=>enabled(globalModules,globalSections[item.key]));
-  const projectIndex = document.getElementById("workspace-all-projects");
-  if (projectIndex) {
-    projectIndex.hidden = !enabled(globalModules, "projects");
-    if (!project && url.pathname === "/research" && url.searchParams.get("view") === "projects") {
-      projectIndex.setAttribute("aria-current", "page");
-    } else projectIndex.removeAttribute("aria-current");
-  }
-  const links = shellLayout?.top(visible) || visible;
-  const restoreSessionFocus = document.activeElement?.id === "workspace-session-toggle";
+  const links = destinations(url).filter(item=>enabled(globalModules,globalSections[item.key]));
   const signature = JSON.stringify([links,project]);
   if (nav.dataset.signature !== signature) {
     nav.dataset.signature = signature;
-    nav.replaceChildren(...links.filter(link=>link.key!=="settings").map(destinationLink));
-    document.querySelector("[data-workspace-settings]")?.replaceChildren(...links.filter(link=>link.key==="settings").map(destinationLink));
+    const main = links.filter(link=>link.key!=="settings");
+    const settings = links.filter(link=>link.key==="settings");
+    nav.replaceChildren(...main.map(destinationLink));
+    document.querySelector("[data-workspace-settings]")?.replaceChildren(...settings.map(destinationLink));
+    document.querySelector("[data-workspace-peek-nav]")?.replaceChildren(...main.map(destinationLink));
+    document.querySelector("[data-workspace-peek-settings]")?.replaceChildren(...settings.map(destinationLink));
     const locationLabel=document.querySelector("[data-workspace-location]");
-    if(locationLabel)locationLabel.textContent=visible.find(link=>link.active)?.name ||
-      (url.searchParams.get("view") === "projects" ? local("routeAllProjects","所有项目","All projects") : "Sci-Station");
+    if(locationLabel)locationLabel.textContent=links.find(link=>link.active)?.name || "Sci-Station";
   }
-  shellLayout?.updateNavigation(restoreSessionFocus);
-  shellLayout?.decorateTop(nav);
+  shellLayout?.updateNavigation();
   projectSidebar?.render();
   contextRail?.update();
   remember();
@@ -237,6 +209,7 @@ function commitURL(value, mode = "replace") {
   const url = new URL(value, location.href);
   if (url.origin !== location.origin || !["push","replace"].includes(mode)) throw Error("无效的工作区导航");
   if (url.href !== location.href) {
+    shellLayout?.dismissPeek?.(true);
     navigationRevision++;
     if (mode === "push") position++;
     const next = {...history.state, workspacePosition:position};
@@ -298,9 +271,9 @@ function command(key) {
   if (key === "openWorkspace" || key === "createWorkspace" || key === "revealWorkspace" || key==="renameWorkspace" || key==="forgetWorkspace") {
     rootAction({openWorkspace:"open",createWorkspace:"create",revealWorkspace:"reveal",renameWorkspace:"rename",forgetWorkspace:"forget"}[key]);return true;
   }
-  if (key === "settings" && isSettings(url)) return true;
+  if (key === "settings" && url.pathname === "/settings") return true;
   let destination=destinations(url).find(link=>link.key===key)?.href;
-  if (key === "projects") destination = research("projects");
+  if (key === "calendar") destination = research("calendar");
   if (key === "plugins") destination=route("/settings",{section:"plugins",project:url.searchParams.get("project")});
   if (["newProject","importIdentifier","importPDF","find"].includes(key)) {
     const view=key==="newProject"?"projects":key==="find"?"overview":"papers";
@@ -323,9 +296,10 @@ function keyCommand(event) {
   const key=event.key.toLowerCase();
   if (key==="g") return event.shiftKey?"findPrevious":"findNext";
   if (event.shiftKey) return "";
+  if (key === "b" && !event.target?.closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return "toggleSidebar";
   return {n:"newProject",o:"openWorkspace",f:"find",s:"save",i:"inspector",",":"settings","[":"back","]":"forward",backspace:"deletePaper",delete:"deletePaper"}[key] || "";
 }
-export const SciStationNav=Object.freeze({projectNames,projectBadge,projectBadgeNode,route,research,isSettings,aiAvailable,aiMode,modeURL,destinations,update,commitURL,setHistoryGuard,command,keyCommand,viewModules,enabled});
+export const SciStationNav=Object.freeze({projectNames,projectBadgeNode,route,research,isSettings,aiAvailable,aiMode,modeURL,destinations,update,commitURL,setHistoryGuard,command,keyCommand,viewModules,enabled});
 export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
   shellLayout = layout;
   projectSidebar = sidebar;
@@ -357,7 +331,7 @@ export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
     sessionStorage.removeItem("sci.settings.entry");
     if (entry?.to === location.href && isSettings(currentURL())) {
       initial.settingsReturn = entry.from;
-      initial.settingsReturnPosition = -1;
+      initial.settingsReturnPosition = entry.withinSettings ? null : -1;
     }
   } catch {}
   history.replaceState(initial,"");
@@ -371,13 +345,22 @@ export function initializeWorkspaceNav({layout, sidebar, rail} = {}) {
   });
   document.addEventListener("click",event=>{
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const link = event.target.closest("a[href]");
+    if (!event.defaultPrevented && event.button === 0 && link && !link.target && !link.hasAttribute("download") &&
+        isSettings(currentURL()) && history.state?.settingsReturn) {
+      const next = new URL(link.href, location.href);
+      if (next.origin === location.origin && isSettings(next) && next.href !== location.href) {
+        const entry = {from:settingsReturnRoute(), to:next.href, withinSettings:true};
+        try { sessionStorage.setItem("sci.settings.entry", JSON.stringify(entry)); } catch {}
+      }
+    }
     const rootButton = event.target.closest("[data-root-action]");
     if (rootButton) {
       event.preventDefault();
       rootAction(rootButton.dataset.rootAction);
       return;
     }
-    if (!event.target.closest(".workspace-bar,#workspace-sidebar")) return;
+    if (!event.target.closest(".workspace-bar,#workspace-sidebar,#sidebar-hover-drawer")) return;
     const target=event.target.closest("[data-command],[data-section]");
     if (!target) return;
     if (target.dataset.section === "lab") {

@@ -258,6 +258,7 @@ func startBoundWorkspace(dir string, desktop, create bool, expected rootBinding,
 	engine.SetAIAvailability(func(project string) (bool, error) { return lab.ModuleEnabled(project, "ai-lab") })
 	engine.SetManagedRootHistory(dir, binding.Paths)
 	lab.SetPathValidator(api.approvedResearchPath)
+	lab.SetDirectorySelectionCommit(api.commitDirectorySelections)
 	if marketErr == nil {
 		engine.SetPluginGuidance(api.pluginGuidance)
 	} else {

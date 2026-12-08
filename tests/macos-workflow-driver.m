@@ -143,6 +143,50 @@ static BOOL invokeWorkspaceMenuItem(NSArray *path) {
     }
     return item.isEnabled && item.action && [NSApp sendAction:item.action to:item.target from:item];
 }
+
+// Opt-in document-start reporting also sees errors from the first module load.
+@interface WorkflowErrorRecorder : NSObject <WKScriptMessageHandler>
+@property(nonatomic, readonly) NSMutableArray<NSDictionary *> *messages;
+@end
+
+@implementation WorkflowErrorRecorder
+- (instancetype)init {
+    self = [super init];
+    if (self) _messages = [NSMutableArray array];
+    return self;
+}
+- (void)userContentController:(WKUserContentController *)controller
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (message.frameInfo.isMainFrame && [message.body isKindOfClass:NSDictionary.class]) {
+        [self.messages addObject:message.body];
+    }
+}
+@end
+
+static WorkflowErrorRecorder *recordErrors(WKWebView *view) {
+    static char recorderKey;
+    WorkflowErrorRecorder *recorder = objc_getAssociatedObject(view, &recorderKey);
+    if (recorder) return recorder;
+    recorder = [[WorkflowErrorRecorder alloc] init];
+    objc_setAssociatedObject(view, &recorderKey, recorder, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    WKUserContentController *controller = view.configuration.userContentController;
+    [controller addScriptMessageHandler:recorder name:@"sciWorkflowError"];
+    NSString *source = @"(() => {"
+        "const send = (type, value) => window.webkit.messageHandlers.sciWorkflowError.postMessage({"
+        "  type, path:location.pathname, message:String(value)});"
+        "const original = console.error;"
+        "console.error = (...args) => { send('console.error', args.map(String).join(' ')); original.apply(console, args); };"
+        "window.addEventListener('error', event => {"
+        "  if (event instanceof ErrorEvent) send('error', event.message);"
+        "  else if (event.target?.src || event.target?.href) send('resource', event.target.src || event.target.href);"
+        "}, true);"
+        "window.addEventListener('unhandledrejection', event => send('unhandledrejection', event.reason));"
+        "})();";
+    [controller addUserScript:[[WKUserScript alloc] initWithSource:source
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    return recorder;
+}
+
 static void pollRequest(NSString *mailbox) {
     NSString *requestFile = [mailbox stringByAppendingPathComponent:@"request.json"];
     NSString *responseFile = [mailbox stringByAppendingPathComponent:@"response.json"];
@@ -185,6 +229,11 @@ static void pollRequest(NSString *mailbox) {
                 respond(responseFile, requestID, value, error.localizedDescription);
                 working = NO;
             }];
+        } else if ([request[@"recordErrors"] isEqual:@YES]) {
+            WorkflowErrorRecorder *recorder = recordErrors(webView);
+            NSArray *messages = [recorder.messages copy];
+            [recorder.messages removeAllObjects];
+            respond(responseFile, requestID, messages, nil);
         } else if ([request[@"viewport"] isKindOfClass:NSDictionary.class]) {
             NSDictionary *viewport = request[@"viewport"];
             id width = viewport[@"width"], height = viewport[@"height"];

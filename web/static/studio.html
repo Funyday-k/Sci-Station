@@ -1,6 +1,10 @@
 {{define "head"}}
 <link rel="stylesheet" href="/static/reading.css">
 <link rel="stylesheet" href="/static/studio.css">
+<template data-view-assets="setup"><link rel="preload" as="style" href="/static/studio-setup.css"></template>
+<template data-view-assets="files"><link rel="preload" as="style" href="/static/studio-diff.css"></template>
+<template data-view-assets="plugins"><link rel="preload" as="style" href="/static/plugin-market.css"></template>
+<template data-view-assets="room"><link rel="preload" as="style" href="/static/studio-room.css"></template>
 <script type="module" src="/static/modules/studio/entry.js"></script>
 {{end}}
 {{define "sidebar"}}
@@ -20,11 +24,12 @@
   <div id="chat-toolbar" class="heading-actions" hidden>
     <button id="room-chat-toggle" class="workspace-icon rail-toggle" type="button" aria-controls="room-chat" aria-expanded="false" aria-label="会议对话与观点" data-en-aria-label="Conversation and viewpoints" title="会议对话与观点"><svg class="ui-icon" data-ui-icon="chat" width="17" height="17" aria-hidden="true"></svg></button>
     <div id="meeting-actions" class="meeting-actions">
-      <button id="meeting-actions-toggle" class="icon-button" type="button" aria-label="会议操作" title="会议操作" data-en-aria-label="Meeting actions" aria-controls="meeting-actions-panel" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-      <div id="meeting-actions-panel" aria-label="会议操作" hidden>
+      <button id="meeting-actions-toggle" class="icon-button" type="button" aria-label="其他与圆桌设置" title="其他与圆桌设置" data-en-aria-label="More and roundtable settings" aria-controls="meeting-actions-panel" aria-expanded="false"><svg class="ui-icon" data-ui-icon="more" width="18" height="18" aria-hidden="true"></svg></button>
+      <div id="meeting-actions-panel" class="menu" aria-label="会议操作" hidden>
         <div id="meeting-menu-commands" class="meeting-menu-commands">
           <button id="files-toggle" class="menu-item" type="button" data-meeting-command aria-controls="files-view" aria-expanded="false" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7l2 3h7v13H4z"/><path d="M8 12h8m-8 4h5"/></svg>文件改动 <span id="change-count" aria-hidden="true"></span></button>
           <button id="plugin-tools-open" class="menu-item" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="plugin-tools-dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 5v8l-8 5-8-5V8zM4 8l8 5 8-5m-8 5v8"/></svg>插件工具</button>
+          <button id="studio-mention-seat" class="menu-item" type="button" data-meeting-command data-en="@ Mention seat">@ 点名席位</button>
           <a id="export-session" class="menu-item" data-meeting-command download hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出记录</a>
           <button id="meeting-report" class="menu-item" type="button" data-meeting-command aria-haspopup="dialog" aria-controls="meeting-report-dialog" hidden>完成会议</button>
         </div>
@@ -44,7 +49,7 @@
           ><button
             id="dismiss-notice"
             class="icon-button"
-            aria-label="关闭提示"
+            aria-label="关闭提示" data-en-aria-label="Dismiss notice"
           ></button>
         </div>
         <div class="studio-conversation-heading ai-reading-column">{{template "aiConversationHeading" .}}</div>
@@ -59,9 +64,29 @@
                   </div>
                 </div>
               {{template "studioSetup" .}}
+              <template id="studio-setup-layout">
+                <div class="studio-topic-grid">
+                  <div class="studio-topic-field"><label for="new-topic" data-en="Discussion topic">讨论主题</label></div>
+                </div>
+                <div class="studio-round-modes" role="group" aria-label="轮次模式" data-en-aria-label="Round progression">
+                  <label><input id="studio-standard-rounds" type="radio" name="studio-round-mode" checked><span data-en="Standard rounds">标准轮次</span></label>
+                </div>
+                <div class="studio-model-notice" id="setup-empty-models" role="status" hidden>
+                  <span data-en="Add a direct model or link Magpie before starting a roundtable.">当前未配置可用模型，请先添加直连模型或链接 Magpie 后启动圆桌</span>
+                  <a class="action-link" href="/settings?section=models" data-en="Add a model">前往添加模型</a>
+                </div>
+                <footer class="studio-setup-footer"></footer>
+              </template>
               </div>
           </div>
           {{template "studioRoom" .}}
+          <template id="studio-room-tools">
+            <button id="run-plugins" class="icon-button" type="button" aria-label="插件" data-en-aria-label="Plugins" title="插件"><svg class="ui-icon" data-ui-icon="pluginsGrid" aria-hidden="true"></svg></button>
+            <div id="run-empty-models" class="studio-model-notice" role="status" hidden>
+              <span data-en="No models configured. Add a model to send a message.">当前未配置可用模型，暂时无法发送消息。</span>
+              <a class="action-link" href="/settings?section=models" data-en="Add a model">前往添加模型</a>
+            </div>
+          </template>
           {{template "studioDiff" .}}
         </section>
       </main>

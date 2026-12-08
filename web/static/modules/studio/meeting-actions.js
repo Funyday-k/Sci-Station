@@ -15,9 +15,28 @@ function mount() {
   const inside = (node) => root.contains(node);
   const visible = (node) => Boolean(node?.isConnected && node.getClientRects().length);
 
+  // Place the panel in the top layer so the transcript scrollport cannot clip it.
+  panel.setAttribute("popover", "manual");
+  function place() {
+    if (panel.hidden) return;
+    const trigger = toggle.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    const margin = 8;
+    const above = trigger.top > document.documentElement.clientHeight / 2;
+    panel.style.left = Math.max(margin, Math.min(trigger.left, document.documentElement.clientWidth - box.width - margin)) + "px";
+    panel.style.top = (above ? Math.max(margin, trigger.top - box.height - margin) : trigger.bottom + margin) + "px";
+  }
+  window.addEventListener("resize", place);
+  window.addEventListener("scroll", place, true);
+  new ResizeObserver(place).observe(panel);
+
   function setOpen(open, focusNode) {
     window.clearTimeout(closeTimer);
     panel.hidden = !open;
+    if (open) {
+      panel.showPopover?.();
+      place();
+    } else panel.hidePopover?.();
     toggle.setAttribute("aria-expanded", String(open));
     if (open && focusNode) focusNode.focus();
   }
@@ -93,7 +112,9 @@ function mount() {
       if (!command || command.getAttribute("aria-controls") !== dialog.id) return;
       pendingDialogCommand = null;
       if (!visible(command) || panel.hidden) {
-        if (visible(toggle)) toggle.focus();
+        const opener = dialog.id === "plugin-tools-dialog" && visible(document.getElementById("run-plugins"))
+          ? document.getElementById("run-plugins") : toggle;
+        if (visible(opener)) opener.focus();
       }
     });
   }

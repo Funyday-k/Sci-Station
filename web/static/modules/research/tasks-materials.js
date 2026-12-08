@@ -340,33 +340,45 @@ export function createTaskMaterialForms(E, H) {
   }
 
   async function browseFiles() {
-    const base = projectPath("files");
-    dialog("项目目录", el("p", {class: "status"}, "正在读取…"), {wide: true});
-    const box = $("dialog-content").firstElementChild;
-    try {
-      const files = await request(base);
-      if (!box.isConnected) return;
-      renderProjectFilesList(box, {projectPath: state.project.path, files});
-    } catch (err) {
-      if (box.isConnected) box.textContent = err.message;
+    const project = state.project, base = projectPath("files");
+    const folders = [["", copy("主文件夹", "Primary folder") + " · " + project.path],
+      ...(project.additionalFolders || []).map(f => [f.id, f.path])];
+    const chooser = select("folder", folders, "", copy("项目文件夹", "Project folder"));
+    const results = el("div", {"aria-live": "polite"});
+    dialog(copy("项目目录", "Project folders"), fragment(
+      folders.length > 1 ? field(copy("项目文件夹", "Project folder"), chooser) : el("p", {class: "form-help"}, project.path),
+      results), {wide: true});
+    let sequence = 0;
+    async function readFolder() {
+      const ticket = ++sequence, folder = chooser.value;
+      results.textContent = copy("正在读取…", "Loading…");
+      try {
+        const files = await request(base + (folder ? "?folder=" + enc(folder) : ""));
+        if (results.isConnected && sequence === ticket) renderProjectFilesList(results, {folder, files, copy});
+      } catch (err) {
+        if (results.isConnected && sequence === ticket) results.textContent = err.message;
+      }
     }
+    chooser.addEventListener("change", readFolder);
+    await readFolder();
   }
 
-  async function editFile(path) {
+  async function editFile(path, folder) {
     const base = projectPath("files");
-    const source = path ? await request(base + "?path=" + enc(path)) : {
-      path: "",
-      text: "",
-      version: "missing"
-    };
-    dialog(path ? "编辑项目文件" : "新建项目文件",
+    const query = new URLSearchParams();
+    if (folder) query.set("folder", folder);
+    const target = base + (folder ? "?" + query : "");
+    if (path) query.set("path", path);
+    const source = path ? await request(base + "?" + query) : {path: "", text: "", version: "missing"};
+    if (base !== projectPath("files")) return;
+    dialog(path ? copy("编辑项目文件", "Edit project file") : copy("新建项目文件", "New project file"),
       dialogForm({class: "note-edit"}, [
-        field("相对路径",
+        field(copy("相对路径", "Relative path"),
           input("path", source.path, path ? {readonly: true} : {required: true, placeholder: "notes.md"})),
-        field("文本", area("text", source.text))], "保存到项目目录"),
+        field(copy("文本", "Text"), area("text", source.text))], copy("保存到项目目录", "Save to project folder")),
       {wide: true});
     bindForm(async (f, token) => {
-      await request(base, {
+      await request(target, {
         method: "PATCH",
         body: {
           path: value(f, "path"),
@@ -375,7 +387,7 @@ export function createTaskMaterialForms(E, H) {
         }
       });
       done(token);
-      toast("项目文件已保存");
+      toast(copy("项目文件已保存", "Project file saved"));
     });
   }
 

@@ -18,35 +18,6 @@
   <section class="lab-timeline" id="lab-timeline" tabindex="0" aria-label="对话记录" data-en-aria-label="Conversation">
     <div class="ai-reading-column">
       {{template "aiConversationHeading" .}}
-      <details id="lab-assistant-settings" class="disclosure ai-session-options">
-        <summary data-en="Assistant settings">助手设置</summary>
-        <div class="disclosure-body lab-session-options">
-          <label class="lab-scope-label"><span data-en="Project (optional)">项目（可选）</span><select id="project"></select></label>
-          <div id="lab-model-controls" class="lab-model-controls">
-            <button type="button" id="lab-model-trigger" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-model-dialog"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-model-trigger-text">模型</span></button>
-            <div class="lab-effort-control">
-              <label for="lab-effort" class="lab-visually-hidden" data-en="Reasoning effort">思考程度</label>
-              <input id="lab-effort" type="range" min="0" max="0" step="1" value="0" disabled>
-              <output id="lab-effort-value" for="lab-effort"></output>
-            </div>
-          </div>
-          <div id="lab-existing-model" class="lab-model-controls" hidden>
-            <button type="button" id="lab-edit-model" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-describedby="lab-model-lock"><svg class="ui-icon" data-ui-icon="model" aria-hidden="true"></svg><span id="lab-existing-model-label"></span></button>
-            <p id="lab-model-lock" class="hint" hidden></p>
-          </div>
-          <button type="button" class="button secondary small" id="lab-transfer-out" data-en="Carry context into Roundtable" aria-haspopup="dialog" aria-controls="lab-transfer-dialog">带入上下文到圆桌</button>
-          <details id="lab-thread-actions" class="disclosure" hidden>
-            <summary data-en="Chat actions">对话操作</summary>
-            <div class="disclosure-body lab-thread-options">
-              <button class="button ghost small" type="button" id="lab-rename-thread" data-en="Rename" aria-haspopup="dialog" aria-controls="lab-rename-dialog">重命名</button>
-              <button class="button ghost small" type="button" id="lab-archive-thread" data-en="Archive">归档</button>
-              <button class="button ghost small" type="button" id="lab-restore-thread" data-en="Restore" hidden>取消归档</button>
-              <button class="button ghost small" type="button" id="lab-export" data-en="Export redacted diagnostics">导出脱敏诊断包</button>
-              <a id="lab-open" data-en="Review outcomes or CLI edits in Roundtable">在圆桌中审核成果或 CLI 编辑</a>
-            </div>
-          </details>
-        </div>
-      </details>
       <p id="lab-opening-chat" class="hint" role="status" hidden data-en="Opening chat…">正在打开对话…</p>
       <div id="lab-result" hidden>
         <div id="lab-turns"></div>
@@ -84,18 +55,79 @@
         </div>
         <label id="lab-initial"><span class="lab-visually-hidden" data-en="Research question">研究问题</span><textarea id="question" rows="2" maxlength="2500" disabled></textarea></label>
         <div id="lab-followup" hidden><label><span class="lab-visually-hidden" data-en="Follow-up message">追问</span><textarea id="lab-reply" rows="2" maxlength="2500" disabled></textarea></label></div>
-        <div class="lab-composer-tools">
+        <div class="lab-composer-tools ai-composer-toolbar">
           <div class="lab-composer-options">
-            <button type="button" id="lab-attach" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-materials-dialog"><svg class="ui-icon" data-ui-icon="file" aria-hidden="true"></svg><span data-en="Files">文件</span></button>
-            <button type="button" id="lab-tools" class="button ghost small lab-tool-button" aria-haspopup="dialog" aria-controls="lab-tools-dialog"><svg class="ui-icon" data-ui-icon="tools" aria-hidden="true"></svg><span data-en="Plugins">插件</span></button>
-            <button type="button" id="lab-draft-trigger" class="workspace-icon" title="草稿操作" aria-label="草稿操作" data-en-aria-label="Draft actions" aria-haspopup="dialog" aria-controls="lab-draft-dialog"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
+            <button type="button" id="lab-model-trigger" class="button secondary small lab-model-pill" aria-haspopup="dialog" aria-controls="lab-model-dialog" aria-expanded="false" popovertarget="lab-model-dialog">
+              <span id="lab-model-trigger-text" data-en="Model">模型</span>
+              <svg class="ui-icon" data-ui-icon="chevronDown" aria-hidden="true"></svg>
+            </button>
+            <div id="lab-model-dialog" class="menu lab-popover" role="dialog" aria-labelledby="lab-model-heading" popover="auto">
+              <div class="lab-popover-heading">
+                <h2 id="lab-model-heading" data-en="Model and retrieval">模型与检索</h2>
+                <button type="button" id="lab-model-close" class="workspace-icon" aria-label="关闭" data-en-aria-label="Close" popovertarget="lab-model-dialog" popovertargetaction="hide"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button>
+              </div>
+              <div class="lab-popover-fields">
+                <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-state lab-model-lock" disabled></select></label>
+                <label for="lab-effort"><span data-en="Reasoning effort">思考程度</span></label>
+                <div class="lab-effort-control model-effort-control">
+                  <input id="lab-effort" type="range" min="0" max="0" step="1" value="0" disabled>
+                  <output id="lab-effort-value" for="lab-effort"></output>
+                </div>
+                <button class="button secondary small" type="button" id="lab-edit-model" data-en="Apply model settings" hidden>应用模型设置</button>
+                <p id="lab-model-lock" class="hint" hidden></p>
+                <label class="lab-retrieval-switch"><input id="lab-auto-retrieval" type="checkbox" role="switch" checked aria-describedby="lab-retrieval-help"><span data-en="Auto-retrieve sources">自动检索原文</span></label>
+                <p id="lab-retrieval-help" class="hint" data-en="Review suggested passages before they are sent.">建议的原文经复核后随消息发送。</p>
+                <div class="actions"><button class="button ghost small" type="button" id="lab-models" data-en="Refresh model list">刷新模型目录</button><span id="lab-model-state" class="hint" role="status" data-lab-status></span></div>
+              </div>
+            </div>
+            <button type="button" id="lab-attach" class="workspace-icon" aria-label="文件" data-en-aria-label="Files" data-en-title="Files" title="文件" aria-haspopup="dialog" aria-controls="lab-attach-menu" aria-expanded="false" popovertarget="lab-attach-menu"><svg class="ui-icon" data-ui-icon="paperclip" aria-hidden="true"></svg></button>
+            <div id="lab-attach-menu" class="menu lab-popover" role="dialog" aria-label="文件" data-en-aria-label="Files" popover="auto">
+              <button class="menu-item" type="button" id="lab-attach-open" aria-haspopup="dialog" aria-controls="lab-materials-dialog" data-en="Attach files">添加工作区或本地文件</button>
+              <button class="menu-item" type="button" id="lab-attach-project" aria-haspopup="dialog" aria-controls="lab-materials-dialog" data-en="Cite project papers and notes">引用项目论文与笔记</button>
+              <button class="menu-item" type="button" id="lab-attach-search" aria-haspopup="dialog" aria-controls="lab-materials-dialog" data-en="Search project excerpts">检索项目原文片段</button>
+            </div>
+            <button type="button" id="lab-tools" class="workspace-icon" aria-label="插件" data-en-aria-label="Plugins" data-en-title="Plugins" title="插件" aria-haspopup="dialog" aria-controls="lab-tools-menu" aria-expanded="false" popovertarget="lab-tools-menu"><svg class="ui-icon" data-ui-icon="pluginsGrid" aria-hidden="true"></svg></button>
+            <div id="lab-tools-menu" class="menu lab-popover" role="dialog" aria-label="插件" data-en-aria-label="Plugins" popover="auto">
+              <button class="menu-item" type="button" data-lab-tool-open="connectors" data-en="Research connectors (MCP)">科研连接（MCP）</button>
+              <button class="menu-item" type="button" data-lab-tool-open="graph" data-en="Project graph">项目图谱</button>
+              <button class="menu-item" type="button" data-lab-tool-open="skills" data-en="Project skills">项目技能</button>
+              <button class="menu-item" type="button" id="lab-tools-open" data-en="Browse all tools">浏览全部工具</button>
+            </div>
+            <button type="button" id="lab-draft-trigger" class="workspace-icon" title="对话设置" aria-label="对话设置" data-en-aria-label="Chat settings" aria-haspopup="dialog" aria-controls="lab-assistant-settings" aria-expanded="false" popovertarget="lab-assistant-settings"><svg class="ui-icon" data-ui-icon="more" aria-hidden="true"></svg></button>
+            <div id="lab-assistant-settings" class="menu lab-popover" role="dialog" aria-label="对话设置" data-en-aria-label="Chat settings" popover="auto">
+              <label class="lab-scope-label"><span data-en="Project scope">项目范围</span><select id="project"></select></label>
+              <button class="menu-item" type="button" id="lab-retrieval-settings" data-en="Model and source retrieval">模型与原文检索</button>
+              <button class="menu-item" type="button" data-lab-tool-open="templates" data-en="Answer templates">回答模板</button>
+              <div id="lab-question-draft-actions">
+                <button class="menu-item" type="button" id="lab-save-question-draft" data-en="Save draft">保存草稿</button>
+                <button class="menu-item" type="button" id="lab-discard-question-draft" data-en="Clear draft">清除草稿</button>
+                <p id="lab-question-draft-state" class="hint lab-draft-state" role="status"></p>
+              </div>
+              <div id="lab-reply-draft-actions" hidden>
+                <button class="menu-item" type="button" id="lab-save-reply-draft" data-en="Save draft">保存草稿</button>
+                <button class="menu-item" type="button" id="lab-discard-reply-draft" data-en="Clear draft">清除草稿</button>
+                <p id="lab-reply-draft-state" class="hint lab-draft-state" role="status"></p>
+              </div>
+              <button class="menu-item" type="button" id="lab-transfer-out" data-en="Carry context into Roundtable" aria-haspopup="dialog" aria-controls="lab-transfer-dialog">带入上下文到圆桌</button>
+              <div id="lab-thread-actions" hidden>
+                <button class="menu-item" type="button" id="lab-rename-thread" data-en="Rename chat" aria-haspopup="dialog" aria-controls="lab-rename-dialog">重命名对话</button>
+                <button class="menu-item" type="button" id="lab-archive-thread" data-en="Archive">归档</button>
+                <button class="menu-item" type="button" id="lab-restore-thread" data-en="Restore" hidden>取消归档</button>
+                <button class="menu-item" type="button" id="lab-export" data-en="Export redacted diagnostics">导出脱敏诊断包</button>
+                <a class="menu-item" id="lab-open" data-en="Review outcomes or CLI edits in Roundtable">在圆桌中审核成果或 CLI 编辑</a>
+              </div>
+            </div>
           </div>
           <div class="lab-send-actions">
-            <button type="button" id="lab-start" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send"><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
-            <button type="button" id="lab-resume" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send" hidden><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
+            <button type="button" id="lab-start" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send" disabled><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
+            <button type="button" id="lab-resume" class="button primary icon-button" title="发送" aria-label="发送" data-en-aria-label="Send" disabled hidden><svg class="ui-icon" data-ui-icon="send" aria-hidden="true"></svg></button>
             <button type="button" id="lab-stop" class="workspace-icon" title="停止" aria-label="停止" data-en-aria-label="Stop" hidden><svg class="ui-icon" data-ui-icon="stop" aria-hidden="true"></svg></button>
           </div>
         </div>
+      </div>
+      <div id="lab-empty-model-notice" class="lab-empty-model-notice" hidden>
+        <span role="status" data-en="No models are configured. Add a model to send messages.">当前未配置可用模型，暂时无法发送消息。</span>
+        <a class="action-link" id="lab-add-model" href="/settings?section=models" data-en="Set up a model">前往添加模型</a>
       </div>
       <p id="lab-readonly" class="hint" hidden></p>
       <p id="status" role="status" aria-live="polite"></p>
@@ -229,29 +261,6 @@
       <label><span data-en="Instructions">工作指引</span><textarea id="prompt" rows="5" maxlength="6500"></textarea></label>
       <div class="actions"><button class="button secondary small" id="save" type="button">保存为个人模板</button><button class="button secondary small" id="fork" type="button" hidden data-en="Save a copy">另存副本</button><button class="button ghost small" id="delete" type="button" hidden data-en="Delete">删除模板</button></div>
   </section>
-  </div>
-  <footer class="dialog-footer">
-    <p data-lab-status role="status"></p>
-    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
-  </footer>
-</dialog>
-<dialog id="lab-model-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-model-heading">
-  <header class="dialog-head"><h2 id="lab-model-heading" data-en="Model">模型</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="dialog-body">
-    <label><span data-en="Model">模型</span><select id="lab-model" aria-describedby="lab-model-capabilities lab-model-state" disabled></select></label>
-    <div id="lab-model-capabilities" class="model-capabilities" aria-live="polite"></div>
-    <div class="actions"><button class="button secondary small" type="button" id="lab-models" data-en="Refresh model list">读取模型目录</button><span id="lab-model-state" class="hint" role="status"></span></div>
-  </div>
-  <footer class="dialog-footer">
-    <p data-lab-status role="status"></p>
-    <div class="dialog-footer-trailing"><button class="button secondary" type="button" data-lab-close data-en="Done">完成</button></div>
-  </footer>
-</dialog>
-<dialog id="lab-draft-dialog" class="lab-dialog lab-short-dialog" aria-labelledby="lab-draft-heading">
-  <header class="dialog-head"><h2 id="lab-draft-heading" data-en="Draft">草稿</h2><button type="button" class="workspace-icon" data-lab-close aria-label="关闭" data-en-aria-label="Close"><svg class="ui-icon" data-ui-icon="close" aria-hidden="true"></svg></button></header>
-  <div class="dialog-body">
-    <div class="actions" id="lab-question-draft-actions"><button class="button secondary small" type="button" id="lab-save-question-draft" data-en="Save draft">保存草稿</button><button class="button ghost small" type="button" id="lab-discard-question-draft" data-en="Clear draft">清除草稿</button><span id="lab-question-draft-state" class="hint" role="status"></span></div>
-    <div class="actions" id="lab-reply-draft-actions" hidden><button class="button secondary small" type="button" id="lab-save-reply-draft" data-en="Save draft">保存草稿</button><button class="button ghost small" type="button" id="lab-discard-reply-draft" data-en="Clear draft">清除草稿</button><span id="lab-reply-draft-state" class="hint" role="status"></span></div>
   </div>
   <footer class="dialog-footer">
     <p data-lab-status role="status"></p>

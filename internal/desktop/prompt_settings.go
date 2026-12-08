@@ -196,6 +196,15 @@ func supportedPromptPatch(l promptLibrary, in promptPatchInput) (promptPatchRevi
 		if i < 0 || l.Templates[i].Surface != draft.Surface {
 			return review, fmt.Errorf("%w: 找不到所选提示词", meeting.ErrConflict)
 		}
+		templatesForSurface := 0
+		for _, template := range l.Templates {
+			if template.Surface == draft.Surface {
+				templatesForSurface++
+			}
+		}
+		if templatesForSurface < 2 {
+			return review, errors.New("每个用途至少保留一个模板")
+		}
 		review.Rationale = "移除此模板。移除当前模板后将使用该用途的内置提示词。"
 		l.Templates = slices.Delete(l.Templates, i, i+1)
 	default:
@@ -235,6 +244,8 @@ func (a *apiServer) servePromptSettings(w http.ResponseWriter, r *http.Request, 
 	}
 	s := a.prefs
 	switch path {
+	case "prompt-settings/author":
+		a.servePromptAuthor(w, r)
 	case "prompt-settings/preview":
 		var in promptPatchInput
 		if !jsonBody(w, r, &in) {

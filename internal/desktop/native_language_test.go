@@ -19,7 +19,7 @@ func TestNativeMenuUsesWorkspaceInterfaceCatalog(t *testing.T) {
 		{"toolbarNewProject", "New Project", "新建项目"}, {"menuCopyCitation", "Copy Citation", "复制引用"},
 		{"toolbarInspector", "Inspector", "检查器"}, {"toolbarSave", "Save", "保存"},
 		{"routeHome", "Home", "首页"}, {"routeLibrary", "Library", "文献库"},
-		{"routeCalendar", "Calendar & tasks", "日历与任务"}, {"routeAllProjects", "All projects", "所有项目"},
+		{"routeCalendar", "Calendar & tasks", "日历与任务"}, {"routeProjects", "Projects", "项目"},
 		{"routeAI", "AI", "AI"}, {"chat", "Chat", "Chat"}, {"roundtable", "Roundtable", "圆桌"},
 		{"routeSettings", "Settings", "设置"},
 	} {

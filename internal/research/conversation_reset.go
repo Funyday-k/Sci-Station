@@ -219,11 +219,14 @@ func (s *Service) commitDirectoryChange(id string, in directoryChange, target Di
 		if err != nil || actual != target {
 			return Project{}, os.ErrPermission
 		}
-		for _, other := range s.projects {
-			if other.Project.ID != id && !other.Archived && other.Project.Path == in.Path {
-				return Project{}, fmt.Errorf("%w: 已有活动项目关联此文件夹", workspace.ErrConflict)
-			}
+		if s.folderInUse(id, in.Path, &actual) {
+			return Project{}, fmt.Errorf("%w: 已有活动项目关联此文件夹", workspace.ErrConflict)
 		}
+		// A newly chosen secondary may become the primary only through
+		// this confirmed rebind. Retire its former file-browser identity.
+		d.Project.AdditionalFolders = slices.DeleteFunc(slices.Clone(d.Project.AdditionalFolders), func(f ProjectFolder) bool {
+			return f.Path == in.Path || f.DirectoryGrant != nil && *f.DirectoryGrant == actual
+		})
 		if s.pathValidator == nil || !s.pathValidator(in.Path, actual) {
 			return Project{}, os.ErrPermission
 		}

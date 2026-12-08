@@ -3,6 +3,7 @@
 import { SciContextRail } from "../shell/context-rail.js";
 import { SciStationI18n } from "../shared/interface-language.js";
 import { SciStationNav } from "../shell/workspace-nav.js";
+import { placeMeetingActions } from "./phase-layout.js";
 import { statusText } from "./state.js";
 
 export const contextDrawers = {
@@ -25,7 +26,8 @@ export function createRoomLayoutController(deps) {
   const roomTabs = () => [$("room-tab-chat"), $("room-tab-opinions")].filter(Boolean);
 
   function showRoomDrawer(active = "") {
-    if (active) $("studio-room-controls").open = true;
+    if (active === "participants-toggle") deps.getRoom()?.meetingActions.openSettings();
+    else if (active) $("studio-room-controls").open = true;
     for (const [toggle, panel] of Object.entries(contextDrawers)) {
       const expanded = toggle === active;
       $(toggle).setAttribute("aria-expanded", String(expanded));
@@ -64,6 +66,8 @@ export function createRoomLayoutController(deps) {
       const list = $("meeting-opinions-list");
       if (list && list.children.length === 1) list.firstElementChild.open = true;
     }
+    if (isOpinions) deps.getRunCommands().close();
+    placeMeetingActions($, !isOpinions && !!state.session && state.session.status !== "closed" && !$("room-chat").hidden);
     if (focus) (isOpinions ? opinionsTab : chatTab)?.focus({ preventScroll: true });
   }
 
@@ -82,6 +86,7 @@ export function createRoomLayoutController(deps) {
     const label = showChat ? text("打开议题板", "Open meeting board") : text("打开会议对话", "Open conversation");
     $("room-chat-toggle").title = label;
     $("room-chat-toggle").setAttribute("aria-label", label);
+    placeMeetingActions($, showChat && roomTab === "chat" && state.session.status !== "closed");
     if (!showChat) deps.getRunCommands().close();
   }
 
@@ -158,7 +163,7 @@ export function createRoomLayoutController(deps) {
   function renderHeading() {
     const projectName = deps.getProjects().available().find((project) => project.id === state.activeProject)?.name;
     const text = SciStationI18n.text;
-    const title = state.selected ? identity.sessionTitle(identity.currentSummary()) : text("新建圆桌", "New Roundtable");
+    const title = state.selected ? identity.sessionTitle(identity.currentSummary()) : text("新建圆桌 · 讨论配置", "New roundtable · Setup");
     $("ai-session-title").textContent = title;
     $("ai-session-scope").textContent = projectName || state.session?.project ||
       (state.activeProject && state.activeProject !== "@global" ? text("项目不可用", "Project unavailable") : text("不关联项目", "No project"));

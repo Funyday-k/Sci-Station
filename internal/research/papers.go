@@ -275,7 +275,7 @@ func mergeRecordFields(disk, before, after json.RawMessage) json.RawMessage {
 		if prior, exists := old[key]; exists && original[key] != nil {
 			if key == "roundtableRules" && !bytes.Equal(prior, value) {
 				original[key] = mergeRecordArray(original[key], prior, value, "path")
-			} else if (key == "annotations" || key == "connections") && (value[0] == '[' || bytes.Equal(value, []byte("null"))) && !bytes.Equal(prior, value) {
+			} else if (key == "annotations" || key == "connections" || key == "additionalFolders") && (value[0] == '[' || bytes.Equal(value, []byte("null"))) && !bytes.Equal(prior, value) {
 				original[key] = mergeRecordArray(original[key], prior, value, "id")
 			} else {
 				original[key] = mergeRecordFields(original[key], prior, value)

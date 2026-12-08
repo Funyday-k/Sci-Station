@@ -25,6 +25,7 @@
   "html_entry_points": {
     "api.html": {"stylesheets": 1, "scripts": 1},
     "lab.html": {"stylesheets": 3, "scripts": 1},
+    "prompts.html": {"stylesheets": 2, "scripts": 1},
     "reader.html": {"stylesheets": 2, "scripts": 1},
     "research.html": {"stylesheets": 2, "scripts": 1},
     "science-tools.html": {"stylesheets": 3, "scripts": 1},

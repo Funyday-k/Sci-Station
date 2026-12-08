@@ -169,15 +169,11 @@ func (s *Service) withKnowledgeScope(ctx context.Context, project string, use fu
 	if !ok || d.Archived || d.Trashed || d.Project.ConversationResetPending {
 		return fmt.Errorf("%w: %w", knowledge.ErrAccess, fs.ErrPermission)
 	}
-	root, err := workspace.ManagedOpenDirectory(s.dir)
+	root, err := s.openCurrentRoot()
 	if err != nil {
 		return fmt.Errorf("%w: %w", knowledge.ErrAccess, err)
 	}
 	defer root.Close()
-	identity, err := DirectoryIdentity(root)
-	if err != nil || identity != s.knowledgeRootIdentity {
-		return fmt.Errorf("%w: %w", knowledge.ErrAccess, fs.ErrPermission)
-	}
 	var directory *os.Root
 	if d.Project.ManagedDirectory {
 		directory, err = platformfs.OpenDirectoryAt(root, filepath.Join("workspaces", project))

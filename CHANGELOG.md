@@ -6,10 +6,15 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Create projects with a primary folder, additional folders, a color and a shaped badge. The project index shows folder roles and opens project-scoped AI discussions.
+- Open the prompt manager from **Settings → AI, CLI & Prompts** to create, duplicate, edit and delete templates, set a default or restore the built-in defaults. Draft with Ask and review the proposed template before saving.
+- **Models & Providers** offers shortcuts to add a direct provider or connect Magpie. It groups Magpie models by provider, labels each source and reports catalog failures. Installed CLI rows show client logos. Right-click or press Shift+F10 to open the menu for **Copy Path** on all platforms and **Open in Terminal** and **Update** on macOS.
+- Expand a contextual Ask conversation into Chat. Opening Chat or Roundtable closes the Ask panel. All three composers keep their tools in one row with popovers. Chat refreshes its model list when you return from Settings. Roundtable fits the topic, discussion mode, rounds and seat models on one setup screen.
+
 - Local API clients must send `X-Sci-Station: 1` on writes and protected reads, including Knowledge V1. The built-in API guide at `/api-docs` and `/api.html` now displays the operations from the workstation’s bundled `/openapi.json`.
 
 - Models & Providers now requires version 2 of `provider-profiles.json` and uses its external Magpie switch and port for both model calls and diagnostics. Project and paper records require `schema_version: 1`. Restore a matching verified backup to recover unsupported records. [Workspace recovery](docs/workspaces.md)
-- Chat and Roundtable history now show project and global conversations. Roundtable setup reads workspace-specific drafts, and cost estimates show the rate revisions recorded in each currency total. Wiki links use the saved page path or alias. A panel stays pinned across views when its pin is explicitly saved.
+- Chat and Roundtable history now show project and global conversations. Roundtable setup reads workspace-specific drafts, and cost estimates show the rate revisions recorded in each currency total. Wiki links use the saved page path or alias.
 - Polish Windows WebView2 typography, scrollbars, contrast, and native platform affordances across desktop surfaces: expand `--workspace-font` (`Segoe UI Variable` / `Microsoft YaHei UI`) and `--workspace-mono` (`Cascadia Mono` / `Microsoft YaHei UI`), remove `font-synthesis: none` in Roundtable so Windows CJK weights and italics render cleanly, add Windows-scoped WCAG-verified thin scrollbars, high-contrast selection/Reader PDF selection/`<mark>` source highlights, dark-safe `<select>` / disabled `<option>` / `<kbd>` styling, align Science Tools inputs and panels with the Living UI Kit, and display `Ctrl` shortcuts and File Explorer labels on Windows while keeping macOS `⌘`, Finder copy, and native overlay scrollbars intact.
 
 - The project Knowledge panel opens claim drafts from Reader, AI Lab and Roundtable. Review the statement, its conditions and local evidence before accepting a claim or relation. The panel includes revision history, archive and restore actions, and interrupted-write recovery. Project Overview and Graph flag accepted claims and relations with stale evidence.
@@ -24,7 +29,7 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Consolidate workstation styles by surface and load the shell, tools and settings through native ES modules. Roundtable continues to load its meeting and document review tools on demand.
 
-- Find **All projects** under **My Projects** throughout the workspace. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens history beside the transcript or in the compact drawer. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
+- Open **Projects** directly below **Home** or fold the project tree under **My Projects**. On desktop, collapse navigation to an icon rail and hover to preview the tree. Settings can disable the preview. A single **AI** entry opens Chat and Roundtable with separate histories and drafts. The Conversations button opens the default-closed history pane beside the transcript or in a compact drawer, with project labels on conversation cards. The native Workspace menu provides the same destinations and keeps the existing shortcuts.
 
 - Review tokens and costs per turn in AI Lab, by seat in Roundtable, or across saved sessions in **Settings → Models & Providers**. Each view distinguishes reported charges, offline estimates and unpriced calls. Roundtable hosts can set a token budget and choose **Continue next window** after a budget pause.
 

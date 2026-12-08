@@ -16,6 +16,31 @@ export function createIntegrationsController(deps) {
   let room;
   let pluginsUI;
 
+  let catalogRequest = 0;
+  async function loadModels() {
+    const request = ++catalogRequest;
+    state.catalogStatus = "loading";
+    try {
+      const catalog = await api("/models");
+      if (request === catalogRequest) {
+        state.catalogStatus = catalog.models.length > 0 ? "ready" : "empty";
+      }
+      return catalog;
+    } catch (error) {
+      if (request === catalogRequest) state.catalogStatus = "failed";
+      throw error;
+    } finally {
+      if (request === catalogRequest && room) deps.updateControls();
+    }
+  }
+
+  function refreshRoomModels() {
+    const id = state.selected;
+    loadModels().catch(error => {
+      if (state.selected === id && state.catalogStatus === "failed") showError(error, refreshRoomModels);
+    });
+  }
+
   async function prepareRoom() {
     if (room) return;
     const [{ mountRoomWidgets }] = await Promise.all([
@@ -33,6 +58,7 @@ export function createIntegrationsController(deps) {
       loadStudioStyle("studio-setup.css"),
     ]);
     setup ??= RoundtableSetup.mount({
+      loadModels,
       api,
       assetFor,
       storageGet,
@@ -74,9 +100,15 @@ export function createIntegrationsController(deps) {
 
   function bindIntegrationListeners() {
     $("plugin-tools-open").addEventListener("click", openPluginTools);
+    window.addEventListener("roundtable:models-changed", () => {
+      if (state.session) refreshRoomModels();
+    });
     document.addEventListener("visibilitychange", syncBoardPresence);
     window.addEventListener("pagehide", () => room?.boardPresence.stop());
-    window.addEventListener("pageshow", syncBoardPresence);
+    window.addEventListener("pageshow", event => {
+      syncBoardPresence();
+      if (event.persisted) window.dispatchEvent(new Event("roundtable:models-changed"));
+    });
     window.addEventListener("sci:language", () => {
       if (state.draftOpen) {
         const global = $("create-project").options[0];
@@ -88,6 +120,7 @@ export function createIntegrationsController(deps) {
 
   return {
     prepareRoom,
+    refreshRoomModels,
     prepareSetup,
     openPluginTools,
     syncBoardPresence,

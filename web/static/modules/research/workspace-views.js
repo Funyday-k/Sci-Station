@@ -1,5 +1,5 @@
 import {SciProjectSidebar} from "../shell/project-sidebar.js";
-import {byId, navigation, text, local, names, statusLabel, state, studio, reader, toolsPage, viewURL, fmtDate, localDate, scopedPapers, byRecent} from "./workspace-state.js";
+import {byId, navigation, text, local, names, statusLabel, state, studio, reader, toolsPage, viewURL, fmtDate, localDate, scopedPapers, byRecent, projectBadge} from "./workspace-state.js";
 import {el, fragment, button, link, empty, panel, list, heading, moreActions, row, rowAction, detailButton} from "./workspace-ui.js";
 
 function paperRows(papers, projectID = "") {
@@ -109,12 +109,33 @@ export function updateNav() {
 
 export function projectDirectory() {
   const create = button(local("toolbarNewProject", "新建项目", "New Project"), "new-project", {kind: "button primary", glyph: "plus"});
-  return fragment(heading(names.projects, "", [button(local("projectsArchivedTitle", "已归档项目", "Archived Projects"), "archived-projects"), create]),
-    panel("我的项目 · " + state.projects.length, state.projects.length ? projectRows(state.projects) : empty(local("sidebarNoProjects", "暂无项目", "No projects"))));
+  create.id = "btn-projects-new-project";
+  const archived = button(local("projectsArchivedTitle", "已归档项目", "Archived Projects"), "archived-projects");
+  return el("section", {id: "view-projects", "aria-label": names.projects}, heading(names.projects, "", [archived, create]),
+    state.projects.length
+      ? el("div", {class: "projects-grid", id: "projects-overview-grid"}, state.projects.map(projectCard))
+      : el("p", {class: "empty-row"}, local("sidebarNoProjects", "暂无项目", "No projects")));
 }
 
-function projectRows(projects) {
-  return list(projects.map(p => row("folder", p.name, p.description, el("a", {href: viewURL("overview", p.id)}), "", "", p)));
+function projectFolderChip(path, primary) {
+  const status = primary ? text("主文件夹", "Primary") : text("附加目录", "Additional");
+  const label = path || text("Sci-Station 管理的文件夹", "Sci-Station managed folder");
+  return el("li", {class: "project-folder-chip", "data-primary": primary || null},
+    el("span", {class: primary ? "badge project-primary-folder" : "badge"}, status),
+    el("span", {}, label));
+}
+
+function projectCard(project) {
+  return el("article", {class: "card card--secondary project-card"},
+    el("h2", {}, projectBadge(project),
+      el("a", {href: viewURL("overview", project.id), title: project.name}, project.name)),
+    project.description && el("p", {class: "project-card-description"}, project.description),
+    el("ul", {class: "project-folder-list", "aria-label": text("项目文件夹", "Project folders")},
+      projectFolderChip(project.path, true),
+      (project.additionalFolders || []).map(({path}) => projectFolderChip(path, false))),
+    el("div", {class: "actions"},
+      link(text("进入 AI 讨论", "Open AI discussion"), navigation.modeURL("single", project.id),
+        "button secondary small project-discuss", "chat")));
 }
 
 export const dashboardUI = {

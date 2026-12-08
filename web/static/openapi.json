@@ -166,6 +166,48 @@
         }
       }
     },
+    "/api/research/projects/{project}/files": {
+      "parameters": [
+        {"$ref": "#/components/parameters/ResearchProject"},
+        {"name": "folder", "in": "query", "description": "Additional folder ID. Omit for the primary directory.", "schema": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}
+      ],
+      "get": {
+        "operationId": "readResearchProjectFiles", "summary": "List project files or read a file", "tags": ["科研项目"],
+        "parameters": [
+          {"name": "path", "in": "query", "schema": {"type": "string"}},
+          {"name": "view", "in": "query", "schema": {"enum": ["materials", "preview"]}}
+        ],
+        "responses": {
+          "200": {"description": "Text-file list, versioned text file, materials catalog or binary preview according to the query.",
+            "content": {
+              "application/json": {"schema": {"anyOf": [
+                {"type": ["array", "null"], "items": {"anyOf": [
+                  {"type": "string"}, {"type": "object", "required": ["path", "kind", "size", "modified"],
+                    "properties": {"path": {"type": "string"}, "kind": {"type": "string"}, "size": {"type": "integer"}, "modified": {"type": "string", "format": "date-time"}}}
+                ]}},
+                {"type": "object", "required": ["path", "text", "version"], "properties": {"path": {"type": "string"}, "text": {"type": "string"}, "version": {"type": "string"}}}
+              ]}},
+              "image/*": {}, "application/pdf": {}, "text/plain": {}
+            }
+          },
+          "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"}, "404": {"$ref": "#/components/responses/Research404"}
+        }
+      },
+      "patch": {
+        "operationId": "saveResearchProjectFile", "summary": "Save a version-checked project text file", "tags": ["科研项目"],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["path", "text", "version"],
+          "properties": {"path": {"type": "string"}, "text": {"type": "string"}, "version": {"type": "string"}}
+        }}}},
+        "responses": {
+          "200": {"description": "File saved.", "content": {"application/json": {"schema": {"type": "object", "required": ["saved"], "properties": {"saved": {"const": true}}}}}}, "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"}, "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"}
+        }
+      }
+    },
     "/api/research/projects/{project}/restore": {
       "parameters": [{"$ref": "#/components/parameters/ResearchProject"}],
       "post": {
@@ -1124,6 +1166,27 @@
         "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
       }
     },
+    "/api/cli/action": {
+      "post": {
+        "operationId": "performCLIAction",
+        "summary": "在本机 Terminal 中打开或更新已验证的 CLI",
+        "tags": ["诊断"],
+        "description": "只接受 CLI inventory 中的稳定 ID 和 open_terminal/update 操作。目标路径由本机安装 inventory 重新核实；命令仅从内置 allowlist 选择，不接受用户提供的 shell 命令。macOS 会在 Terminal 中启动操作；其他平台返回不支持状态。",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["id", "action"], "properties": {"id": {"type": "string", "enum": ["claude", "codex", "cursor", "pi", "gemini", "copilot", "opencode", "aider", "amp", "kimi", "qwen", "droid"]}, "action": {"type": "string", "enum": ["open_terminal", "update"]}}}}}
+        },
+        "responses": {
+          "200": {"description": "操作已启动，或返回当前平台或安装方式不支持的状态。", "content": {"application/json": {"schema": {"type": "object", "required": ["ok", "message"], "properties": {"ok": {"type": "boolean"}, "message": {"type": "string"}, "command": {"type": "string"}, "client": {"$ref": "#/components/schemas/CLIClient"}}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "404": {"description": "CLI 未安装或安装路径未经验证。"},
+          "500": {"$ref": "#/components/responses/Research500"}
+        },
+        "parameters": [{"name": "X-Sci-Station-Credential-Session", "in": "header", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
+      }
+    },
     "/api/studio/cli-health": {
       "get": {
         "operationId": "getCLIHealth",
@@ -1572,11 +1635,14 @@
     "/api/studio/pick-project": {
       "post": {
         "operationId": "pickProject",
-        "summary": "打开 Mac App 文件夹选择器",
+        "summary": "选择项目文件夹或在选定位置创建新文件夹",
         "tags": [
           "项目"
         ],
         "description": "需要已连接原生选择器的桌面应用。选择器不可用返回 409。不会创建会话或请求模型；取消选择的返回取决于原生选择器。",
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "additionalProperties": false,
+          "properties": {"newFolderName": {"type": "string", "minLength": 1, "description": "Single new child name. The native panel selects its parent."}}
+        }}}},
         "responses": {
           "200": {
             "description": "成功。",
@@ -3412,6 +3478,131 @@
         }
       }
     },
+    "/api/studio/prompt-settings": {
+      "get": {
+        "operationId": "getWorkspacePromptLibrary",
+        "summary": "读取工作区提示词模板及当前版本",
+        "tags": ["设置"],
+        "responses": {
+          "200": {
+            "description": "版本 1 的模板库。尚未保存模板时返回版本号 0 和空列表。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptLibrary"}}}
+          }
+        }
+      }
+    },
+    "/api/studio/prompt-settings/author": {
+      "post": {
+        "operationId": "interviewWorkspacePromptAuthor",
+        "summary": "通过工作区模型访谈并起草提示词",
+        "description": "所选模板和访谈内容会传给请求指定的已链接模型。首轮返回问题，后续答复可包含草稿。此接口不写入模板。",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptInterview"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "访谈问题或带有建议草稿的答复。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "message": {"type": "string"},
+                "draft": {"$ref": "#/components/schemas/WorkspacePromptDraft"}
+              },
+              "required": ["message"]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "502": {
+            "description": "模型返回了无效的访谈答复。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/studio/prompt-settings/preview": {
+      "post": {
+        "operationId": "previewWorkspacePromptPatch",
+        "summary": "预览提示词模板变更",
+        "description": "预览针对当前模板库版本，不写入磁盘。新建及复制使用空 ID，编辑和删除提供现有 ID。每个已有模板的用途至少保留一个模板。",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {
+            "revision": {"type": "integer", "minimum": 0},
+            "action": {"enum": ["edit", "suggest", "remove", "restore"]},
+            "template": {"$ref": "#/components/schemas/WorkspacePromptTemplate"}
+          },
+          "required": ["revision", "action", "template"]
+        }}}},
+        "responses": {
+          "200": {
+            "description": "将 ID 传给 decision 接口来应用或取消审核。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+                "source": {"type": "string"},
+                "rationale": {"type": "string"},
+                "changes": {"type": "array", "items": {
+                  "type": "object",
+                  "properties": {
+                    "before": {"anyOf": [{"$ref": "#/components/schemas/WorkspacePromptTemplate"}, {"type": "null"}]},
+                    "after": {"anyOf": [{"$ref": "#/components/schemas/WorkspacePromptTemplate"}, {"type": "null"}]}
+                  }
+                }}
+              },
+              "required": ["id", "surface", "source", "rationale", "changes"]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/studio/prompt-settings/decision": {
+      "post": {
+        "operationId": "decideWorkspacePromptPatch",
+        "summary": "确认保存或取消提示词模板变更",
+        "tags": ["设置"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {"id": {"type": "string"}, "action": {"enum": ["apply", "discard"]}},
+          "required": ["id", "action"]
+        }}}},
+        "responses": {
+          "200": {
+            "description": "审核决定后的模板库。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspacePromptLibrary"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "500": {
+            "description": "保存失败。若审核仍然有效，可以重试确认。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/studio/settings": {
       "get": {
         "operationId": "getSettings",
@@ -4241,6 +4432,20 @@
         "maximum": 18446744073709551615,
         "description": "项目会话代次。缺省表示 0；每次确认替换为不同目录时递增。"
       },
+      "ProjectFolderSelection": {
+        "type": "array", "minItems": 1, "maxItems": 64,
+        "description": "Choose one primary. An empty primary path creates a managed directory. New external folders require live desktop selections.",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["path"],
+          "properties": {
+            "path": {"type": "string"},
+            "primary": {"type": "boolean", "default": false},
+            "repicked": {"type": "boolean", "default": false, "description": "Use the fresh native selection and replace the additional folder's ID and grant."}
+          }
+        },
+        "contains": {"type": "object", "required": ["primary"], "properties": {"primary": {"const": true}}},
+        "minContains": 1, "maxContains": 1
+      },
       "ResearchProject": {
         "type": "object",
         "properties": {
@@ -4252,7 +4457,17 @@
           "description": {"type": "string"},
           "path": {"type": "string"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
+          "additionalFolders": {
+            "type": "array", "items": {"type": "object", "required": ["id", "path"], "properties": {
+              "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "path": {"type": "string"},
+              "directoryGrant": {"type": "object", "required": ["device", "inode"], "properties": {
+                "device": {"type": "integer", "minimum": 0}, "inode": {"type": "integer", "minimum": 0}
+              }}
+            }}
+          },
           "managedDirectory": {"type": "boolean"},
           "conversationGeneration": {"$ref": "#/components/schemas/ConversationGeneration"},
           "conversationResetPending": {"const": true, "description": "目录已变更，旧会话清理尚未完成。清理完成后省略。"},
@@ -4265,11 +4480,14 @@
         "required": ["id", "revision", "createdAt", "updatedAt", "name", "description", "path"]
       },
       "ResearchProjectCreate": {
-        "type": "object",
+        "type": "object", "not": {"required": ["path", "folders"]},
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "description": {"type": "string"},
+          "folders": {"$ref": "#/components/schemas/ProjectFolderSelection"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
           "path": {"type": "string", "description": "省略或留空会创建工作区受管目录。外部目录须从桌面的项目选择器登记。"}
         },
@@ -4282,7 +4500,10 @@
           "revision": {"type": "integer", "minimum": 1},
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "description": {"type": "string"},
+          "folders": {"$ref": "#/components/schemas/ProjectFolderSelection"},
           "colorHex": {"type": "string"},
+          "badgeShape": {"enum": ["rounded", "circle", "hex", "shield", "cat", "cloud"]},
+          "badgeLabel": {"type": "string", "maxLength": 1},
           "iconName": {"type": "string"},
           "path": {"type": "string", "description": "可原样回传已登记的目录。变更外部目录使用专门的授权接口。"}
         },
@@ -5039,6 +5260,73 @@
             ]
           }
         ]
+      },
+      "WorkspacePromptSurface": {
+        "type": "string",
+        "enum": ["planner", "tool_loop", "paper_summary"]
+      },
+      "WorkspacePromptDraft": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "maxLength": 80},
+          "description": {"type": "string", "maxLength": 1000},
+          "system": {"type": "string", "maxLength": 4000},
+          "body": {"type": "string", "maxLength": 6500}
+        },
+        "required": ["title", "body"]
+      },
+      "WorkspacePromptTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "已保存模板的 ID。新建模板时省略或留空。"},
+          "version": {"type": "integer", "minimum": 1, "readOnly": true},
+          "digest": {"type": "string", "readOnly": true},
+          "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+          "title": {"type": "string", "maxLength": 80},
+          "description": {"type": "string", "maxLength": 1000},
+          "system": {"type": "string", "maxLength": 4000},
+          "body": {"type": "string", "maxLength": 6500},
+          "enabled": {"type": "boolean"},
+          "active": {"type": "boolean", "description": "此模板已设为相应用途的默认模板。"}
+        },
+        "required": ["surface"]
+      },
+      "WorkspacePromptLibrary": {
+        "type": "object",
+        "properties": {
+          "schema_version": {"const": 1},
+          "revision": {"type": "integer", "minimum": 0},
+          "templates": {"type": "array", "items": {"$ref": "#/components/schemas/WorkspacePromptTemplate"}}
+        },
+        "required": ["schema_version", "revision", "templates"]
+      },
+      "WorkspacePromptInterview": {
+        "type": "object",
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0},
+          "surface": {"$ref": "#/components/schemas/WorkspacePromptSurface"},
+          "template_id": {"type": "string", "description": "现有模板的 ID。生成新模板时省略或留空。"},
+          "project": {"type": "string", "description": "检查 AI 模块是否可用的项目范围。全局范围留空。"},
+          "model": {"type": "string", "description": "当前工作区模型目录中的模型 ID。"},
+          "effort": {"type": "string"},
+          "language": {"enum": ["en", "zh-Hans"]},
+          "turns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "description": "保留当前访谈的相关消息。首尾为用户消息，用户和模型消息交替排列。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {"enum": ["user", "assistant"]},
+                "text": {"type": "string", "minLength": 1, "maxLength": 4000}
+              },
+              "required": ["role", "text"]
+            }
+          },
+          "prior_draft": {"$ref": "#/components/schemas/WorkspacePromptDraft"}
+        },
+        "required": ["revision", "surface", "model", "language", "turns"]
       },
       "SettingsPatch": {
         "type": "object",

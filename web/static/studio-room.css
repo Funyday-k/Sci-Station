@@ -2610,3 +2610,13 @@ img.context-avatar { background:var(--bg-canvas); }
   font-size: var(--text-sm);
   color: var(--ink-muted);
 }
+
+#run-form .composer-bottom, #run-form .composer-actions { flex-wrap: nowrap; }
+#run-form #meeting-actions-toggle { border-color: transparent; background: transparent; }
+#meeting-actions-panel.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-height: min(54vh, 26rem);
+}
+#run-form #meeting-actions-panel :is(#files-toggle, #plugin-tools-open) { display: none; }

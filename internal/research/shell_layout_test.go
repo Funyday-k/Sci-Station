@@ -22,7 +22,7 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 	}
 	updates := []any{
 		map[string]any{"mode": "ai", "panelPinned": true, "width": 416, "sessionSidebar": true},
-		map[string]any{"treeExpanded": false, "tabOrder": []string{"notes", "papers"}},
+		map[string]any{"treeExpanded": false, "hoverPeekEnabled": false, "tabOrder": []string{"notes", "papers"}},
 		map[string]any{"projectId": p.ID, "collapsed": true, "pinned": true},
 		map[string]any{"projectId": p2.ID, "collapsed": false},
 	}
@@ -33,7 +33,7 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 		return decodeResearch[shellLayout](t, callResearch(t, s, "GET", route, nil, 200))
 	}
 	a := get(newResearch(t, dir))
-	if !a.PanelPinned || a.Mode != "ai" || a.Width != 416 || a.TreeExpanded || !a.SessionSidebar ||
+	if !a.PanelPinned || a.Mode != "ai" || a.Width != 416 || a.TreeExpanded || !a.SessionSidebar || a.HoverPeekEnabled ||
 		!slices.Equal(a.TabOrder, []string{"notes", "papers"}) ||
 		!slices.Contains(a.PinnedProjects, p.ID) ||
 		!slices.Contains(a.CollapsedProjects, p.ID) ||
@@ -44,7 +44,7 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 	}
 	// Fresh workspace defaults: session sidebar closed, neither expanded nor collapsed overrides set.
 	b := get(newResearch(t, t.TempDir()))
-	if b.PanelPinned || b.Mode != "hidden" || b.Width != 360 || !b.TreeExpanded || b.SessionSidebar ||
+	if b.PanelPinned || b.Mode != "hidden" || b.Width != 360 || !b.TreeExpanded || b.SessionSidebar || !b.HoverPeekEnabled ||
 		len(b.PinnedProjects) != 0 || len(b.CollapsedProjects) != 0 || len(b.ExpandedProjects) != 0 {
 		t.Fatal(b)
 	}
@@ -79,7 +79,7 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := get(newResearch(t, dir))
-	if old.PanelPinned || old.Mode != "inspector" || old.Width != 415 || old.TreeExpanded || old.SessionSidebar ||
+	if old.PanelPinned || old.Mode != "inspector" || old.Width != 415 || old.TreeExpanded || old.SessionSidebar || !old.HoverPeekEnabled ||
 		!slices.Equal(old.TabOrder, []string{"notes"}) || len(old.CollapsedProjects) != 0 || len(old.ExpandedProjects) != 0 {
 		t.Fatal(old)
 	}
@@ -113,7 +113,7 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallback := get(newResearch(t, dir))
-	if fallback.Mode != "hidden" || fallback.Width != 360 || !fallback.TreeExpanded || fallback.SessionSidebar {
+	if fallback.Mode != "hidden" || fallback.Width != 360 || !fallback.TreeExpanded || fallback.SessionSidebar || !fallback.HoverPeekEnabled {
 		t.Fatalf("invalid layout did not fall back to defaults on GET: %+v", fallback)
 	}
 	callResearch(t, s, "PATCH", route, map[string]any{"width": 400}, 500)
@@ -132,14 +132,14 @@ func TestWorkspaceShellLayoutIsolationAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
-		callResearch(t, s, "PATCH", route, map[string]any{"sessionSidebar": false}, 500)
+		callResearch(t, s, "PATCH", route, map[string]any{"sessionSidebar": false, "hoverPeekEnabled": false}, 500)
 		if err := os.Chmod(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 		if string(readModuleTestFile(t, file)) != string(validBeforeFailure) {
 			t.Fatal("failed write modified previous layout state")
 		}
-		if !get(newResearch(t, dir)).SessionSidebar {
+		if got := get(newResearch(t, dir)); !got.SessionSidebar || !got.HoverPeekEnabled {
 			t.Fatal("previous valid layout state was not retained after failed write")
 		}
 	})

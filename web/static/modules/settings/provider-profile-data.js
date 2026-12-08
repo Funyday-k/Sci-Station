@@ -1,4 +1,5 @@
-import { requestResponse } from "../shared/http.js";
+import { requestJSON, requestResponse } from "../shared/http.js";
+import { modelOrigin } from "../shared/model-catalog.js";
 
 export const control = id => document.getElementById("provider-" + id);
 export const text = (zh, en) => document.documentElement.lang === "en" ? en : zh;
@@ -6,31 +7,67 @@ export const providerID = part => part + "-" + crypto.randomUUID();
 
 export const presets = {
   openai: {
-    name: "OpenAI", mark: "OA", icon: "cli-openai.svg", model: "gpt-5",
+    name: "OpenAI", model: "gpt-5",
     url: "https://api.openai.com/v1", protocols: ["responses", "chat"],
   },
   anthropic: {
-    name: "Anthropic", mark: "A", icon: "cli-claude.svg", model: "claude-sonnet-4-6",
+    name: "Anthropic", model: "claude-sonnet-4-6",
     url: "https://api.anthropic.com/v1", protocols: ["messages"],
   },
   gemini: {
-    name: "Google Gemini", mark: "G", icon: "cli-gemini.svg", model: "gemini-2.5-flash",
+    name: "Google Gemini", model: "gemini-2.5-flash",
     url: "https://generativelanguage.googleapis.com/v1beta", protocols: ["gemini"],
   },
   deepseek: {
-    name: "DeepSeek", mark: "DS", model: "deepseek-v4-pro",
+    name: "DeepSeek", model: "deepseek-v4-pro",
     url: "https://api.deepseek.com/v1", protocols: ["chat"],
   },
   ollama: {
-    name: "Ollama", mark: "OL", model: "llama3.2", local: true,
+    name: "Ollama", model: "llama3.2", local: true,
     url: "http://127.0.0.1:11434/v1", protocols: ["chat"],
   },
   vllm: {
-    name: "vLLM", mark: "vL", local: true,
+    name: "vLLM", local: true,
     url: "http://127.0.0.1:8000/v1", protocols: ["chat"],
   },
-  custom: { name: "", mark: "CC", url: "", protocols: ["chat", "responses"] },
+  custom: { name: "", url: "", protocols: ["chat", "responses"] },
 };
+
+// These catalog choices use the v2 OpenAI-compatible adapter.
+const compatiblePresets = {
+  kimi: {name: "Kimi", url: "https://api.moonshot.cn/v1", model: "kimi-k2.5"},
+  qwen: {name: "Qwen", url: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus"},
+  xai: {name: "xAI", url: "https://api.x.ai/v1", model: "grok-4.7", protocol: "responses"},
+  openrouter: {name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "openrouter/auto"},
+};
+
+export const presetCategories = [
+  {title: ["模型厂商 API", "Direct APIs"], vendors: ["openai", "anthropic", "gemini", "deepseek", "kimi", "qwen", "xai"]},
+  {title: ["本地与中转网关", "Local & Gateways"], vendors: ["ollama", "vllm", "openrouter", "custom"]},
+];
+
+export function providerPreset(vendor) {
+  if (Object.hasOwn(compatiblePresets, vendor)) {
+    return {...presets.custom, ...compatiblePresets[vendor], kind: "custom"};
+  }
+  return {...presets[vendor], kind: vendor};
+}
+
+export function providerPresetName(vendor) {
+  return vendor === "custom" ? text("自定义兼容接口", "Custom OpenAI-compatible") : providerPreset(vendor).name;
+}
+
+export function profileVendor(profile) {
+  if (profile.kind !== "custom") return profile.kind;
+  const endpoint = profile.base_url.trim().replace(/\/+$/, "");
+  return Object.keys(compatiblePresets).find(vendor => compatiblePresets[vendor].url === endpoint) || "custom";
+}
+
+export async function requestMagpieModels() {
+  const catalog = await requestJSON("/api/studio/models");
+  if (catalog.magpie_error) throw new Error(catalog.magpie_error);
+  return catalog.models.filter(model => typeof model?.id === "string" && modelOrigin(model) === "magpie");
+}
 
 export function element(tag, className = "", content = "") {
   const node = document.createElement(tag);

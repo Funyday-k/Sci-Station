@@ -22,27 +22,19 @@ export function renderFilePreview(host, { img, pdf, url, name }) {
   return false;
 }
 
-export function renderProjectFilesList(box, { projectPath, files }) {
-  const help = document.createElement("p");
-  help.className = "form-help";
-  help.textContent = String(projectPath ?? "");
-
-  const createBtn = createActionButton("新建文本文件", "new-project-file", { glyph: "plus" });
-
+export function renderProjectFilesList(box, { folder, files, copy }) {
+  const create = createActionButton(copy("新建文本文件", "New text file"), "new-project-file", { glyph: "plus" });
+  create.dataset.folder = folder;
   const list = document.createElement("div");
   list.className = "list";
-  if (files?.length) {
-    for (const filePath of files) {
-      list.append(createActionButton(filePath, "open-project-file", { id: filePath, kind: "menu-item search-result" }));
-    }
-  } else {
-    const emptyEl = document.createElement("div");
-    emptyEl.className = "empty";
-    const h3 = document.createElement("h3");
-    h3.textContent = "目录中暂无可编辑文件";
-    emptyEl.append(h3);
-    list.append(emptyEl);
+  for (const path of files || []) {
+    const open = createActionButton(path, "open-project-file", { id: path, kind: "menu-item search-result" });
+    open.dataset.folder = folder;
+    list.append(open);
   }
-
-  box.replaceWith(help, createBtn, list);
+  if (!files?.length) {
+    list.className = "empty-row";
+    list.textContent = copy("目录中暂无可编辑文件", "No editable files in this folder");
+  }
+  box.replaceChildren(create, list);
 }

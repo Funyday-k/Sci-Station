@@ -52,8 +52,8 @@ async function main() {
       return location.pathname === pathname && Object.entries(params).every(([key, value]) => search.get(key) === value);
     }, [pathname, params]), `${pathname} ${JSON.stringify(params)}`);
     const invoke = async (...workspaceMenuItem) => assert.ok(await browser.native({workspaceMenuItem}));
-    await checkMenu("zh-Hans", ["首页", "文献库", "日历与任务", "所有项目", "AI", "设置…"], "圆桌");
-    await checkMenu("en", ["Home", "Library", "Calendar & tasks", "All projects", "AI", "Settings…"], "Roundtable");
+    await checkMenu("zh-Hans", ["首页", "项目", "文献库", "AI", "日历与任务", "设置…"], "圆桌");
+    await checkMenu("en", ["Home", "Projects", "Library", "AI", "Calendar & tasks", "Settings…"], "Roundtable");
     const proofs = () => ui.evaluate(() => ({
       cli: typeof window.sciStationCLIEditSession === "string",
       credential: typeof window.sciStationCredentialSession === "string"
@@ -74,7 +74,7 @@ async function main() {
     await waitRoute("/research", {view: "papers", project: null});
     await invoke("Calendar & tasks");
     await waitRoute("/research", {view: "tasks", tab: "calendar", project: null});
-    await invoke("All projects");
+    await invoke("Projects");
     await waitRoute("/research", {view: "projects", project: null});
     const waitForAI = projectId => eventually(() => ui.evaluate(async id => {
       const {SciStationNav} = await import("/static/modules/shell/workspace-nav.js");
@@ -103,7 +103,7 @@ async function main() {
     assert.equal(await ui.evaluate(() => new URL(document.getElementById("workspace-settings-back").href).searchParams.get("project")), project.id);
     assert.ok(await browser.native({homeMenu: true}));
     await waitRoute("/research", {project: null});
-    console.log("PASS Workspace menu opened Library, Calendar & tasks, All projects, global and project-scoped AI modes, and Settings with the project return location.");
+    console.log("PASS Workspace menu opened Projects, Library, Calendar & tasks, global and project-scoped AI modes, and Settings with the project return location.");
 
     const setAI = async (enabled, projectId = "") => {
       const path = "/api/research/modules" + (projectId ? `?project=${projectId}` : "");
@@ -129,12 +129,12 @@ async function main() {
     await ui.navigate(app.origin + "/settings?section=models");
     await ui.visible('#settings-tab-models[aria-selected="true"]');
     await ui.visible("#provider-profiles");
-    await ui.visible("#provider-new:enabled");
+    await ui.visible("#btn-empty-add-model:enabled");
     assert.deepEqual(await proofs(), {cli: false, credential: true});
     assert.equal(await ui.evaluate(() => typeof window.sciStationConnectorReview === "undefined" &&
       typeof window.sciStationConnectorSession === "undefined"), true);
     assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
-    await ui.click("#provider-new");
+    await ui.click("#btn-empty-add-model");
     await ui.set("#provider-name", "Menu smoke provider");
     await ui.set("#provider-url", `http://127.0.0.1:${gateway.port}/v1`);
     await ui.set("#provider-model", "fixture-model");

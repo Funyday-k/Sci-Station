@@ -1,16 +1,21 @@
 import {
-  control, text, presets, feedback, copyConfig, copyProfile, readSnapshot, newProfile,
+  control, text, feedback, copyConfig, copyProfile, readSnapshot, newProfile,
   defaultModel, slotState, slotLabel, requestProviderConfig, ProviderRequestError,
-  dispatchModelsChanged,
+  dispatchModelsChanged, providerPreset, providerPresetName, profileVendor, requestMagpieModels,
 } from "./provider-profile-data.js";
 import {
   renderProviderList, renderModels, renderSlotRows, refreshKeyControls, syncTestSelection,
+  renderPresetCatalog, renderMagpieProviders, providerLogo,
 } from "./provider-profile-editor.js";
 import { initializeProviderRoutes } from "./provider-routes.js";
 
 const copy = {
   loading: ["正在读取模型配置…", "Loading model configuration…"],
   loadFailed: ["无法读取模型配置。请重新读取。", "Could not load the model configuration. Reload and try again."],
+  magpieLoadFailed: [
+    "无法读取 Magpie 模型目录。请确认 Magpie 正在所设端口运行。",
+    "Could not load the Magpie model catalog. Check that Magpie is running on the configured port.",
+  ],
   configurationUnavailable: [
     "无法读取现有配置。请关闭应用，在原工作区恢复已验证的 provider-profiles.json 备份，再重新打开。",
     "Could not read the existing configuration. Close the app, restore a verified provider-profiles.json backup in this workspace, and reopen it.",
@@ -53,11 +58,19 @@ export function initializeProviderProfiles() {
   if (!control("controls")) return;
   const editor = control("editor");
   const confirm = control("confirm");
+  const emptyAdd = document.getElementById("btn-empty-add-model");
+  const emptyLink = document.getElementById("btn-empty-link-magpie");
+  const sourceFilters = [...control("source-filters").querySelectorAll("[data-provider-source]")];
   const feedbackMessages = new Map();
   let session = null;
   let generation = 0;
   let snapshot = null;
   let draft = null;
+  let selectedPreset;
+  let sourceFilter = "all";
+  let magpieModels = [];
+  let bridgePort;
+  let bridgeRequest;
   let editing = false;
   let busy = false;
   let reviewRequired = false;
@@ -70,7 +83,8 @@ export function initializeProviderProfiles() {
 
   function say(id, message) {
     feedbackMessages.set(id, message);
-    feedback(id, message ? text(...message) : "");
+    const warning = id === "status" && magpieModels === null ? text(...copy.magpieLoadFailed) : "";
+    feedback(id, [message && text(...message), warning].filter(Boolean).join(" "));
   }
 
   function purgeKeys() {
@@ -80,6 +94,8 @@ export function initializeProviderProfiles() {
 
   function setControls() {
     control("new").disabled = locked() || snapshot.config.profiles.length >= 64;
+    emptyAdd.disabled = control("new").disabled;
+    emptyLink.disabled = locked();
     control("options").hidden = !snapshot;
     control("retry").hidden = !(reviewRequired || !snapshot && feedbackMessages.get("status") === copy.loadFailed ||
       !snapshot && feedbackMessages.get("status") === copy.configurationUnavailable);
@@ -127,7 +143,7 @@ export function initializeProviderProfiles() {
   }
 
   function drawModels() {
-    renderModels(draft, effectiveModel, controlsForDraft, index => {
+    renderModels(draft, selectedPreset, effectiveModel, controlsForDraft, index => {
       drawModels();
       controlsForDraft();
       control("model-list").children[Math.min(index, draft.models.length - 1)]?.querySelector("input")?.focus();
@@ -136,6 +152,12 @@ export function initializeProviderProfiles() {
 
   function showEditor() {
     feedback("editor-title", editing ? text("编辑服务商", "Edit provider") : text("添加服务商", "Add provider"));
+    control("editor-logo").replaceChildren(providerLogo(selectedPreset));
+    control("preset-catalog").hidden = editing;
+    control("preset-field").hidden = !editing;
+    for (const tile of control("preset-catalog").querySelectorAll("[data-provider-preset]")) {
+      tile.setAttribute("aria-pressed", String(tile.dataset.providerPreset === selectedPreset));
+    }
     control("preset").value = draft.kind;
     control("name").value = draft.name;
     control("url").value = draft.base_url;
@@ -150,13 +172,16 @@ export function initializeProviderProfiles() {
     if (locked() || !current()) return;
     editing = Boolean(profile);
     draft = profile ? copyProfile(profile) : newProfile();
-    returnFocus = opener?.dataset.providerEdit || "";
+    selectedPreset = profileVendor(draft);
+    returnFocus = opener?.dataset.providerEdit;
     say("editor-status");
     control("slot-details").open = false;
     control("test-model").replaceChildren();
     control("test-slot").replaceChildren();
+    if (!editing) renderPresetCatalog(selectPreset);
     showEditor();
     editor.showModal();
+    if (!editing) control("preset-catalog").querySelector("[data-provider-preset]")?.focus();
   }
 
   function closeEditor(restoreFocus = true) {
@@ -174,13 +199,58 @@ export function initializeProviderProfiles() {
     if (restoreFocus) {
       const row = [...control("list").querySelectorAll("[data-provider-edit]")]
         .find(button => button.dataset.providerEdit === target);
-      const destination = reviewRequired ? control("retry") : row || control("new");
+      const fallback = control("empty").hidden ? control("new") : emptyAdd;
+      const destination = reviewRequired ? control("retry") : row || fallback;
       destination.focus();
     }
   }
 
   function syncList() {
     renderProviderList(snapshot, locked(), openEditor);
+    syncSourceVisibility();
+  }
+
+  function syncSourceVisibility() {
+    const hasDirect = Boolean(snapshot?.config.profiles.length);
+    const hasMagpie = Boolean(magpieModels?.length);
+    const showFilters = hasDirect && hasMagpie;
+    if (!showFilters) sourceFilter = "all";
+    control("source-filters").hidden = !showFilters;
+    for (const filter of sourceFilters) {
+      filter.setAttribute("aria-pressed", String(filter.dataset.providerSource === sourceFilter));
+    }
+    control("list").hidden = !hasDirect || sourceFilter === "magpie";
+    control("magpie-list").hidden = !hasMagpie || sourceFilter === "direct";
+    const showEmpty = Boolean(snapshot) && !hasDirect && magpieModels?.length === 0 && !bridgeRequest;
+    control("empty").hidden = !showEmpty;
+    control("new").hidden = !session || showEmpty;
+  }
+
+  function showMagpieModels(models) {
+    magpieModels = models;
+    say("status", feedbackMessages.get("status"));
+    renderMagpieProviders(models ?? []);
+    syncSourceVisibility();
+  }
+
+  async function refreshMagpieModels() {
+    if (!bridgePort || bridgeRequest || !current()) return;
+    const request = requestMagpieModels().catch(() => null);
+    bridgeRequest = request;
+    const models = await request;
+    if (bridgeRequest !== request || !current()) return;
+    bridgeRequest = undefined;
+    showMagpieModels(models);
+  }
+
+  function syncMagpieCatalog() {
+    const bridge = snapshot?.config.external_magpie;
+    const port = bridge?.enabled ? bridge.port : undefined;
+    if (port === bridgePort) return;
+    bridgePort = port;
+    bridgeRequest = undefined;
+    void refreshMagpieModels();
+    showMagpieModels([]);
   }
 
   function syncBridge(config) {
@@ -200,6 +270,7 @@ export function initializeProviderProfiles() {
   function applySnapshot(view, scope) {
     snapshot = readSnapshot(view);
     reviewRequired = false;
+    syncMagpieCatalog();
     syncList();
     routes.setConfig(snapshot.config, scope === "status" || scope === "routes-status");
     if (scope === "status" || scope === "bridge-status") syncBridge(snapshot.config);
@@ -218,6 +289,7 @@ export function initializeProviderProfiles() {
     control("new").hidden = !session;
     control("bridge-enabled").checked = false;
     updateBridgeVisibility();
+    syncMagpieCatalog();
     routes.setConfig({profiles: [], routes: []}, true);
     syncList();
     setControls();
@@ -271,7 +343,9 @@ export function initializeProviderProfiles() {
       closeEditor(false);
       applySnapshot(view, "status");
       say("status");
-      if (wasEditing) queueMicrotask(() => { if (current()) control("new").focus(); });
+      if (wasEditing) queueMicrotask(() => {
+        if (current()) (control("empty").hidden ? control("new") : emptyAdd).focus();
+      });
     });
   }
 
@@ -356,6 +430,7 @@ export function initializeProviderProfiles() {
       if (!saved) throw new ProviderRequestError(0);
       draft = copyProfile(saved);
       editing = true;
+      selectedPreset = profileVendor(saved);
       returnFocus = saved.id;
       showEditor();
       if (saved.key_slots.some(slot => !slotState(snapshot, saved.id, slot)?.configured)) control("slot-details").open = true;
@@ -448,6 +523,20 @@ export function initializeProviderProfiles() {
   });
 
   control("new").onclick = () => openEditor(null, control("new"));
+  emptyAdd.onclick = () => openEditor(null, emptyAdd);
+  emptyLink.onclick = () => {
+    if (locked() || !current()) return;
+    control("bridge").open = true;
+    control("bridge-enabled").checked = true;
+    updateBridgeVisibility();
+    control("bridge-port").focus();
+  };
+  for (const filter of sourceFilters) {
+    filter.onclick = () => {
+      sourceFilter = filter.dataset.providerSource;
+      syncSourceVisibility();
+    };
+  }
   control("retry").onclick = refresh;
   control("editor-retry").onclick = refresh;
   control("form").addEventListener("submit", saveProfile);
@@ -459,25 +548,31 @@ export function initializeProviderProfiles() {
     if (!busy) closeEditor();
   });
 
-  control("preset").onchange = () => {
-    const kind = control("preset").value;
-    const preset = presets[kind];
-    if (!draft || !preset) return;
+  function selectPreset(vendor) {
+    if (!draft || locked() || vendor === selectedPreset) return;
     purgeKeys();
-    const previous = presets[draft.kind];
-    if (!editing || draft.name.trim() === previous.name) draft.name = preset.name;
+    const previous = providerPreset(selectedPreset);
+    const preset = providerPreset(vendor);
+    if (!editing || draft.name.trim() === previous.name) draft.name = editing ? preset.name : providerPresetName(vendor);
     if (!editing || draft.base_url.trim() === previous.url) draft.base_url = preset.url;
     if (!editing && draft.key_slots.length <= 1 && (!draft.key_slots.length || draft.key_slots[0] === "default")) {
       draft.key_slots = preset.local ? [] : ["default"];
     }
-    draft.kind = kind;
+    draft.kind = preset.kind;
+    selectedPreset = editing ? profileVendor(draft) : vendor;
     for (const model of draft.models) {
-      if (!editing && (!model.model || model.model === previous.model)) model.model = preset.model || "";
-      model.protocols = model.protocols.filter(protocol => preset.protocols.includes(protocol));
-      if (!model.protocols.includes(model.preferred_protocol)) model.preferred_protocol = kind === "custom" ? "chat" : "";
+      if (editing) {
+        model.protocols = model.protocols.filter(protocol => preset.protocols.includes(protocol));
+        if (preset.protocols.includes(model.preferred_protocol)) continue;
+      } else {
+        if (!model.model || model.model === previous.model) model.model = preset.model || "";
+        model.protocols = [];
+      }
+      model.preferred_protocol = draft.kind === "custom" ? preset.protocol || "chat" : "";
     }
     showEditor();
-  };
+  }
+  control("preset").onchange = () => selectPreset(control("preset").value);
   control("name").oninput = () => { draft.name = control("name").value; };
   control("url").oninput = () => {
     control("test-key").value = "";
@@ -540,11 +635,16 @@ export function initializeProviderProfiles() {
 
   window.addEventListener("sci:language", () => {
     syncList();
+    renderMagpieProviders(magpieModels ?? []);
     routes.localize();
-    if (draft && !busy) showEditor();
+    if (draft && !busy) {
+      if (!editing) renderPresetCatalog(selectPreset);
+      showEditor();
+    }
     if (pendingConfirmation) feedback("confirm-message", pendingConfirmation.message());
     for (const [id, message] of feedbackMessages) say(id, message);
   });
+  window.addEventListener("roundtable:models-changed", refreshMagpieModels);
   window.addEventListener("scistation:credential-session", updateSession);
   void updateSession();
 }

@@ -108,9 +108,9 @@ function fakeDOM() {
   return { $, document: { createElement: node, createTextNode: text => Object.assign(node(), {textContent:text}), getElementById: $, querySelectorAll: () => [] } };
 }
 
-function loadStudioSetup(document) {
+function loadStudioSetup(document, window = {addEventListener() {}}) {
   const sandbox = {
-    window: {addEventListener() {}},
+    window,
     document,
     Option: function(text, value) { this.text = text; this.value = value; },
   };
@@ -331,6 +331,27 @@ test("Roundtable defaults to no project and honors only explicit project selecti
   assert.equal(resolveSelection([], "").global, true);
 });
 
+test("the project chooser identifies the visible draft while scope navigation is pending", async () => {
+  const {$} = fakeDOM();
+  let flush, destination;
+  const sidebar = new Promise(resolve => { flush = resolve; });
+  const location = {assign: url => { destination = url; }};
+  const {createSessionFlowController} = loadESMInContext("modules/studio/session-flow.js", {location}, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {dismissSessionNav() {}, flushSessionSidebar: () => sidebar}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {route: (path, {project}) => path + "?project=" + project}},
+  }});
+  const state = {draftOpen:true, activeProject:"@global"};
+  const flow = createSessionFlowController({$, state, retainDraft: () => true});
+  flow.setRestoringRoute(false);
+  $("create-project").value = two.id;
+  const switching = flow.openDraft(two.id);
+  assert.equal($("create-project").value, "@global");
+  assert.equal(destination, undefined);
+  flush();
+  await switching;
+  assert.equal(destination, "/studio?project=" + two.id);
+});
+
 test("project switching restores only that project's draft and drops legacy path and agenda values", async () => {
   const { $, document } = fakeDOM();
   const draftStore = new Map([["studio.setup-drafts.v1", JSON.stringify({
@@ -363,6 +384,13 @@ test("project switching restores only that project's draft and drops legacy path
   assert.equal($("new-topic").value, "second project draft");
   assert.equal($("create-project-access").textContent, "讨论仅读取项目文件");
   assert.equal(setup.payload().projectId, two.id);
+  $("new-topic").value = "B isolated draft";
+  $("new-topic").listeners.input();
+  setup.open({id:"@global", global:true}, fixtureWorkspace);
+  assert.equal($("new-topic").value, "");
+  setup.complete();
+  setup.open(two, fixtureWorkspace);
+  assert.equal($("new-topic").value, "B isolated draft");
   setup.suspend();
   assert.equal(setup.canSubmit(), false);
   setup.open(one, fixtureWorkspace);
@@ -372,7 +400,7 @@ test("project switching restores only that project's draft and drops legacy path
   setup.open(one, fixtureWorkspace);
   assert.equal($("new-topic").value, "");
   setup.open(two, fixtureWorkspace);
-  assert.equal($("new-topic").value, "second project draft");
+  assert.equal($("new-topic").value, "B isolated draft");
 });
 
 test("Roundtable topics, attachments and continuous setup are scoped to the current folder generation", async () => {
@@ -472,19 +500,31 @@ test("setup restores workspace drafts and leaves unscoped topic and continuous d
   await new Promise(resolve => setImmediate(resolve));
 });
 
-test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
+function projectEditorDOM() {
   const { $, document } = fakeDOM();
+  const createNode = document.createElement;
+  document.createElement = document.createElementNS = () => {
+    const node = createNode();
+    node.style.setProperty = (key, value) => { node.style[key] = value; };
+    return node;
+  };
   const editor=$("project-editor"),confirm=$("project-directory-reset"),form=editor.querySelector("form");
   for(const dialog of [editor,confirm]) {
     dialog.showModal=()=>{dialog.open=true;};
     dialog.close=value=>{dialog.open=false;dialog.returnValue=value;dialog.listeners.close?.();};
     dialog.querySelectorAll=()=>[];
   }
-  const fields=new Map(["name","description","colorHex","iconName"].map(name=>[name,$(name)]));
+  const fields=new Map(["name","description","colorHex","badgeShape","badgeLabel","newFolderName"].map(name=>[name,$(name)]));
   form.elements=[...fields.values()];
   form.elements.namedItem=name=>fields.get(name);
   form.reset=()=>{};
   form.reportValidity=()=>true;
+  editor.querySelector("[data-custom-color]").parentElement = createNode();
+  return {document, editor, confirm, form, fields};
+}
+
+test("the folder editor confirms destructive rebinds and resumes interrupted cleanup without a new pick", async () => {
+  const {document, editor, confirm, form, fields} = projectEditorDOM();
 
   let project={id:"p",name:"Fixture",path:"/fixture/A",revision:1,directoryGrant:{}};
   let chosen=project.path;
@@ -527,7 +567,7 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   }, {mocks: {
     "modules/shell/shell-navigation.js": {SciShellLayout: {request}},
     "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
-    "modules/shell/workspace-nav.js": {SciStationNav: {projectBadge: () => "", isSettings: () => false}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {isSettings: () => false}},
   }});
   const projectEditor = initializeProjectEditor();
   const open = () => projectEditor.open("p"), select = () => editor.querySelector("[data-folder]").onclick();
@@ -585,6 +625,80 @@ test("the folder editor confirms destructive rebinds and resumes interrupted cle
   assert.deepEqual(plain(events.filter(event=>event.type==="sci:project-conversations-reset").map(event=>event.detail)),[{id:"p",generation:1}]);
 });
 
+test("the project editor submits one primary with native folder selections and supports grant removal on edit", async () => {
+  const {document, editor, form, fields} = projectEditorDOM();
+  const calls = [];
+  let pickedPath = "/fixture/selection";
+  let project;
+  const requests = async (route, method, body) => {
+    calls.push({route, method, body: plain(body || {})});
+    if (route.endsWith("/pick-project")) return {path: pickedPath};
+    if (method === "POST" || method === "PATCH") {
+      project = {
+        ...project, ...body,
+        id: "fixture", revision: 2, managedDirectory: true, path: "/managed/fixture",
+        additionalFolders: body.folders.filter(item => !item.primary).map(({path}) => ({path}))
+      };
+    }
+    return project;
+  };
+  const { initializeProjectEditor } = loadESMInContext("modules/shell/project-editor.js", {
+    window: {addEventListener() {}, dispatchEvent() {}}, document, URL,
+    location: {assign() {}}, CustomEvent: class {}
+  }, {mocks: {
+    "modules/shell/shell-navigation.js": {SciShellLayout: {request: requests}},
+    "modules/shell/project-sidebar.js": {SciProjectSidebar: {refresh: async () => {}}},
+    "modules/shell/workspace-nav.js": {SciStationNav: {research: () => "/fixture"}},
+  }});
+  const projectEditor = initializeProjectEditor();
+  const click = selector => editor.querySelector(selector).onclick();
+  const rows = () => editor.querySelector("[data-folder-list]").children;
+  const radios = () => rows().map(row => row.children[0].children[0]);
+  await projectEditor.open();
+  fields.get("name").value = "Solar capture";
+  await click("[data-add-folder]");
+  pickedPath = "/fixture/Spectra & data";
+  click("[data-new-folder]");
+  fields.get("newFolderName").value = "Spectra & data";
+  await click("[data-create-folder]");
+  assert.deepEqual(calls[1].body, {newFolderName: "Spectra & data"});
+  assert.equal(radios().filter(radio => radio.checked).length, 1);
+  radios()[0].onchange();
+  assert.equal(radios()[0].checked, true);
+  assert.ok(radios().slice(1).every(radio => !radio.checked));
+
+  const label = fields.get("badgeLabel");
+  label.value = "星云";
+  label.listeners.input({isComposing: true});
+  assert.equal(label.value, "星云");
+  label.listeners.compositionend();
+  assert.equal(label.value, "星");
+  editor.querySelector("[data-shapes]").children.find(button => button.dataset.shape === "cat").onclick();
+  const color = editor.querySelector("[data-custom-color]");
+  color.value = "#029975";
+  color.oninput();
+  await form.onsubmit({preventDefault() {}});
+  const create = calls.find(call => call.route === "/api/research/projects");
+  assert.deepEqual(create.body, {
+    name: "Solar capture", description: "", colorHex: "#029975", badgeShape: "cat", badgeLabel: "星",
+    folders: [{path: "", primary: true}, {path: "/fixture/selection", primary: false}, {path: pickedPath, primary: false}]
+  });
+  await projectEditor.open("fixture");
+  rows()[1].children.find(child => child.dataset.removeFolder).onclick();
+  await form.onsubmit({preventDefault() {}});
+  const edit = calls.at(-1);
+  assert.equal(edit.method, "PATCH");
+  assert.equal(edit.body.revision, 2);
+  assert.deepEqual(edit.body.folders, [{path: "/managed/fixture", primary: true}, {path: pickedPath, primary: false}]);
+  await projectEditor.open("fixture");
+  rows()[1].children.find(child => child.dataset.removeFolder).onclick();
+  await click("[data-add-folder]");
+  await form.onsubmit({preventDefault() {}});
+  assert.deepEqual(calls.at(-1).body.folders, [
+    {path: "/managed/fixture", primary: true}, {path: pickedPath, primary: false, repicked: true}
+  ]);
+});
+
 test("the draft seat slider sends the chosen catalog level and resets it when the model changes", async () => {
   const { $, document } = fakeDOM();
   const { RoundtableSetup } = loadStudioSetup(document);
@@ -626,7 +740,7 @@ test("the draft seat slider sends the chosen catalog level and resets it when th
   assert.deepEqual(plain(setup.payload().members), [{model:"second", effort:"auto"}]);
 });
 
-test("setup orders presets first, centers Add model until a seat is added, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
+test("setup orders presets first, anchors Add seat in the section heading, groups providers in a logo rail, folds Advanced, and flags single-seat sub-agents", async () => {
   const html = read("partials/studio-setup.html");
   assert.ok(html.indexOf('id="preset-options"') < html.indexOf('id="create-composer"'), "presets must sit at the top");
   assert.equal(html.includes('id="create-attach"'), false, "redundant inline attach button removed");
@@ -664,12 +778,11 @@ test("setup orders presets first, centers Add model until a seat is added, group
   setup.open(one, fixtureWorkspace);
   await new Promise(resolve => setImmediate(resolve));
 
-  // Empty seats stage: Add model centered in #seating-empty-cta, quick-picks available, Advanced closed.
+  // The same header action remains aligned with both the empty and populated roster.
   assert.equal($("setup-advanced").open, false);
   assert.equal($("seating-empty").hidden, false);
   assert.equal($("seating-workspace").hidden, true);
-  assert.equal($("seating-empty-cta").children[0], $("member-picker"));
-  assert.equal($("member-header-actions").children.length, 0);
+  assert.equal($("member-header-actions").children[0], $("member-picker"));
   assert.equal($("member-quick-picks").hidden, false);
   assert.equal($("single-seat-hint").hidden, true);
 
@@ -695,7 +808,7 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const codexOptions = $("member-options").children.filter(node => node.className?.includes("model-option"));
   assert.equal(codexOptions.length, 1);
 
-  // Selecting 1 model moves Add model to the header side and reveals the single-seat sub-agent notice.
+  // Selecting one model reveals the single-seat sub-agent notice.
   const checkbox = codexOptions[0].children[0];
   checkbox.checked = true;
   checkbox.listeners.change();
@@ -717,11 +830,11 @@ test("setup orders presets first, centers Add model until a seat is added, group
   const toggle = $("create-continuous-enabled");
   toggle.checked = true;
   toggle.listeners.change();
-  assert.equal($("setup-advanced").open, true);
+  assert.equal($("setup-advanced").open, false);
   setup.open(two, fixtureWorkspace);
   assert.equal($("setup-advanced").open, false);
   setup.open(one, fixtureWorkspace);
-  assert.equal($("setup-advanced").open, true);
+  assert.equal($("setup-advanced").open, false);
   assert.ok(setup.payload().continuous);
 });
 
@@ -976,7 +1089,7 @@ test("continuous settings persist in drafts and survive all four meeting mode ch
   const sent = [];
   let uploadsInProgress = true, attached = [{id:"material-1", name:"constraint.md"}];
   let rejected = 0, boardReady = false, revealedBoardDrafts = 0;
-  const state = {writing:false, selected:"session", session:{id:"session", topic:"Meeting topic", status:"ready", agenda_version:9, rounds:[]}, agendaNote:""};
+  const state = {catalogStatus:"ready", writing:false, selected:"session", session:{id:"session", topic:"Meeting topic", status:"ready", agenda_version:9, rounds:[]}, agendaNote:""};
   const { executeRoundRun } = loadESMInContext("modules/studio/session-flow.js", { window: {}, document });
   const runDeps = {
     $, state, continuousUI:runContinuous, sessionWorking:() => false,
@@ -1051,7 +1164,7 @@ test("a token-budget pause requires explicit continuation and leaves the compose
   const paused = {status:"paused", reason:"token_budget_reached", start_round:1, config};
   const previous = {number:3, preset:"review", phase:"proposal"};
   const room = {id:"session", topic:"Topic", status:"ready", agenda_version:9, continuous:paused, rounds:[previous]};
-  const state = {selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
+  const state = {catalogStatus:"ready", selected:room.id, session:room, writing:false, agendaNote:"Draft agenda note"};
   const reason = $("run-continuous-budget-reason");
   const notice = $("run-continuous-budget-notice");
   const button = $("run-continuous-resume");
@@ -1226,4 +1339,30 @@ test("missing recalled rooms clear selection and transient reads keep retry and 
   assert.equal(state.loadingSession,false);
   assert.equal(typeof errors.at(-1).retry,"function");
   assert.deepEqual(remembered,[""],"a transient read cannot retire the remembered room");
+});
+
+test("empty model catalog gates adding a seat and starting even with a saved roster", async () => {
+  const {$, document} = fakeDOM();
+  const window = new EventTarget();
+  const {RoundtableSetup} = loadStudioSetup(document, window);
+  let models = [];
+  const store = new Map([["studio.setup-drafts.v1", JSON.stringify({
+    [one.id + "|" + fixtureWorkspace]: {members: [{model: "restored", effort: "auto"}]},
+  })]]);
+  const setup = RoundtableSetup.mount({
+    api: async () => ({models}),
+    assetFor: () => "", storageGet: key => store.get(key), storageSet: (key, value) => store.set(key, value),
+  });
+  setup.open(one, fixtureWorkspace);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("setup-empty-models").hidden, false);
+  assert.equal($("member-picker").disabled, true);
+  assert.equal($("create-submit").disabled, true);
+  assert.equal(setup.canSubmit(), false);
+  models = [{id: "restored", source: "group"}];
+  window.dispatchEvent(new Event("roundtable:models-changed"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("setup-empty-models").hidden, true);
+  assert.equal($("member-picker").disabled, false);
+  assert.equal($("create-submit").disabled, false);
 });
