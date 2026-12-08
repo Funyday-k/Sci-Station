@@ -45,6 +45,18 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
+function withModernQuery(path: string): string {
+  try {
+    const keepModern = new URLSearchParams(window.location.search).get("ui") === "modern";
+    if (!keepModern) return path;
+    const url = new URL(path, window.location.origin);
+    url.searchParams.set("ui", "modern");
+    return url.pathname + url.search;
+  } catch {
+    return path;
+  }
+}
+
 export function AppShell({
   title,
   breadcrumbParent = "Sci-Station",
@@ -65,6 +77,8 @@ export function AppShell({
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const isEn = locale === "en";
 
+  const currentPathname = typeof window !== "undefined" ? window.location.pathname : "";
+
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
       {
@@ -73,16 +87,16 @@ export function AppShell({
         hint: "Home",
         keywords: ["home", "research", "library", "工作台", "文献"],
         onSelect: () => {
-          window.location.assign("/research");
+          window.location.assign(withModernQuery("/research"));
         },
       },
       {
         id: "go-lab",
-        label: isEn ? "Go to AI Chat (Modern)" : "前往 · 现代 AI 助手 (/lab?ui=modern)",
+        label: isEn ? "Go to AI Chat" : "前往 · AI 助手 (/lab)",
         hint: "Chat",
         keywords: ["ai", "chat", "lab", "对话"],
         onSelect: () => {
-          window.location.assign("/lab?ui=modern");
+          window.location.assign(withModernQuery("/lab"));
         },
       },
       {
@@ -91,7 +105,7 @@ export function AppShell({
         hint: "Roundtable",
         keywords: ["studio", "roundtable", "圆桌"],
         onSelect: () => {
-          window.location.assign("/studio");
+          window.location.assign(withModernQuery("/studio"));
         },
       },
       {
@@ -100,25 +114,25 @@ export function AppShell({
         hint: "PDF",
         keywords: ["reader", "pdf", "paper", "阅读"],
         onSelect: () => {
-          window.location.assign("/reader");
+          window.location.assign(withModernQuery("/reader"));
         },
       },
       {
         id: "go-tools",
         label: isEn ? "Go to Science Tools" : "前往 · 科研工具 (/tools)",
         hint: "Tools",
-        keywords: ["tools", "工具"],
+        keywords: ["tools", "工具", "发现"],
         onSelect: () => {
-          window.location.assign("/tools");
+          window.location.assign(withModernQuery("/tools"));
         },
       },
       {
         id: "go-settings",
-        label: isEn ? "Open Settings (Modern)" : "打开 · 现代设置 (/settings?ui=modern)",
+        label: isEn ? "Open Settings" : "打开 · 设置 (/settings)",
         hint: "⌘,",
         keywords: ["settings", "preferences", "设置", "外观"],
         onSelect: () => {
-          window.location.assign("/settings?ui=modern");
+          window.location.assign(withModernQuery("/settings"));
         },
       },
     ];
@@ -129,7 +143,7 @@ export function AppShell({
       hint: "Project",
       keywords: ["project", "项目", project.name],
       onSelect: () => {
-        window.location.assign(`/research?project=${encodeURIComponent(project.id)}`);
+        window.location.assign(withModernQuery(`/research?project=${encodeURIComponent(project.id)}`));
       },
     }));
 
@@ -184,7 +198,7 @@ export function AppShell({
           <div className="flex h-12 items-center justify-between px-3.5">
             {mode === "settings" ? (
               <a
-                href={backHref}
+                href={withModernQuery(backHref)}
                 className="inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[13px] font-medium text-ink-muted no-underline transition-colors hover:bg-hover hover:text-ink-strong"
               >
                 <ChevronLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
@@ -192,7 +206,7 @@ export function AppShell({
               </a>
             ) : (
               <a
-                href="/research"
+                href={withModernQuery("/research")}
                 className="inline-flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-strong no-underline"
               >
                 <span className="grid h-6 w-6 place-items-center rounded-[6px] bg-accent font-reading text-[13px] font-bold text-accent-ink shadow-xs">
@@ -263,16 +277,31 @@ export function AppShell({
                     { href: "/studio", label: isEn ? "Roundtable" : "科研圆桌", icon: Users },
                     { href: "/reader", label: isEn ? "Paper Reader" : "论文阅读", icon: BookOpen },
                     { href: "/tools", label: isEn ? "Science Tools" : "科研工具", icon: Wrench },
-                  ].map(({ href, label, icon: Icon }) => (
-                    <a
-                      key={href}
-                      href={href}
-                      className="flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
-                    >
-                      <Icon className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-                      <span>{label}</span>
-                    </a>
-                  ))}
+                  ].map(({ href, label, icon: Icon }) => {
+                    const isCurrent =
+                      currentPathname === href ||
+                      (href === "/research" && currentPathname === "/");
+                    return (
+                      <a
+                        key={href}
+                        href={withModernQuery(href)}
+                        aria-current={isCurrent ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-[13px] no-underline transition-colors",
+                          isCurrent
+                            ? "bg-elevated font-semibold text-ink-strong shadow-xs"
+                            : "text-ink hover:bg-hover"
+                        )}
+                      >
+                        <Icon
+                          className={cn("h-4 w-4", isCurrent ? "text-accent" : "text-ink-muted")}
+                          strokeWidth={1.65}
+                          aria-hidden="true"
+                        />
+                        <span>{label}</span>
+                      </a>
+                    );
+                  })}
                 </nav>
 
                 {projects.length > 0 && (
@@ -283,7 +312,7 @@ export function AppShell({
                     {projects.map((project) => (
                       <a
                         key={project.id}
-                        href={`/research?project=${encodeURIComponent(project.id)}`}
+                        href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}`)}
                         className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
                       >
                         <Folder className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
@@ -299,7 +328,7 @@ export function AppShell({
           <div className="border-t border-line px-2.5 py-2.5">
             {mode === "settings" ? (
               <a
-                href="/settings"
+                href="/settings?ui=classic"
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[12px] text-ink-muted no-underline transition-colors hover:bg-hover hover:text-ink-strong"
               >
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
@@ -307,7 +336,7 @@ export function AppShell({
               </a>
             ) : (
               <a
-                href="/settings?ui=modern"
+                href={withModernQuery("/settings")}
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
               >
                 <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />

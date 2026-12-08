@@ -552,13 +552,20 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 		if !strings.Contains(modern, `id="root"`) {
 			t.Errorf("/dev/ui-kit-modern missing React root mount")
 		}
-		modernSettings := navigationRequest(t, api, "GET", "/settings?ui=modern", "", http.StatusOK).Body.String()
-		if !strings.Contains(modernSettings, `id="root"`) {
-			t.Errorf("/settings?ui=modern missing React root mount")
+		for _, route := range []string{"/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
+			page := navigationRequest(t, api, "GET", route+"?ui=modern", "", http.StatusOK).Body.String()
+			if !strings.Contains(page, `id="root"`) {
+				t.Errorf("%s?ui=modern missing React root mount", route)
+			}
 		}
-		modernLab := navigationRequest(t, api, "GET", "/lab?ui=modern", "", http.StatusOK).Body.String()
-		if !strings.Contains(modernLab, `id="root"`) {
-			t.Errorf("/lab?ui=modern missing React root mount")
+		t.Setenv("SCI_STATION_MODERN_UI", "1")
+		globalModern := navigationRequest(t, api, "GET", "/research", "", http.StatusOK).Body.String()
+		if !strings.Contains(globalModern, `id="root"`) {
+			t.Errorf("SCI_STATION_MODERN_UI=1 /research missing React root mount")
+		}
+		classicOverride := navigationRequest(t, api, "GET", "/settings?ui=classic", "", http.StatusOK).Body.String()
+		if !strings.Contains(classicOverride, `href="/static/settings.css"`) {
+			t.Errorf("/settings?ui=classic failed to fall back to classic template")
 		}
 	}
 }

@@ -50,6 +50,27 @@ var workspaceSurfaces = func() map[string]workspaceSurface {
 
 var transcriptPage = template.Must(template.ParseFS(web.Assets, "static/workspace-shell.html", "static/session-transcript.html"))
 
+func wantsModernSurface(path string, r *http.Request) bool {
+	if r.URL.Query().Get("ui") == "classic" {
+		return false
+	}
+	envByPath := map[string]string{
+		"/research": "SCI_STATION_MODERN_RESEARCH",
+		"/reader":   "SCI_STATION_MODERN_READER",
+		"/lab":      "SCI_STATION_MODERN_LAB",
+		"/studio":   "SCI_STATION_MODERN_STUDIO",
+		"/tools":    "SCI_STATION_MODERN_TOOLS",
+		"/settings": "SCI_STATION_MODERN_SETTINGS",
+	}
+	envKey, supported := envByPath[path]
+	if !supported {
+		return false
+	}
+	return r.URL.Query().Get("ui") == "modern" ||
+		os.Getenv("SCI_STATION_MODERN_UI") == "1" ||
+		os.Getenv(envKey) == "1"
+}
+
 func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
 	switch path {
@@ -79,18 +100,6 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		}
 		return true
 	}
-	modernSettings := path == "/settings" && (r.URL.Query().Get("ui") == "modern" || os.Getenv("SCI_STATION_MODERN_SETTINGS") == "1")
-	modernLab := path == "/lab" && (r.URL.Query().Get("ui") == "modern" || os.Getenv("SCI_STATION_MODERN_LAB") == "1")
-	if modernSettings || modernLab {
-		if body, err := web.ReadAsset("app/index.html"); err == nil {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusOK)
-			if r.Method != http.MethodHead {
-				_, _ = w.Write(body)
-			}
-			return true
-		}
-	}
 	surface, ok := workspaceSurfaces[path]
 	if !ok {
 		return false
@@ -105,6 +114,16 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	if resolved != link.RequestURI() {
 		http.Redirect(w, r, resolved, http.StatusTemporaryRedirect)
 		return true
+	}
+	if archive == nil && wantsModernSurface(path, r) {
+		if body, err := web.ReadAsset("app/index.html"); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(body)
+			}
+			return true
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method != http.MethodHead {
