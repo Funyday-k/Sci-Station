@@ -24,7 +24,7 @@ const {
   listen,
   enableExternalMagpieFixture,
   externalMagpieModel
-} = require("../workstation-workflow-smoke.cjs");
+} = require("../smoke/macos/workstation-workflow-smoke.cjs");
 
 const projectsRoute = "/api/research/projects";
 const papersRoute = "/api/research/papers";

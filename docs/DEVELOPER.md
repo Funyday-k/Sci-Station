@@ -142,7 +142,7 @@ The Go host embeds the authored JavaScript and CSS directly. `workspace-shell.ht
 - `tokens.css` and `components.css` supply the theme and controls. Shared navigation and reading styles support the surface stylesheets. Keep view-specific overrides in the owning stylesheet and update the entry-point budgets when removing assets.
 - Use the exported navigation API within the frontend. Native menu dispatch enters through `window.SciStationNav.command`. The desktop host supplies document-scoped credential, connector and CLI review capabilities. Keep other feature APIs within the module graph.
 - Render workspace text with DOM APIs. Scientific Markdown passes through DOMPurify as a document fragment. The built-in seating and preset illustrations own the three reviewed SVG sinks.
-- Unit tests load ES modules in isolated VM contexts with `tests/lib/esm-vm-loader.cjs`. The architecture and DOM tests cover module entry points, global writes and HTML sinks. Run `npx --yes -p typescript tsc --project jsconfig.json --noEmit` for the opt-in JSDoc contracts.
+- Unit tests load ES modules in isolated VM contexts with `tests/lib/esm-vm-loader.cjs`. The architecture and DOM tests cover module entry points, global writes and HTML sinks. Run `Tools/scripts/check-js-types.sh` for the modules and JSDoc contracts included in `jsconfig.json`. Both `make check` and the repository hygiene CI job run this check.
 
 ## Work within the domain boundaries
 
@@ -153,28 +153,30 @@ The Go host embeds the authored JavaScript and CSS directly. `workspace-shell.ht
 
 ## Verify a change
 
+Node unit tests and their native helpers live in `tests/unit/`. Browser smokes live in `tests/smoke/browser/`, macOS native smokes and visual baselines in `tests/smoke/macos/`, and Windows checks in `tests/windows/`. Shared helpers and fixtures live in `tests/lib/` and `tests/fixtures/`. The installed-app Xcode UI suite lives in `tests/installed-app-ui/`.
+
 For a new check, test the narrowest owning package first. Use isolated roots and fixtures. Run the repository checks when changing scripts, governance, versions or documentation.
 
 ```sh
 make test-ci
 ```
 
-The command above runs `make check` (`check-repository-hygiene.sh`, `check-docs-hygiene.py`, `check-version-consistency.py`, `check-frontend-metrics.py`, `Tools/tests`, shell syntax, and release build-number checks), `gofmt`, `go vet -tags nogui ./...`, `go test -race -tags nogui -coverprofile` with the 75.5% coverage floor, and `node --test tests/*.test.cjs`. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, run `make test-smoke` (or individual smokes below) against a freshly built bundle.
+The command above runs `make check` (`check-repository-hygiene.sh`, `check-docs-hygiene.py`, `check-version-consistency.py`, `check-frontend-metrics.py`, `check-js-types.sh`, `Tools/tests`, shell syntax, and release build-number checks), `gofmt`, `go vet -tags nogui ./...`, `go test -race -tags nogui -coverprofile` with the 75.5% coverage floor, and `node --test tests/unit/*.test.cjs`. The frontend metrics ratchet checks `web/static/*.css`, `*.js` and `*.html` against [Tools/frontend-metrics.json](../Tools/frontend-metrics.json); run `python3 Tools/scripts/check-frontend-metrics.py --print-baseline` to print updated counts when lowering a baseline. On a Mac with a logged-in graphical session, run `make test-smoke` (or individual smokes below) against a freshly built bundle.
 
 ```sh
 make app
 app=build/Sci-Station.app
-node tests/scientific-markdown-wkwebview-smoke.cjs
-python3 tests/macos-close-smoke.py "$app"
-node tests/workstation-workflow-smoke.cjs --native "$app"
-node tests/workstation-workbench-smoke.cjs "$app" "$TMPDIR/workbench-ui"
-node tests/workstation-native-menu-smoke.cjs "$app"
-node tests/workstation-storage-smoke.cjs "$app"
+node tests/smoke/macos/scientific-markdown-wkwebview-smoke.cjs
+python3 tests/smoke/macos/macos-close-smoke.py "$app"
+node tests/smoke/macos/workstation-workflow-smoke.cjs --native "$app"
+node tests/smoke/macos/workstation-workbench-smoke.cjs "$app" "$TMPDIR/workbench-ui"
+node tests/smoke/macos/workstation-native-menu-smoke.cjs "$app"
+node tests/smoke/macos/workstation-storage-smoke.cjs "$app"
 ```
 
 When Playwright is available (or pointed to via `NODE_PATH`), run `make test-browser` or `Tools/scripts/run-browser-smokes.sh <name>` to exercise the standalone browser smoke scripts against one freshly built headless binary.
 
-The shutdown smoke checks the signed app process and uses a separate test driver for window gestures. The workflow smoke exercises native PDF selection, a two-seat discussion, a refusal, confirmed writeback and return to the original passage after reopen, using a local model fixture. The workbench smoke checks calendar navigation, library search and selection, project switching and saved AI Lab appearance at 900×620 and 1440×900 in WKWebView. On the shorter GitHub virtual display, CI passes `--short-display` to exercise the same interactions at exactly 900×620 and 1440×620. It saves screenshots and observed results in the supplied output directory. The storage smoke starts the native app without command-line arguments in a disposable macOS home. It exercises default and custom data locations, scoped reopens, and recovery for missing or damaged selections. The native menu smoke exercises actual menu navigation and revocation of a window capability after switching roots. The Go and Node suites exercise CLI approval protocols with fixtures. To exercise an installed Codex executable against the isolated model fixture, run `SCI_STATION_TEST_CODEX=/path/to/codex node tests/workstation-cli-edit-smoke.cjs --native "$app"`. Name the binary, model or CLI, OS version and test mode in validation reports. Finder approval, Keychain and EventKit prompts require separate observation.
+The shutdown smoke checks the signed app process and uses a separate test driver for window gestures. The workflow smoke exercises native PDF selection, a two-seat discussion, a refusal, confirmed writeback and return to the original passage after reopen, using a local model fixture. The workbench smoke checks calendar navigation, library search and selection, project switching and saved AI Lab appearance at 900×620 and 1440×900 in WKWebView. On the shorter GitHub virtual display, CI passes `--short-display` to exercise the same interactions at exactly 900×620 and 1440×620. It saves screenshots and observed results in the supplied output directory. The storage smoke starts the native app without command-line arguments in a disposable macOS home. It exercises default and custom data locations, scoped reopens, and recovery for missing or damaged selections. The native menu smoke exercises actual menu navigation and revocation of a window capability after switching roots. The Go and Node suites exercise CLI approval protocols with fixtures. To exercise an installed Codex executable against the isolated model fixture, run `SCI_STATION_TEST_CODEX=/path/to/codex node tests/smoke/macos/workstation-cli-edit-smoke.cjs --native "$app"`. Name the binary, model or CLI, OS version and test mode in validation reports. Finder approval, Keychain and EventKit prompts require separate observation.
 
 ## Package and install
 

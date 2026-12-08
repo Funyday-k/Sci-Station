@@ -215,6 +215,11 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertIn("if: ${{ always() }}", aggregate)
         self.assertNotIn("continue-on-error: true", workflow)
 
+    def test_repository_hygiene_checks_js_types(self) -> None:
+        workflow = (ROOT / ".github/workflows/macos-ci.yml").read_text(encoding="utf-8")
+        hygiene = workflow.split("  repository-hygiene:\n", 1)[1].split("\n  traceability:", 1)[0]
+        self.assertIn("run: Tools/scripts/check-js-types.sh", hygiene)
+
     def test_pr_description_edits_do_not_retrigger_full_desktop_ci(self) -> None:
         ci = (ROOT / ".github/workflows/macos-ci.yml").read_text(encoding="utf-8")
         trace = (ROOT / ".github/workflows/pr-traceability.yml").read_text(encoding="utf-8")

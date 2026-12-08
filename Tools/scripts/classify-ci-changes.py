@@ -25,6 +25,8 @@ DOCS_ONLY_FILES = frozenset({
 })
 
 HYGIENE_ONLY_FILES = frozenset({
+    "jsconfig.json",
+    "Tools/scripts/check-js-types.sh",
     "Tools/scripts/check-docs-hygiene.py",
     "Tools/scripts/check-version-consistency.py",
     "Tools/scripts/check-frontend-metrics.py",
@@ -39,25 +41,24 @@ HYGIENE_ONLY_FILES = frozenset({
 
 WINDOWS_ONLY_FILES = frozenset({
     "Tools/scripts/package-windows-release.ps1",
-    "tests/windows-workstation-core.cjs",
 })
 
 MACOS_ONLY_FILES = frozenset({
-    "tests/macos-close-driver.m",
-    "tests/macos-close-smoke.py",
-    "tests/macos-workflow-driver.m",
-    "tests/eventkit-darwin.m",
-    "tests/native-launch-darwin.m",
-    "tests/native-integrations.test.cjs",
-    "tests/scientific-markdown-darwin.m",
-    "tests/scientific-markdown-wkwebview-smoke.cjs",
-    "tests/package-install-smoke.py",
-    "tests/workstation-native-menu-smoke.cjs",
-    "tests/workstation-storage-smoke.cjs",
-    "tests/workstation-workbench-smoke.cjs",
-    "tests/workbench-visual-baselines-smoke.cjs",
-    "tests/workbench-visual-baselines.test.cjs",
-    "tests/workbench-content-baselines.cjs",
+    "tests/smoke/macos/macos-close-driver.m",
+    "tests/smoke/macos/macos-close-smoke.py",
+    "tests/smoke/macos/macos-workflow-driver.m",
+    "tests/unit/eventkit-darwin.m",
+    "tests/unit/native-launch-darwin.m",
+    "tests/unit/native-integrations.test.cjs",
+    "tests/smoke/macos/scientific-markdown-darwin.m",
+    "tests/smoke/macos/scientific-markdown-wkwebview-smoke.cjs",
+    "tests/smoke/macos/package-install-smoke.py",
+    "tests/smoke/macos/workstation-native-menu-smoke.cjs",
+    "tests/smoke/macos/workstation-storage-smoke.cjs",
+    "tests/smoke/macos/workstation-workbench-smoke.cjs",
+    "tests/smoke/macos/workbench-visual-baselines-smoke.cjs",
+    "tests/unit/workbench-visual-baselines.test.cjs",
+    "tests/smoke/macos/workbench-content-baselines.cjs",
     "Tools/scripts/package-release.sh",
     "Tools/scripts/verify-release.sh",
     "Tools/scripts/test-release-install.sh",
@@ -67,9 +68,9 @@ MACOS_ONLY_FILES = frozenset({
 })
 
 UI_BASELINE_FILES = frozenset({
-    "tests/workbench-visual-baselines-smoke.cjs",
-    "tests/workbench-visual-baselines.test.cjs",
-    "tests/workbench-content-baselines.cjs",
+    "tests/smoke/macos/workbench-visual-baselines-smoke.cjs",
+    "tests/unit/workbench-visual-baselines.test.cjs",
+    "tests/smoke/macos/workbench-content-baselines.cjs",
     ".github/workflows/macos-ci.yml",
     "Tools/scripts/classify-ci-changes.py",
 })
@@ -81,7 +82,7 @@ MACOS_INSTALL_FULL_FILES = frozenset({
     "Tools/scripts/macos-release-artifacts.sh",
     "Tools/scripts/release-version.sh",
     "Tools/scripts/classify-ci-changes.py",
-    "tests/package-install-smoke.py",
+    "tests/smoke/macos/package-install-smoke.py",
     "VERSION",
     "BUILD_NUMBER",
     "LICENSE",
@@ -111,6 +112,7 @@ def is_docs_or_hygiene_only(path: str) -> bool:
         or path.startswith("docs/")
         or path.startswith(".github/ISSUE_TEMPLATE/")
         or path.startswith("Tools/tests/")
+        or path.startswith("Tools/types/")
     )
 
 

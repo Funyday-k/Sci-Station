@@ -60,6 +60,8 @@ jobs:
           python3 Tools/scripts/check-version-consistency.py
           python3 Tools/scripts/check-frontend-metrics.py
           python3 -m unittest discover -s Tools/tests -v
+      - name: Check JavaScript types
+        run: Tools/scripts/check-js-types.sh
       - name: Validate release scripts and historical build numbers
         run: |
           for script in Tools/scripts/*.sh packaging/macos/*.sh; do
@@ -107,7 +109,7 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/go-coverage.out
       - name: Run frontend and native bridge tests
-        run: node --test tests/*.test.cjs
+        run: node --test tests/unit/*.test.cjs
       - name: Build and verify the signed arm64 desktop bundle
         run: make app APP_OUTPUT="$RUNNER_TEMP/Sci-Station.app"
       - name: Archive tested desktop bundle for parallel native smokes
@@ -196,13 +198,13 @@ jobs:
       - name: Extract tested desktop bundle
         run: /usr/bin/ditto -x -k "$RUNNER_TEMP/app-archive/Sci-Station.app.zip" "$RUNNER_TEMP"
       - name: Verify offline scientific Markdown rendering in WKWebView
-        run: node tests/scientific-markdown-wkwebview-smoke.cjs
+        run: node tests/smoke/macos/scientific-markdown-wkwebview-smoke.cjs
       - name: Exercise shutdown and relaunch on macOS
-        run: python3 tests/macos-close-smoke.py "$RUNNER_TEMP/Sci-Station.app"
+        run: python3 tests/smoke/macos/macos-close-smoke.py "$RUNNER_TEMP/Sci-Station.app"
       - name: Exercise first launch, data folder selection and recovery
-        run: node tests/workstation-storage-smoke.cjs "$RUNNER_TEMP/Sci-Station.app"
+        run: node tests/smoke/macos/workstation-storage-smoke.cjs "$RUNNER_TEMP/Sci-Station.app"
       - name: Exercise native menu navigation and cross-root access revocation
-        run: node tests/workstation-native-menu-smoke.cjs "$RUNNER_TEMP/Sci-Station.app"
+        run: node tests/smoke/macos/workstation-native-menu-smoke.cjs "$RUNNER_TEMP/Sci-Station.app"
 
   macos-smoke-workbench:
     name: macOS WKWebView workflow and workbench smokes
@@ -223,9 +225,9 @@ jobs:
       - name: Extract tested desktop bundle
         run: /usr/bin/ditto -x -k "$RUNNER_TEMP/app-archive/Sci-Station.app.zip" "$RUNNER_TEMP"
       - name: Review a paper excerpt and reopen its source in WKWebView
-        run: node tests/workstation-workflow-smoke.cjs --native "$RUNNER_TEMP/Sci-Station.app"
+        run: node tests/smoke/macos/workstation-workflow-smoke.cjs --native "$RUNNER_TEMP/Sci-Station.app"
       - name: Exercise workbench navigation, editing and appearance in WKWebView
-        run: node tests/workstation-workbench-smoke.cjs "$RUNNER_TEMP/Sci-Station.app" "$RUNNER_TEMP/workbench-ui" --short-display
+        run: node tests/smoke/macos/workstation-workbench-smoke.cjs "$RUNNER_TEMP/Sci-Station.app" "$RUNNER_TEMP/workbench-ui" --short-display
       - name: Upload workbench views when an interaction fails
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -249,7 +251,7 @@ jobs:
       - name: Extract tested desktop bundle
         run: /usr/bin/ditto -x -k "$RUNNER_TEMP/app-archive/Sci-Station.app.zip" "$RUNNER_TEMP"
       - name: Capture visual baselines for key workbench screens
-        run: node tests/workbench-visual-baselines-smoke.cjs "$RUNNER_TEMP/Sci-Station.app/Contents/MacOS/sci-station" .tmp/visual-baselines
+        run: node tests/smoke/macos/workbench-visual-baselines-smoke.cjs "$RUNNER_TEMP/Sci-Station.app/Contents/MacOS/sci-station" .tmp/visual-baselines
       - name: Upload visual baseline screenshots
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

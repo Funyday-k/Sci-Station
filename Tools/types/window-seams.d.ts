@@ -1,5 +1,5 @@
 // Ambient declarations for the native desktop bridges (ADR-0006).
-// Consumed only by opt-in `tsc --project jsconfig.json --noEmit`; never loaded at runtime.
+// Consumed only by `tsc --project jsconfig.json --noEmit`; never loaded at runtime.
 
 interface Window {
   SciStationNav?: { command: (key: string) => boolean | void };

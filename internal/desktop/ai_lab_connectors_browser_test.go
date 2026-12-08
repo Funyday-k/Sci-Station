@@ -49,7 +49,7 @@ func TestLabConnectorBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
-	cmd := exec.Command("node", "../../tests/lab-connectors-browser-smoke.cjs", origin, f.project, f.other, py, script, log)
+	cmd := exec.Command("node", "../../tests/smoke/browser/lab-connectors-browser-smoke.cjs", origin, f.project, f.other, py, script, log)
 	cmd.Stdin = strings.NewReader(f.api.desktopCredentialSessionScript(origin))
 	out, err := cmd.CombinedOutput()
 	if err != nil {

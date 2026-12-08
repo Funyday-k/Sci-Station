@@ -655,7 +655,7 @@ try {
     $before = @{}
     foreach ($path in $realPaths) { $before[$path] = Get-TreeStamp $path }
 
-    & node (Join-Path $Root 'tests/windows-workstation-core.cjs') $resolvedExe $profileRoot
+    & node (Join-Path $ScriptDirectory 'windows-workstation-core.cjs') $resolvedExe $profileRoot
     $coreExit = $LASTEXITCODE
     if ($coreExit -ne 0) {
         Write-Warning "Core checks failed with exit $coreExit. Continuing the independent native-window checks."

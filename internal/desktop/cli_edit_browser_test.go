@@ -92,7 +92,7 @@ func TestCLIEditReviewBrowser(t *testing.T) {
 			routes.ServeHTTP(w, r)
 		})
 		server.Start()
-		cmd := exec.Command("node", "../../tests/cli-edit-browser-smoke.cjs", "http://127.0.0.1:"+strconv.Itoa(port), projectID, sessionID, file, phase)
+		cmd := exec.Command("node", "../../tests/smoke/browser/cli-edit-browser-smoke.cjs", "http://127.0.0.1:"+strconv.Itoa(port), projectID, sessionID, file, phase)
 		cmd.Stdin = strings.NewReader(api.cliEditWindowScript("http://127.0.0.1:" + strconv.Itoa(port)))
 		out, err := cmd.CombinedOutput()
 		server.Close()

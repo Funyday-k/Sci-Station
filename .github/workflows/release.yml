@@ -83,7 +83,7 @@ jobs:
           Tools/scripts/check-go-coverage.sh "$RUNNER_TEMP/go-coverage.out"
 
       - name: Run frontend and native bridge tests
-        run: node --test tests/*.test.cjs
+        run: node --test tests/unit/*.test.cjs
 
       - name: Build ad-hoc signed release artifacts
         id: package
@@ -98,9 +98,9 @@ jobs:
           SCI_STATION_BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
         run: |
           Tools/scripts/verify-release.sh "$APP_PATH"
-          python3 tests/macos-close-smoke.py "$APP_PATH"
-          node tests/workstation-workflow-smoke.cjs --native "$APP_PATH"
-          node tests/workstation-native-menu-smoke.cjs "$APP_PATH"
+          python3 tests/smoke/macos/macos-close-smoke.py "$APP_PATH"
+          node tests/smoke/macos/workstation-workflow-smoke.cjs --native "$APP_PATH"
+          node tests/smoke/macos/workstation-native-menu-smoke.cjs "$APP_PATH"
 
       - name: Write release notes from the tagged changelog
         id: notes
