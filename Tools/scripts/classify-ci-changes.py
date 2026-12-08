@@ -44,6 +44,7 @@ WINDOWS_ONLY_FILES = frozenset({
 })
 
 MACOS_ONLY_FILES = frozenset({
+    "Tools/scripts/build-and-run.sh",
     "tests/smoke/macos/macos-close-driver.m",
     "tests/smoke/macos/macos-close-smoke.py",
     "tests/smoke/macos/macos-workflow-driver.m",

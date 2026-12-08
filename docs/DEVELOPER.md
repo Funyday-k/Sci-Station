@@ -57,7 +57,7 @@ Desktop operations that require an in-memory window proof also check their own h
 
 ## Knowledge V1 local API
 
-The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Sci-Station: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/knowledge-v1-review-and-recovery.md)
+The desktop listener serves the routes below under `/api/research/knowledge/`. Every request requires `X-Sci-Station: 1` and `?project=<id>`. Send writes as `application/json`. The listener enforces the active workspace, the project's current directory grant and the Citation Graph module. Each record's evidence and linked claims are checked against the same project scope. [Record, review and recovery contract](rfcs/RFC-0001-knowledge-v1-review-and-recovery.md)
 
 | Method and path | Inputs and result |
 | --- | --- |

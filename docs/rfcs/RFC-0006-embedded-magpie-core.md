@@ -15,7 +15,7 @@ Issue #75 accepts the architecture. For #76, a fresh macOS or Windows workspace 
 
 ### Source audit and ownership
 
-The audit covers `github.com/yetone/magpie` at `4716a77ff9f8e6bd7ff64780f81674de0fee805e`. The earlier UI reference assigned all routing and key management to standalone Magpie. This RFC supersedes that boundary for providers configured in Sci-Station. External Magpie retains ownership of its own accounts. [Magpie UI reference and pinned source](../magpie-ui.md)
+The audit covers `github.com/yetone/magpie` at `4716a77ff9f8e6bd7ff64780f81674de0fee805e`. The earlier UI reference assigned all routing and key management to standalone Magpie. This RFC supersedes that boundary for providers configured in Sci-Station. External Magpie retains ownership of its own accounts. [Magpie UI reference and pinned source](../archive/magpie-ui.md)
 
 Upstream's `go.mod` declares Go 1.26.8 and includes Wails, a JavaScript runtime and SQLite. Go's `internal` import boundary also prevents Sci-Station from importing these packages directly. Adapt the named functions and relevant fixture cases into Sci-Station's [gateway](../../internal/gateway), with local types and imports. The table gives paths **relative to upstream `internal/`**. Unlisted upstream code stays outside the extraction.
 
