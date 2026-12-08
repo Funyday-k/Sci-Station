@@ -96,7 +96,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if w := do("POST", "/api/studio/settings", `{"appearance":"dark"}`, false); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if w := do("GET", "/api/studio/settings", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"color_theme":"iris"`) || !strings.Contains(w.Body.String(), `"text_size":"standard"`) || strings.Contains(w.Body.String(), `"allow_edits"`) {
+	if w := do("GET", "/api/studio/settings", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"color_theme":"terracotta"`) || !strings.Contains(w.Body.String(), `"text_size":"standard"`) || !strings.Contains(w.Body.String(), `"reading_font":"serif"`) || strings.Contains(w.Body.String(), `"allow_edits"`) {
 		t.Fatal(w.Body)
 	}
 	if w := do("POST", "/api/studio/settings", `{"allow_edits":true}`, true); w.Code != 400 {
@@ -105,7 +105,10 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if w := do("POST", "/api/studio/settings", `{"color_theme":"teal","models":{"codex":"sample"}}`, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"appearance":"light"`) || strings.Contains(w.Body.String(), `"allow_edits"`) {
 		t.Fatal(w.Body)
 	}
-	if w := do("POST", "/api/studio/settings", `{"text_size":"extra-large"}`, true); w.Code != 200 {
+	if w := do("POST", "/api/studio/settings", `{"text_size":"extra-large","reading_font":"sans"}`, true); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := do("POST", "/api/studio/settings", `{"reading_font":"comic"}`, true); w.Code != 400 {
 		t.Fatal(w.Body)
 	}
 	if w := do("POST", "/api/studio/settings", `{"appearance":"dark"}`, true); w.Code != 200 {
@@ -124,7 +127,7 @@ func TestStudioSettingsAndVersionedFileThroughHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := loaded.get(); p.Appearance != "dark" || p.ColorTheme != "teal" || p.TextSize != "extra-large" || p.Models["codex"] != "sample" || p.Models["cursor"] == "" {
+	if p := loaded.get(); p.Appearance != "dark" || p.ColorTheme != "teal" || p.TextSize != "extra-large" || p.ReadingFont != "sans" || p.Models["codex"] != "sample" || p.Models["cursor"] == "" {
 		t.Fatal(p)
 	}
 	project := projectTestDir(t)

@@ -159,7 +159,9 @@ func (a *apiServer) serve(port int) http.Handler {
 				path = "/static/roundtable-mark.png"
 			}
 			name := strings.TrimPrefix(path, "/")
-			if !strings.HasPrefix(path, "/static/") || !fs.ValidPath(name) || filepath.Ext(name) == ".html" {
+			isStaticAsset := strings.HasPrefix(path, "/static/")
+			isModernAsset := strings.HasPrefix(path, "/app/assets/")
+			if (!isStaticAsset && !isModernAsset) || !fs.ValidPath(name) || filepath.Ext(name) == ".html" {
 				http.NotFound(w, r)
 				return
 			}
@@ -182,6 +184,12 @@ func (a *apiServer) serve(port int) http.Handler {
 				w.Header().Set("Content-Type", "image/svg+xml")
 			case strings.HasSuffix(name, ".json"):
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			case strings.HasSuffix(name, ".woff2"):
+				w.Header().Set("Content-Type", "font/woff2")
+			case strings.HasSuffix(name, ".woff"):
+				w.Header().Set("Content-Type", "font/woff")
+			case strings.HasSuffix(name, ".ttf"):
+				w.Header().Set("Content-Type", "font/ttf")
 			}
 			w.WriteHeader(200)
 			if r.Method != "HEAD" {

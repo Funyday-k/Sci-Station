@@ -24,8 +24,9 @@ function initializeSettings() {
   const preferences = $("appearance-preferences");
   const displayFields = {
     appearance: {control: $("setting-appearance"), apply: appearance.setMode, fallback: "system"},
-    color_theme: {control: $("setting-color-theme"), apply: appearance.setColorTheme, fallback: "iris"},
+    color_theme: {control: $("setting-color-theme"), apply: appearance.setColorTheme, fallback: "terracotta"},
     text_size: {control: $("setting-text-size"), apply: appearance.setTextSize, fallback: "standard"},
+    reading_font: {control: $("setting-reading-font"), apply: appearance.setReadingFont, fallback: "serif"},
   };
   const { text } = SciStationI18n;
 

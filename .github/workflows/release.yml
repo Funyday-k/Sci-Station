@@ -85,6 +85,9 @@ jobs:
       - name: Run frontend and native bridge tests
         run: node --test tests/unit/*.test.cjs
 
+      - name: Typecheck, test, and build modern frontend
+        run: make frontend-check
+
       - name: Build ad-hoc signed release artifacts
         id: package
         env:

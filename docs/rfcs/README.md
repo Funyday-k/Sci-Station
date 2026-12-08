@@ -15,5 +15,6 @@ Use an RFC for a new domain, persistent schema, runtime promotion, permission bo
 | [RFC-0004](RFC-0004-frontend-build-layer.md) | Accepted | Evaluate a frontend build layer or component framework |
 | [RFC-0005](RFC-0005-windows-desktop-release.md) | Accepted | Native Windows desktop Beta and simultaneous macOS and Windows releases |
 | [RFC-0006](RFC-0006-embedded-magpie-core.md) | Accepted | Embedded Magpie provider protocols, in-process routing and usage accounting |
+| [RFC-0007](RFC-0007-modern-frontend-framework-and-warm-editorial-ui.md) | Proposed | Adopt Vite, React 19, Tailwind CSS v4, and shadcn/ui with Warm Editorial Design System |
 
 Status values are `Proposed`, `Accepted`, `Rejected`, and `Superseded`.

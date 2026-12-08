@@ -1,0 +1,92 @@
+import { lazy, Suspense, useEffect } from "react";
+import { installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
+
+const loadResearchPage = () => import("@/pages/research/ResearchPage");
+const loadReaderPage = () => import("@/pages/reader/ReaderPage");
+const loadLabPage = () => import("@/pages/lab/LabPage");
+const loadStudioPage = () => import("@/pages/studio/StudioPage");
+const loadToolsPage = () => import("@/pages/tools/ToolsPage");
+const loadSettingsPage = () => import("@/pages/settings/SettingsPage");
+const loadModernUiKitPage = () => import("@/pages/ui-kit/ModernUiKitPage");
+
+const ResearchPage = lazy(() => loadResearchPage().then((m) => ({ default: m.ResearchPage })));
+const ReaderPage = lazy(() => loadReaderPage().then((m) => ({ default: m.ReaderPage })));
+const LabPage = lazy(() => loadLabPage().then((m) => ({ default: m.LabPage })));
+const StudioPage = lazy(() => loadStudioPage().then((m) => ({ default: m.StudioPage })));
+const ToolsPage = lazy(() => loadToolsPage().then((m) => ({ default: m.ToolsPage })));
+const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
+const ModernUiKitPage = lazy(() =>
+  loadModernUiKitPage().then((m) => ({ default: m.ModernUiKitPage }))
+);
+
+let preloaded = false;
+
+function preloadAllRouteChunks() {
+  if (preloaded) return;
+  preloaded = true;
+  void Promise.allSettled([
+    loadResearchPage(),
+    loadLabPage(),
+    loadStudioPage(),
+    loadReaderPage(),
+    loadToolsPage(),
+    loadSettingsPage(),
+  ]);
+}
+
+export function App() {
+  const { pathname } = useAppLocation();
+
+  useEffect(() => {
+    const uninstall = installSpaLinkInterceptor();
+    const timer = window.setTimeout(preloadAllRouteChunks, 120);
+    return () => {
+      window.clearTimeout(timer);
+      uninstall();
+    };
+  }, []);
+
+  let page;
+  switch (pathname) {
+    case "/":
+    case "/research":
+    case "/app/research":
+      page = <ResearchPage />;
+      break;
+    case "/reader":
+    case "/app/reader":
+      page = <ReaderPage />;
+      break;
+    case "/lab":
+    case "/app/lab":
+      page = <LabPage />;
+      break;
+    case "/studio":
+    case "/app/studio":
+      page = <StudioPage />;
+      break;
+    case "/tools":
+    case "/app/tools":
+      page = <ToolsPage />;
+      break;
+    case "/settings":
+    case "/app/settings":
+      page = <SettingsPage />;
+      break;
+    default:
+      page = <ModernUiKitPage />;
+      break;
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <div className="grid h-screen place-items-center bg-canvas text-[13px] text-ink-muted">
+          Sci-Station…
+        </div>
+      }
+    >
+      {page}
+    </Suspense>
+  );
+}

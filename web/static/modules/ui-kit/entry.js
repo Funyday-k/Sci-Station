@@ -8,6 +8,7 @@ const EFFORT_LABELS = ["auto", "low", "medium", "high"];
 const root = document.documentElement;
 const themeSelect = document.getElementById("ui-kit-theme");
 const colorSelect = document.getElementById("ui-kit-color-theme");
+const readingFontSelect = document.getElementById("ui-kit-reading-font");
 const textSizeSelect = document.getElementById("ui-kit-text-size");
 const localeSelect = document.getElementById("ui-kit-locale");
 
@@ -45,7 +46,11 @@ function applyTheme(value) {
 }
 
 function applyColorTheme(value) {
-  root.dataset.colorTheme = ["iris", "teal", "amber", "blue"].includes(value) ? value : "iris";
+  root.dataset.colorTheme = ["terracotta", "iris", "teal", "amber", "blue"].includes(value) ? value : "terracotta";
+}
+
+function applyReadingFont(value) {
+  root.dataset.readingFont = value === "sans" ? "sans" : "serif";
 }
 
 function applyTextSize(value) {
@@ -133,6 +138,7 @@ function openSampleDialog(opener) {
 
 themeSelect?.addEventListener("change", () => applyTheme(themeSelect.value));
 colorSelect?.addEventListener("change", () => applyColorTheme(colorSelect.value));
+readingFontSelect?.addEventListener("change", () => applyReadingFont(readingFontSelect.value));
 textSizeSelect?.addEventListener("change", () => applyTextSize(textSizeSelect.value));
 localeSelect?.addEventListener("change", () => applyLocale(localeSelect.value));
 
@@ -215,8 +221,12 @@ resetDialogButton?.addEventListener("click", () => {
     applyTheme("light");
   }
   if (colorSelect) {
-    colorSelect.value = "iris";
-    applyColorTheme("iris");
+    colorSelect.value = "terracotta";
+    applyColorTheme("terracotta");
+  }
+  if (readingFontSelect) {
+    readingFontSelect.value = "serif";
+    applyReadingFont("serif");
   }
   if (textSizeSelect) {
     textSizeSelect.value = "default";
@@ -233,5 +243,6 @@ sampleDialog?.addEventListener("cancel", (event) => {
   closeSampleDialog();
 });
 
-applyColorTheme(colorSelect?.value || "iris");
+applyColorTheme(colorSelect?.value || "terracotta");
+applyReadingFont(readingFontSelect?.value || "serif");
 applyLocale(localeSelect?.value || "zh-CN");

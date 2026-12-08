@@ -3,9 +3,9 @@ package web
 
 import "embed"
 
-// Assets contains the templates and files served under /static/.
+// Assets contains the templates and files served under /static/ and /app/.
 //
-//go:embed static/*
+//go:embed static/* app/*
 var Assets embed.FS
 
 // ReadAsset serves the rootless window's theme, components, and chooser styles as one sheet.

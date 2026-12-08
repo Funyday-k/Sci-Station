@@ -138,7 +138,7 @@ def is_macos_only(path: str) -> bool:
 
 
 def is_ui_baseline_trigger(path: str) -> bool:
-    return path in UI_BASELINE_FILES or path.startswith("web/static/")
+    return path in UI_BASELINE_FILES or path.startswith("web/static/") or path.startswith("frontend/")
 
 
 def is_macos_install_full_trigger(path: str) -> bool:

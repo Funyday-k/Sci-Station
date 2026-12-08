@@ -1,0 +1,151 @@
+import { startTransition, useEffect, useState } from "react";
+
+const NAVIGATE_EVENT = "scistation:navigate";
+
+const SPA_PATHS = new Set<string>([
+  "/",
+  "/research",
+  "/app/research",
+  "/reader",
+  "/app/reader",
+  "/lab",
+  "/app/lab",
+  "/studio",
+  "/app/studio",
+  "/tools",
+  "/app/tools",
+  "/settings",
+  "/app/settings",
+  "/dev/ui-kit-modern",
+]);
+
+export interface AppLocation {
+  pathname: string;
+  search: string;
+}
+
+export function readAppLocation(): AppLocation {
+  if (typeof window === "undefined") {
+    return { pathname: "", search: "" };
+  }
+  return {
+    pathname: window.location.pathname,
+    search: window.location.search,
+  };
+}
+
+export function withModernQuery(path: string): string {
+  try {
+    const url = new URL(path, window.location.origin);
+    if (url.searchParams.get("ui") === "classic") {
+      return url.pathname + url.search + url.hash;
+    }
+    const keepModern = new URLSearchParams(window.location.search).get("ui") === "modern";
+    if (keepModern && !url.searchParams.has("ui")) {
+      url.searchParams.set("ui", "modern");
+    }
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return path;
+  }
+}
+
+export function canHandleSpaUrl(url: URL): boolean {
+  if (typeof window === "undefined") return false;
+  if (url.origin !== window.location.origin) return false;
+  if (url.searchParams.get("ui") === "classic") return false;
+  return SPA_PATHS.has(url.pathname);
+}
+
+export function navigate(to: string, options: { replace?: boolean } = {}): boolean {
+  if (typeof window === "undefined") return false;
+  const resolved = withModernQuery(to);
+  let url: URL;
+  try {
+    url = new URL(resolved, window.location.origin);
+  } catch {
+    return false;
+  }
+
+  if (!canHandleSpaUrl(url)) {
+    window.location.assign(url.href);
+    return false;
+  }
+
+  const next = url.pathname + url.search + url.hash;
+  const current = window.location.pathname + window.location.search + window.location.hash;
+  if (next !== current) {
+    if (options.replace) {
+      window.history.replaceState({}, "", next);
+    } else {
+      window.history.pushState({}, "", next);
+    }
+  }
+  window.dispatchEvent(new Event(NAVIGATE_EVENT));
+  return true;
+}
+
+export function useAppLocation(): AppLocation {
+  const [loc, setLoc] = useState<AppLocation>(readAppLocation);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = readAppLocation();
+      startTransition(() => {
+        setLoc((prev) =>
+          prev.pathname === next.pathname && prev.search === next.search ? prev : next
+        );
+      });
+    };
+    window.addEventListener("popstate", sync);
+    window.addEventListener(NAVIGATE_EVENT, sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener(NAVIGATE_EVENT, sync);
+    };
+  }, []);
+
+  return loc;
+}
+
+export function installSpaLinkInterceptor(): () => void {
+  const onClick = (event: MouseEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const anchor = target.closest("a[href]");
+    if (!(anchor instanceof HTMLAnchorElement)) return;
+    if (anchor.target && anchor.target !== "_self") return;
+    if (anchor.hasAttribute("download")) return;
+
+    const rawHref = anchor.getAttribute("href");
+    if (!rawHref || rawHref.startsWith("#")) return;
+
+    let url: URL;
+    try {
+      url = new URL(anchor.href, window.location.origin);
+    } catch {
+      return;
+    }
+
+    if (!canHandleSpaUrl(url)) return;
+
+    event.preventDefault();
+    navigate(url.pathname + url.search + url.hash);
+  };
+
+  document.addEventListener("click", onClick);
+  return () => {
+    document.removeEventListener("click", onClick);
+  };
+}

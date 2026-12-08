@@ -314,11 +314,11 @@ func encodeWindowsThemeState(dark, highContrast, systemDark bool, r, g, b uint8)
 
 func windowsCanvasRGB(dark bool) (r, g, b uint8) {
 	if dark {
-		// Matches :root[data-theme="dark"] --palette-canvas (#1b1d21) in web/static/tokens.css.
-		return 27, 29, 33
+		// Matches :root[data-theme="dark"] --palette-canvas (#1d1b19) in web/static/tokens.css.
+		return 29, 27, 25
 	}
-	// Matches :root --palette-canvas (#f7f7f8) in web/static/tokens.css.
-	return 247, 247, 248
+	// Matches :root --palette-canvas (#f7f5f0) in web/static/tokens.css.
+	return 247, 245, 240
 }
 
 func queryWindowsSysColorWindow() uint32 {

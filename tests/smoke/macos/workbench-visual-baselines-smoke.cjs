@@ -45,8 +45,8 @@ const LOCALES = Object.freeze([
 ]);
 
 const THEMES = Object.freeze(["light", "dark"]);
-const COLOR_THEMES = Object.freeze(["iris", "teal", "amber", "blue"]);
-const DEFAULT_COLOR_THEME = "iris";
+const COLOR_THEMES = Object.freeze(["terracotta", "iris", "teal", "amber", "blue"]);
+const DEFAULT_COLOR_THEME = "terracotta";
 
 const SCREENS = Object.freeze([
   Object.freeze({id: "home", label: "Home"}),
@@ -560,7 +560,7 @@ async function checkRoomMotion(session, theme) {
 
 function isReaderComparisonView(step) {
   return step.screen === "reader" && step.width === 1380 && step.height === 900 &&
-    step.locale === "zh" && step.theme === "light" && step.colorTheme === "iris";
+    step.locale === "zh" && step.theme === "light" && step.colorTheme === DEFAULT_COLOR_THEME;
 }
 
 function checksWorkspaceLayout(step, readerComparison) {
@@ -745,13 +745,14 @@ async function checkGeneratedControlContracts(session, origin, fixtures) {
 }
 
 async function setCaptureAppearance(host, session, {theme, colorTheme}) {
-  const settings = {appearance: theme, color_theme: colorTheme, text_size: "standard"};
+  const settings = {appearance: theme, color_theme: colorTheme, text_size: "standard", reading_font: "serif"};
   // Studio restores server preferences after the page has applied its localStorage cache.
   await host.request("/api/studio/settings", "POST", settings, 200);
-  await session.evaluate(({appearance, color_theme, text_size}) => {
+  await session.evaluate(({appearance, color_theme, text_size, reading_font}) => {
     localStorage.setItem("studio.appearance", appearance);
     localStorage.setItem("studio.color-theme", color_theme);
     localStorage.setItem("studio.text-size", text_size);
+    localStorage.setItem("studio.reading-font", reading_font);
   }, settings);
 }
 

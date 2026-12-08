@@ -1,11 +1,12 @@
 // Apply saved appearance before stylesheets can paint the workspace.
 (() => {
   const root = document.documentElement;
-  let mode, accent, size;
+  let mode, accent, size, readingFont;
   try {
     mode = localStorage.getItem("studio.appearance");
     accent = localStorage.getItem("studio.color-theme");
     size = localStorage.getItem("studio.text-size");
+    readingFont = localStorage.getItem("studio.reading-font");
   } catch {}
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const theme = mode === "light" || mode === "dark" ? mode : dark ? "dark" : "light";
@@ -23,6 +24,7 @@
   root.dataset.platform = platform;
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
-  root.dataset.colorTheme = ["iris", "teal", "amber", "blue"].includes(accent) ? accent : "iris";
+  root.dataset.colorTheme = ["terracotta", "iris", "teal", "amber", "blue"].includes(accent) ? accent : "terracotta";
   root.dataset.textSize = size === "large" || size === "extra-large" ? size : "standard";
+  root.dataset.readingFont = readingFont === "sans" ? "sans" : "serif";
 })();

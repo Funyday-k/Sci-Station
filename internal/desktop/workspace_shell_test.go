@@ -15,6 +15,7 @@ import (
 	"scistation.local/desktop/internal/cliedit"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/research"
+	"scistation.local/desktop/web"
 )
 
 func openNavigationFixture(t *testing.T, dir string) *apiServer {
@@ -537,6 +538,34 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 	for _, forbidden := range []string{`data-workspace-nav`, `id="workspace-sidebar"`, `fetch(`} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("/dev/ui-kit unexpectedly contains %q", forbidden)
+		}
+	}
+
+	// Modern React UI Kit v2 stays opt-in and never exposes raw HTML or docs under /app/.
+	navigationRequest(t, api, "GET", "/app/index.html", "", http.StatusNotFound)
+	navigationRequest(t, api, "GET", "/app/README.md", "", http.StatusNotFound)
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "")
+	navigationRequest(t, api, "GET", "/dev/ui-kit-modern", "", http.StatusNotFound)
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "1")
+	if _, err := web.ReadAsset("app/index.html"); err == nil {
+		modern := navigationRequest(t, api, "GET", "/dev/ui-kit-modern", "", http.StatusOK).Body.String()
+		if !strings.Contains(modern, `id="root"`) {
+			t.Errorf("/dev/ui-kit-modern missing React root mount")
+		}
+		for _, route := range []string{"/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
+			page := navigationRequest(t, api, "GET", route+"?ui=modern", "", http.StatusOK).Body.String()
+			if !strings.Contains(page, `id="root"`) {
+				t.Errorf("%s?ui=modern missing React root mount", route)
+			}
+		}
+		t.Setenv("SCI_STATION_MODERN_UI", "1")
+		globalModern := navigationRequest(t, api, "GET", "/research", "", http.StatusOK).Body.String()
+		if !strings.Contains(globalModern, `id="root"`) {
+			t.Errorf("SCI_STATION_MODERN_UI=1 /research missing React root mount")
+		}
+		classicOverride := navigationRequest(t, api, "GET", "/settings?ui=classic", "", http.StatusOK).Body.String()
+		if !strings.Contains(classicOverride, `href="/static/settings.css"`) {
+			t.Errorf("/settings?ui=classic failed to fall back to classic template")
 		}
 	}
 }

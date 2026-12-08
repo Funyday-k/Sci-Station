@@ -6,6 +6,9 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Introduce five lighter, fully harmonized Warm Editorial paper themes (`terracotta` Warm Clay default, plus `iris` Mist Iris, `teal` Celadon, `amber` Parchment, and `blue` Nordic Blue) coordinating canvas, reading surface, elevated surfaces, inks, and translucent hairline borders across light and dark modes, alongside an instant-apply serif/sans reading font preference (`reading_font`) for AI transcripts, paper bodies, and scientific notes.
+- Deliver the complete Phase 1–5 modern frontend architecture under `frontend/` (`pnpm`, Vite 6, React 19, TypeScript, Tailwind CSS v4, Base UI / shadcn primitives, `cmdk` command palette, offline Latin variable woff2 fonts, and offline `marked` + `katex` + `DOMPurify` scientific Markdown) embedded via `web/app/` with route-level code splitting across all six desktop surfaces (`/research`, `/reader`, `/lab`, `/studio`, `/tools`, `/settings`) plus `/dev/ui-kit-modern`, controlled via `?ui=modern`, `SCI_STATION_MODERN_UI=1`, and instant `?ui=classic` fallback (`RFC-0007`, `ADR-0010`).
+
 ## [0.2.0-beta] - 2026-12-08
 
 - Create projects with a primary folder, additional folders, a color and a shaped badge. The project index shows folder roles and opens project-scoped AI discussions.

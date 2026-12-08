@@ -24,7 +24,7 @@ body[data-workspace-layout="pane"] .workspace-pane.lab-workspace { height:auto; 
 .lab-workspace label, .lab-dialog label {
   display:grid; gap:6px; min-width:0; margin:0 0 12px; font-size: var(--text-sm);
 }
-.lab-workspace :is(input,select,textarea), .lab-dialog :is(input:not([type="checkbox"],[type="radio"]),select,textarea), .lab-conversations input[type="search"] {
+.lab-workspace :is(input:not([type="checkbox"],[type="radio"],[type="range"]),select,textarea), .lab-dialog :is(input:not([type="checkbox"],[type="radio"],[type="range"]),select,textarea), .lab-conversations input[type="search"] {
   width:100%; min-width:0; padding:6px 8px;
 }
 .lab-workspace .actions, .lab-dialog .actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; }
@@ -61,8 +61,7 @@ body[data-workspace-layout="pane"] .workspace-pane.lab-workspace { height:auto; 
 .lab-workspace .lab-popover label { margin:0; }
 .lab-workspace .lab-scope-label { padding:var(--space-1) var(--space-3) var(--space-2); }
 .lab-popover label > select { overflow:hidden; text-overflow:ellipsis; }
-.lab-workspace .lab-retrieval-switch { display:flex; align-items:center; }
-.lab-popover .lab-retrieval-switch input { width:auto; flex:none; }
+.lab-workspace .lab-retrieval-switch { display:flex; align-items:center; gap:var(--space-2); }
 .lab-popover .hint { margin:0; overflow-wrap:anywhere; }
 .lab-popover .lab-draft-state:not(:empty) { padding-inline:var(--space-3); }
 .lab-popover :is(#lab-thread-actions, #lab-question-draft-actions, #lab-reply-draft-actions):not([hidden]) {
