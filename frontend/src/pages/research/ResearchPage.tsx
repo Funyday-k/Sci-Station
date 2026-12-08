@@ -29,9 +29,11 @@ import {
 } from "@/bridge/research-api";
 import {
   fetchProjects,
+  getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { useAppLocation } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +58,7 @@ export function ResearchPage() {
   });
 
   const { locale } = useInterfaceLanguage();
+  const { search } = useAppLocation();
   const [activeTab, setActiveTab] = useState<WorkbenchTab>(() => {
     const view = initialQuery("view");
     if (view === "library" || view === "tasks" || view === "notes") return view;
@@ -64,7 +67,17 @@ export function ResearchPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
     initialQuery("project")
   );
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
+
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const nextProject = params.get("project") || "";
+    setSelectedProjectId(nextProject);
+    const view = params.get("view");
+    if (view === "overview" || view === "library" || view === "tasks" || view === "notes") {
+      setActiveTab(view);
+    }
+  }, [search]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [tasks, setTasks] = useState<ResearchTask[]>([]);
   const [notes, setNotes] = useState<ResearchNote[]>([]);

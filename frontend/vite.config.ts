@@ -14,6 +14,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../web/app"),
     emptyOutDir: false,
+    assetsInlineLimit: 0,
     manifest: "manifest.json",
     sourcemap: false,
     rollupOptions: {

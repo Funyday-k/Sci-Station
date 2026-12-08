@@ -28,9 +28,11 @@ import {
 import {
   fetchModelCatalog,
   fetchProjects,
+  getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { useAppLocation } from "@/bridge/router";
 import { CitationPanel } from "@/components/ai/CitationPanel";
 import { FloatingComposer, type ModelOption } from "@/components/ai/FloatingComposer";
 import { ReasoningDisclosure } from "@/components/ai/ReasoningDisclosure";
@@ -58,8 +60,9 @@ export function LabPage() {
   } = useAppearance({ persist: true });
 
   const { locale } = useInterfaceLanguage();
+  const { search } = useAppLocation();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<LabSession | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -70,7 +73,10 @@ export function LabPage() {
   const [errorText, setErrorText] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
-  const activeProjectId = useMemo(() => initialQueryParam("project"), []);
+  const activeProjectId = useMemo(
+    () => new URLSearchParams(search).get("project") || initialQueryParam("project"),
+    [search]
+  );
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const isEn = locale === "en";
 

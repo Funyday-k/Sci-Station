@@ -31,6 +31,7 @@ import {
 import {
   fetchModelCatalog,
   fetchProjects,
+  getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
@@ -64,7 +65,7 @@ export function StudioPage() {
 
   const { locale } = useInterfaceLanguage();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
   const [activeRoom, setActiveRoom] = useState<LabSession | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);

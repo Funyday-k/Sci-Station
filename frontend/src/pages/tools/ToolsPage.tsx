@@ -17,9 +17,11 @@ import {
 import { fetchPapers, type ResearchPaper } from "@/bridge/research-api";
 import {
   fetchProjects,
+  getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { useAppLocation } from "@/bridge/router";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,8 +71,16 @@ export function ToolsPage() {
   });
 
   const { locale } = useInterfaceLanguage();
+  const { search } = useAppLocation();
   const [tab, setTab] = useState<ToolsTab>(initialTab);
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
+
+  useEffect(() => {
+    const t = new URLSearchParams(search).get("tab");
+    if (t === "discover" || t === "convert" || t === "calendar") {
+      setTab(t);
+    }
+  }, [search]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [discovery, setDiscovery] = useState<DiscoveryResponse | null>(null);
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings | null>(null);

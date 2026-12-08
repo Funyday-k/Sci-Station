@@ -72,10 +72,18 @@ export function updateStudioSettings(
   });
 }
 
+let cachedProjects: ResearchProject[] = [];
+
+export function getCachedProjects(): ResearchProject[] {
+  return cachedProjects;
+}
+
 export function fetchProjects(): Promise<ResearchProject[]> {
-  return requestJSON<ResearchProject[]>("/api/research/projects").then((data) =>
-    Array.isArray(data) ? data : []
-  );
+  return requestJSON<ResearchProject[]>("/api/research/projects").then((data) => {
+    const list = Array.isArray(data) ? data : [];
+    cachedProjects = list;
+    return list;
+  });
 }
 
 export function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {

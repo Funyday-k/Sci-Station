@@ -21,9 +21,11 @@ import {
 } from "@/bridge/research-api";
 import {
   fetchProjects,
+  getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { useAppLocation } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +46,8 @@ export function ReaderPage() {
   });
 
   const { locale } = useInterfaceLanguage();
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const { search } = useAppLocation();
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [selectedPaperId, setSelectedPaperId] = useState<string>(() => queryParam("paper"));
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
@@ -52,7 +55,12 @@ export function ReaderPage() {
   const [viewMode, setViewMode] = useState<"editorial" | "pdf">("editorial");
   const [railOpen, setRailOpen] = useState(true);
 
-  const projectId = useMemo(() => queryParam("project"), []);
+  const projectId = useMemo(() => new URLSearchParams(search).get("project") || "", [search]);
+
+  useEffect(() => {
+    const nextPaper = new URLSearchParams(search).get("paper") || "";
+    if (nextPaper) setSelectedPaperId(nextPaper);
+  }, [search]);
   const isEn = locale === "en";
 
   useEffect(() => {

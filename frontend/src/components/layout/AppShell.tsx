@@ -14,6 +14,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { COLOR_SUITES, type ColorSuite, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandAction } from "@/components/ui/command-palette";
@@ -45,17 +46,7 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
-function withModernQuery(path: string): string {
-  try {
-    const keepModern = new URLSearchParams(window.location.search).get("ui") === "modern";
-    if (!keepModern) return path;
-    const url = new URL(path, window.location.origin);
-    url.searchParams.set("ui", "modern");
-    return url.pathname + url.search;
-  } catch {
-    return path;
-  }
-}
+let rememberedSidebarOpen = true;
 
 export function AppShell({
   title,
@@ -73,11 +64,18 @@ export function AppShell({
   topbarActions,
   children,
 }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(rememberedSidebarOpen);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const isEn = locale === "en";
 
-  const currentPathname = typeof window !== "undefined" ? window.location.pathname : "";
+  const { pathname: currentPathname } = useAppLocation();
+
+  const toggleSidebar = () => {
+    setSidebarOpen((open) => {
+      rememberedSidebarOpen = !open;
+      return !open;
+    });
+  };
 
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
@@ -87,7 +85,7 @@ export function AppShell({
         hint: "Home",
         keywords: ["home", "research", "library", "工作台", "文献"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/research"));
+          navigate("/research");
         },
       },
       {
@@ -96,7 +94,7 @@ export function AppShell({
         hint: "Chat",
         keywords: ["ai", "chat", "lab", "对话"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/lab"));
+          navigate("/lab");
         },
       },
       {
@@ -105,7 +103,7 @@ export function AppShell({
         hint: "Roundtable",
         keywords: ["studio", "roundtable", "圆桌"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/studio"));
+          navigate("/studio");
         },
       },
       {
@@ -114,7 +112,7 @@ export function AppShell({
         hint: "PDF",
         keywords: ["reader", "pdf", "paper", "阅读"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/reader"));
+          navigate("/reader");
         },
       },
       {
@@ -123,7 +121,7 @@ export function AppShell({
         hint: "Tools",
         keywords: ["tools", "工具", "发现"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/tools"));
+          navigate("/tools");
         },
       },
       {
@@ -132,7 +130,7 @@ export function AppShell({
         hint: "⌘,",
         keywords: ["settings", "preferences", "设置", "外观"],
         onSelect: () => {
-          window.location.assign(withModernQuery("/settings"));
+          navigate("/settings");
         },
       },
     ];
@@ -143,7 +141,7 @@ export function AppShell({
       hint: "Project",
       keywords: ["project", "项目", project.name],
       onSelect: () => {
-        window.location.assign(withModernQuery(`/research?project=${encodeURIComponent(project.id)}`));
+        navigate(`/research?project=${encodeURIComponent(project.id)}`);
       },
     }));
 
@@ -355,7 +353,7 @@ export function AppShell({
               size="icon"
               aria-label={isEn ? "Toggle navigation" : "切换导航"}
               aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((open) => !open)}
+              onClick={toggleSidebar}
             >
               <PanelLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
             </Button>

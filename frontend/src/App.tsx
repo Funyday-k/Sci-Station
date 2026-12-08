@@ -1,29 +1,50 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import { installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
 
-const ResearchPage = lazy(() =>
-  import("@/pages/research/ResearchPage").then((m) => ({ default: m.ResearchPage }))
-);
-const ReaderPage = lazy(() =>
-  import("@/pages/reader/ReaderPage").then((m) => ({ default: m.ReaderPage }))
-);
-const LabPage = lazy(() =>
-  import("@/pages/lab/LabPage").then((m) => ({ default: m.LabPage }))
-);
-const StudioPage = lazy(() =>
-  import("@/pages/studio/StudioPage").then((m) => ({ default: m.StudioPage }))
-);
-const ToolsPage = lazy(() =>
-  import("@/pages/tools/ToolsPage").then((m) => ({ default: m.ToolsPage }))
-);
-const SettingsPage = lazy(() =>
-  import("@/pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage }))
-);
+const loadResearchPage = () => import("@/pages/research/ResearchPage");
+const loadReaderPage = () => import("@/pages/reader/ReaderPage");
+const loadLabPage = () => import("@/pages/lab/LabPage");
+const loadStudioPage = () => import("@/pages/studio/StudioPage");
+const loadToolsPage = () => import("@/pages/tools/ToolsPage");
+const loadSettingsPage = () => import("@/pages/settings/SettingsPage");
+const loadModernUiKitPage = () => import("@/pages/ui-kit/ModernUiKitPage");
+
+const ResearchPage = lazy(() => loadResearchPage().then((m) => ({ default: m.ResearchPage })));
+const ReaderPage = lazy(() => loadReaderPage().then((m) => ({ default: m.ReaderPage })));
+const LabPage = lazy(() => loadLabPage().then((m) => ({ default: m.LabPage })));
+const StudioPage = lazy(() => loadStudioPage().then((m) => ({ default: m.StudioPage })));
+const ToolsPage = lazy(() => loadToolsPage().then((m) => ({ default: m.ToolsPage })));
+const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
 const ModernUiKitPage = lazy(() =>
-  import("@/pages/ui-kit/ModernUiKitPage").then((m) => ({ default: m.ModernUiKitPage }))
+  loadModernUiKitPage().then((m) => ({ default: m.ModernUiKitPage }))
 );
+
+let preloaded = false;
+
+function preloadAllRouteChunks() {
+  if (preloaded) return;
+  preloaded = true;
+  void Promise.allSettled([
+    loadResearchPage(),
+    loadLabPage(),
+    loadStudioPage(),
+    loadReaderPage(),
+    loadToolsPage(),
+    loadSettingsPage(),
+  ]);
+}
 
 export function App() {
-  const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+  const { pathname } = useAppLocation();
+
+  useEffect(() => {
+    const uninstall = installSpaLinkInterceptor();
+    const timer = window.setTimeout(preloadAllRouteChunks, 120);
+    return () => {
+      window.clearTimeout(timer);
+      uninstall();
+    };
+  }, []);
 
   let page;
   switch (pathname) {

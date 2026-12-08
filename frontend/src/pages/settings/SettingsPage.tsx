@@ -23,6 +23,7 @@ import {
   fetchStudioSettings,
   fetchWorkspaceInfo,
   fetchWorkspaceModules,
+  getCachedProjects,
   updateStudioSettings,
   updateWorkspaceModule,
   type ModelCatalogResponse,
@@ -31,6 +32,7 @@ import {
   type WorkspaceInfo,
   type WorkspaceModulesResponse,
 } from "@/bridge/studio-api";
+import { useAppLocation } from "@/bridge/router";
 import { AppShell, type SidebarItem } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,11 +77,19 @@ export function SettingsPage() {
   } = useAppearance({ persist: true });
 
   const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
+  const { search } = useAppLocation();
   const [section, setSection] = useState<SectionId>(initialSectionFromURL);
   const [appearanceMode, setAppearanceMode] = useState<"system" | "light" | "dark">("system");
   const [appearanceStatus, setAppearanceStatus] = useState("");
   const [settings, setSettings] = useState<StudioSettings | null>(null);
-  const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
+
+  useEffect(() => {
+    const nextSection = new URLSearchParams(search).get("section");
+    if (nextSection && (SECTION_IDS as readonly string[]).includes(nextSection)) {
+      setSection(nextSection as SectionId);
+    }
+  }, [search]);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [modulesState, setModulesState] = useState<WorkspaceModulesResponse | null>(null);
   const [moduleStatus, setModuleStatus] = useState("");
