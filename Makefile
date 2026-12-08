@@ -1,9 +1,22 @@
 GO ?= go
+PNPM ?= pnpm
 APP_OUTPUT ?= $(CURDIR)/build/Sci-Station.app
 export APP_OUTPUT
 
-.PHONY: app verify run headless test check test-ci test-smoke test-browser
-app:
+.PHONY: frontend frontend-check app verify run headless test check test-ci test-smoke test-browser
+frontend:
+	@if [ ! -d frontend/node_modules ]; then $(PNPM) --dir frontend install --frozen-lockfile; fi
+	rm -rf web/app/assets web/app/index.html web/app/manifest.json
+	$(PNPM) --dir frontend run build
+
+frontend-check:
+	@if [ ! -d frontend/node_modules ]; then $(PNPM) --dir frontend install --frozen-lockfile; fi
+	$(PNPM) --dir frontend run typecheck
+	$(PNPM) --dir frontend run test
+	rm -rf web/app/assets web/app/index.html web/app/manifest.json
+	$(PNPM) --dir frontend run build
+
+app: frontend
 	GO="$(GO)" ./packaging/macos/build.sh
 
 verify:
@@ -12,11 +25,11 @@ verify:
 run: app
 	/usr/bin/open "$$APP_OUTPUT"
 
-headless:
+headless: frontend
 	mkdir -p build/bin
 	$(GO) build -tags nogui -trimpath -o build/bin/sci-station-server ./cmd/sci-station
 
-test:
+test: frontend-check
 	$(GO) test -tags nogui ./...
 	node --test tests/unit/*.test.cjs
 
@@ -30,7 +43,7 @@ check:
 	for script in Tools/scripts/*.sh packaging/macos/*.sh; do bash -n "$$script"; done
 	Tools/scripts/test-release-build-number.sh
 
-test-ci: check
+test-ci: check frontend-check
 	@unformatted="$$(git ls-files -z '*.go' | xargs -0 gofmt -l)"; \
 	if [ -n "$$unformatted" ]; then printf 'Run gofmt on:\n%s\n' "$$unformatted" >&2; exit 1; fi
 	$(GO) vet -tags nogui ./...

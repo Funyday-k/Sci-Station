@@ -3,6 +3,8 @@ import { applyPlatformAttributes } from "./platform.js";
 const modeKey = "studio.appearance";
 const colorKey = "studio.color-theme";
 const textSizeKey = "studio.text-size";
+const readingFontKey = "studio.reading-font";
+const COLOR_THEMES = ["terracotta", "iris", "teal", "amber", "blue"];
 let mode = "system";
 let systemMode;
 
@@ -34,7 +36,7 @@ function setMode(value, persist = false) {
 }
 
 function setColorTheme(value, persist = false) {
-  const theme = ["iris", "teal", "amber", "blue"].includes(value) ? value : "iris";
+  const theme = COLOR_THEMES.includes(value) ? value : "terracotta";
   document.documentElement.dataset.colorTheme = theme;
   if (persist) save(colorKey, theme);
 }
@@ -45,10 +47,17 @@ function setTextSize(value, persist = false) {
   if (persist) save(textSizeKey, size);
 }
 
+function setReadingFont(value, persist = false) {
+  const font = value === "sans" ? "sans" : "serif";
+  document.documentElement.dataset.readingFont = font;
+  if (persist) save(readingFontKey, font);
+}
+
 function restore() {
   setMode(read(modeKey));
   setColorTheme(read(colorKey));
   setTextSize(read(textSizeKey));
+  setReadingFont(read(readingFontKey));
 }
 
 function colorScheme() {
@@ -61,4 +70,10 @@ export function initializeAppearance() {
   colorScheme().addEventListener("change", renderMode);
 }
 
-export const RoundtableAppearance = Object.freeze({setMode, setColorTheme, setTextSize, restore});
+export const RoundtableAppearance = Object.freeze({
+  setMode,
+  setColorTheme,
+  setTextSize,
+  setReadingFont,
+  restore,
+});

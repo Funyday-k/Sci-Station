@@ -582,11 +582,11 @@ test("Windows typography, scrollbar contrast, selection/mark cues, and token con
     }
   }
 
-  // Verify active (non-commented) --palette-reader-selection declarations in :root and all 4 color themes,
+  // Verify active (non-commented) --palette-reader-selection declarations in :root and all 5 color themes,
   // achieving >= 3.0:1 vs white paper and >= 4.5:1 vs black PDF ink at BOTH 100% opacity and WebKit's 80% dark-mode opacity.
   const activeReaderSelectionRules = tokenRules.filter(r => r.declarations.has("--palette-reader-selection"));
-  assert.equal(activeReaderSelectionRules.length, 5, "expected exact 5 active --palette-reader-selection rules (:root + 4 accents)");
-  for (const selector of [":root", '[data-color-theme="iris"]', '[data-color-theme="teal"]', '[data-color-theme="amber"]', '[data-color-theme="blue"]']) {
+  assert.equal(activeReaderSelectionRules.length, 6, "expected exact 6 active --palette-reader-selection rules (:root + 5 accents)");
+  for (const selector of [":root", '[data-color-theme="terracotta"]', '[data-color-theme="iris"]', '[data-color-theme="teal"]', '[data-color-theme="amber"]', '[data-color-theme="blue"]']) {
     const decls = declarationsForExactSelector(tokenRules, selector);
     assert.ok(decls, `missing top-level rule for ${selector}`);
     const rawValue = decls.get("--palette-reader-selection");

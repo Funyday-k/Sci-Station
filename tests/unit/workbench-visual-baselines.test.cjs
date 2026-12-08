@@ -19,25 +19,25 @@ test("visual baseline plan preserves the existing six workbench screens and Home
   const viewports = new Set(plan.map(entry => entry.viewport));
   assert.deepEqual([...viewports].sort(), ["1380x900", "900x620"]);
 
-  // 6 screens x 2 viewports x 2 locales x 2 themes (iris) = 48
-  // + 3 additional color themes (teal, amber, blue) on Home only x 2 viewports x 2 locales x 2 themes = 24
-  assert.equal(plan.length, 72);
+  // 6 screens x 2 viewports x 2 locales x 2 themes (terracotta) = 48
+  // + 4 additional color themes (iris, teal, amber, blue) on Home only x 2 viewports x 2 locales x 2 themes = 32
+  assert.equal(plan.length, 80);
 
-  // Verify all 16 combinations of zh/en x light/dark x 4 color themes exist on Home for both viewports.
+  // Verify all 20 combinations of zh/en x light/dark x 5 color themes exist on Home for both viewports.
   for (const viewport of ["1380x900", "900x620"]) {
     const homeCombos = new Set(
       plan
         .filter(entry => entry.screen === "home" && entry.viewport === viewport)
         .map(entry => `${entry.locale}:${entry.theme}:${entry.colorTheme}`)
     );
-    assert.equal(homeCombos.size, 16);
+    assert.equal(homeCombos.size, 20);
   }
 
   // Non-Home screens run only the default color theme.
   const nonHomeThemes = new Set(
     plan.filter(entry => entry.screen !== "home").map(entry => entry.colorTheme)
   );
-  assert.deepEqual([...nonHomeThemes], ["iris"]);
+  assert.deepEqual([...nonHomeThemes], ["terracotta"]);
 
   // Every filename in the plan is unique.
   assert.equal(new Set(plan.map(entry => entry.file)).size, plan.length);
@@ -53,15 +53,15 @@ test("each populated content screen covers both window sizes and all appearance 
   for (const screen of baselines.CONTENT_SCREENS) {
     for (const viewport of baselines.VIEWPORTS) {
       const entries = content.filter(entry => entry.screen === screen.id && entry.viewport === viewport.name);
-      assert.equal(entries.length, 16);
-      assert.equal(new Set(entries.map(entry => `${entry.locale}:${entry.theme}:${entry.colorTheme}`)).size, 16);
+      assert.equal(entries.length, 20);
+      assert.equal(new Set(entries.map(entry => `${entry.locale}:${entry.theme}:${entry.colorTheme}`)).size, 20);
     }
   }
   assert.equal(new Set(plan.map(entry => entry.file)).size, plan.length);
 });
 
 test("Roundtable keeps the capture appearance when it restores Studio settings after page bootstrap", async () => {
-  const saved = {appearance: "system", color_theme: "iris", text_size: "standard"};
+  const saved = {appearance: "system", color_theme: "terracotta", text_size: "standard", reading_font: "serif"};
   const host = {request: async (route, method, patch) => {
     assert.equal(route, "/api/studio/settings");
     assert.equal(method, "POST");
@@ -79,7 +79,7 @@ test("Roundtable keeps the capture appearance when it restores Studio settings a
   const {syncAppearanceFromSettings} = loadESMInContext("modules/studio/settings-bridge.js", browser);
 
   await baselines.setCaptureAppearance(host, session, {theme: "dark", colorTheme: "teal"});
-  const expected = {theme: "dark", colorTheme: "teal", textSize: "standard"};
+  const expected = {theme: "dark", colorTheme: "teal", textSize: "standard", readingFont: "serif"};
   RoundtableAppearance.restore();
   assert.deepEqual(root.dataset, expected);
   syncAppearanceFromSettings(RoundtableAppearance, saved);
@@ -123,7 +123,7 @@ test("Reader geometry rejects a reverted layout and requires a full measured row
 test("only current capture plans exercise the post-redesign workspace containers", () => {
   const plan = baselines.buildCapturePlan();
   const reader = plan.find(step => step.screen === "reader" && step.viewport === "1380x900" &&
-    step.locale === "zh" && step.theme === "light" && step.colorTheme === "iris");
+    step.locale === "zh" && step.theme === "light" && step.colorTheme === "terracotta");
   assert.equal(baselines.checksWorkspaceLayout(reader, "historical"), false);
   assert.equal(baselines.checksWorkspaceLayout(reader, "current"), true);
   assert.equal(baselines.checksWorkspaceLayout(reader), true);

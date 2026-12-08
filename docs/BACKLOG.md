@@ -44,3 +44,12 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 
 - GitHub tracking: [Issue #13](https://github.com/Funyday-k/Sci-Station/issues/13).
 - The [accepted RFC](rfcs/RFC-0002-roundtable-workstation.md) and [desktop ADR](architecture/ADR-0004-roundtable-workstation.md) cover one macOS application, research and CLI permissions, and the acceptance evidence required for cutover. Current workspace and API compatibility follows the [pre-1.0 policy](VERSIONING.md#pre-10-clean-slate-policy).
+
+## UI-001 — Warm Editorial design system and modern frontend framework
+
+- Goal: Upgrade Sci-Station's visual craft to a lighter, harmonized five-suite Warm Editorial design system (`terracotta` default + `iris`, `teal`, `amber`, `blue` across light and dark modes, with sans UI chrome and default editorial serif reading prose) and adopt a long-term modern frontend architecture (`pnpm` + Vite + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui) via Strangler Fig incremental migration.
+- Proposed design: [RFC-0007](rfcs/RFC-0007-modern-frontend-framework-and-warm-editorial-ui.md) and [ADR-0010](architecture/ADR-0010-modern-frontend-framework.md) (reopening [RFC-0004](rfcs/RFC-0004-frontend-build-layer.md) and [ADR-0006](architecture/ADR-0006-frontend-build-layer.md)).
+- Acceptance:
+  - Phase 1: Shared five-suite Warm Editorial tokens (`web/static/tokens.css`), `terracotta` default + serif/sans reading font preference across `theme-bootstrap.js` and `appearance.js`, `frontend/` Vite + React 19 + Tailwind v4 + shadcn/ui foundation with `/dev/ui-kit` v2 preview surface, `web/app/` Go embed and `make frontend` build/CI integration.
+  - Phase 2: Unified desktop App Shell, global `⌘K` command palette, and `/settings` migration.
+  - Phase 3–5: Incremental migration of `/lab`, `/reader`, `/research`, `/studio`, remaining surfaces, WKWebView startup comparison evidence, and retirement of legacy static modules.

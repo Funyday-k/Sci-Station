@@ -2,7 +2,7 @@
 .scientific-content {
   min-inline-size: 0;
   max-inline-size: var(--reading-measure);
-  font: var(--text-lg)/1.65 var(--workspace-font);
+  font: var(--text-lg)/1.72 var(--workspace-reading-font);
   color: var(--ink-primary);
   white-space: normal;
   overflow-wrap: anywhere;

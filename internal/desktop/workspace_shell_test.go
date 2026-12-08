@@ -15,6 +15,7 @@ import (
 	"scistation.local/desktop/internal/cliedit"
 	"scistation.local/desktop/internal/meeting"
 	"scistation.local/desktop/internal/research"
+	"scistation.local/desktop/web"
 )
 
 func openNavigationFixture(t *testing.T, dir string) *apiServer {
@@ -537,6 +538,23 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 	for _, forbidden := range []string{`data-workspace-nav`, `id="workspace-sidebar"`, `fetch(`} {
 		if strings.Contains(page, forbidden) {
 			t.Errorf("/dev/ui-kit unexpectedly contains %q", forbidden)
+		}
+	}
+
+	// Modern React UI Kit v2 stays opt-in and never exposes raw HTML or docs under /app/.
+	navigationRequest(t, api, "GET", "/app/index.html", "", http.StatusNotFound)
+	navigationRequest(t, api, "GET", "/app/README.md", "", http.StatusNotFound)
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "")
+	navigationRequest(t, api, "GET", "/dev/ui-kit-modern", "", http.StatusNotFound)
+	t.Setenv("SCI_STATION_DEV_UI_KIT", "1")
+	if _, err := web.ReadAsset("app/index.html"); err == nil {
+		modern := navigationRequest(t, api, "GET", "/dev/ui-kit-modern", "", http.StatusOK).Body.String()
+		if !strings.Contains(modern, `id="root"`) {
+			t.Errorf("/dev/ui-kit-modern missing React root mount")
+		}
+		modernSettings := navigationRequest(t, api, "GET", "/settings?ui=modern", "", http.StatusOK).Body.String()
+		if !strings.Contains(modernSettings, `id="root"`) {
+			t.Errorf("/settings?ui=modern missing React root mount")
 		}
 	}
 }

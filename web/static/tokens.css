@@ -1,82 +1,84 @@
-/* Sci-Station three-tier design tokens: palette, semantic, and scale (#39).
+/* Sci-Station three-tier Warm Editorial design tokens: five harmonized lighter paper suites (#UI-001).
  * Dark mode is driven strictly by [data-theme="dark"] resolved by appearance.js. */
 
 :root {
   color-scheme: light;
 
-  /* ── Tier 1: Palette (Light defaults, Iris default accent) ── */
-  --palette-canvas: #f7f7f8;
-  --palette-surface: #ffffff;
-  --palette-subtle: #f1f2f4;
-  --palette-hover: #e8eaef;
-  --palette-ink-strong: #1f2430;
-  --palette-ink: #343b46;
-  --palette-ink-muted: #565f6c;
-  --palette-line: #e2e5ea;
-  --palette-control-line: #848f9e;
-  --palette-button-line: #cfd4dc;
-  --palette-accent: #4f46e5;
-  --palette-accent-hover: #4338ca;
-  --palette-soft: #eeedfd;
+  /* ── Tier 1: Palette (Light default: Terracotta / 暖陶纸) ── */
+  --palette-canvas: #f7f5f0;
+  --palette-surface: #fdfcf9;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #f2efe8;
+  --palette-hover: #eae6dc;
+  --palette-ink-strong: #24201c;
+  --palette-ink: #3b3630;
+  --palette-ink-muted: #746c63;
+  --palette-line: #e6e2d8;
+  --palette-control-line: #b9b2a7;
+  --palette-button-line: #dad5cb;
+  --palette-accent: #bd532e;
+  --palette-accent-hover: #a64624;
+  --palette-soft: #faf0ea;
   --palette-accent-ink: #ffffff;
-  --palette-reader-selection: #6c68df;
+  --palette-reader-selection: #bd5834;
 
-  --palette-danger: #a52f42;
-  --palette-danger-soft: #fcecef;
-  --palette-warning: #8a4f0a;
-  --palette-warning-soft: #fbf2e2;
-  --palette-success: #146c43;
-  --palette-success-soft: #e8f5ee;
+  --palette-danger: #ae3743;
+  --palette-danger-soft: #fcf0f2;
+  --palette-warning: #985c18;
+  --palette-warning-soft: #fcf4e6;
+  --palette-success: #1e754e;
+  --palette-success-soft: #ecf6f0;
 
-  --palette-diff-add-bg: #e7f6ec;
-  --palette-diff-add-ink: #115830;
-  --palette-diff-add-gutter: #147a3b;
-  --palette-diff-add-border: #8fd1a8;
-  --palette-diff-remove-bg: #fdebec;
-  --palette-diff-remove-ink: #8f1d2c;
-  --palette-diff-remove-gutter: #be123c;
-  --palette-diff-remove-border: #e7a0aa;
-  --palette-diff-hunk-bg: #eef2ff;
-  --palette-diff-hunk-ink: #3730a3;
+  --palette-diff-add-bg: #eef7f1;
+  --palette-diff-add-ink: #195e38;
+  --palette-diff-add-gutter: #207f4a;
+  --palette-diff-add-border: #99d4b0;
+  --palette-diff-remove-bg: #fdf0f1;
+  --palette-diff-remove-ink: #942531;
+  --palette-diff-remove-gutter: #c03040;
+  --palette-diff-remove-border: #e8a7af;
+  --palette-diff-hunk-bg: #f4efe8;
+  --palette-diff-hunk-ink: #7d4026;
 
-  --palette-highlight-yellow: #fef08a;
-  --palette-highlight-green: #bbf7d0;
-  --palette-highlight-blue: #bfdbfe;
-  --palette-highlight-pink: #fbcfe8;
-  --palette-seat-blue: #2563eb;
-  --palette-seat-green: #15803d;
-  --palette-seat-amber: #b45309;
-  --palette-seat-rose: #be123c;
+  --palette-highlight-yellow: #fcf1c5;
+  --palette-highlight-green: #dcf2e2;
+  --palette-highlight-blue: #dfedfa;
+  --palette-highlight-pink: #f9e3e9;
+  --palette-seat-blue: #2767a3;
+  --palette-seat-green: #1e754e;
+  --palette-seat-amber: #985e18;
+  --palette-seat-rose: #b8334a;
 
-  --palette-table-floor: #f2f1ec;
-  --palette-table-light: #faf9f6;
-  --palette-table-wood-light: #f8deaf;
-  --palette-table-wood-shade: #e6c591;
-  --palette-table-wood-rim: #b39468;
-  --palette-table-grain: #ab8452;
-  --palette-table-shadow: #281e15;
-  --palette-table-paper: #fbf7e8;
-  --palette-table-paper-rim: #978872;
-  --palette-table-coffee: #65504a;
-  --palette-table-chair: #545c69;
-  --palette-table-chair-rim: #444954;
-  --palette-table-chair-seam: #88919a;
-  --palette-table-chief-chair: #75613c;
-  --palette-table-chief-rim: #c29949;
-  --palette-table-chief-seam: #f7da97;
-  --palette-table-chief-star: #ffedb4;
+  --palette-table-floor: #f3f0e8;
+  --palette-table-light: #fcfaf5;
+  --palette-table-wood-light: #f6dfba;
+  --palette-table-wood-shade: #e4c79a;
+  --palette-table-wood-rim: #b59870;
+  --palette-table-grain: #ab8759;
+  --palette-table-shadow: #2c2218;
+  --palette-table-paper: #fdf9ec;
+  --palette-table-paper-rim: #9d8f7a;
+  --palette-table-coffee: #6b564f;
+  --palette-table-chair: #5b5d66;
+  --palette-table-chair-rim: #474952;
+  --palette-table-chair-seam: #8d9099;
+  --palette-table-chief-chair: #7a6642;
+  --palette-table-chief-rim: #c49d50;
+  --palette-table-chief-seam: #f7dca0;
+  --palette-table-chief-star: #ffefbd;
 
-  --palette-shadow-sm: 0 1px 3px #20242b14;
-  --palette-shadow-md: 0 4px 20px #20242b14;
-  --palette-shadow-lg: 0 18px 56px #19192d33;
-  --palette-scrim: #1717255e;
-  --palette-hairline: #1f243026;
-  --palette-scrollbar-thumb: #7a8594;
+  --palette-shadow-sm: 0 1px 2px #221c1409, 0 3px 10px -2px #221c140d;
+  --palette-shadow-md: 0 4px 16px -4px #221c1414, 0 1px 3px #221c140a;
+  --palette-shadow-lg: 0 22px 56px -14px #1e181029, 0 4px 14px #1e18100f;
+  --palette-scrim: #1c181247;
+  --palette-hairline: #2a231a13;
+  --palette-scrollbar-thumb: #8b8276;
   --palette-scrollbar-track: transparent;
 
   /* ── Tier 2: Semantic ── */
   --bg-canvas: var(--palette-canvas);
   --bg-surface: var(--palette-surface);
+  --bg-elevated: var(--palette-elevated);
   --bg-subtle: var(--palette-subtle);
   --bg-hover: var(--palette-hover);
   --ink-strong: var(--palette-ink-strong);
@@ -129,8 +131,10 @@
   --scrollbar-track: var(--palette-scrollbar-track);
 
   /* ── Tier 3: Scale ── */
-  --workspace-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --workspace-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "Cascadia Code", Menlo, Monaco, Consolas, "Microsoft YaHei UI", monospace;
+  --workspace-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --workspace-editorial-font: "Newsreader", "Source Serif 4", "Iowan Old Style", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  --workspace-reading-font: var(--workspace-editorial-font);
+  --workspace-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", "Cascadia Code", Menlo, Monaco, Consolas, "Microsoft YaHei UI", monospace;
   --workspace-text-increase: 0px;
   --workspace-page-top: 24px;
   --workspace-page-inset: clamp(16px, 3vw, 32px);
@@ -168,75 +172,81 @@
   --z-toast: 40;
 }
 
+:root[data-reading-font="sans"] {
+  --workspace-reading-font: var(--workspace-font);
+}
+
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --palette-canvas: #1b1d21;
-  --palette-surface: #202328;
-  --palette-subtle: #282c32;
-  --palette-hover: #323740;
-  --palette-ink-strong: #f0f2f6;
-  --palette-ink: #d7dbe2;
-  --palette-ink-muted: #a3abb7;
-  --palette-line: #373c44;
-  --palette-control-line: #6b7787;
-  --palette-button-line: #48515d;
-  --palette-accent: #a5b4fc;
-  --palette-accent-hover: #c7d2fe;
-  --palette-soft: #30324e;
-  --palette-accent-ink: #1b1d21;
+  /* Default Dark: Terracotta / 暖陶夜读 (lighter warm charcoal) */
+  --palette-canvas: #1d1b19;
+  --palette-surface: #252320;
+  --palette-elevated: #2e2b27;
+  --palette-subtle: #2f2c28;
+  --palette-hover: #38342f;
+  --palette-ink-strong: #f4f0ea;
+  --palette-ink: #ddd7ce;
+  --palette-ink-muted: #a59d92;
+  --palette-line: #3a3630;
+  --palette-control-line: #6d665c;
+  --palette-button-line: #4d4740;
+  --palette-accent: #eda082;
+  --palette-accent-hover: #f5b49a;
+  --palette-soft: #3c2b23;
+  --palette-accent-ink: #1d1b19;
 
-  --palette-danger: #ff9cae;
-  --palette-danger-soft: #3d2128;
-  --palette-warning: #f5c377;
-  --palette-warning-soft: #3d2f18;
-  --palette-success: #7fd9a8;
-  --palette-success-soft: #1d382b;
+  --palette-danger: #f8a1ac;
+  --palette-danger-soft: #3f2328;
+  --palette-warning: #f5c57d;
+  --palette-warning-soft: #3f311b;
+  --palette-success: #86d8ac;
+  --palette-success-soft: #1f392c;
 
-  --palette-diff-add-bg: #173423;
-  --palette-diff-add-ink: #9bf0ba;
-  --palette-diff-add-gutter: #86efac;
-  --palette-diff-add-border: #2c6d48;
-  --palette-diff-remove-bg: #3b1c22;
-  --palette-diff-remove-ink: #ffb3be;
-  --palette-diff-remove-gutter: #fda4af;
-  --palette-diff-remove-border: #7a313e;
-  --palette-diff-hunk-bg: #262944;
-  --palette-diff-hunk-ink: #c7d2fe;
+  --palette-diff-add-bg: #1c3626;
+  --palette-diff-add-ink: #a4ecbf;
+  --palette-diff-add-gutter: #86d8ac;
+  --palette-diff-add-border: #31704c;
+  --palette-diff-remove-bg: #3e1f25;
+  --palette-diff-remove-ink: #ffbac2;
+  --palette-diff-remove-gutter: #f8a1ac;
+  --palette-diff-remove-border: #7d3642;
+  --palette-diff-hunk-bg: #342922;
+  --palette-diff-hunk-ink: #f3be9f;
 
-  --palette-highlight-yellow: #6b5816;
-  --palette-highlight-green: #1d4d31;
-  --palette-highlight-blue: #1e3f6e;
-  --palette-highlight-pink: #662448;
-  --palette-seat-blue: #93c5fd;
-  --palette-seat-green: #86efac;
-  --palette-seat-amber: #fcd34d;
-  --palette-seat-rose: #fda4af;
+  --palette-highlight-yellow: #6b581e;
+  --palette-highlight-green: #204d34;
+  --palette-highlight-blue: #22426e;
+  --palette-highlight-pink: #662849;
+  --palette-seat-blue: #9ccbf8;
+  --palette-seat-green: #86d8ac;
+  --palette-seat-amber: #f5c982;
+  --palette-seat-rose: #f8a1ac;
 
-  --palette-table-floor: #26292d;
-  --palette-table-light: #34353a;
-  --palette-table-wood-light: #c3a47e;
-  --palette-table-wood-shade: #a48b69;
-  --palette-table-wood-rim: #71604e;
-  --palette-table-grain: #6c523e;
-  --palette-table-shadow: #0f1115;
+  --palette-table-floor: #272522;
+  --palette-table-light: #35322e;
+  --palette-table-wood-light: #c4a682;
+  --palette-table-wood-shade: #a58d6c;
+  --palette-table-wood-rim: #736250;
+  --palette-table-grain: #6e5541;
+  --palette-table-shadow: #12100e;
   --palette-table-paper: #f3eedc;
   --palette-table-paper-rim: #8b7d69;
   --palette-table-coffee: #5c4741;
-  --palette-table-chair: #5d6675;
-  --palette-table-chair-rim: #3b414c;
-  --palette-table-chair-seam: #959fa9;
+  --palette-table-chair: #5f6672;
+  --palette-table-chair-rim: #3e434d;
+  --palette-table-chair-seam: #959ea8;
   --palette-table-chief-chair: #7e6840;
   --palette-table-chief-rim: #cfa553;
   --palette-table-chief-seam: #f7da97;
   --palette-table-chief-star: #ffedb4;
 
-  --palette-shadow-sm: 0 1px 3px #00000044;
-  --palette-shadow-md: 0 4px 20px #0000004d;
-  --palette-shadow-lg: 0 18px 56px #0000007a;
-  --palette-scrim: #0000007a;
-  --palette-hairline: #ffffff26;
-  --palette-scrollbar-thumb: #768191;
+  --palette-shadow-sm: 0 2px 8px #00000040;
+  --palette-shadow-md: 0 8px 24px -4px #0000005c;
+  --palette-shadow-lg: 0 24px 60px -10px #0000008f;
+  --palette-scrim: #0c0b0a85;
+  --palette-hairline: #f4f0ea16;
+  --palette-scrollbar-thumb: #7b756c;
   --palette-scrollbar-track: transparent;
 }
 
@@ -248,59 +258,194 @@
   --workspace-text-increase: 4px;
 }
 
-/* Color themes (Iris, Teal, Amber, Blue) — light and dark, all WCAG AA verified */
+/* ── Harmonized Five Paper Suites (Light & Dark, all WCAG AA verified >= 4.61:1) ── */
+
+/* Suite 1: Terracotta / 暖陶纸 (explicit selector mirrors default) */
+[data-color-theme="terracotta"] {
+  --palette-canvas: #f7f5f0;
+  --palette-surface: #fdfcf9;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #f2efe8;
+  --palette-hover: #eae6dc;
+  --palette-ink-strong: #24201c;
+  --palette-ink: #3b3630;
+  --palette-ink-muted: #746c63;
+  --palette-line: #e6e2d8;
+  --palette-control-line: #b9b2a7;
+  --palette-button-line: #dad5cb;
+  --palette-accent: #bd532e;
+  --palette-accent-hover: #a64624;
+  --palette-soft: #faf0ea;
+  --palette-reader-selection: #bd5834;
+}
+
+:root[data-theme="dark"][data-color-theme="terracotta"],
+:root[data-theme="dark"] [data-color-theme="terracotta"] {
+  --palette-canvas: #1d1b19;
+  --palette-surface: #252320;
+  --palette-elevated: #2e2b27;
+  --palette-subtle: #2f2c28;
+  --palette-hover: #38342f;
+  --palette-ink-strong: #f4f0ea;
+  --palette-ink: #ddd7ce;
+  --palette-ink-muted: #a59d92;
+  --palette-line: #3a3630;
+  --palette-control-line: #6d665c;
+  --palette-button-line: #4d4740;
+  --palette-accent: #eda082;
+  --palette-accent-hover: #f5b49a;
+  --palette-soft: #3c2b23;
+  --palette-accent-ink: #1d1b19;
+}
+
+/* Suite 2: Iris / 雾紫笺 */
 [data-color-theme="iris"] {
-  --palette-accent: #4f46e5;
-  --palette-accent-hover: #4338ca;
-  --palette-soft: #eeedfd;
-  --palette-reader-selection: #6c68df;
+  --palette-canvas: #f5f4fa;
+  --palette-surface: #fcfcfe;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #eeecf6;
+  --palette-hover: #e5e2f1;
+  --palette-ink-strong: #22202b;
+  --palette-ink: #383546;
+  --palette-ink-muted: #6c687e;
+  --palette-line: #e4e1ef;
+  --palette-control-line: #b0acc2;
+  --palette-button-line: #d6d3e3;
+  --palette-accent: #5a52e2;
+  --palette-accent-hover: #4c44cf;
+  --palette-soft: #f1f0fe;
+  --palette-reader-selection: #6c66e6;
 }
 
 :root[data-theme="dark"][data-color-theme="iris"],
 :root[data-theme="dark"] [data-color-theme="iris"] {
-  --palette-accent: #a5b4fc;
-  --palette-accent-hover: #c7d2fe;
-  --palette-soft: #30324e;
+  --palette-canvas: #1c1b24;
+  --palette-surface: #24222d;
+  --palette-elevated: #2d2a38;
+  --palette-subtle: #2e2b39;
+  --palette-hover: #373445;
+  --palette-ink-strong: #f0eff6;
+  --palette-ink: #dcd9e6;
+  --palette-ink-muted: #a29eb4;
+  --palette-line: #3a3748;
+  --palette-control-line: #6b677f;
+  --palette-button-line: #4d495e;
+  --palette-accent: #b6c0ff;
+  --palette-accent-hover: #cfd6ff;
+  --palette-soft: #31314d;
+  --palette-accent-ink: #1c1b24;
 }
 
+/* Suite 3: Teal / 青瓷纸 */
 [data-color-theme="teal"] {
-  --palette-accent: #066756;
-  --palette-accent-hover: #055244;
-  --palette-soft: #dcefe7;
-  --palette-reader-selection: #128973;
+  --palette-canvas: #f3f7f5;
+  --palette-surface: #fbfdfc;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #eaf1ee;
+  --palette-hover: #dfeae5;
+  --palette-ink-strong: #1c2523;
+  --palette-ink: #313d3a;
+  --palette-ink-muted: #61716d;
+  --palette-line: #dce7e3;
+  --palette-control-line: #a4b7b1;
+  --palette-button-line: #cddcd7;
+  --palette-accent: #127563;
+  --palette-accent-hover: #0e6152;
+  --palette-soft: #e8f5f1;
+  --palette-reader-selection: #1c8c78;
 }
 
 :root[data-theme="dark"][data-color-theme="teal"],
 :root[data-theme="dark"] [data-color-theme="teal"] {
-  --palette-accent: #8dd9bf;
-  --palette-accent-hover: #aee6d2;
-  --palette-soft: #284438;
+  --palette-canvas: #19201e;
+  --palette-surface: #202826;
+  --palette-elevated: #28322f;
+  --palette-subtle: #293330;
+  --palette-hover: #323e3b;
+  --palette-ink-strong: #ecf3f1;
+  --palette-ink: #d6e0dd;
+  --palette-ink-muted: #99aaa5;
+  --palette-line: #34413e;
+  --palette-control-line: #61746f;
+  --palette-button-line: #445550;
+  --palette-accent: #89dec4;
+  --palette-accent-hover: #aae9d5;
+  --palette-soft: #264239;
+  --palette-accent-ink: #19201e;
 }
 
+/* Suite 4: Amber / 宣纸金 */
 [data-color-theme="amber"] {
-  --palette-accent: #875113;
-  --palette-accent-hover: #6d400e;
-  --palette-soft: #f6e5cc;
-  --palette-reader-selection: #aa6a1c;
+  --palette-canvas: #f7f5ec;
+  --palette-surface: #fdfcf7;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #f1ede0;
+  --palette-hover: #e9e3d0;
+  --palette-ink-strong: #25211a;
+  --palette-ink: #3c372c;
+  --palette-ink-muted: #726b5c;
+  --palette-line: #e6e0ce;
+  --palette-control-line: #b7af9b;
+  --palette-button-line: #d9d2be;
+  --palette-accent: #985e18;
+  --palette-accent-hover: #804e12;
+  --palette-soft: #faf1df;
+  --palette-reader-selection: #a8691b;
 }
 
 :root[data-theme="dark"][data-color-theme="amber"],
 :root[data-theme="dark"] [data-color-theme="amber"] {
-  --palette-accent: #f5c179;
-  --palette-accent-hover: #f9d49d;
-  --palette-soft: #4a3622;
+  --palette-canvas: #1e1c18;
+  --palette-surface: #26241f;
+  --palette-elevated: #302d26;
+  --palette-subtle: #312e27;
+  --palette-hover: #3b372f;
+  --palette-ink-strong: #f4f1ea;
+  --palette-ink: #dfdad0;
+  --palette-ink-muted: #a7a092;
+  --palette-line: #3d382f;
+  --palette-control-line: #70695b;
+  --palette-button-line: #504a3e;
+  --palette-accent: #f5c982;
+  --palette-accent-hover: #f9d9a4;
+  --palette-soft: #483823;
+  --palette-accent-ink: #1e1c18;
 }
 
+/* Suite 5: Blue / 晴蓝纸 */
 [data-color-theme="blue"] {
-  --palette-accent: #225f98;
-  --palette-accent-hover: #1b4d7c;
-  --palette-soft: #dcebf9;
-  --palette-reader-selection: #397ac3;
+  --palette-canvas: #f3f6fa;
+  --palette-surface: #fbfdff;
+  --palette-elevated: #ffffff;
+  --palette-subtle: #eaf0f6;
+  --palette-hover: #dfe7f1;
+  --palette-ink-strong: #1e242b;
+  --palette-ink: #323b46;
+  --palette-ink-muted: #636f7e;
+  --palette-line: #dce4ee;
+  --palette-control-line: #a6b4c4;
+  --palette-button-line: #cdd8e4;
+  --palette-accent: #2767a3;
+  --palette-accent-hover: #1e568a;
+  --palette-soft: #eaf3fc;
+  --palette-reader-selection: #3b7ec0;
 }
 
 :root[data-theme="dark"][data-color-theme="blue"],
 :root[data-theme="dark"] [data-color-theme="blue"] {
-  --palette-accent: #92c5f6;
-  --palette-accent-hover: #b4d8fa;
+  --palette-canvas: #191e24;
+  --palette-surface: #20262e;
+  --palette-elevated: #28303a;
+  --palette-subtle: #29313b;
+  --palette-hover: #323c48;
+  --palette-ink-strong: #edf2f8;
+  --palette-ink: #d7dfe8;
+  --palette-ink-muted: #9ba6b5;
+  --palette-line: #343e4b;
+  --palette-control-line: #637082;
+  --palette-button-line: #455262;
+  --palette-accent: #9ccbf8;
+  --palette-accent-hover: #bbddfb;
   --palette-soft: #283f58;
+  --palette-accent-ink: #191e24;
 }

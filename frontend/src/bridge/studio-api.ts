@@ -1,0 +1,102 @@
+import { requestJSON } from "@/bridge/api-client";
+import type { ColorSuite, ReadingFont, TextSize } from "@/bridge/appearance";
+
+export interface ToolBudget {
+  max_calls: number;
+  context_chars: number;
+  total_results: number;
+  per_result: number;
+  auto_read: boolean;
+}
+
+export interface StudioSettings {
+  appearance: "system" | "light" | "dark";
+  color_theme: ColorSuite;
+  text_size: TextSize;
+  reading_font: ReadingFont;
+  timeout: number;
+  max_children: number;
+  max_steps: number;
+  tool_budget: ToolBudget;
+  models?: Record<string, string>;
+  cli_status?: Record<string, { available?: boolean; path?: string; version?: string }>;
+}
+
+export interface ResearchProject {
+  id: string;
+  name: string;
+  color?: string;
+  path?: string;
+}
+
+export interface WorkspaceModule {
+  id: string;
+  title: string;
+  chineseTitle: string;
+  description?: string;
+  chineseDescription?: string;
+  effective: boolean;
+  configurable?: boolean;
+}
+
+export interface WorkspaceModulesResponse {
+  revision: number;
+  modules: WorkspaceModule[];
+}
+
+export interface WorkspaceInfo {
+  root?: string;
+  active?: boolean;
+  name?: string;
+}
+
+export interface ModelCatalogResponse {
+  models?: Array<{
+    id: string;
+    label?: string;
+    provider?: string;
+    source?: string;
+  }>;
+}
+
+export function fetchStudioSettings(): Promise<StudioSettings> {
+  return requestJSON<StudioSettings>("/api/studio/settings");
+}
+
+export function updateStudioSettings(
+  patch: Partial<StudioSettings>
+): Promise<StudioSettings> {
+  return requestJSON<StudioSettings>("/api/studio/settings", {
+    method: "POST",
+    body: patch,
+  });
+}
+
+export function fetchProjects(): Promise<ResearchProject[]> {
+  return requestJSON<ResearchProject[]>("/api/research/projects").then((data) =>
+    Array.isArray(data) ? data : []
+  );
+}
+
+export function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
+  return requestJSON<WorkspaceInfo>("/api/workspace");
+}
+
+export function fetchWorkspaceModules(): Promise<WorkspaceModulesResponse> {
+  return requestJSON<WorkspaceModulesResponse>("/api/research/modules");
+}
+
+export function updateWorkspaceModule(
+  revision: number,
+  moduleId: string,
+  enabled: boolean
+): Promise<WorkspaceModulesResponse> {
+  return requestJSON<WorkspaceModulesResponse>("/api/research/modules", {
+    method: "PATCH",
+    body: { revision, modules: { [moduleId]: enabled } },
+  });
+}
+
+export function fetchModelCatalog(): Promise<ModelCatalogResponse> {
+  return requestJSON<ModelCatalogResponse>("/api/studio/models");
+}

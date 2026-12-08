@@ -250,7 +250,7 @@ test("the UI Kit entry switches theme, accent, text size, locale, menus, and dia
 
   resetDialogButton.dispatch("click");
   assert.equal(doc.documentElement.dataset.theme, undefined);
-  assert.equal(doc.documentElement.dataset.colorTheme, "iris");
+  assert.equal(doc.documentElement.dataset.colorTheme, "terracotta");
   assert.equal(doc.documentElement.dataset.textSize, undefined);
   assert.equal(doc.documentElement.lang, "zh-CN");
 });

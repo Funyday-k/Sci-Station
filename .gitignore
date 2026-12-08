@@ -108,3 +108,8 @@ docs/user-feedback/
 /coverage.out
 /sci-station
 .*.app.build-lock
+
+# Modern frontend workspace dependencies and generated bundles (rebuilt via make frontend)
+frontend/node_modules/
+web/app/*
+!web/app/README.md

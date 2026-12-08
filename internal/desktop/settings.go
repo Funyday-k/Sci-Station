@@ -22,6 +22,7 @@ type preferences struct {
 	Appearance    string         `json:"appearance"`
 	ColorTheme    string         `json:"color_theme"`
 	TextSize      string         `json:"text_size"`
+	ReadingFont   string         `json:"reading_font"`
 }
 
 type settingsStore struct {
@@ -43,9 +44,10 @@ func openSettings(dir string) (*settingsStore, error) {
 			Timeout:     180, MaxChildren: 1, MaxSteps: 10,
 			ToolBudget: &meeting.ToolBudget{MaxCalls: 240, ContextChars: 5_000_000, TotalResults: 5_000_000, PerResult: 5_000_000, AutoRead: true},
 		},
-		Appearance: "system",
-		ColorTheme: "iris",
-		TextSize:   "standard",
+		Appearance:  "system",
+		ColorTheme:  "terracotta",
+		TextSize:    "standard",
+		ReadingFont: "serif",
 	}
 	s := &settingsStore{file: filepath.Join(dir, "settings.json")}
 	b, e := workspace.ManagedReadFile(s.file)
@@ -104,7 +106,7 @@ func validatePrefs(p preferences, checkExecutables bool) error {
 		return errors.New("未知明暗模式")
 	}
 	switch p.ColorTheme {
-	case "iris", "teal", "amber", "blue":
+	case "terracotta", "iris", "teal", "amber", "blue":
 	default:
 		return errors.New("未知配色主题")
 	}
@@ -112,6 +114,11 @@ func validatePrefs(p preferences, checkExecutables bool) error {
 	case "standard", "large", "extra-large":
 	default:
 		return errors.New("未知字号")
+	}
+	switch p.ReadingFont {
+	case "serif", "sans":
+	default:
+		return errors.New("未知阅读字体")
 	}
 	for _, m := range []map[string]string{p.Models, p.ChildModels, p.CLIPaths} {
 		for k := range m {
@@ -200,7 +207,7 @@ func (s *settingsStore) update(raw map[string]json.RawMessage) (string, error) {
 	}
 	allowed := map[string]bool{"models": true, "child_models": true, "cli_paths": true, "timeout": true,
 		"max_children": true, "max_steps": true, "appearance": true,
-		"color_theme": true, "text_size": true, "tool_budget": true}
+		"color_theme": true, "text_size": true, "reading_font": true, "tool_budget": true}
 	delete(raw, "cli_status")
 	for k, v := range raw {
 		if !allowed[k] || string(v) == "null" {

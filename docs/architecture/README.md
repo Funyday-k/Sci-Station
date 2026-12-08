@@ -15,5 +15,6 @@ ADR-0002, ADR-0003 and the [behavioral coverage report](../migration/behavioral-
 | [ADR-0007](ADR-0007-windows-desktop-release.md) | Accepted | Native desktop adapters and one release for macOS and Windows |
 | [ADR-0008](ADR-0008-embedded-magpie-core.md) | Accepted | In-process provider routing, OS-bound credentials and per-session usage |
 | [ADR-0009](ADR-0009-knowledge-architecture-v1.md) | Accepted | Source-backed claim and relation records, immutable review history and rebuildable graph projection |
+| [ADR-0010](ADR-0010-modern-frontend-framework.md) | Proposed | Adopt pnpm, Vite, React 19, TypeScript, Tailwind CSS v4, and shadcn/ui for the desktop frontend |
 
 Use the following structure: **Status; Context; Decision; Alternatives; Consequences; Validation; References**. Accepted records remain as history; supersede them with a new linked ADR instead of rewriting the original decision. Rejected and superseded records remain indexed. Reference implementation paths and test names so the decision can be audited.

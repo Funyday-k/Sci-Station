@@ -9,7 +9,7 @@ const {createTestDocument} = require("../lib/research-dom-fixture.cjs");
 const read = name => fs.readFileSync(require.resolve("../../web/static/" + name), "utf8");
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const initial = {
-  appearance: "system", color_theme: "iris", text_size: "standard",
+  appearance: "system", color_theme: "terracotta", text_size: "standard", reading_font: "serif",
   max_children: 1, max_steps: 10, timeout: 180,
   tool_budget: {
     max_calls: 240, context_chars: 5_000_000, total_results: 5_000_000,
@@ -34,6 +34,7 @@ function fixture() {
   const color = Object.assign(get("setting-color-theme"), {name: "color_theme"});
   get("setting-appearance").name = "appearance";
   get("setting-text-size").name = "text_size";
+  get("setting-reading-font").name = "reading_font";
   const saveStatus = document.createElement("span");
   document.getElementById = get;
   document.querySelector = () => null;

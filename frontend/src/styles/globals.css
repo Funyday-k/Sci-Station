@@ -1,0 +1,78 @@
+@import "./fonts.css";
+@import "../../../web/static/tokens.css";
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+
+  --color-ink-strong: var(--ink-strong);
+  --color-ink: var(--ink-primary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-line: var(--line);
+  --color-control-line: var(--border-control);
+  --color-button-line: var(--border-button);
+  --color-hairline: var(--border-hairline);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--workspace-font);
+  --font-reading: var(--workspace-reading-font);
+  --font-mono: var(--workspace-mono);
+
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--workspace-font);
+    font-size: var(--text-md);
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.editorial-prose {
+  font-family: var(--workspace-reading-font);
+  font-size: var(--text-lg);
+  line-height: 1.74;
+  max-inline-size: var(--reading-measure);
+  color: var(--ink-primary);
+}
