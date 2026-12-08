@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {readFile, readdir} = require("node:fs/promises");
 const path = require("node:path");
-const {sourcePDF} = require("../workstation-workflow-smoke.cjs");
+const {sourcePDF} = require("../smoke/macos/workstation-workflow-smoke.cjs");
 
 async function main() {
   const [registry] = process.argv.slice(2);
