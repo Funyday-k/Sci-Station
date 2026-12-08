@@ -3,13 +3,11 @@ import {
   ArrowUp,
   BookOpen,
   ChevronRight,
-  Command as CommandIcon,
-  Moon,
   Paperclip,
+  Search,
   Sparkles,
-  Sun,
 } from "lucide-react";
-import { COLOR_SUITES, useAppearance } from "@/bridge/appearance";
+import { COLOR_SUITES, useAppearance, useInterfaceLanguage } from "@/bridge/appearance";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -23,14 +21,12 @@ export function ModernUiKitPage() {
     theme,
     colorTheme,
     readingFont,
-    textSize,
     setTheme,
     setColorTheme,
     setReadingFont,
-    setTextSize,
   } = useAppearance({ persist: false });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">("zh-CN");
+  const { locale } = useInterfaceLanguage();
   const [liveStatus, setLiveStatus] = useState("");
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -103,56 +99,12 @@ export function ModernUiKitPage() {
             </strong>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={isEn ? "Toggle color mode" : "切换明暗模式"}
-            >
-              {theme === "dark" ? (
-                <Sun className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              ) : (
-                <Moon className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              )}
-              <span>
-                {theme === "dark"
-                  ? isEn
-                    ? "Light"
-                    : "浅色"
-                  : isEn
-                    ? "Dark"
-                    : "深色"}
-              </span>
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setTextSize(
-                  textSize === "standard"
-                    ? "large"
-                    : textSize === "large"
-                      ? "extra-large"
-                      : "standard"
-                )
-              }
-            >
-              {textSize === "standard" ? "A" : textSize === "large" ? "A+" : "A++"}
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setLocale(isEn ? "zh-CN" : "en")}
-            >
-              {isEn ? "中文" : "EN"}
-            </Button>
-
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <Button variant="ghost" size="sm" onClick={() => setCmdkOpen(true)}>
-              <CommandIcon className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>⌘K</span>
+              <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+              <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                ⌘K
+              </kbd>
             </Button>
           </div>
         </div>
