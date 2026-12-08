@@ -90,6 +90,21 @@ class ClassifyCIChangesTests(unittest.TestCase):
             },
         )
 
+    def test_modern_frontend_pr_runs_visual_baselines(self) -> None:
+        plan = classifier.classify_changes(
+            ["frontend/src/pages/settings/SettingsPage.tsx"],
+            event_name="pull_request",
+        )
+        self.assertEqual(
+            plan,
+            {
+                "run_macos": True,
+                "run_windows": True,
+                "run_ui_baselines": True,
+                "macos_install_mode": "none",
+            },
+        )
+
     def test_domain_go_pr_skips_visual_baselines_and_macos_install_gate(self) -> None:
         plan = classifier.classify_changes(
             ["internal/research/papers.go", "internal/meeting/runner.go"],

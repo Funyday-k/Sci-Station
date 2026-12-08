@@ -110,6 +110,8 @@ jobs:
           path: ${{ runner.temp }}/go-coverage.out
       - name: Run frontend and native bridge tests
         run: node --test tests/unit/*.test.cjs
+      - name: Typecheck, test, and build modern frontend
+        run: make frontend-check
       - name: Build and verify the signed arm64 desktop bundle
         run: make app APP_OUTPUT="$RUNNER_TEMP/Sci-Station.app"
       - name: Archive tested desktop bundle for parallel native smokes

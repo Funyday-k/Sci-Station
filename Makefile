@@ -1,5 +1,5 @@
 GO ?= go
-PNPM ?= pnpm
+PNPM ?= $(shell command -v pnpm >/dev/null 2>&1 && echo pnpm || echo "npx --yes pnpm@11.1.3")
 APP_OUTPUT ?= $(CURDIR)/build/Sci-Station.app
 export APP_OUTPUT
 
