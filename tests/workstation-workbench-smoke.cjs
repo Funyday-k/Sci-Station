@@ -706,14 +706,14 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.click("#studio-setup-controls > summary");
       assert.equal((await ui.visible("#create-project")).value, project.id, "new Roundtable keeps the project scope");
       const roundtable = await ui.evaluate(() => {
-        const setup = document.getElementById("setup-view");
-        const pane = setup.getBoundingClientRect();
-        const composer = document.getElementById("create-composer").getBoundingClientRect();
-        return {paneCenter:pane.left + setup.clientLeft + setup.clientWidth / 2, composerCenter:(composer.left + composer.right) / 2,
+        const container = document.getElementById("setup-scroll");
+        const pane = container.getBoundingClientRect();
+        const topicRow = (container.querySelector(".studio-topic-grid") || document.getElementById("create-composer")).getBoundingClientRect();
+        return {paneCenter:pane.left + container.clientLeft + container.clientWidth / 2, topicRowCenter:(topicRow.left + topicRow.right) / 2,
           optionalProject:Array.from(document.getElementById("create-project").options).some(option => option.value === "@global")};
       });
-      check("Roundtable setup centers its composer and exposes optional project and topic tools controls",
-        roundtable.optionalProject && Math.abs(roundtable.paneCenter - roundtable.composerCenter) <= 3 &&
+      check("Roundtable setup centers its topic row and exposes optional project and topic tools controls",
+        roundtable.optionalProject && Math.abs(roundtable.paneCenter - roundtable.topicRowCenter) <= 3 &&
         await reachable("#create-commands"), roundtable);
       await snapshot("10f-roundtable-new-wide");
       await checkStudioResources("New meeting",

@@ -129,12 +129,12 @@ async function main() {
     await ui.navigate(app.origin + "/settings?section=models");
     await ui.visible('#settings-tab-models[aria-selected="true"]');
     await ui.visible("#provider-profiles");
-    await ui.visible("#provider-empty-add:enabled");
+    await ui.visible("#btn-empty-add-model:enabled");
     assert.deepEqual(await proofs(), {cli: false, credential: true});
     assert.equal(await ui.evaluate(() => typeof window.sciStationConnectorReview === "undefined" &&
       typeof window.sciStationConnectorSession === "undefined"), true);
     assert.equal(await ui.evaluate(() => document.getElementById("provider-editor").open), false);
-    await ui.click("#provider-empty-add");
+    await ui.click("#btn-empty-add-model");
     await ui.set("#provider-name", "Menu smoke provider");
     await ui.set("#provider-url", `http://127.0.0.1:${gateway.port}/v1`);
     await ui.set("#provider-model", "fixture-model");
