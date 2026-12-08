@@ -4,10 +4,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const {readStylesheet} = require("../lib/read-stylesheet.cjs");
 const {loadESMInContext} = require("../lib/esm-vm-loader.cjs");
 const {createTestDocument} = require("../lib/research-dom-fixture.cjs");
 
-const read = name => fs.readFileSync(path.join(__dirname, "../../web/static", name), "utf8");
+const read = name => {
+  const file = path.join(__dirname, "../../web/static", name);
+  return file.endsWith(".css") ? readStylesheet(file) : fs.readFileSync(file, "utf8");
+};
 const load = (name, context = {}) => loadESMInContext("modules/studio/" + name + ".js", context);
 
 test("setup lifts topic, method, roster and confirmation out of the optional disclosure", () => {

@@ -708,7 +708,6 @@ class _HtmlEntryParser(HTMLParser):
 def _scan_css_text(
     text: str,
     rel_path: str,
-    file_name: str,
     allow_hex: bool,
     hex_occurrences: list[Occurrence],
     important_occurrences: list[Occurrence],
@@ -753,7 +752,7 @@ def _scan_css_text(
     for prop, val_raw, prop_offset, val_offset in declarations:
         prop_line = _line_of(starts, prop_offset, line_offset)
         if prop.startswith("--"):
-            custom_prop_files[prop].add(file_name)
+            custom_prop_files[prop].add(rel_path)
             custom_prop_occurrences[prop].append(Occurrence(rel_path, prop_line, prop))
 
         if not allow_hex:
@@ -803,7 +802,7 @@ def collect_metrics(
     palette_allowlist: list[str] | set[str],
     base_control_allowlist: list[str] | set[str] | tuple[str, ...] = DEFAULT_BASE_CONTROL_ALLOWLIST,
 ) -> MetricsReport:
-    """Scan web/static/*.css|*.js|*.html under root and return detailed metrics."""
+    """Scan authored CSS, JavaScript and HTML under web/static and return detailed metrics."""
     static_dir = root / STATIC_REL
     allowset = {entry.strip() for entry in palette_allowlist if entry.strip()}
     base_allowset = {entry.strip() for entry in base_control_allowlist if entry.strip()}
@@ -829,14 +828,16 @@ def collect_metrics(
     if not static_dir.is_dir():
         raise FileNotFoundError(f"Static directory not found: {static_dir}")
 
-    for path in sorted(static_dir.glob("*.css")):
+    for path in sorted(static_dir.rglob("*.css")):
+        asset_path = path.relative_to(static_dir)
+        if "research-vendor" in asset_path.parts:
+            continue
         rel_path = path.relative_to(root).as_posix()
-        allow_hex = path.name in allowset or rel_path in allowset
-        allow_base = path.name in base_allowset or rel_path in base_allowset
+        allow_hex = asset_path.as_posix() in allowset or rel_path in allowset
+        allow_base = asset_path.as_posix() in base_allowset or rel_path in base_allowset
         _scan_css_text(
             text=path.read_text(encoding="utf-8"),
             rel_path=rel_path,
-            file_name=path.name,
             allow_hex=allow_hex,
             hex_occurrences=hex_occurrences,
             important_occurrences=important_occurrences,
@@ -882,7 +883,6 @@ def collect_metrics(
             _scan_css_text(
                 text=body,
                 rel_path=rel_path,
-                file_name=path.name,
                 allow_hex=allow_hex,
                 hex_occurrences=hex_occurrences,
                 important_occurrences=important_occurrences,

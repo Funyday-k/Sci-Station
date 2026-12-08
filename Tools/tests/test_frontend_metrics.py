@@ -59,6 +59,18 @@ class FrontendMetricsTests(unittest.TestCase):
             payload["metrics"].update(metric_limits)
         return self.write("Tools/frontend-metrics.json", json.dumps(payload, indent=2) + "\n")
 
+    def test_nested_css_is_checked_by_path_and_vendor_css_is_skipped(self) -> None:
+        for name in ("room", "research"):
+            self.write(f"web/static/styles/{name}/tokens.css", ".card { --shared: #abc; }")
+        self.write("web/static/research-vendor/theme/vendor.css", ".vendor { color: #fff; }")
+
+        report = metrics.collect_metrics(self.root, ["tokens.css"])
+        self.assertEqual(
+            [item.path for item in report.hex_colors_outside_palette],
+            ["web/static/styles/research/tokens.css", "web/static/styles/room/tokens.css"],
+        )
+        self.assertIn("--shared", report.duplicate_custom_properties)
+
     def test_counts_all_css_js_and_html_metrics_accurately(self) -> None:
         # Palette file: hex values here must be ignored by the allowlist,
         # while repeated custom properties within one file are NOT cross-file duplicates.
