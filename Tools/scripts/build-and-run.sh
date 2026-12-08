@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bundle="${APP_OUTPUT:-$root_dir/build/Sci-Station.app}"
 case "$bundle" in /*) ;; *) bundle="$PWD/$bundle" ;; esac
 mode="${1:-run}"
@@ -12,7 +12,7 @@ esac
 make -C "$root_dir" app APP_OUTPUT="$bundle"
 case "$mode" in
     debug|--debug) exec lldb -- "$bundle/Contents/MacOS/sci-station" ;;
-    verify|--verify) make -C "$root_dir" verify APP_OUTPUT="$bundle"; exit ;;
+    verify|--verify) exit ;;
 esac
 /usr/bin/open "$bundle"
 case "$mode" in

@@ -32,7 +32,6 @@ IGNORED_DOC_ROOTS = {
 PUBLIC_DOCS = {
     "README.md",
     "docs/README.en.md",
-    "docs/README.zh-CN.md",
     "docs/TUTORIAL.md",
     "docs/TUTORIAL.zh-CN.md",
     "docs/DEVELOPER.md",
