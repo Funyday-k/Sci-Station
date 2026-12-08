@@ -94,7 +94,8 @@ export function applyPlatformAttributes(
     doc.documentElement.dataset.platform = platform;
   }
   if (typeof doc.querySelectorAll !== "function") return;
-  for (const el of doc.querySelectorAll("[data-shortcut-key]")) {
+  const shortcuts = /** @type {NodeListOf<HTMLElement>} */ (doc.querySelectorAll("[data-shortcut-key]"));
+  for (const el of shortcuts) {
     const key = el.dataset?.shortcutKey ?? el.getAttribute?.("data-shortcut-key");
     if (!key) continue;
     const compact = (el.dataset?.shortcutCompact ?? el.getAttribute?.("data-shortcut-compact")) === "true";
