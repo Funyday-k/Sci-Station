@@ -174,11 +174,11 @@ func TestWindowsAppearanceHelpersAndBrushRelease(t *testing.T) {
 
 	dr, dg, db := windowsCanvasRGB(true)
 	lr, lg, lb := windowsCanvasRGB(false)
-	if dr != 27 || dg != 29 || db != 33 {
-		t.Fatalf("dark canvas RGB = (%d,%d,%d), want (27,29,33)", dr, dg, db)
+	if dr != 29 || dg != 27 || db != 25 {
+		t.Fatalf("dark canvas RGB = (%d,%d,%d), want (29,27,25)", dr, dg, db)
 	}
-	if lr != 247 || lg != 247 || lb != 248 {
-		t.Fatalf("light canvas RGB = (%d,%d,%d), want (247,247,248)", lr, lg, lb)
+	if lr != 247 || lg != 245 || lb != 240 {
+		t.Fatalf("light canvas RGB = (%d,%d,%d), want (247,245,240)", lr, lg, lb)
 	}
 
 	origLight := windowsPersonalizeLightVal

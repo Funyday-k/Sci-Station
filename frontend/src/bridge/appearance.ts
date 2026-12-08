@@ -26,7 +26,7 @@ export const COLOR_SUITES: readonly ColorSuiteMeta[] = [
     subLabel: "Terracotta",
     canvasPreview: "#f7f5f0",
     surfacePreview: "#fdfcf9",
-    accentPreview: "#bd532e",
+    accentPreview: "#a54322",
   },
   {
     id: "iris",
@@ -35,7 +35,7 @@ export const COLOR_SUITES: readonly ColorSuiteMeta[] = [
     subLabel: "Iris",
     canvasPreview: "#f5f4fa",
     surfacePreview: "#fcfcfe",
-    accentPreview: "#5a52e2",
+    accentPreview: "#5149d6",
   },
   {
     id: "teal",
@@ -44,7 +44,7 @@ export const COLOR_SUITES: readonly ColorSuiteMeta[] = [
     subLabel: "Teal",
     canvasPreview: "#f3f7f5",
     surfacePreview: "#fbfdfc",
-    accentPreview: "#127563",
+    accentPreview: "#0f6d5c",
   },
   {
     id: "amber",
@@ -53,7 +53,7 @@ export const COLOR_SUITES: readonly ColorSuiteMeta[] = [
     subLabel: "Amber",
     canvasPreview: "#f7f5ec",
     surfacePreview: "#fdfcf7",
-    accentPreview: "#985e18",
+    accentPreview: "#875112",
   },
   {
     id: "blue",
@@ -62,7 +62,7 @@ export const COLOR_SUITES: readonly ColorSuiteMeta[] = [
     subLabel: "Blue",
     canvasPreview: "#f3f6fa",
     surfacePreview: "#fbfdff",
-    accentPreview: "#2767a3",
+    accentPreview: "#235f98",
   },
 ] as const;
 

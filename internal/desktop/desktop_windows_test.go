@@ -96,12 +96,12 @@ func TestWindowsAppIconAndThemeMapping(t *testing.T) {
 		t.Fatalf("light theme = %v, want application.Light", got)
 	}
 	darkBG := windowsBackgroundColour(true)
-	if darkBG.Red != 27 || darkBG.Green != 29 || darkBG.Blue != 33 {
-		t.Fatalf("dark background = %+v, want RGB(27,29,33)", darkBG)
+	if darkBG.Red != 29 || darkBG.Green != 27 || darkBG.Blue != 25 {
+		t.Fatalf("dark background = %+v, want RGB(29,27,25)", darkBG)
 	}
 	lightBG := windowsBackgroundColour(false)
-	if lightBG.Red != 247 || lightBG.Green != 247 || lightBG.Blue != 248 {
-		t.Fatalf("light background = %+v, want RGB(247,247,248)", lightBG)
+	if lightBG.Red != 247 || lightBG.Green != 245 || lightBG.Blue != 240 {
+		t.Fatalf("light background = %+v, want RGB(247,245,240)", lightBG)
 	}
 }
 

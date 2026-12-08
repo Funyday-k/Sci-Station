@@ -12,21 +12,21 @@
   --palette-hover: #eae6dc;
   --palette-ink-strong: #24201c;
   --palette-ink: #3b3630;
-  --palette-ink-muted: #746c63;
+  --palette-ink-muted: #676057;
   --palette-line: #e6e2d8;
   --palette-control-line: #b9b2a7;
   --palette-button-line: #dad5cb;
-  --palette-accent: #bd532e;
-  --palette-accent-hover: #a64624;
+  --palette-accent: #a54322;
+  --palette-accent-hover: #8e371a;
   --palette-soft: #faf0ea;
   --palette-accent-ink: #ffffff;
   --palette-reader-selection: #bd5834;
 
-  --palette-danger: #ae3743;
+  --palette-danger: #a6313d;
   --palette-danger-soft: #fcf0f2;
-  --palette-warning: #985c18;
+  --palette-warning: #8a5212;
   --palette-warning-soft: #fcf4e6;
-  --palette-success: #1e754e;
+  --palette-success: #1a6d47;
   --palette-success-soft: #ecf6f0;
 
   --palette-diff-add-bg: #eef7f1;
@@ -44,10 +44,10 @@
   --palette-highlight-green: #dcf2e2;
   --palette-highlight-blue: #dfedfa;
   --palette-highlight-pink: #f9e3e9;
-  --palette-seat-blue: #2767a3;
-  --palette-seat-green: #1e754e;
-  --palette-seat-amber: #985e18;
-  --palette-seat-rose: #b8334a;
+  --palette-seat-blue: #235f98;
+  --palette-seat-green: #1a6d47;
+  --palette-seat-amber: #8a5212;
+  --palette-seat-rose: #a6313d;
 
   --palette-table-floor: #f3f0e8;
   --palette-table-light: #fcfaf5;
@@ -187,7 +187,7 @@
   --palette-hover: #38342f;
   --palette-ink-strong: #f4f0ea;
   --palette-ink: #ddd7ce;
-  --palette-ink-muted: #a59d92;
+  --palette-ink-muted: #a8a095;
   --palette-line: #3a3630;
   --palette-control-line: #6d665c;
   --palette-button-line: #4d4740;
@@ -269,12 +269,12 @@
   --palette-hover: #eae6dc;
   --palette-ink-strong: #24201c;
   --palette-ink: #3b3630;
-  --palette-ink-muted: #746c63;
+  --palette-ink-muted: #676057;
   --palette-line: #e6e2d8;
   --palette-control-line: #b9b2a7;
   --palette-button-line: #dad5cb;
-  --palette-accent: #bd532e;
-  --palette-accent-hover: #a64624;
+  --palette-accent: #a54322;
+  --palette-accent-hover: #8e371a;
   --palette-soft: #faf0ea;
   --palette-reader-selection: #bd5834;
 }
@@ -288,7 +288,7 @@
   --palette-hover: #38342f;
   --palette-ink-strong: #f4f0ea;
   --palette-ink: #ddd7ce;
-  --palette-ink-muted: #a59d92;
+  --palette-ink-muted: #a8a095;
   --palette-line: #3a3630;
   --palette-control-line: #6d665c;
   --palette-button-line: #4d4740;
@@ -307,12 +307,12 @@
   --palette-hover: #e5e2f1;
   --palette-ink-strong: #22202b;
   --palette-ink: #383546;
-  --palette-ink-muted: #6c687e;
+  --palette-ink-muted: #605c72;
   --palette-line: #e4e1ef;
   --palette-control-line: #b0acc2;
   --palette-button-line: #d6d3e3;
-  --palette-accent: #5a52e2;
-  --palette-accent-hover: #4c44cf;
+  --palette-accent: #5149d6;
+  --palette-accent-hover: #433bc2;
   --palette-soft: #f1f0fe;
   --palette-reader-selection: #6c66e6;
 }
@@ -326,7 +326,7 @@
   --palette-hover: #373445;
   --palette-ink-strong: #f0eff6;
   --palette-ink: #dcd9e6;
-  --palette-ink-muted: #a29eb4;
+  --palette-ink-muted: #a6a2b8;
   --palette-line: #3a3748;
   --palette-control-line: #6b677f;
   --palette-button-line: #4d495e;
@@ -345,12 +345,12 @@
   --palette-hover: #dfeae5;
   --palette-ink-strong: #1c2523;
   --palette-ink: #313d3a;
-  --palette-ink-muted: #61716d;
+  --palette-ink-muted: #566662;
   --palette-line: #dce7e3;
   --palette-control-line: #a4b7b1;
   --palette-button-line: #cddcd7;
-  --palette-accent: #127563;
-  --palette-accent-hover: #0e6152;
+  --palette-accent: #0f6d5c;
+  --palette-accent-hover: #0b5a4b;
   --palette-soft: #e8f5f1;
   --palette-reader-selection: #1c8c78;
 }
@@ -364,7 +364,7 @@
   --palette-hover: #323e3b;
   --palette-ink-strong: #ecf3f1;
   --palette-ink: #d6e0dd;
-  --palette-ink-muted: #99aaa5;
+  --palette-ink-muted: #a3b4af;
   --palette-line: #34413e;
   --palette-control-line: #61746f;
   --palette-button-line: #445550;
@@ -383,12 +383,12 @@
   --palette-hover: #e9e3d0;
   --palette-ink-strong: #25211a;
   --palette-ink: #3c372c;
-  --palette-ink-muted: #726b5c;
+  --palette-ink-muted: #655e50;
   --palette-line: #e6e0ce;
   --palette-control-line: #b7af9b;
   --palette-button-line: #d9d2be;
-  --palette-accent: #985e18;
-  --palette-accent-hover: #804e12;
+  --palette-accent: #875112;
+  --palette-accent-hover: #70420d;
   --palette-soft: #faf1df;
   --palette-reader-selection: #a8691b;
 }
@@ -402,7 +402,7 @@
   --palette-hover: #3b372f;
   --palette-ink-strong: #f4f1ea;
   --palette-ink: #dfdad0;
-  --palette-ink-muted: #a7a092;
+  --palette-ink-muted: #b4ad9f;
   --palette-line: #3d382f;
   --palette-control-line: #70695b;
   --palette-button-line: #504a3e;
@@ -421,12 +421,12 @@
   --palette-hover: #dfe7f1;
   --palette-ink-strong: #1e242b;
   --palette-ink: #323b46;
-  --palette-ink-muted: #636f7e;
+  --palette-ink-muted: #586473;
   --palette-line: #dce4ee;
   --palette-control-line: #a6b4c4;
   --palette-button-line: #cdd8e4;
-  --palette-accent: #2767a3;
-  --palette-accent-hover: #1e568a;
+  --palette-accent: #235f98;
+  --palette-accent-hover: #1b4f80;
   --palette-soft: #eaf3fc;
   --palette-reader-selection: #3b7ec0;
 }
@@ -440,7 +440,7 @@
   --palette-hover: #323c48;
   --palette-ink-strong: #edf2f8;
   --palette-ink: #d7dfe8;
-  --palette-ink-muted: #9ba6b5;
+  --palette-ink-muted: #a7b2c1;
   --palette-line: #343e4b;
   --palette-control-line: #637082;
   --palette-button-line: #455262;
