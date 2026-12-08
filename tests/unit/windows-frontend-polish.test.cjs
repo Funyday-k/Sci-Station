@@ -5,11 +5,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const {readStylesheet} = require("../lib/read-stylesheet.cjs");
 const {loadESMInContext} = require("../lib/esm-vm-loader.cjs");
 const catalog = require("../../web/static/interface-catalog.json");
 
 const STATIC_DIR = path.join(__dirname, "../..", "web", "static");
-const readStatic = rel => fs.readFileSync(path.join(STATIC_DIR, rel), "utf8");
+const readStatic = rel => {
+  const file = path.join(STATIC_DIR, rel);
+  return file.endsWith(".css") ? readStylesheet(file) : fs.readFileSync(file, "utf8");
+};
 
 function runThemeBootstrap(nav) {
   const root = {dataset: {}, style: {}};

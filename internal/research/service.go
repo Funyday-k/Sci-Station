@@ -7,20 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"scistation.local/desktop/internal/knowledge"
 	"scistation.local/desktop/internal/workspace"
@@ -340,75 +335,6 @@ func validID(id string) bool {
 func now() string       { return time.Now().UTC().Format(time.RFC3339Nano) }
 func fresh() Entity     { t := now(); return Entity{ID: makeID(), Revision: 1, CreatedAt: t, UpdatedAt: t} }
 func (e *Entity) bump() { e.Revision++; e.UpdatedAt = now() }
-func jsonReply(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}
-func jsonFail(w http.ResponseWriter, status int, message string) {
-	jsonReply(w, status, map[string]string{"error": message})
-}
-func readPayload(r *http.Request, out any) error {
-	data, err := io.ReadAll(io.LimitReader(r.Body, (4<<20)+1))
-	if err != nil {
-		return err
-	}
-	if len(data) > 4<<20 {
-		return errors.New("请求内容过大")
-	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return errors.New("JSON 对象或字段无效")
-	}
-	if dec.Decode(new(any)) != io.EOF {
-		return errors.New("只接受一个 JSON 对象")
-	}
-	return nil
-}
-func payload(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := readPayload(r, v); err != nil {
-		jsonFail(w, 400, err.Error())
-		return false
-	}
-	return true
-}
-func label(s string, max int) bool {
-	return strings.TrimSpace(s) != "" && utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && strings.IndexFunc(s, unicode.IsControl) < 0
-}
-func revisionOK(w http.ResponseWriter, actual, provided int) bool {
-	if provided < 1 {
-		jsonFail(w, 428, "请携带已读取的 revision")
-		return false
-	}
-	if provided != actual {
-		jsonFail(w, 409, "内容已改变，请重新加载")
-		return false
-	}
-	return true
-}
-func queryRevision(q url.Values) int { n, _ := strconv.Atoi(q.Get("revision")); return n }
-func found(w http.ResponseWriter, ok bool) bool {
-	if !ok {
-		jsonFail(w, 404, "未找到这条记录")
-	}
-	return ok
-}
-func (s *Service) loadProject(w http.ResponseWriter, id string) (projectData, bool) {
-	d, ok := s.projects[id]
-	return d, found(w, ok && !d.Archived)
-}
-func (s *Service) save(w http.ResponseWriter, d projectData) bool {
-	if err := s.commit(d); err != nil {
-		if errors.Is(err, errProjectRecordChanged) {
-			jsonFail(w, 409, "项目文件在应用之外已改变，请重新打开科研工作区")
-			return false
-		}
-		jsonFail(w, 500, "无法保存科研数据")
-		return false
-	}
-	return true
-}
 func valuesBy[T any](m map[string]T, before func(a, b T) bool) []T {
 	out := make([]T, 0, len(m))
 	for v := range maps.Values(m) {
@@ -416,141 +342,6 @@ func valuesBy[T any](m map[string]T, before func(a, b T) bool) []T {
 	}
 	sort.Slice(out, func(i, j int) bool { return before(out[i], out[j]) })
 	return out
-}
-func (s *Service) listProjects(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := []Project{}
-	archived, trashed := r.URL.Query().Get("archived") == "1", r.URL.Query().Get("trashed") == "1"
-	for _, d := range s.projects {
-		if d.Trashed == trashed && (d.Trashed || d.Archived == archived) {
-			out = append(out, d.Project)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name == out[j].Name {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].Name < out[j].Name
-	})
-	jsonReply(w, 200, out)
-}
-
-func (s *Service) ActiveProject(id string) (Project, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	d, ok := s.projects[id]
-	return d.Project, ok && !d.Archived
-}
-
-type projectInput struct {
-	Folders     *[]folderSelection `json:"folders"`
-	BadgeShape  *string            `json:"badgeShape"`
-	BadgeLabel  *string            `json:"badgeLabel"`
-	ColorHex    *string            `json:"colorHex"`
-	IconName    *string            `json:"iconName"`
-	Name        *string            `json:"name"`
-	Description *string            `json:"description"`
-	Path        *string            `json:"path"`
-	Revision    int                `json:"revision"`
-}
-
-func updateProject(p *Project, in projectInput) bool {
-	if in.Name != nil {
-		p.Name = strings.TrimSpace(*in.Name)
-	}
-	if in.Description != nil {
-		p.Description = *in.Description
-	}
-	return label(p.Name, 200) && len(p.Description) <= 128<<10 && updateAppearance(p, in)
-}
-func (s *Service) createProject(w http.ResponseWriter, r *http.Request) {
-	var in projectInput
-	if !payload(w, r, &in) {
-		return
-	}
-	p := newProject()
-	if !updateProject(&p, in) {
-		jsonFail(w, 400, "项目名称、说明、颜色或图标无效")
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var folders []folderSelection
-	if in.Folders == nil {
-		primary := folderSelection{Primary: true}
-		if in.Path != nil {
-			primary.Path = strings.TrimSpace(*in.Path)
-		}
-		folders = []folderSelection{primary}
-	} else {
-		if in.Path != nil {
-			jsonFail(w, 400, "请仅提供一组项目文件夹")
-			return
-		}
-		folders = *in.Folders
-	}
-	d := newProjectData(p)
-	if err := s.commitProjectFolders(&d, folders, true); err != nil {
-		projectFoldersError(w, err)
-		return
-	}
-	jsonReply(w, 201, d.Project)
-}
-func (s *Service) project(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("project")
-	if r.Method == "GET" || r.Method == "HEAD" {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-		if d, ok := s.loadProject(w, id); ok {
-			jsonReply(w, 200, d.Project)
-		}
-		return
-	}
-	var in projectInput
-	if r.Method == "PATCH" && !payload(w, r, &in) {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, ok := s.loadProject(w, id)
-	if !ok {
-		return
-	}
-	if r.Method == "DELETE" {
-		if !revisionOK(w, d.Project.Revision, queryRevision(r.URL.Query())) {
-			return
-		}
-		d.Archived = true
-		d.Project.bump()
-		if s.save(w, d) {
-			w.WriteHeader(204)
-		}
-		return
-	}
-	if !revisionOK(w, d.Project.Revision, in.Revision) {
-		return
-	}
-	if in.Path != nil && *in.Path != d.Project.Path {
-		jsonFail(w, 400, "已绑定的目录不可直接修改")
-		return
-	}
-	if !updateProject(&d.Project, in) {
-		jsonFail(w, 400, "项目名称、说明、颜色或图标无效")
-		return
-	}
-	d.Project.bump()
-	if in.Folders != nil {
-		if err := s.commitProjectFolders(&d, *in.Folders, false); err != nil {
-			projectFoldersError(w, err)
-			return
-		}
-		jsonReply(w, 200, d.Project)
-		return
-	}
-	if s.save(w, d) {
-		jsonReply(w, 200, d.Project)
-	}
 }
 
 // PaperPDFPath resolves a stored original for the desktop's conversion adapter.
@@ -566,31 +357,4 @@ func (s *Service) Task(projectID, taskID string) (Task, bool) {
 	task.Tags = slices.Clone(task.Tags)
 	task.Evidence = slices.Clone(task.Evidence)
 	return task, ok
-}
-
-// restoreProject reactivates a project without creating or rewriting its working folder.
-func (s *Service) restoreProject(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Revision int `json:"revision"`
-	}
-	if !payload(w, r, &in) {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, ok := s.projects[r.PathValue("project")]
-	if !found(w, ok && d.Archived) || !revisionOK(w, d.Project.Revision, in.Revision) {
-		return
-	}
-	for _, folder := range d.Project.allFolders() {
-		if s.folderInUse(d.Project.ID, folder.Path, folder.DirectoryGrant) {
-			jsonFail(w, 409, "同一目录已被另一个活动项目使用")
-			return
-		}
-	}
-	d.Archived = false
-	d.Project.bump()
-	if s.moveLifecycle(w, d, false) {
-		jsonReply(w, 200, s.projects[d.Project.ID].Project)
-	}
 }

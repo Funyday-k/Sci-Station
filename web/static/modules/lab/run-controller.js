@@ -1,24 +1,15 @@
-import {SciStationI18n} from "../shared/interface-language.js";
-import {ScienceLabHandoff} from "../shared/lab-handoff.js";
-import {SciModelEffort} from "../shared/model-effort.js";
-import {modelOptions} from "../shared/model-catalog.js";
-import {SciStationReadReview} from "../shared/model-read-review.js";
-import {SciStationModules} from "../shared/research-modules.js";
-import {SciMarkdown} from "../shared/scientific-markdown.js";
-import {renderUsageSummary} from "../shared/usage-format.js";
-import {SciShellLayout} from "../shell/shell-navigation.js";
-import {SciStationNav} from "../shell/workspace-nav.js";
-import {
-  statusText, scopeQuery, ownsRun, createSingle, advance, threadTitle, matchingThreads,
-  createDraft, recordedSource,
-} from "./lab-run.js";
-import {lastSession, rememberSession} from "../ai-session.js";
-import {canRetry, mount as mountRunAudit, retry as retryRunAudit} from "./run-audit.js";
-import {projectRows, render as renderArtifacts} from "./artifacts.js";
-import {inspection as evidenceInspection, linkRecordedSources} from "./evidence.js";
-import {createSourceController} from "./run-sources.js";
-import {modelSendState} from "./composer-ui.js";
-import {messageHeader, userMessage} from "./transcript.js";
+import { SciStationI18n } from "../shared/interface-language.js";
+import { ScienceLabHandoff } from "../shared/lab-handoff.js";
+import { SciStationReadReview } from "../shared/model-read-review.js";
+import { SciStationModules } from "../shared/research-modules.js";
+import { SciShellLayout } from "../shell/shell-navigation.js";
+import { SciStationNav } from "../shell/workspace-nav.js";
+import { scopeQuery, ownsRun, createSingle, advance, threadTitle, matchingThreads, createDraft } from "./lab-run.js";
+import { lastSession, rememberSession } from "../ai-session.js";
+import { canRetry, mount as mountRunAudit, retry as retryRunAudit } from "./run-audit.js";
+import { createSourceController } from "./run-sources.js";
+import { renderRunTimeline } from "./run-timeline.js";
+import { createRunComposer } from "./run-composer.js";
 
 const studio = "/api/studio/";
 const chars = text => Array.from(text);
@@ -30,17 +21,15 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   let enabledModules = null;
   const recentRooms = new Map();
   let visibleRoom = null, renameTarget = null, painted = "", scrollOnOpen = false;
-  let history = [], active = "", pollTimer = 0, models = [], modelFlight = null;
-  let catalogState = "loading", editingMember = null;
-  let restoringDraft = null, compositionReady = false, defaultModel = "", retired = false;
+  let history = [], active = "", pollTimer = 0;
+  let restoringDraft = null, compositionReady = false, retired = false;
   let sourceScope = new AbortController();
-  const effortChoices = new Map(), retrievalModes = new Map();
+  const retrievalModes = new Map();
   const retrievalKey = (thread = active) => JSON.stringify([project?.id, project?.conversationGeneration, thread]);
   const autoRetrieve = () => retrievalModes.get(retrievalKey()) ?? true;
-  const reasoning = SciModelEffort.bind($("lab-effort"), $("lab-effort-value"), effort => {
-    effortChoices.set($("lab-model").value, effort);
-    updateComposer();
-  });
+  const getSelection = () => ({project, active, generation, selectionEpoch, visibleRoom});
+  const composer = createRunComposer({$, req, tell, scopeAvailable, scopeLabel, getSelection, autoRetrieve,
+    updateComposer, acceptEditedRoom, sessionURL});
 
   const sources = createSourceController({
     $, req, tell, checkedMaterials, currentResource, scopeAvailable,
@@ -105,7 +94,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
       if (!draft || !current() || !scopeAvailable()) return;
       sources.mergeRestored(draft.selected, draft.materials);
       restoreTemplate(draft.templateId, draft.templateRevision);
-      if (!thread) restoreDraftModel(draft.modelChoice);
+      if (!thread) composer.restoreDraftModel(draft.modelChoice);
       if (draft.resource && !currentResource()) setResource(draft.resource);
       sources.displaySelected();
       if (draft.warning) tell(draft.warning);
@@ -118,7 +107,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   }
 
   function compositionState() {
-    return {citations: sources.getSelected().slice(), materials: sources.getImportedMaterials().slice(), resource: currentResource(), modelChoice: active ? undefined : draftModelChoice()};
+    return {citations: sources.getSelected().slice(), materials: sources.getImportedMaterials().slice(), resource: currentResource(), modelChoice: active ? undefined : composer.draftModelChoice()};
   }
 
   function rememberComposition() {
@@ -129,13 +118,11 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
 
   function resetComposition() {
     invalidateSourceScope();
-    $("lab-model-dialog").hidePopover();
-    editingMember = null;
+    composer.closeModelPicker();
     compositionReady = false;
     setResource(null); sources.clearAttachments();
-    resetTemplate(); effortChoices.clear();
-    if (defaultModel) $("lab-model").value = defaultModel;
-    effortOptions();
+    resetTemplate();
+    composer.resetModel();
   }
 
   function invalidateSourceScope() {
@@ -148,63 +135,10 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   }
 
   function updateComposer() {
-    const archived = Boolean(visibleRoom?.lab_thread?.archived_at);
-    const running = visibleRoom?.status === "running";
-    const writable = Boolean(!active || (visibleRoom && !archived && ["ready", "partial"].includes(visibleRoom.status)));
     const scopeReady = scopeAvailable();
     if (!scopeReady) invalidateSourceScope();
     const enabled = !retired && scopeReady && SciStationModules.isEnabled(enabledModules, "ai-lab");
-    const sending = Boolean($("lab-start").dataset.labBusy || $("lab-resume").dataset.labBusy);
-    const uploading = sources.isUploading();
-    const canAttach = writable && enabled && !restoringDraft && !sending;
-    $("lab-workspace").dataset.labState = active ? "conversation" : "new";
-    $("lab-opening-chat").hidden = !active || Boolean(visibleRoom);
-    $("lab-thread-actions").hidden = !visibleRoom;
-    $("lab-initial").hidden = Boolean(active) || !writable;
-    $("lab-followup").hidden = !active || !writable;
-    $("lab-question-draft-actions").hidden = Boolean(active);
-    $("lab-reply-draft-actions").hidden = !active;
-    $("lab-start").hidden = Boolean(active) || !writable;
-    $("lab-resume").hidden = !active || !writable;
-    $("lab-stop").hidden = !running || visibleRoom.cancel_requested;
-    const member = effectiveMember(visibleRoom);
-    const send = modelSendState({
-      catalogState, models, model: active ? member?.model : $("lab-model").value,
-      ready: enabled && writable, busy: Boolean(restoringDraft || uploading || sending || $("lab-edit-model").dataset.labBusy)
-    });
-    $("lab-start").disabled = $("lab-resume").disabled = send.disabled;
-    $("lab-empty-model-notice").hidden = !writable || !enabled || !send.empty;
-    $("lab-attach").disabled = !canAttach;
-    $("lab-file-picker").disabled = !canAttach || uploading;
-    $("local-sources").hidden = $("lab-attach-project").hidden = $("lab-attach-search").hidden = !scopeReady || !project?.id;
-    $("local-sources").disabled = !canAttach || uploading;
-    $("lab-tools").disabled = !writable || !enabled || Boolean(restoringDraft || uploading);
-    for (const id of ["lab-save-question-draft", "lab-discard-question-draft", "lab-save-reply-draft", "lab-discard-reply-draft"]) {
-      $(id).disabled = !project || !scopeReady || Boolean($(id).dataset.labBusy);
-    }
-    const modelButtonDisabled = !enabled || !project || Boolean(active && !visibleRoom);
-    $("lab-model-trigger").disabled = $("lab-retrieval-settings").disabled = modelButtonDisabled;
-    const locked = memberLock(visibleRoom);
-    const modelEditingDisabled = modelButtonDisabled || sending || Boolean(locked || restoringDraft || $("lab-edit-model").dataset.labBusy);
-    $("lab-model").disabled = modelEditingDisabled || !models.length;
-    reasoning.setDisabled(modelEditingDisabled || !models.length);
-    $("lab-auto-retrieval").disabled = !enabled || !writable || sending;
-    $("lab-auto-retrieval").checked = autoRetrieve();
-    $("lab-edit-model").hidden = !visibleRoom;
-    const changed = member && ($("lab-model").value !== member.model || reasoning.value !== (member.effort || "auto"));
-    $("lab-edit-model").disabled = modelEditingDisabled || !changed || !editingMember || !$("lab-model").value;
-    const modelLock = locked || (member && catalogState === "ready" && models.length && !models.some(model => model.id === member.model)
-      ? text("当前模型已不可用，请选择其他模型。", "The current model is unavailable. Choose another model.") : "");
-    $("lab-model-lock").hidden = !modelLock;
-    $("lab-model-lock").textContent = modelLock;
-    showModelLabel(member);
-    $("lab-readonly").hidden = Boolean(!active || !visibleRoom || writable || running);
-    $("lab-readonly").textContent = archived ? text("此对话已归档。", "This chat is archived.") : text("此对话已结束。", "This conversation is closed.");
-    const title = $("ai-session-title");
-    title.textContent = visibleRoom ? threadTitle(visibleRoom) : active ? text("对话", "Chat") : text("新对话", "New chat");
-    title.title = title.textContent;
-    $("ai-session-scope").textContent = scopeLabel();
-    $("lab-transfer-out").disabled = !enabled || (!visibleRoom && Boolean(active));
+    composer.paint({active, project, visibleRoom, restoringDraft, scopeReady, enabled, uploading: sources.isUploading()});
   }
 
   function canChangeSelection() {
@@ -273,7 +207,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     enabledModules = config;
     updateComposer();
     const enabled = id => SciStationModules.isEnabled(config, id);
-    if (enabled("ai-lab")) ensureModels();
+    if (enabled("ai-lab")) composer.ensureModels();
     if (project.global) return;
     const [papers, notes, materials, tasks] = await Promise.all([
       (enabled("paper-library") || enabled("pdf-reader")) ? req("/api/research/papers?project=" + encodeURIComponent(project.id)) : [],
@@ -294,106 +228,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     sources.chooseRecord();
   }
 
-  function effortOptions() {
-    const model = models.find(m => m.id === $("lab-model").value);
-    const effort = reasoning.setOptions(SciModelEffort.available(model), effortChoices.get(model?.id));
-    if (model && effort) effortChoices.set(model.id, effort);
-  }
-
-  function showModelLabel(member) {
-    const model = models.find(m => m.id === (member?.model || $("lab-model").value));
-    const name = model?.label || member?.label || member?.model || model?.id ||
-      (catalogState === "ready" && !models.length ? text("未配置模型", "No model configured") : text("模型", "Model"));
-    const effort = member ? member.effort || "auto" : reasoning.value;
-    const caption = [name, SciModelEffort.label(effort), autoRetrieve() ? text("自动检索", "Auto retrieval") : text("手动引用", "Manual citations")].filter(Boolean).join(" · ");
-    $("lab-model-trigger-text").textContent = caption;
-    $("lab-model-trigger").title = caption;
-    $("lab-model-trigger").setAttribute("aria-label", text("模型与检索", "Model and retrieval") + " · " + caption);
-  }
-
-  function ensureModels() {
-    if (catalogState !== "ready") void loadModels().catch(() => {});
-  }
-
-  function paintModelOptions(selected) {
-    const picker = $("lab-model");
-    const options = modelOptions(models);
-    if (editingMember && !models.some(model => model.id === selected)) {
-      const missing = new Option(text("请选择模型", "Choose a model"), "");
-      missing.disabled = true;
-      options.unshift(missing);
-    }
-    picker.replaceChildren(...options);
-    picker.value = models.some(item => item.id === selected) ? selected : editingMember ? "" : defaultModel;
-    effortOptions();
-  }
-
-  $("lab-model-dialog").addEventListener("beforetoggle", event => {
-    if (event.newState !== "open") return;
-    editingMember = effectiveMember(visibleRoom);
-    if (editingMember) effortChoices.set(editingMember.model, editingMember.effort || "auto");
-    paintModelOptions(editingMember?.model ?? $("lab-model").value);
-    updateComposer();
-    ensureModels();
-  });
-
-  function draftModelChoice() {
-    const model = $("lab-model").value, effort = reasoning.value;
-    return model && effort ? {model, effort} : undefined;
-  }
-
-  function restoreDraftModel(choice) {
-    if (!choice?.model || !choice?.effort) return;
-    const owner = {project, thread: active, generation};
-    const owns = () => owner.project === project && owner.thread === active && owner.generation === generation && scopeAvailable();
-    const restore = () => {
-      if (!owns()) return;
-      const available = models.find(model => model.id === choice.model);
-      if (!available) {
-        tell(text("草稿原来选用的模型已不可用，请重新选择。", "The model selected for this draft is unavailable. Choose a model again."));
-        return;
-      }
-      $("lab-model").value = available.id;
-      effortChoices.set(available.id, choice.effort);
-      effortOptions(); updateComposer();
-      if (reasoning.value !== choice.effort) tell(text("原思考档位已不可用，已选用该模型的可用档位。",
-        "The draft’s reasoning level is unavailable. The model now uses one of its supported levels."));
-    };
-    if (models.length) restore();
-    else void loadModels().then(restore).catch(error => { if (owns()) tell(error.message); });
-  }
-
-  function loadModels() {
-    if (modelFlight) return modelFlight;
-    $("lab-model-state").textContent = text("正在读取模型目录…", "Loading models…");
-    modelFlight = (async () => {
-      const catalog = await req(studio + "models");
-      const previous = $("lab-model").value;
-      models = catalog.models || [];
-      defaultModel = models.some(m => m.id === catalog.default_model) ? catalog.default_model : models[0]?.id || "";
-      catalogState = "ready";
-      paintModelOptions(previous || editingMember?.model);
-      $("lab-model-state").textContent = models.length ? "" : text("没有可用模型", "No available models");
-    })().catch(error => {
-      if (catalogState !== "ready") catalogState = "error";
-      $("lab-model-state").textContent = error.message;
-      throw error;
-    }).finally(() => { modelFlight = null; updateComposer(); });
-    return modelFlight;
-  }
-
   function sessionURL(id) { return studio + "sessions/" + encodeURIComponent(id); }
-  function effectiveMember(room) {
-    return room?.members?.[0] || null;
-  }
-  function memberLock(room) {
-    if (!room) return "";
-    if (room.lab_thread?.archived_at) return text("恢复归档后可更改。", "Restore this chat to change its model.");
-    if (room.status === "closed" || room.report) return text("对话已结束。", "This chat has ended.");
-    if (room.status === "running" || room.agenda_draft_status === "drafting") return text("本轮结束后可更改。", "Change the model after this turn.");
-    if (!effectiveMember(room)) return text("模型信息暂时不可用。", "Model details are unavailable.");
-    return "";
-  }
   async function start(trigger) {
     const data = form(), pid = project?.id, token = generation;
     const consent = sourceConsent(trigger);
@@ -402,10 +237,10 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if (data.seats !== 1) throw Error(text("无法载入单人对话模板。", "Could not load the chat template."));
     if (!project || !scopeAvailable()) throw Error("请选择科研项目或全局会话。");
     if (!SciStationModules.isEnabled(enabledModules, "ai-lab")) throw Error("AI 实验室模块未启用或仍在加载。");
-    if (!$("lab-model").value) await loadModels();
+    if (!$("lab-model").value) await composer.loadModels();
     if (consent.signal.aborted || token !== generation || active || !scopeAvailable()) return;
-    const member = {model: $("lab-model").value, effort: reasoning.value};
-    if (!member.model || !member.effort) throw Error("请先读取模型目录并选择模型。");
+    const member = composer.draftModelChoice();
+    if (!member) throw Error("请先读取模型目录并选择模型。");
     const scope = project.global ? "global" : "";
     const skill = await skillForRun(pid);
     if (consent.signal.aborted || token !== generation || active || !scopeAvailable()) return;
@@ -434,32 +269,6 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     }
   }
 
-  function displaySources(room) {
-    const entries = [], recorded = new Map();
-    for (const [index, material] of (room.materials || []).entries()) {
-      const source = recordedSource(material, project?.id, index);
-      if (!source) continue;
-      recorded.set(source.id, {...source, round: material.added_round || 0});
-      const entry = document.createElement("section"), title = document.createElement("h3");
-      const quote = document.createElement("blockquote"), link = document.createElement("a");
-      entry.className = "ai-source provenance-rail";
-      entry.id = "lab-source-" + source.id;
-      entry.dataset.labFocusKey = entry.id;
-      entry.tabIndex = -1;
-      title.textContent = `[${source.id}] · ${source.title}`;
-      quote.textContent = source.quote;
-      link.href = source.href;
-      link.textContent = source.label;
-      link.className = "provenance-link";
-      link.dataset.labFocusKey = entry.id + "-locator";
-      entry.append(title, quote, link);
-      entries.push(entry);
-    }
-    $("lab-citation-items").replaceChildren(...entries);
-    $("lab-citations").hidden = !entries.length;
-    return recorded;
-  }
-
   function renderRun(room) {
     if (!ownsRun(room, project) || active !== room.id) return;
     if ((room.lab_thread?.revision || 0) < (visibleRoom?.lab_thread?.revision || 0)) return;
@@ -478,81 +287,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     $("lab-open").href = "/studio?" + new URLSearchParams(project.global ? {session: room.id} : {project: project.id, session: room.id});
     if (painted === room.updated_at) return;
     painted = room.updated_at;
-    const timeline = $("lab-timeline");
-    const focused = document.activeElement;
-    const focusKey = sameRoom && timeline.contains(focused) ? focused.dataset.labFocusKey : "";
-    const focusTop = focusKey ? focused.getBoundingClientRect().top : 0;
-    const atEnd = scrollOnOpen || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 80;
-    const usage = room.usage?.schema_version === 1 ? room.usage.summary : null;
-    const usageFooter = $("lab-thread-usage");
-    usageFooter.hidden = !rounds.length && !usage;
-    if (!usageFooter.hidden) {
-      renderUsageSummary($("lab-thread-usage-summary"), usage, {
-        compact: true, totalsOnly: true,
-      });
-    }
-    const recorded = displaySources(room);
-    $("lab-no-turns").hidden = Boolean(rounds.length);
-    const turns = [];
-    const first = userMessage(project, room.topic, room.created_at, true);
-    if (first) turns.push(first);
-    for (const round of rounds) {
-      if (round.note && !round.lab_run?.retry_of_round) {
-        const note = userMessage(project, round.note, round.created_at);
-        if (note) turns.push(note);
-      }
-      for (const turn of round.turns || []) {
-        const article = document.createElement("article");
-        article.className = "ai-message lab-turn-answer";
-        const header = messageHeader(turn.model_label || turn.model || turn.seat, turn.finished_at || turn.started_at);
-        const meta = [
-          turn.status !== "done" ? statusText(turn.status) : "",
-          round.lab_run?.retry_of_round ? text(`重试第 ${round.lab_run.retry_of_round} 轮`, `Retry of turn ${round.lab_run.retry_of_round}`) : ""
-        ].filter(Boolean);
-        if (meta.length) {
-          const label = document.createElement("span");
-          label.className = "lab-turn-meta";
-          label.textContent = meta.join(" · ");
-          header.append(label);
-        }
-        const structured = turn.status === "done" && projectRows(room.topic, turn.text, room.materials || [], round.number, existingTasks, project.id);
-        const body = document.createElement(turn.error ? "p" : "div");
-        if (turn.error) body.textContent = turn.error;
-        else if (turn.text) {
-          SciMarkdown.render(body, structured && !structured.error ? structured.narrative : turn.text, {headingShift: 3, cache: turn.status !== "running"});
-          linkRecordedSources(body, recorded, round.number);
-          header.append(SciMarkdown.copyButton(turn.text));
-        }
-        article.append(header, body);
-        if (structured) article.append(renderArtifacts(structured));
-        const timeline = audit.timeline(room, project, round);
-        if (timeline) article.append(timeline);
-        if (!project.global && room.status !== "running" && turn.status === "done" && !turn.error && turn.text?.trim()) {
-          const owner = project;
-          article.append(evidenceInspection({room: room.id, project: owner, model: turn.model,
-            output: "round-" + round.number + "-" + turn.seat, req,
-            isCurrent: () => project === owner && active === room.id}));
-        }
-        turns.push(article);
-      }
-    }
-    $("lab-turns").replaceChildren(...turns);
-    audit.show(room, project);
-    if (focusKey) {
-      const target = timeline.querySelector(`[data-lab-focus-key="${CSS.escape(focusKey)}"]`);
-      if (target) {
-        target.focus({preventScroll: true});
-        timeline.scrollTop += target.getBoundingClientRect().top - focusTop;
-      }
-    } else if (atEnd) {
-      const selection = selectionEpoch;
-      requestAnimationFrame(() => {
-        const focused = document.activeElement;
-        if (selection === selectionEpoch && active === room.id && !(timeline.contains(focused) && focused.dataset.labFocusKey)) {
-          timeline.scrollTop = timeline.scrollHeight;
-        }
-      });
-    }
+    renderRunTimeline({$, room, project, sameRoom, scrollOnOpen, audit, req, existingTasks, getSelection});
     scrollOnOpen = false;
   }
 
@@ -635,9 +370,18 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if (token === generation && id === active) { renderRun(room); schedule(id); }
   }
 
+  function acceptEditedRoom(next, current) {
+    recentRooms.set(next.id, next);
+    if (current) {
+      history = history.map(item => item.id === next.id ? next : item);
+      renderRun(next); displayHistory();
+      if (next.status === "running") schedule(next.id);
+    }
+  }
+
   $("local-record").onchange = () => { $("local-page").value = "1"; sources.chooseRecord(); };
   $("local-page").oninput = () => sources.chooseRecord();
-  $("lab-model").onchange = () => { effortOptions(); updateComposer(); };
+  $("lab-model").onchange = () => { composer.effortOptions(); updateComposer(); };
   $("lab-auto-retrieval").onchange = () => {
     retrievalModes.set(retrievalKey(), $("lab-auto-retrieval").checked);
     updateComposer();
@@ -653,42 +397,7 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
     if ($("question").disabled) $("ai-session-title").focus();
     else $("question").focus();
   });
-  bind("lab-edit-model", async () => {
-    const member = editingMember, room = visibleRoom, owner = project, token = generation;
-    const model = $("lab-model").value, effort = reasoning.value;
-    if (!member || memberLock(room) || !scopeAvailable() || !model || !effort) return;
-    const current = next => token === generation && next?.id === active && ownsRun(next, owner);
-    function accept(next) {
-      recentRooms.set(next.id, next);
-      if (current(next)) {
-        history = history.map(item => item.id === next.id ? next : item);
-        renderRun(next); displayHistory();
-        if (next.status === "running") schedule(next.id);
-      }
-    }
-    let next;
-    try {
-      next = await req(sessionURL(room.id) + "/members", "POST", {
-        seat_id: member.id, model, effort, expected_version: member.version || 0
-      });
-      accept(next);
-    } catch (error) {
-      const latest = error.payload?.session;
-      if (current(latest)) {
-        accept(latest);
-        editingMember = effectiveMember(latest);
-        if (editingMember) effortChoices.set(editingMember.model, editingMember.effort || "auto");
-        paintModelOptions(editingMember?.model);
-      }
-      throw error;
-    }
-    if (!current(next)) return;
-    const panel = $("lab-model-dialog");
-    if (panel.matches(":popover-open")) {
-      panel.hidePopover();
-      $("lab-model-trigger").focus({preventScroll: true});
-    }
-  });
+  bind("lab-edit-model", composer.editModel);
   bind("lab-rename-thread", async () => {
     if (!visibleRoom) return;
     renameTarget = {room: visibleRoom, owner: project};
@@ -729,25 +438,19 @@ export function mountRunController({req, tell, form, scopeAvailable, workspace, 
   bind("local-add", sources.addSelection);
   bind("local-prev", () => sources.showPreview(Math.max(0, (sources.getPreview()?.offset || 0) - 4000)));
   bind("local-next", () => sources.showPreview((sources.getPreview()?.offset || 0) + chars(sources.getPreview()?.text || "").length));
-  bind("lab-models", loadModels); bind("lab-start", start); bind("lab-stop", cancel); bind("lab-resume", ask); bind("lab-export", exportReplay); bind("lab-retry", retry);
+  bind("lab-models", composer.loadModels); bind("lab-start", start); bind("lab-stop", cancel); bind("lab-resume", ask); bind("lab-export", exportReplay); bind("lab-retry", retry);
   for (const [input, send] of [["question", "lab-start"], ["lab-reply", "lab-resume"]]) $(input).addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault(); $(send).click();
   });
 
   function drawLanguage() {
-    $("question").placeholder = text("输入研究问题…", "Ask a research question…");
-    $("lab-reply").placeholder = text("继续追问…", "Ask a follow-up…");
-    $("lab-thread-search").placeholder = text("搜索对话", "Search chats");
-    for (const id of ["lab-start", "lab-resume", "lab-stop", "lab-draft-trigger"]) {
-      $(id).title = $(id).getAttribute("aria-label");
-    }
-    paintModelOptions($("lab-model").value);
+    composer.drawLanguage();
     displayHistory(); updateComposer();
     if (visibleRoom) { painted = ""; renderRun(visibleRoom); }
   }
   drawLanguage(); window.addEventListener("sci:language", drawLanguage);
-  function refreshModels() { if (project) void loadModels().catch(() => {}); }
+  function refreshModels() { if (project) void composer.loadModels().catch(() => {}); }
   window.addEventListener("roundtable:models-changed", refreshModels);
   window.addEventListener("pageshow", event => { if (event.persisted) refreshModels(); });
 
