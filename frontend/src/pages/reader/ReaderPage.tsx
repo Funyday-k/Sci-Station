@@ -7,7 +7,12 @@ import {
   PanelRight,
   ShieldCheck,
 } from "lucide-react";
-import { useAppearance, type ColorSuite, type ReadingFont } from "@/bridge/appearance";
+import {
+  useAppearance,
+  useInterfaceLanguage,
+  type ColorSuite,
+  type ReadingFont,
+} from "@/bridge/appearance";
 import {
   fetchPaperBody,
   fetchPaperDetail,
@@ -38,9 +43,7 @@ export function ReaderPage() {
     persist: true,
   });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">(() =>
-    document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "zh-CN"
-  );
+  const { locale } = useInterfaceLanguage();
   const [projects, setProjects] = useState<ResearchProject[]>([]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [selectedPaperId, setSelectedPaperId] = useState<string>(() => queryParam("paper"));
@@ -135,13 +138,13 @@ export function ReaderPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           {papers.length > 0 && (
             <select
               value={selectedPaperId}
               onChange={(e) => setSelectedPaperId(e.target.value)}
               aria-label={isEn ? "Select paper" : "切换文献"}
-              className="h-7 max-w-[200px] truncate rounded-[7px] border border-line bg-subtle px-2 text-[12px] font-medium text-ink-strong"
+              className="h-7 max-w-[180px] truncate rounded-[7px] border border-line bg-subtle px-2 text-[12px] font-medium text-ink-strong"
             >
               {papers.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -151,13 +154,13 @@ export function ReaderPage() {
             </select>
           )}
 
-          <div className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5">
+          <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
             <button
               type="button"
               aria-pressed={viewMode === "editorial"}
               onClick={() => setViewMode("editorial")}
               className={cn(
-                "inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors",
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                 viewMode === "editorial"
                   ? "bg-elevated text-ink-strong shadow-xs"
                   : "text-ink-muted hover:text-ink-strong"
@@ -172,7 +175,7 @@ export function ReaderPage() {
               disabled={!paper?.has_pdf}
               onClick={() => setViewMode("pdf")}
               className={cn(
-                "inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-45",
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-45",
                 viewMode === "pdf"
                   ? "bg-elevated text-ink-strong shadow-xs"
                   : "text-ink-muted hover:text-ink-strong"
@@ -191,10 +194,6 @@ export function ReaderPage() {
             onClick={() => setRailOpen((open) => !open)}
           >
             <PanelRight className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-          </Button>
-
-          <Button variant="ghost" size="sm" onClick={() => setLocale(isEn ? "zh-CN" : "en")}>
-            {isEn ? "中文" : "EN"}
           </Button>
         </div>
       }

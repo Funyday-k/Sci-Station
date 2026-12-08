@@ -8,7 +8,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useAppearance, type ColorSuite, type ReadingFont } from "@/bridge/appearance";
+import {
+  useAppearance,
+  useInterfaceLanguage,
+  type ColorSuite,
+  type ReadingFont,
+} from "@/bridge/appearance";
 import {
   cancelLabSession,
   cleanMessageText,
@@ -52,9 +57,7 @@ export function LabPage() {
     setReadingFont,
   } = useAppearance({ persist: true });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">(() =>
-    document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "zh-CN"
-  );
+  const { locale } = useInterfaceLanguage();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [projects, setProjects] = useState<ResearchProject[]>([]);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
@@ -250,7 +253,7 @@ export function LabPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <Button
             variant="ghost"
             size="sm"
@@ -263,29 +266,21 @@ export function LabPage() {
           </Button>
 
           <div
-            className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5"
+            className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap"
             role="navigation"
             aria-label={isEn ? "AI mode" : "AI 模式"}
           >
-            <span className="inline-flex items-center rounded-[6px] bg-elevated px-2.5 py-1 text-[12px] font-medium text-ink-strong shadow-xs">
+            <span className="inline-flex shrink-0 items-center rounded-[6px] bg-elevated px-2.5 py-1 text-[12px] font-medium text-ink-strong whitespace-nowrap shadow-xs">
               Chat
             </span>
             <a
               href={activeProjectId ? `/studio?project=${encodeURIComponent(activeProjectId)}` : "/studio"}
-              className="inline-flex items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted no-underline hover:text-ink-strong"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
             >
               <Users className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Roundtable" : "圆桌"}</span>
             </a>
           </div>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setLocale(isEn ? "zh-CN" : "en")}
-          >
-            {isEn ? "中文" : "EN"}
-          </Button>
         </div>
       }
     >

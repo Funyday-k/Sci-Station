@@ -9,7 +9,12 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useAppearance, type ColorSuite, type ReadingFont } from "@/bridge/appearance";
+import {
+  useAppearance,
+  useInterfaceLanguage,
+  type ColorSuite,
+  type ReadingFont,
+} from "@/bridge/appearance";
 import {
   createProject,
   createProjectTask,
@@ -50,9 +55,7 @@ export function ResearchPage() {
     persist: true,
   });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">(() =>
-    document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "zh-CN"
-  );
+  const { locale } = useInterfaceLanguage();
   const [activeTab, setActiveTab] = useState<WorkbenchTab>(() => {
     const view = initialQuery("view");
     if (view === "library" || view === "tasks" || view === "notes") return view;
@@ -209,35 +212,30 @@ export function ResearchPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5">
-            {(
-              [
-                ["overview", isEn ? "Overview" : "概览"],
-                ["library", isEn ? "Library" : "文献库"],
-                ["tasks", isEn ? "Tasks" : "任务"],
-                ["notes", isEn ? "Notes & Graph" : "笔记与知识"],
-              ] as const
-            ).map(([tabId, label]) => (
-              <button
-                key={tabId}
-                type="button"
-                aria-pressed={activeTab === tabId}
-                onClick={() => setActiveTab(tabId)}
-                className={cn(
-                  "cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors",
-                  activeTab === tabId
-                    ? "bg-elevated text-ink-strong shadow-xs"
-                    : "text-ink-muted hover:text-ink-strong"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => setLocale(isEn ? "zh-CN" : "en")}>
-            {isEn ? "中文" : "EN"}
-          </Button>
+        <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+          {(
+            [
+              ["overview", isEn ? "Overview" : "概览"],
+              ["library", isEn ? "Library" : "文献库"],
+              ["tasks", isEn ? "Tasks" : "任务"],
+              ["notes", isEn ? "Notes & Graph" : "笔记与知识"],
+            ] as const
+          ).map(([tabId, label]) => (
+            <button
+              key={tabId}
+              type="button"
+              aria-pressed={activeTab === tabId}
+              onClick={() => setActiveTab(tabId)}
+              className={cn(
+                "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                activeTab === tabId
+                  ? "bg-elevated text-ink-strong shadow-xs"
+                  : "text-ink-muted hover:text-ink-strong"
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       }
     >

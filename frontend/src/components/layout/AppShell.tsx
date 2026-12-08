@@ -349,7 +349,7 @@ export function AppShell({
 
       <div className="flex min-w-0 flex-1 flex-col bg-surface">
         <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Button
               variant="ghost"
               size="icon"
@@ -360,17 +360,18 @@ export function AppShell({
               <PanelLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
             </Button>
             <div className="flex min-w-0 items-center gap-1.5 truncate text-[13px] text-ink-muted">
-              <span>{breadcrumbParent}</span>
-              <span>/</span>
+              <span className="truncate">{breadcrumbParent}</span>
+              <span className="shrink-0">/</span>
               <strong className="truncate font-semibold text-ink-strong">{title}</strong>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             {topbarActions}
             <Button
               variant="ghost"
               size="sm"
+              className="shrink-0"
               onClick={() => setCmdkOpen(true)}
               aria-label={isEn ? "Command palette" : "命令面板"}
             >

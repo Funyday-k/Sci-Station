@@ -11,7 +11,9 @@ import {
 import {
   COLOR_SUITES,
   useAppearance,
+  useInterfaceLanguage,
   type ColorSuite,
+  type LanguagePreference,
   type ReadingFont,
   type TextSize,
 } from "@/bridge/appearance";
@@ -72,9 +74,7 @@ export function SettingsPage() {
     setTextSize,
   } = useAppearance({ persist: true });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">(() =>
-    document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "zh-CN"
-  );
+  const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
   const [section, setSection] = useState<SectionId>(initialSectionFromURL);
   const [appearanceMode, setAppearanceMode] = useState<"system" | "light" | "dark">("system");
   const [appearanceStatus, setAppearanceStatus] = useState("");
@@ -168,6 +168,20 @@ export function SettingsPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : isEn ? "Save failed" : "保存失败";
       setAppearanceStatus(msg);
+    }
+  }
+
+  async function handleLanguagePreference(next: LanguagePreference) {
+    setAppearanceStatus(next === "en" ? "Saving language…" : "正在保存界面语言…");
+    try {
+      await setLanguagePreference(next);
+      setAppearanceStatus(
+        next === "en" ? "Interface language saved" : "界面语言已即时保存"
+      );
+    } catch (err) {
+      setAppearanceStatus(
+        err instanceof Error ? err.message : isEn ? "Save failed" : "保存失败"
+      );
     }
   }
 
@@ -329,15 +343,6 @@ export function SettingsPage() {
       onToggleTheme={() => handleAppearanceMode(theme === "dark" ? "light" : "dark")}
       onSelectColorSuite={handleColorSuite}
       onToggleReadingFont={() => handleReadingFont(readingFont === "serif" ? "sans" : "serif")}
-      topbarActions={
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setLocale(isEn ? "zh-CN" : "en")}
-        >
-          {isEn ? "中文" : "EN"}
-        </Button>
-      }
     >
       <div className="mx-auto max-w-[760px] space-y-6 px-8 py-7">
         <header>
@@ -359,6 +364,43 @@ export function SettingsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <div>
                   <div className="text-[13.5px] font-medium text-ink-strong">
+                    {isEn ? "Interface language" : "界面语言"}
+                  </div>
+                  <div className="text-[12px] text-ink-muted">
+                    {isEn
+                      ? "Switch workspace language immediately across all surfaces."
+                      : "全站即时切换界面语言，并与工作区偏好保持同步。"}
+                  </div>
+                </div>
+                <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+                  {(
+                    [
+                      ["system", isEn ? "System" : "跟随系统"],
+                      ["zh-Hans", "简体中文"],
+                      ["en", "English"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      aria-pressed={languagePref === val}
+                      onClick={() => void handleLanguagePreference(val)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                        languagePref === val
+                          ? "bg-elevated text-ink-strong shadow-xs"
+                          : "text-ink-muted hover:text-ink-strong"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                <div>
+                  <div className="text-[13.5px] font-medium text-ink-strong">
                     {isEn ? "Theme mode" : "明暗模式"}
                   </div>
                   <div className="text-[12px] text-ink-muted">
@@ -367,7 +409,7 @@ export function SettingsPage() {
                       : "选择浅色纸感、柔和暗色，或跟随系统明暗自动切换。"}
                   </div>
                 </div>
-                <div className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5">
+                <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
                   {(
                     [
                       ["system", isEn ? "System" : "跟随系统"],
@@ -381,7 +423,7 @@ export function SettingsPage() {
                       aria-pressed={appearanceMode === val}
                       onClick={() => handleAppearanceMode(val)}
                       className={cn(
-                        "cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors",
+                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                         appearanceMode === val
                           ? "bg-elevated text-ink-strong shadow-xs"
                           : "text-ink-muted hover:text-ink-strong"
@@ -440,7 +482,7 @@ export function SettingsPage() {
                       : "排版预览：最优传输条件向量场使低步数 ODE 采样更稳定、更具可复现性。"}
                   </p>
                 </div>
-                <div className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5">
+                <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
                   {(
                     [
                       ["standard", isEn ? "Standard" : "标准"],
@@ -454,7 +496,7 @@ export function SettingsPage() {
                       aria-pressed={textSize === val}
                       onClick={() => handleTextSize(val)}
                       className={cn(
-                        "cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors",
+                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                         textSize === val
                           ? "bg-elevated text-ink-strong shadow-xs"
                           : "text-ink-muted hover:text-ink-strong"

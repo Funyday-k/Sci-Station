@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { requestJSON } from "@/bridge/api-client";
 
 export type ThemeMode = "light" | "dark";
 export type ColorSuite = "terracotta" | "iris" | "teal" | "amber" | "blue";
 export type ReadingFont = "serif" | "sans";
 export type TextSize = "standard" | "large" | "extra-large";
+export type LanguagePreference = "system" | "zh-Hans" | "en";
+export type ResolvedLocale = "zh-CN" | "en";
 
 export interface ColorSuiteMeta {
   id: ColorSuite;
@@ -175,3 +178,58 @@ export function useAppearance(options: { persist?: boolean } = {}) {
     setTextSize,
   };
 }
+
+const LANGUAGE_STORAGE_KEY = "studio.interface-language";
+
+function resolveLocale(pref: LanguagePreference): ResolvedLocale {
+  if (pref === "en") return "en";
+  if (pref === "zh-Hans") return "zh-CN";
+  const sys =
+    (typeof navigator !== "undefined" && (navigator.languages?.[0] || navigator.language)) ||
+    "zh-CN";
+  return sys.toLowerCase().startsWith("en") ? "en" : "zh-CN";
+}
+
+function isLanguagePreference(value: string | null | undefined): value is LanguagePreference {
+  return value === "system" || value === "zh-Hans" || value === "en";
+}
+
+export function useInterfaceLanguage() {
+  const [preference, setPreferenceState] = useState<LanguagePreference>(() => {
+    const saved = readStorage(LANGUAGE_STORAGE_KEY);
+    if (isLanguagePreference(saved)) return saved;
+    return "zh-Hans";
+  });
+
+  const locale: ResolvedLocale = resolveLocale(preference);
+
+  useEffect(() => {
+    document.documentElement.lang = locale === "en" ? "en" : "zh-CN";
+  }, [locale]);
+
+  useEffect(() => {
+    let active = true;
+    void requestJSON<{ language?: string }>("/api/research/interface")
+      .then((res) => {
+        if (!active || !isLanguagePreference(res?.language)) return;
+        setPreferenceState(res.language);
+        writeStorage(LANGUAGE_STORAGE_KEY, res.language);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const setLanguagePreference = useCallback(async (next: LanguagePreference) => {
+    setPreferenceState(next);
+    writeStorage(LANGUAGE_STORAGE_KEY, next);
+    await requestJSON<{ language?: string }>("/api/research/interface", {
+      method: "PATCH",
+      body: { language: next },
+    });
+  }, []);
+
+  return { preference, locale, setLanguagePreference };
+}
+

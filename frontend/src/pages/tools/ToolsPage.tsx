@@ -8,7 +8,12 @@ import {
   Search,
 } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
-import { useAppearance, type ColorSuite, type ReadingFont } from "@/bridge/appearance";
+import {
+  useAppearance,
+  useInterfaceLanguage,
+  type ColorSuite,
+  type ReadingFont,
+} from "@/bridge/appearance";
 import { fetchPapers, type ResearchPaper } from "@/bridge/research-api";
 import {
   fetchProjects,
@@ -63,9 +68,7 @@ export function ToolsPage() {
     persist: true,
   });
 
-  const [locale, setLocale] = useState<"zh-CN" | "en">(() =>
-    document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "zh-CN"
-  );
+  const { locale } = useInterfaceLanguage();
   const [tab, setTab] = useState<ToolsTab>(initialTab);
   const [projects, setProjects] = useState<ResearchProject[]>([]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
@@ -167,35 +170,30 @@ export function ToolsPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-[8px] border border-line bg-subtle p-0.5">
-            {(
-              [
-                ["discover", isEn ? "Discover" : "文献发现", Compass],
-                ["convert", isEn ? "PDF Convert" : "PDF 转换", FileSpreadsheet],
-                ["calendar", isEn ? "Calendar" : "日历与提醒", Calendar],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={tab === id}
-                onClick={() => setTab(id)}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors",
-                  tab === id
-                    ? "bg-elevated text-ink-strong shadow-xs"
-                    : "text-ink-muted hover:text-ink-strong"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => setLocale(isEn ? "zh-CN" : "en")}>
-            {isEn ? "中文" : "EN"}
-          </Button>
+        <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+          {(
+            [
+              ["discover", isEn ? "Discover" : "文献发现", Compass],
+              ["convert", isEn ? "PDF Convert" : "PDF 转换", FileSpreadsheet],
+              ["calendar", isEn ? "Calendar" : "日历与提醒", Calendar],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tab === id}
+              onClick={() => setTab(id)}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                tab === id
+                  ? "bg-elevated text-ink-strong shadow-xs"
+                  : "text-ink-muted hover:text-ink-strong"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
       }
     >

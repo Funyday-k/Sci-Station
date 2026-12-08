@@ -60,6 +60,19 @@ function mockSettingsFetch() {
         { status: 200, headers: { "content-type": "application/json" } }
       );
     }
+    if (url === "/api/research/interface" && init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body || "{}")) as { language: string };
+      return new Response(JSON.stringify({ language: body.language }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url === "/api/research/interface") {
+      return new Response(JSON.stringify({ language: "zh-Hans" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url === "/api/studio/models") {
       return new Response(JSON.stringify({ models: [] }), {
         status: 200,
@@ -91,6 +104,14 @@ describe("SettingsPage", () => {
     const serifSwitch = screen.getByRole("switch", { name: "启用温润衬线阅读字体" });
     await user.click(serifSwitch);
     expect(document.documentElement.dataset.readingFont).toBe("sans");
+
+    // Interface language switcher lives inside Settings -> General & Appearance (not the topbar).
+    await user.click(screen.getByRole("button", { name: "English" }));
+    await waitFor(() => expect(document.documentElement.lang).toBe("en"));
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/research/interface",
+      expect.objectContaining({ method: "PATCH" })
+    );
   });
 
   it("keeps collaboration settings explicit-save until Save Changes is clicked", async () => {
