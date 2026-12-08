@@ -6,15 +6,15 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 ALL_SMOKES=(
-  tests/context-rail-browser-smoke.cjs
-  tests/global-tasks-browser-smoke.cjs
-  tests/lab-composer-browser-smoke.cjs
-  tests/paper-intake-browser-smoke.cjs
-  tests/paper-question-browser-smoke.cjs
-  tests/roundtable-project-scope-browser-smoke.cjs
-  tests/wiki-paper-source-browser-smoke.cjs
-  tests/workbench-actions-browser-smoke.cjs
-  tests/workbench-appearance-browser-smoke.cjs
+  tests/smoke/browser/context-rail-browser-smoke.cjs
+  tests/smoke/browser/global-tasks-browser-smoke.cjs
+  tests/smoke/browser/lab-composer-browser-smoke.cjs
+  tests/smoke/browser/paper-intake-browser-smoke.cjs
+  tests/smoke/browser/paper-question-browser-smoke.cjs
+  tests/smoke/browser/roundtable-project-scope-browser-smoke.cjs
+  tests/smoke/browser/wiki-paper-source-browser-smoke.cjs
+  tests/smoke/browser/workbench-actions-browser-smoke.cjs
+  tests/smoke/browser/workbench-appearance-browser-smoke.cjs
 )
 
 if ! node -e 'require("playwright")' >/dev/null 2>&1; then
@@ -29,8 +29,8 @@ else
   for arg in "$@"; do
     if [[ -f "$arg" ]]; then
       SMOKES+=("$arg")
-    elif [[ -f "tests/${arg}-browser-smoke.cjs" ]]; then
-      SMOKES+=("tests/${arg}-browser-smoke.cjs")
+    elif [[ -f "tests/smoke/browser/${arg}-browser-smoke.cjs" ]]; then
+      SMOKES+=("tests/smoke/browser/${arg}-browser-smoke.cjs")
     else
       printf 'Unknown browser smoke: %s\n' "$arg" >&2
       exit 2

@@ -100,7 +100,7 @@ if ! python3 -c 'import sys; sys.exit(int(sys.argv[2]) <= int(sys.argv[1]))' "$p
   printf 'The candidate build must advance from %s to a greater number (got %s).\n' "$previous_build" "$candidate_build" >&2
   exit 1
 fi
-smoke="$ROOT_DIR/tests/package-install-smoke.py"
+smoke="$ROOT_DIR/tests/smoke/macos/package-install-smoke.py"
 select_source_app "$previous/Sci-Station.app"
 install_app
 verify_installed_copy

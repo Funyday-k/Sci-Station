@@ -93,7 +93,7 @@ func TestModelResearchReadReviewBrowser(t *testing.T) {
 		ids = append(ids, room.ID)
 	}
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
-	args := append([]string{"../../tests/lab-model-read-browser-smoke.cjs", origin, f.project, f.other, log}, ids...)
+	args := append([]string{"../../tests/smoke/browser/lab-model-read-browser-smoke.cjs", origin, f.project, f.other, log}, ids...)
 	cmd := exec.Command("node", args...)
 	cmd.Stdin = strings.NewReader(f.api.desktopCredentialSessionScript(origin))
 	out, err := cmd.CombinedOutput()

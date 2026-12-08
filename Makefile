@@ -18,13 +18,14 @@ headless:
 
 test:
 	$(GO) test -tags nogui ./...
-	node --test tests/*.test.cjs
+	node --test tests/unit/*.test.cjs
 
 check:
 	Tools/scripts/check-repository-hygiene.sh
 	python3 Tools/scripts/check-docs-hygiene.py
 	python3 Tools/scripts/check-version-consistency.py
 	python3 Tools/scripts/check-frontend-metrics.py
+	Tools/scripts/check-js-types.sh
 	python3 -m unittest discover -s Tools/tests -v
 	for script in Tools/scripts/*.sh packaging/macos/*.sh; do bash -n "$$script"; done
 	Tools/scripts/test-release-build-number.sh
@@ -37,15 +38,15 @@ test-ci: check
 	trap 'rm -f "$$cov"' EXIT; \
 	$(GO) test -race -tags nogui -coverprofile="$$cov" ./... && \
 	Tools/scripts/check-go-coverage.sh "$$cov"
-	node --test tests/*.test.cjs
+	node --test tests/unit/*.test.cjs
 
 test-smoke: app
-	node tests/scientific-markdown-wkwebview-smoke.cjs
-	python3 tests/macos-close-smoke.py "$$APP_OUTPUT"
-	node tests/workstation-storage-smoke.cjs "$$APP_OUTPUT"
-	node tests/workstation-workflow-smoke.cjs --native "$$APP_OUTPUT"
-	node tests/workstation-workbench-smoke.cjs "$$APP_OUTPUT" "$${TMPDIR:-/tmp}/sci-station-workbench-ui"
-	node tests/workstation-native-menu-smoke.cjs "$$APP_OUTPUT"
+	node tests/smoke/macos/scientific-markdown-wkwebview-smoke.cjs
+	python3 tests/smoke/macos/macos-close-smoke.py "$$APP_OUTPUT"
+	node tests/smoke/macos/workstation-storage-smoke.cjs "$$APP_OUTPUT"
+	node tests/smoke/macos/workstation-workflow-smoke.cjs --native "$$APP_OUTPUT"
+	node tests/smoke/macos/workstation-workbench-smoke.cjs "$$APP_OUTPUT" "$${TMPDIR:-/tmp}/sci-station-workbench-ui"
+	node tests/smoke/macos/workstation-native-menu-smoke.cjs "$$APP_OUTPUT"
 
 test-browser:
 	GO="$(GO)" Tools/scripts/run-browser-smokes.sh

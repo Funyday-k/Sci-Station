@@ -25,7 +25,10 @@ classifier = load_classifier()
 class ClassifyCIChangesTests(unittest.TestCase):
     def test_docs_and_hygiene_only_skips_heavy_native_jobs(self) -> None:
         plan = classifier.classify_changes(
-            ["docs/DEVELOPER.md", "README.md", "Tools/tests/test_governance.py"],
+            [
+                "docs/DEVELOPER.md", "README.md", "Tools/tests/test_governance.py",
+                "jsconfig.json", "Tools/scripts/check-js-types.sh", "Tools/types/window-seams.d.ts",
+            ],
             event_name="pull_request",
         )
         self.assertEqual(

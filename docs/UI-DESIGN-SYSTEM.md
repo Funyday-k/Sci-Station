@@ -18,8 +18,8 @@ All UI changes—whether fixing a visual defect, adjusting layout or navigation,
    - Build and update screens exclusively from the approved component archetypes in `web/static/tokens.css` and `web/static/components.css`.
    - Inspect new or modified primitives side by side across themes, color accents, text sizes, and locales in the dev/test Living UI Kit (`/dev/ui-kit` with `SCI_STATION_DEV_UI_KIT=1`).
 4. **HTML/DOM contract ratchet and native visual verification**
-   - Run `python3 Tools/scripts/check-frontend-metrics.py` (verifying CSS tokens, HTML component contracts, entry-point asset budgets, and `html_sinks <= 3`) and `node --test tests/*.test.cjs`.
-   - Exercise real native WKWebView / WebView2 rendering (`tests/workbench-visual-baselines-smoke.cjs`, `tests/workstation-workbench-smoke.cjs`) to verify zero horizontal overflow, zero clipped controls, and WCAG AA contrast across all 16 combinations (2 locales × 2 themes × 4 color accents).
+   - Run `python3 Tools/scripts/check-frontend-metrics.py` (verifying CSS tokens, HTML component contracts, entry-point asset budgets, and `html_sinks <= 3`) and `node --test tests/unit/*.test.cjs`.
+   - Exercise real native WKWebView / WebView2 rendering (`tests/smoke/macos/workbench-visual-baselines-smoke.cjs`, `tests/smoke/macos/workstation-workbench-smoke.cjs`) to verify zero horizontal overflow, zero clipped controls, and WCAG AA contrast across all 16 combinations (2 locales × 2 themes × 4 color accents).
 
 ## Visual design grammar: "Quiet Chrome, Rich Content"
 
