@@ -2,6 +2,8 @@
 
 ADRs record decisions and their consequences. Use an [RFC](../rfcs/README.md) to propose a significant change before implementation. After review, add a numbered ADR, link its requirement and implementation PR, and update this index. Never invent an approval, Issue number or historical rationale that cannot be established from the code or discussion.
 
+ADR-0002, ADR-0003 and the [behavioral coverage report](../migration/behavioral-coverage.md) are historical records of the Swift-to-Go migration.
+
 | ADR | Status | Decision |
 | --- | --- | --- |
 | [ADR-0001](ADR-0001-repository-governance.md) | Accepted for this change | PR-based delivery and required CI |
