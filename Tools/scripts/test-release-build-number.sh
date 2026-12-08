@@ -63,8 +63,10 @@ expect_failure "must be greater than v0.1.0 build 1" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.2.0 1
 expect_failure "CFBundleVersion must be a positive decimal integer" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.2.0 0
-expect_failure "expected a release tag" \
-  env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0-rc.1 3
+for invalid_tag in v0.3.0-alpha.1 v0.3.0-rc v0.3.0-beta.0 v0.3.0-rc.01; do
+  expect_failure "expected a release tag" \
+    env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" "$invalid_tag" 3
+done
 expect_failure "CFBundleVersion must be a positive decimal integer" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.3.0 two
 
@@ -95,6 +97,22 @@ commit_and_tag "Tenth minor release" v0.10.0
 SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.11.0 11
 expect_failure "must be greater than v0.10.0 build 10" \
   env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" v0.11.0 10
+
+# Sibling commits exercise version precedence independently of the ancestry rule.
+tags=(v0.11.0-beta v0.11.0-beta.1 v0.11.0-beta.2 v0.11.0-beta.10 v0.11.0-rc.1 v0.11.0-rc.2 v0.11.0)
+for i in "${!tags[@]}"; do
+  git -C "$REPOSITORY" checkout -q --detach v0.10.0
+  write_build_number "$((11 + i))"
+  commit_and_tag "Prepare ${tags[i]}" "${tags[i]}"
+done
+previous_tag=v0.10.0
+for i in "${!tags[@]}"; do
+  build=$((11 + i))
+  SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" "${tags[i]}" "$build"
+  expect_failure "must be greater than $previous_tag build $((build - 1))" \
+    env SCI_STATION_RELEASE_REPOSITORY="$REPOSITORY" "$GATE" "${tags[i]}" "$((build - 1))"
+  previous_tag="${tags[i]}"
+done
 
 git init -q "$BROKEN_REPOSITORY"
 git -C "$BROKEN_REPOSITORY" config user.name "Sci-Station Release Test"

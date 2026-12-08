@@ -4,7 +4,7 @@ Release identifiers, workspace formats and extension contracts advance independe
 
 | Component | Authoritative source / contract | Change rule |
 | --- | --- | --- |
-| App version | Root [VERSION](../VERSION) supplies the full public version for both platforms. The Chinese and English README headers mirror it. | Use `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-beta`. The release tag is `v` plus the full value. macOS `CFBundleShortVersionString` uses only the numeric part, such as `0.1.0` for `0.1.0-beta`. |
+| App version | Root [VERSION](../VERSION) supplies the full public version for both platforms. The Chinese and English README headers mirror it. | Use `MAJOR.MINOR.PATCH`, optionally followed by `-beta`, `-beta.N` or `-rc.N`. The tag is `v` plus the full version. macOS `CFBundleShortVersionString` uses the three-part numeric core, e.g. `0.2.0` for `0.2.0-rc.1`. |
 | App build number | Root [BUILD_NUMBER](../BUILD_NUMBER) supplies the bundle build number. | Use a positive integer greater than the build numbers of supported release tags in the commit's ancestry and of the preceding supported version. A local or CI build can use `SCI_STATION_BUILD_NUMBER` for an isolated install fixture. Published builds use the committed value. |
 | Workspace format | `.sci-station-desktop` version 1 identifies an explicitly opened desktop research root. | The host rejects unmarked nonempty directories and unsupported markers before opening records. Commit format changes with supported-input and independent recovery tests. |
 | Navigation | `workspace-navigation.json` version 1 records the latest route and selectors. | A missing, unsupported or corrupt record opens Home or the nearest valid route. Preserve research data outside navigation state. |
@@ -12,6 +12,27 @@ Release identifiers, workspace formats and extension contracts advance independe
 | Apple Reminders | Optional `appleReminderId` and `reminderRevision` fields link a task. Workspace `interface.json` version 1 stores optional `syncNewAppleReminders`. | Existing tasks open without a link and auto-publishing starts disabled. Preserve original task and eligible revision identity. |
 | Knowledge architecture | [RFC-0001](rfcs/RFC-0001-knowledge-architecture.md) and [ADR-0009](architecture/ADR-0009-knowledge-architecture-v1.md) specify the top-level integer `schema_version: 1` for claim Markdown frontmatter and relation YAML. | [Issue #81](https://github.com/Funyday-k/Sci-Station/issues/81) owns runtime support and compatibility tests. The repository preserves supported extension fields. New records include the creating `project_id` to scope a draft without sources or a relation with a missing endpoint. Back up `research/knowledge/` and `research/.sci-station/knowledge/recovery/` together. Receipts bind retry and cleanup to the original research directory identity. |
 | Plugins, research skills and templates | Use each component's declared format. | Advance only the affected component and document supported versions. |
+
+## Persisted schema summary
+
+| Persisted file or record | Current version | Compatibility and recovery |
+| --- | --- | --- |
+| Workspace marker (`.sci-station-desktop`) | 1 | Opening an unsupported marker or an unmarked nonempty directory fails before records are opened. Recover from a verified workspace copy. |
+| `workspace-navigation.json` | 1 | Missing or invalid state falls back to Home or the nearest valid route. A damaged or unsupported file stays on disk. |
+| `tasks.json` | 1 | Preserve task IDs, reminder links, tags and unknown fields. Restore a verified copy if loading fails. |
+| `interface.json` | 1 | Missing preferences use defaults. Unsupported file versions block updates. Invalid layout entries use defaults on read. Edits preserve unknown settings. |
+| `provider-profiles.json` | 2 | Unsupported configurations and OS credential slots stay intact. Restore a verified v2 copy for the same workspace. |
+| Project and paper records | `schema_version: 1` | A missing or unsupported version stops loading and preserves the file. Restore the record with its matching workspace. |
+| Knowledge atoms (Markdown) and relations (YAML) | `schema_version: 1` | Unsupported schemas fail validation. Preserve supported extension fields and recover the knowledge directory and its recovery receipts together. |
+| Paper `markdown_source` | 1 | An absent field means no adopted body. An unknown version blocks reading and replacement. Back up records, blobs and matching assets together. |
+| Project `reviews` entries | 1 | Missing queues open empty. Unknown entries remain inspectable and cannot be accepted or rejected. Recover the research root and meeting store together. |
+| Round `lab_run` | 1 | For missing or unrecognized metadata, the history view uses recorded round evidence. Historical settings and fingerprints remain unknown. |
+| Meeting `usage` | `schema_version: 1` | Missing measurements remain unavailable. Unsupported usage objects are preserved and excluded from usage aggregation. |
+| Meeting store `lab-drafts/` | 1 | Malformed, unsupported or unknown-field records block editor saves. Restore drafts with the matching meeting store and research root. |
+| `settings.json` → `prompt_library` | 1 | An absent library uses defaults. An unsupported schema fails validation. Restore settings with their matching meeting store. |
+| `research/library/mineru/<data_id>.json` receipts | 1 | Invalid receipts fail validation. Restore the library backup and check an uncertain batch before resubmitting. |
+| `discovery.json` and `discovery.<project-id>.json` | Schema 1 | Malformed or unsupported records stay intact. Valid updates retain unknown top-level fields. Restore the affected scoped file. |
+| `lab-retrieval/` cache | 1 | The next authorized hybrid request rebuilds invalid or mismatched cache data. A failed save falls back to lexical search. |
 
 ## Pre-1.0 Clean-Slate Policy
 
@@ -94,7 +115,7 @@ MinerU receipts live in `research/library/mineru/<data_id>.json` under the works
 2. Run `python3 Tools/scripts/check-version-consistency.py` and all required CI checks. For a prepared release, also run `python3 Tools/scripts/check-version-consistency.py --tag "v$(cat VERSION)"`.
 3. Merge the release preparation PR through protected `main`. Create a new immutable tag on the reviewed commit. The workflow verifies the tag, version, build number and native packages for macOS arm64 and Windows x64. Publish the packages, checksums and provenance for both platforms together under that tag after both gates pass. [Public Release](../.github/workflows/release.yml)
 
-Versions ending in `-beta` publish as GitHub prereleases. Describe breaking workflows, storage changes, verification and ways to recover even before `1.0.0`. Preserve unknown data where the affected format supports it, and fail explicitly on incompatible input. The [changelog](../CHANGELOG.md) records the status of previously published downloads.
+Publish `MAJOR.MINOR.PATCH-beta`, `MAJOR.MINOR.PATCH-beta.N` and `MAJOR.MINOR.PATCH-rc.N` as GitHub prereleases. Each core component is a nonnegative decimal integer without leading zeros. The prerelease number `N` is a positive decimal integer without leading zeros. For a given core, the unnumbered beta precedes numbered betas, followed by numbered release candidates and then the stable release. Numbers within each stage compare numerically. Describe breaking workflows, storage changes, verification and ways to recover even before `1.0.0`. Preserve unknown data where the affected format supports it, and fail explicitly on incompatible input. The [changelog](../CHANGELOG.md) records the status of previously published downloads.
 
 ## Workstation discovery records
 
@@ -104,5 +125,6 @@ A successful mutation atomically replaces the scoped file. Reads reject malforme
 
 Schema 1 also accepts optional per-scope recommendation defaults and an append-only record of feedback changes. A daily JSON or JSONL feed is opened explicitly from the discovery screen. The snapshot records the supplied filename and SHA-256 of the imported UTF-8 payload and keeps the ranked metadata for later offline review. It does not copy the entire file or follow its embedded links during discovery. Importing a daily-feed candidate into the library registers its metadata and source link for offline use. Recent library records and core-paper relationships can also be ranked offline. Online arXiv searches record each successful query and the query that returned the retained version of each candidate. The AI Lab link opens the current scope and asks the researcher to confirm an online search before submitting it.
 
+## Workspace interface and shell layout
 
 The research root's version 1 `interface.json` can include an optional `shellLayout` object for panel mode and width, tree expansion, pinning, project fold state (`collapsedProjects`, `expandedProjects`), AI session sidebar preference (`sessionSidebar`) and navigation order. A missing `hoverPeekEnabled` preference defaults to true. Disabling it keeps desktop icon navigation available and suppresses the hover drawer. The primary destinations follow the application order even when an older file contains a custom `topOrder`. The native Reader can restore a pinned inspector. Ask opens explicitly. An older `panelPinned` value for AI does not reopen Ask across routes. Older layouts retain their width, `collapsedProjects` and navigation preferences, defaulting `expandedProjects` to empty (so only the active project expands by default unless explicitly expanded or collapsed) and `sessionSidebar` to `false` (showing only one sidebar by default on AI pages). A missing pin flag defaults to false for every panel mode. Unpinned panels stay hidden until an explicit details, reader-annotation or AI action opens them. Language and layout writes preserve each other's fields and unknown settings; invalid `shellLayout` entries fall back to defaults on read without overwriting the file on write. The shell keeps unsent messages in the active window’s session storage. Its root-specific browser origin remembers the last single-seat conversation ID for each project. The meeting service owns completed turns and their project binding.

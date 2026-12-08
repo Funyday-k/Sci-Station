@@ -134,17 +134,22 @@ class VersionGateTests(unittest.TestCase):
         self.assertTrue(versions.check_versions(self.root, "v0.1.0"))
         self.assertEqual(versions.release_notes(self.root, "0.1.0-beta"), "### Added\n\n- Current beta changes.")
 
-    def test_macos_bundle_version_strips_only_the_supported_beta_suffix(self) -> None:
+    def test_version_grammar_matches_macos_bundle_conversion(self) -> None:
         bash = find_bash()
         if bash is None:
             self.skipTest("bash is not available on this host")
         script = ROOT / "Tools/scripts/release-version.sh"
-        for version, expected in [("0.1.0-beta", "0.1.0"), ("0.2.0", "0.2.0"), ("0.1.0-beta.1", None), ("00.1.0", None)]:
+        for version, expected in [
+            ("0.2.0", "0.2.0"), ("0.1.0-beta", "0.1.0"), ("0.1.0-beta.2", "0.1.0"),
+            ("0.1.0-rc.10", "0.1.0"), ("0.1.0-beta.0", None), ("0.1.0-beta.01", None),
+            ("0.1.0-rc", None), ("0.1.0-rc.0", None), ("0.1.0-alpha.1", None), ("00.1.0", None),
+        ]:
             with self.subTest(version=version):
                 output = subprocess.run(
                     [bash, "-c", 'source "$1"; macos_bundle_version "$2"', "bash", script.as_posix(), version],
                     capture_output=True, text=True, encoding="utf-8",
                 )
+                self.assertEqual(bool(versions.VERSION_PATTERN.fullmatch(version)), expected is not None)
                 self.assertEqual(output.returncode == 0, expected is not None)
                 self.assertEqual(output.stdout.strip(), expected or "")
 
@@ -294,16 +299,19 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertIn("SCI_STATION_WORKSPACE_REGISTRY", smoke)
         self.assertIn('ArgumentList.Add(\'app\')', smoke)
 
-    def test_beta_is_gated_as_prerelease_and_publish_uses_tagged_notes(self) -> None:
+    def test_prerelease_flag_is_required_and_publish_uses_tagged_notes(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         package, publish = workflow.split("  publish:", 1)
-        self.assertIn('[[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]', package)
+        guard = '[[ "$RELEASE_TAG" == *-* && "$PRERELEASE" != true ]]'
+        mac, windows = package.split("  windows-release:", 1)
+        for job in (mac, windows, publish):
+            self.assertIn(guard, job)
         self.assertIn('check-version-consistency.py --tag "$RELEASE_TAG" --release-notes', package)
         self.assertIn("PRERELEASE: ${{ needs.release-package.outputs.prerelease }}", publish)
         self.assertIn('--notes-file "$notes"', publish)
         self.assertNotIn("--generate-notes", publish)
 
-    def test_publish_shell_rejects_beta_with_stable_flag(self) -> None:
+    def test_publish_shell_rejects_prerelease_tags_with_stable_flag(self) -> None:
         bash = find_bash()
         if bash is None:
             self.skipTest("bash is not available on this host")
@@ -323,13 +331,15 @@ class WorkflowGovernanceTests(unittest.TestCase):
             fake_gh = root / "gh"
             fake_gh.write_text("#!/bin/bash\ntouch gh-was-called\n", encoding="utf-8", newline="\n")
             fake_gh.chmod(0o755)
-            result = subprocess.run(
-                [bash, "-c", publish], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                env=dict(os.environ, PATH=f"{root}{os.pathsep}{os.environ['PATH']}", RELEASE_TAG="v0.1.0-beta", PRERELEASE="false"),
-            )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Beta tags must be published as prereleases.", result.stderr)
-            self.assertFalse((root / "gh-was-called").exists())
+            for tag in ("v0.1.0-beta", "v0.3.0-beta.2", "v0.3.0-rc.1"):
+                with self.subTest(tag=tag):
+                    result = subprocess.run(
+                        [bash, "-c", publish], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                        env=dict(os.environ, PATH=f"{root}{os.pathsep}{os.environ['PATH']}", RELEASE_TAG=tag, PRERELEASE="false"),
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Beta and rc tags must be published as prereleases.", result.stderr)
+                    self.assertFalse((root / "gh-was-called").exists())
 
     def test_publish_shell_requires_the_windows_zip(self) -> None:
         bash = find_bash()
