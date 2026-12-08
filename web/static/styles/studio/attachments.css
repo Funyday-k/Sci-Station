@@ -1,0 +1,168 @@
+/* Attachments and attachment previews. */
+.roundtable-materials {
+  min-width: 0;
+}
+
+.roundtable-materials__input {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.roundtable-materials__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 5px 6px;
+  max-block-size: 86px;
+  overflow: auto;
+  margin: 0 0 6px;
+  padding: 3px;
+  list-style: none;
+}
+
+.roundtable-materials__opener img[hidden] {
+  display: none;
+}
+.roundtable-materials__item {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-inline-size: 0;
+  min-block-size: 35px;
+  max-inline-size: min(100%, 188px, max(124px, calc((100% - 6px) / 2)));
+  padding: 3px 3px 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.roundtable-materials__details {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0;
+}
+
+.roundtable-materials__name {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roundtable-materials__opener {
+  justify-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.roundtable-materials__opener img {
+  width: 18px;
+  height: 15px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  object-fit: contain;
+}
+
+.roundtable-materials__details a,
+.roundtable-materials__opener:hover .roundtable-materials__name {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
+.roundtable-materials__state {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roundtable-materials__state.is-error {
+  color: var(--danger);
+}
+
+.roundtable-materials__remove {
+  flex: none;
+}
+
+.roundtable-materials__remove--icon {
+  font-size: var(--text-lg);
+}
+
+.roundtable-materials__preview {
+  width: 850px;
+}
+
+.roundtable-materials__preview-image {
+  display: block;
+  width: 100%;
+  max-height: min(72dvh, 680px);
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .roundtable-materials__item {
+    animation: roundtable-material-arrive 140ms ease-out;
+  }
+
+  @keyframes roundtable-material-arrive {
+    from { opacity: .5; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+/* Transcript and board occupy the same reading space. */
+#table-view { isolation: isolate; }
+#setup-view { display: flex; flex: 1 1 auto; width: 100%; min-height: 0; }
+.studio-conversation-heading { padding-block-start: var(--space-6); }
+
+.studio-model-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  background: var(--bg-subtle);
+  border-inline-start: 3px solid var(--accent);
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-primary);
+  font-size: var(--text-sm);
+}
+.studio-model-notice .action-link { flex: none; }
+#studio-session-sidebar .history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--space-1);
+}
+#studio-session-sidebar .history-topic { grid-column: 1 / -1; }
+.studio-history-project {
+  --project-color: var(--ink-muted);
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-inline-start: 3px solid var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 13%, var(--bg-surface));
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-2);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+}
+.studio-history-mode { justify-self: end; white-space: nowrap; }

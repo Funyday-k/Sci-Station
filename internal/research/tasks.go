@@ -1,18 +1,12 @@
 package research
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
-	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"scistation.local/desktop/internal/workspace"
 )
 
 type taskInput struct {
@@ -91,20 +85,6 @@ func (t Task) MarshalJSON() ([]byte, error) {
 	maps.Copy(fields, t.extra)
 	return json.Marshal(fields)
 }
-
-func (s *Service) registerTasks() {
-	s.mux.HandleFunc("GET "+prefix+"/task-tags", s.taskTags)
-	s.mux.HandleFunc("PATCH "+prefix+"/task-tags", s.taskTags)
-	for _, base := range []string{prefix + "/tasks", prefix + "/projects/{project}/tasks"} {
-		for _, m := range []string{"GET", "POST"} {
-			s.mux.HandleFunc(m+" "+base, s.tasks)
-		}
-		for _, m := range []string{"GET", "PATCH", "DELETE"} {
-			s.mux.HandleFunc(m+" "+base+"/{task}", s.tasks)
-		}
-	}
-}
-
 func newTask(projectID string) Task {
 	projectIDs := []string{}
 	if projectID != "" {
@@ -180,118 +160,6 @@ func (s *Service) findTaskLocked(pid, id string) (string, Task, bool) {
 	}
 	return "", Task{}, false
 }
-
-type taskCollection struct {
-	Tasks    map[string]Task   `json:"tasks"`
-	TaskKeys map[string]string `json:"taskKeys"`
-}
-
-type workspaceTaskData struct {
-	taskCollection
-	Version        int                          `json:"version"`
-	TagRevision    int                          `json:"tagRevision,omitempty"`
-	TagDefinitions map[string]taskTagDefinition `json:"tagDefinitions,omitempty"`
-	disk           []byte
-}
-
-func (s *Service) workspaceTaskPath() string { return filepath.Join(s.dir, "tasks.json") }
-
-func (s *Service) readWorkspaceTasks() ([]byte, error) {
-	path := s.workspaceTaskPath()
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("工作区任务文件无效")
-	}
-	return workspace.ManagedReadFile(path)
-}
-
-func (s *Service) loadWorkspaceTasks() error {
-	data, err := s.readWorkspaceTasks()
-	if errors.Is(err, os.ErrNotExist) {
-		s.workspaceTasks = workspaceTaskData{Version: 1, taskCollection: taskCollection{map[string]Task{}, map[string]string{}}}
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var record workspaceTaskData
-	if json.Unmarshal(data, &record) != nil || record.Version != 1 || record.Tasks == nil || record.TaskKeys == nil || !record.validTaskTags() {
-		return errors.New("工作区任务文件无法读取或版本不支持")
-	}
-	for id, task := range record.Tasks {
-		if !validID(id) || task.ID != id || task.Revision < 1 || task.ProjectID != "" {
-			return errors.New("工作区任务记录无效")
-		}
-	}
-	record.disk = data
-	s.workspaceTasks = record
-	return nil
-}
-
-func (s *Service) taskCollectionLocked(owner string) taskCollection {
-	if owner == "" {
-		return s.workspaceTasks.taskCollection
-	}
-	return taskCollection{s.projects[owner].Tasks, s.projects[owner].TaskKeys}
-}
-
-func (s *Service) saveTasks(w http.ResponseWriter, owner string, collection taskCollection) bool {
-	return savedTaskData(w, s.commitTasks(owner, collection))
-}
-
-func savedTaskData(w http.ResponseWriter, err error) bool {
-	if err != nil {
-		if errors.Is(err, errProjectRecordChanged) {
-			jsonFail(w, 409, "任务文件已更改，请重新打开工作区")
-		} else {
-			jsonFail(w, 500, "无法保存科研任务")
-		}
-		return false
-	}
-	return true
-}
-
-func (s *Service) commitTasks(owner string, collection taskCollection) error {
-	if owner != "" {
-		project := s.projects[owner]
-		project.Tasks, project.TaskKeys = collection.Tasks, collection.TaskKeys
-		return s.commit(project)
-	}
-	record := s.workspaceTasks
-	record.taskCollection = collection
-	return s.commitWorkspaceTaskData(record)
-}
-
-func (s *Service) commitWorkspaceTaskData(record workspaceTaskData) error {
-	old := s.workspaceTasks
-	disk, err := s.readWorkspaceTasks()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if !bytes.Equal(old.disk, disk) {
-		return errProjectRecordChanged
-	}
-	data, err := json.Marshal(record)
-	if err == nil && disk != nil {
-		var before []byte
-		if before, err = json.Marshal(old); err == nil {
-			data = mergeRecordFields(disk, before, data)
-		}
-	}
-	if err == nil {
-		err = atomicWrite(s.workspaceTaskPath(), data)
-	}
-	if err != nil {
-		return err
-	}
-	record.disk = data
-	s.workspaceTasks = record
-	return nil
-}
-
 func uniqueTaskValues(raw []string, limit int, valid func(string) bool) ([]string, bool) {
 	if len(raw) > limit {
 		return nil, false
@@ -443,120 +311,4 @@ func (s *Service) existingReadingTaskLocked(pid string, candidate Task, key stri
 		}
 	}
 	return oldest, oldest.ID != ""
-}
-
-func (s *Service) tasks(w http.ResponseWriter, r *http.Request) {
-	pid, id := r.PathValue("project"), r.PathValue("task")
-	if r.Method == "GET" || r.Method == "HEAD" {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-		if project, ok := s.projects[pid]; pid != "" && !found(w, ok && !project.Archived) {
-			return
-		}
-		if id == "" {
-			jsonReply(w, 200, valuesBy(s.visibleTasksLocked(pid), taskBefore))
-			return
-		}
-		_, t, ok := s.findTaskLocked(pid, id)
-		if found(w, ok) {
-			view, _ := s.taskInScope(t, pid)
-			jsonReply(w, 200, view)
-		}
-		return
-	}
-	var in taskInput
-	if r.Method != "DELETE" {
-		if !payload(w, r, &in) {
-			return
-		}
-		if !validKey(in.IdempotencyKey) || !s.resolveTaskPapers(&in) {
-			jsonFail(w, 400, "关联论文或请求标识无效")
-			return
-		}
-	}
-	var created *Task
-	s.mu.Lock()
-	defer func() {
-		publisher := s.newTaskReminder
-		s.mu.Unlock()
-		if created != nil {
-			s.replyNewTask(w, pid, *created, publisher)
-		}
-	}()
-	if project, ok := s.projects[pid]; pid != "" && !found(w, ok && !project.Archived) {
-		return
-	}
-	if r.Method == "POST" {
-		d := s.taskCollectionLocked(pid)
-		if existing, seen := d.TaskKeys[in.IdempotencyKey]; seen && in.IdempotencyKey != "" {
-			_, t, ok := s.findTaskLocked(pid, existing)
-			if !ok {
-				jsonFail(w, 410, "该任务已移除")
-				return
-			}
-			view, _ := s.taskInScope(t, pid)
-			jsonReply(w, 200, view)
-			return
-		}
-		t := newTask(pid)
-		if err := s.updateTaskLocked(&t, in); err != nil {
-			jsonFail(w, 400, err.Error())
-			return
-		}
-		if pid != "" && !slices.Contains(t.ProjectIDs, pid) {
-			jsonFail(w, 400, "新任务必须关联当前项目")
-			return
-		}
-		if existing, ok := s.existingReadingTaskLocked(pid, t, in.IdempotencyKey); ok {
-			d.TaskKeys = maps.Clone(d.TaskKeys)
-			d.TaskKeys[in.IdempotencyKey] = existing.ID
-			if s.saveTasks(w, pid, d) {
-				jsonReply(w, 200, existing)
-			}
-			return
-		}
-		d.Tasks = maps.Clone(d.Tasks)
-		d.Tasks[t.ID] = t
-		if in.IdempotencyKey != "" {
-			d.TaskKeys = maps.Clone(d.TaskKeys)
-			d.TaskKeys[in.IdempotencyKey] = t.ID
-		}
-		if s.saveTasks(w, pid, d) {
-			created = &t
-		}
-		return
-	}
-	owner, t, ok := s.findTaskLocked(pid, id)
-	if !found(w, ok) {
-		return
-	}
-	d := s.taskCollectionLocked(owner)
-	if r.Method == "DELETE" {
-		if !revisionOK(w, t.Revision, queryRevision(r.URL.Query())) {
-			return
-		}
-		d.Tasks = maps.Clone(d.Tasks)
-		delete(d.Tasks, id)
-		if s.saveTasks(w, owner, d) {
-			w.WriteHeader(204)
-		}
-		return
-	}
-	if !revisionOK(w, t.Revision, in.Revision) {
-		return
-	}
-	if err := s.updateTaskLocked(&t, in); err != nil {
-		jsonFail(w, 400, err.Error())
-		return
-	}
-	t.bump()
-	d.Tasks = maps.Clone(d.Tasks)
-	d.Tasks[id] = t
-	if s.saveTasks(w, owner, d) {
-		view, visible := s.taskInScope(t, pid)
-		if !visible {
-			view, _ = s.taskInScope(t, "")
-		}
-		jsonReply(w, 200, view)
-	}
 }
