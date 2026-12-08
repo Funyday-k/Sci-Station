@@ -31,4 +31,4 @@ Sci-Station will maintain the extracted codecs and review upstream fixes against
 
 - Design and roadmap. Issue #75 <https://github.com/Funyday-k/Sci-Station/issues/75> · Epic #82 <https://github.com/Funyday-k/Sci-Station/issues/82>
 - Implementation. Providers and Settings #76 <https://github.com/Funyday-k/Sci-Station/issues/76> · Usage, budgets and presentation #77 <https://github.com/Funyday-k/Sci-Station/issues/77>
-- [Workstation host decision](ADR-0004-roundtable-workstation.md) · [Native platform adapters](ADR-0007-windows-desktop-release.md) · [Pinned Magpie reference](../magpie-ui.md)
+- [Workstation host decision](ADR-0004-roundtable-workstation.md) · [Native platform adapters](ADR-0007-windows-desktop-release.md) · [Pinned Magpie reference](../archive/magpie-ui.md)
