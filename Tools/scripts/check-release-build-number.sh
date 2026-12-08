@@ -52,8 +52,14 @@ is_less_than_current() {
     number_is_less "$minor" "$current_minor"
   elif [[ "$patch" != "$current_patch" ]]; then
     number_is_less "$patch" "$current_patch"
+  elif [[ -z "$suffix" || -z "$current_suffix" ]]; then
+    [[ -n "$suffix" && -z "$current_suffix" ]]
+  elif [[ "${suffix%%.*}" != "${current_suffix%%.*}" ]]; then
+    [[ "$suffix" == -beta* ]]
+  elif [[ "$suffix" == -beta || "$current_suffix" == -beta ]]; then
+    [[ "$suffix" == -beta && "$current_suffix" != -beta ]]
   else
-    [[ "$suffix" == "-beta" && -z "$current_suffix" ]]
+    number_is_less "${suffix#*.}" "${current_suffix#*.}"
   fi
 }
 

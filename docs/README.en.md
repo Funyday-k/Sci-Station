@@ -1,6 +1,6 @@
 # Sci-Station
 
-> Current version: 0.1.0-beta
+> Current version: 0.2.0-beta
 >
 > Beta platforms: Apple Silicon Mac with macOS 15 or later, and Windows 11 x64
 
@@ -12,7 +12,7 @@ Sci-Station is a local-first research workstation. Its Go/Wails desktop app brin
 
 ## Get started
 
-Select `v0.1.0-beta` on GitHub Releases and choose the package for your system.
+Select `v0.2.0-beta` on GitHub Releases and choose the package for your system.
 
 - **macOS** Download the DMG or ZIP and move `Sci-Station.app` to Applications. The macOS Beta uses ad-hoc signing. macOS may ask you to approve the app on first launch. [First-launch instructions](DEVELOPER.md#macos)
 - **Windows 11 x64** Extract the `windows-amd64` ZIP and run `Sci-Station.exe`, or use the matching `setup.exe` when available. The desktop window uses Microsoft Edge WebView2.

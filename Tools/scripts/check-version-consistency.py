@@ -9,7 +9,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta)?")
+VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta(?:\.[1-9][0-9]*)?|-rc\.[1-9][0-9]*)?")
 
 
 def release_notes(root: Path, version: str) -> str | None:
@@ -28,7 +28,7 @@ def check_versions(root: Path, tag: str | None = None) -> list[str]:
     errors: list[str] = []
     version = (root / "VERSION").read_text(encoding="utf-8").removesuffix("\n")
     if not VERSION_PATTERN.fullmatch(version):
-        errors.append("VERSION must contain MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta")
+        errors.append("VERSION must contain MAJOR.MINOR.PATCH with optional -beta, -beta.N or -rc.N suffix")
     if tag is not None and tag != f"v{version}":
         errors.append(f"Release tag {tag!r} does not match VERSION v{version}")
     if tag is not None and release_notes(root, version) is None:

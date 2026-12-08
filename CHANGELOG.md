@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-08
+
 - Create projects with a primary folder, additional folders, a color and a shaped badge. The project index shows folder roles and opens project-scoped AI discussions.
 - Open the prompt manager from **Settings → AI, CLI & Prompts** to create, duplicate, edit and delete templates, set a default or restore the built-in defaults. Draft with Ask and review the proposed template before saving.
 - **Models & Providers** offers shortcuts to add a direct provider or connect Magpie. It groups Magpie models by provider, labels each source and reports catalog failures. Installed CLI rows show client logos. Right-click or press Shift+F10 to open the menu for **Copy Path** on all platforms and **Open in Terminal** and **Update** on macOS.
@@ -222,7 +224,8 @@ Choose the macOS or Windows package on the release page. On macOS, download the 
 
 - Certificate-free distribution requires users to confirm the first launch through Finder or macOS Privacy & Security because the app is not Developer ID signed or notarized.
 
-[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.1.0-beta...HEAD
+[Unreleased]: https://github.com/Funyday-k/Sci-Station/compare/v0.2.0-beta...HEAD
+[0.2.0-beta]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.2.0-beta
 [0.1.0-beta]: https://github.com/Funyday-k/Sci-Station/releases/tag/v0.1.0-beta
 [0.2.0]: https://github.com/Funyday-k/Sci-Station/commit/5fa221683aef9750ba308d024227354f7ac07a8a
 [0.1.0]: https://github.com/Funyday-k/Sci-Station/commit/d80d43ee706fdf5179772f326cc1dc390a43a723

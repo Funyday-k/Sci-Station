@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       prerelease:
-        description: Publish as a prerelease (required for beta tags)
+        description: Publish as a prerelease (required for beta and rc tags)
         required: true
         default: true
         type: boolean
@@ -52,8 +52,8 @@ jobs:
           set -euo pipefail
           source Tools/scripts/release-version.sh
           [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN ]]
-          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
-            echo "Beta tags must be published as prereleases." >&2
+          if [[ "$RELEASE_TAG" == *-* && "$PRERELEASE" != true ]]; then
+            echo "Beta and rc tags must be published as prereleases." >&2
             exit 1
           fi
           [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
@@ -229,8 +229,8 @@ jobs:
           set -euo pipefail
           source Tools/scripts/release-version.sh
           [[ "$RELEASE_TAG" =~ $RELEASE_TAG_PATTERN ]]
-          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
-            echo "Beta tags must be published as prereleases." >&2
+          if [[ "$RELEASE_TAG" == *-* && "$PRERELEASE" != true ]]; then
+            echo "Beta and rc tags must be published as prereleases." >&2
             exit 1
           fi
           [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
@@ -420,8 +420,8 @@ jobs:
             echo "Tagged release notes and a validated prerelease decision are required." >&2
             exit 1
           fi
-          if [[ "$RELEASE_TAG" == *-beta && "$PRERELEASE" != true ]]; then
-            echo "Beta tags must be published as prereleases." >&2
+          if [[ "$RELEASE_TAG" == *-* && "$PRERELEASE" != true ]]; then
+            echo "Beta and rc tags must be published as prereleases." >&2
             exit 1
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
