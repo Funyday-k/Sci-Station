@@ -12,6 +12,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
+export type RoundtableDraftMeta = {
+  target: string;
+  request?: { note: string; target: string; request_id: string };
+};
+
 interface PanelProps {
   current: LabSession;
   onClose: () => void;
@@ -19,6 +24,8 @@ interface PanelProps {
   locale: "zh-CN" | "en";
   draft: string;
   onDraft: (value: string) => void;
+  metadata?: RoundtableDraftMeta;
+  onMetadata?: (next: RoundtableDraftMeta) => void;
   focusTurn?: string;
   models: ModelOption[];
   starting?: boolean;
@@ -65,17 +72,22 @@ export function RoundtableRightPanel(props: PanelProps) {
   return <Discussion key={props.current.id} {...props} />;
 }
 
-function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, models, focusTurn, starting }: PanelProps) {
+function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, metadata, onMetadata,
+  models, focusTurn, starting }: PanelProps) {
   const en = locale === "en";
   const shortcuts = useShortcuts();
   const viewport = useTranscript(current, focusTurn);
-  const [target, setTarget] = useState("");
+  const [localMeta, setLocalMeta] = useState<RoundtableDraftMeta>({ target: "" });
+  const { target, request } = metadata ?? localMeta;
+  const saveMeta = onMetadata ?? setLocalMeta;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<"plan" | "finish" | null>(null);
-  const request = useRef<{ note: string; target: string; request_id: string }>(undefined);
-  const latestDraft = useRef(draft);
-  useLayoutEffect(() => { latestDraft.current = draft; }, [draft]);
+  const latestDraft = useRef<{ draft: string; target: string }>(undefined);
+  useLayoutEffect(() => {
+    latestDraft.current = { draft, target };
+    return () => { latestDraft.current = undefined; };
+  }, [draft, target]);
 
   const { id, continuous, roundtable_plan: plan } = current;
   const rounds = current.rounds ?? [];
@@ -87,7 +99,8 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, models
   const running = current.status === "running";
   const canControl = linked && !finishing && (continuous?.status === "active" || paused);
   const retry = linked && !rounds.length && !starting && !running && continuous?.status === "configured";
-  const canSend = !busy && !starting && (linked ? canControl : !running) && !!draft.trim();
+  const validRecipient = !target || current.seats?.some(seat => seat.seat === target);
+  const canSend = !busy && !starting && (linked ? canControl && validRecipient : !running) && !!draft.trim();
   const title = current.title || plan?.question || cleanMessageText(current.topic, true);
   const planTitle = en ? "Roundtable plan" : "圆桌方案";
   function stage(number: number, phase?: string) {
@@ -134,15 +147,17 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, models
     if (!canSend) return;
     const note = draft.trim();
     const clear = () => {
-      request.current = undefined;
-      if (latestDraft.current === draft) onDraft("");
+      const latest = latestDraft.current;
+      if (!latest) return;
+      if (linked) saveMeta({ target: latest.target });
+      if (latest.draft === draft && latest.target === target) onDraft("");
     };
     if (!linked) return void act(() => runLabRound(id, rounds.length, note), clear);
-    // Retry an ambiguous network failure with the same idempotency key.
-    if (request.current?.note !== note || request.current.target !== target) {
-      request.current = { note, target, request_id: crypto.randomUUID() };
-    }
-    const input = request.current;
+    // Persist the exact submission before sending. Reopening the pane after a
+    // lost response must retry the original request, including its recipient.
+    const input = request?.note === note && request.target === target
+      ? request : { note, target, request_id: crypto.randomUUID() };
+    if (input !== request) saveMeta({ target, request: input });
     void act(() => questionRoundtable(id, input), clear);
   }
 
@@ -234,8 +249,11 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, models
           </span>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act(
             () => questionRoundtable(id, { withdraw_id: question.id }), () => {
-              if (!latestDraft.current) setTarget(question.target || "");
-              onDraft([latestDraft.current, question.note].filter(Boolean).join("\n"));
+              const latest = latestDraft.current;
+              if (!latest) return;
+              const alreadyDrafted = request?.request_id === question.id && latest.draft.trim() === question.note;
+              saveMeta({ target: latest.draft ? latest.target : question.target || "" });
+              if (!alreadyDrafted) onDraft([latest.draft, question.note].filter(Boolean).join("\n"));
             })}>{en ? "Withdraw" : "撤回"}</Button>
         </div>)}
         <p>{en ? "Wait for delivery or withdraw pending questions before finishing." : "请等待问题送达或先撤回，再结束讨论。"}</p>
@@ -251,9 +269,11 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, models
           {linked && <label className="mr-auto flex min-w-0 items-center gap-1.5 rounded-md bg-subtle px-2 text-xs">
             {selected && <ModelLogo model={selected.model || selected.seat} label={selected.name} size={14}
               source={selected.option?.source} provider={selected.option?.provider} />}
-            <select aria-label={en ? "Send to" : "发给谁"} value={target} onChange={event => setTarget(event.target.value)}
+            <select aria-label={en ? "Send to" : "发给谁"} value={target}
+              onChange={event => saveMeta({ target: event.target.value, request })}
               className="h-7 min-w-0 max-w-40 truncate rounded-md bg-subtle text-ink">
               <option value="">{recipient()}</option>
+              {!validRecipient && <option value={target} disabled>{en ? "Member unavailable" : "该成员已不可用"}</option>}
               {seats.map(seat => <option key={seat.seat} value={seat.seat}>{recipient(seat.seat)}</option>)}
             </select>
           </label>}

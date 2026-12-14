@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as lab from "@/bridge/lab-api";
 import * as api from "@/bridge/roundtable-api";
-import { RoundtableRightPanel } from "@/components/ai/RoundtableRightPanel";
+import { RoundtableRightPanel, type RoundtableDraftMeta } from "@/components/ai/RoundtableRightPanel";
 
 const legacy: lab.LabSession = {
   id: "old", status: "ready", topic: "Known results", rounds: [],
@@ -108,6 +108,52 @@ describe("Roundtable conversation", () => {
     expect(onUpdate).toHaveBeenCalledWith(updated);
     expect(input()).toHaveValue("");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps a directed draft and its pending request across closing and reopening the pane", async () => {
+    const user = userEvent.setup();
+    const question = vi.spyOn(api, "questionRoundtable").mockRejectedValueOnce(new Error("Lost response")).mockResolvedValue(live);
+    function Chat() {
+      const [open, setOpen] = useState(true);
+      const [metadata, setMetadata] = useState<RoundtableDraftMeta>();
+      const [draft, setDraft] = useState("");
+      return open ? <Panel draft={draft} onDraft={setDraft} metadata={metadata} onMetadata={setMetadata}
+        onClose={() => setOpen(false)} /> : <button onClick={() => setOpen(true)}>Reopen</button>;
+    }
+    render(<Chat />);
+    const reopen = async () => {
+      await user.click(button("Close panel"));
+      await user.click(button("Reopen"));
+      expect(screen.getByRole("combobox", { name: "Send to" })).toHaveValue("b");
+      expect(input()).toHaveValue(queued.note);
+    };
+    await user.selectOptions(screen.getByRole("combobox", { name: "Send to" }), "b");
+    await user.type(input(), queued.note);
+    await reopen();
+    await user.click(button("Send follow-up"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lost response");
+    await reopen();
+    await user.click(button("Send follow-up"));
+    expect(question.mock.calls[0]).toEqual(["rt", { note: queued.note, target: "b", request_id: expect.any(String) }]);
+    expect(question.mock.calls[1]).toEqual(question.mock.calls[0]);
+    expect(input()).toHaveValue("");
+    await user.type(input(), queued.note + "{Enter}");
+    expect(question.mock.calls[2]).not.toEqual(question.mock.calls[0]);
+  });
+
+  it("never silently broadcasts a directed draft when the saved recipient is missing", async () => {
+    const user = userEvent.setup();
+    const question = vi.spyOn(api, "questionRoundtable").mockResolvedValue(live);
+    const request = { note: queued.note, target: "b", request_id: "previous" };
+    const view = render(<Panel draft={queued.note} metadata={{ target: "b", request }}
+      current={{ ...live, seats: live.seats!.filter(s => s.seat !== "b") }} />);
+    expect(screen.getByRole("combobox", { name: "Send to" })).toHaveValue("b");
+    expect(button("Send follow-up")).toBeDisabled();
+    await user.type(input(), "{Enter}");
+    expect(question).not.toHaveBeenCalled();
+    view.rerender(<Panel draft={queued.note} metadata={{ target: "a", request }} />);
+    await user.click(button("Send follow-up"));
+    expect(question).toHaveBeenCalledWith("rt", { note: queued.note, target: "a", request_id: expect.not.stringMatching(/^previous$/) });
   });
 
   it("withdraws a pending question into the existing draft and prevents an early finish", async () => {
