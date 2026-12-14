@@ -35,6 +35,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { ExtensionsPanel } from "@/components/settings/ExtensionsPanel";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
 import { cn } from "@/lib/cn";
 
@@ -45,7 +46,7 @@ const sections = [
   ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
   ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 approval execution templates"],
   ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 项目 模块 转换 日历 提醒 library projects modules mineru pdf calendar reminders"],
-  ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "技能 tools skills roundtable discover"],
+  ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "连接器 MCP 扩展 插件 connectors plugins installed"],
   ["about", "关于", "About", Info, "api 文档 runtime"],
 ] as const;
 export type SettingsSectionId = typeof sections[number][0];
@@ -761,13 +762,9 @@ export function SettingsPage() {
           </div>
         )}
 
-        {section === "extensions" && <div className="space-y-4">
-          <Card className="space-y-3"><CardTitle>{isEn ? "Built-in AI tools" : "内置 AI 工具"}</CardTitle>
-            <p><code>/roundtable</code> · {isEn ? "Discuss a topic with multiple AI participants" : "与多个 AI 席位讨论同一议题"}</p>
-            <p><code>/discover</code> · {isEn ? "Discover research papers" : "检索研究文献"}</p>
-          </Card>
-          <PluginCatalog isEn={isEn} />
-        </div>}
+        {section === "extensions" && (
+          <ExtensionsPanel isEn={isEn} projects={projects} projectId={new URLSearchParams(search).get("project")} />
+        )}
 
         {section === "about" && (
           <Card>
@@ -1048,25 +1045,4 @@ function CalendarStatus({ isEn, desktop }: { isEn: boolean; desktop: boolean }) 
     <Button size="sm" disabled={!desktop || busy} onClick={() => void check()}>{isEn ? "Check calendar access" : "检查日历与提醒权限"}</Button>
     <p role="status">{desktop ? status : (isEn ? "Requires the macOS desktop app" : "需要 macOS 桌面应用")}</p>
   </div>;
-}
-
-type CatalogEntry = { id: string; name: string; version: string; source_id: string };
-function PluginCatalog({ isEn }: { isEn: boolean }) {
-  const [data, setData] = useState<{ installed: CatalogEntry[]; available: CatalogEntry[] } | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    void requestJSON<NonNullable<typeof data>>("/api/studio/plugins")
-      .then(value => { if (active) setData(value); }).catch(err => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, []);
-  return <Card className="space-y-3"><CardTitle>{isEn ? "Workspace plugin catalog" : "工作区插件目录"}</CardTitle>
-    {error && <p role="alert">{error}</p>}
-    {data && (["installed", "available"] as const).map((key, i) => <div key={key}>
-      <h3 className="font-medium">{(isEn ? ["Installed", "Available"] : ["已安装", "可安装"])[i]}</h3>
-      {data[key]?.length ? <ul>{data[key].map(item => <li key={item.source_id + "/" + item.id}>
-        {item.name} · {item.version}
-      </li>)}</ul> : <p className="text-sm text-ink-muted">{isEn ? "None" : "暂无"}</p>}
-    </div>)}
-  </Card>;
 }
