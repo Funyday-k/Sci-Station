@@ -69,4 +69,16 @@ describe("ReaderPage", () => {
     await user.click(screen.getByRole("button", { name: "PDF" }));
     expect(screen.getByTitle("Optimal Transport Flow Matching")).toBeInTheDocument();
   });
+  it("links discovery and conversion to their current destinations", async () => {
+    window.history.replaceState({}, "", "/reader");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+      Response.json(url === "/api/research/papers/metadata" ? { id: "metadata", title: "Metadata only" } : [])
+    );
+    const reader = render(<ReaderPage />);
+    expect(screen.getByRole("link", { name: "文献发现" })).toHaveAttribute("href", "/lab?skill=discover");
+    reader.unmount();
+    window.history.replaceState({}, "", "/reader?paper=metadata");
+    render(<ReaderPage />);
+    expect(await screen.findByRole("link", { name: "前往 PDF 转换 →" })).toHaveAttribute("href", "/settings?section=storage#mineru");
+  });
 });

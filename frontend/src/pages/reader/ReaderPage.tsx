@@ -216,8 +216,8 @@ export function ReaderPage() {
               </h1>
               <p className="mt-2 mb-5 text-[13.5px] text-ink-muted">
                 {isEn
-                  ? "Choose a paper from your Research Workbench or discover new literature in Science Tools."
-                  : "请先在科研工作台导入或选择一篇文献，或前往科研工具检索导入新论文。"}
+                  ? "Choose a paper from the library or discover papers with the AI assistant."
+                  : "从文献库选择一篇论文，或使用 AI 助手发现新论文。"}
               </p>
               <div className="flex justify-center gap-2">
                 <a
@@ -227,7 +227,7 @@ export function ReaderPage() {
                   {isEn ? "Open Workbench" : "前往科研工作台"}
                 </a>
                 <a
-                  href={withModernQuery("/tools")}
+                  href={withModernQuery("/lab?skill=discover")}
                   className="inline-flex h-8 items-center rounded-[6px] border border-button-line bg-elevated px-3.5 text-[13px] font-medium text-ink-strong no-underline hover:bg-subtle"
                 >
                   {isEn ? "Discover Papers" : "文献发现"}
@@ -291,7 +291,7 @@ export function ReaderPage() {
                       </Button>
                     ) : (
                       <a
-                        href={withModernQuery("/tools?tab=convert")}
+                        href={withModernQuery("/settings?section=storage#mineru")}
                         className="font-medium text-accent no-underline hover:underline"
                       >
                         {isEn ? "Convert PDF →" : "前往 PDF 转换 →"}
