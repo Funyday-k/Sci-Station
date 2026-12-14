@@ -7,7 +7,6 @@ import {
   ChevronRight,
   FileText,
   FileUp,
-  FolderKanban,
   FolderPlus,
   MessageSquare,
   Network,
@@ -48,6 +47,7 @@ import { ApiError, requestJSON } from "@/bridge/api-client";
 import { ClaimHealthBadge, LibraryGraphPanel } from "@/components/research/LibraryGraphPanel";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
+import { HomeDashboard } from "@/components/research/HomeDashboard";
 import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
@@ -90,7 +90,7 @@ function workspaceTitle(projectId: string, project: ResearchProject | undefined,
   if (projectId) return project?.name || (en ? "Project" : "项目");
   if (tab === "projects") return en ? "Projects" : "项目管理";
   if (tab === "library") return en ? "Library" : "文献库";
-  return en ? "Home" : "主页";
+  return en ? "Home" : "首页";
 }
 
 function openTab(project: string, view: WorkbenchTab, sub?: string, graphProject?: string) {
@@ -117,6 +117,13 @@ export function ResearchPage() {
   const { locale } = useInterfaceLanguage();
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
+  const [projectsReady, setProjectsReady] = useState(false);
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const [allProjectTasks, setAllProjectTasks] = useState<Map<string, ResearchTask[]>>(() => new Map());
+  const [failedTaskProjects, setFailedTaskProjects] = useState<Set<string>>(() => new Set());
+  const [homeRefresh, setHomeRefresh] = useState(0);
+  const acknowledgedTasks = useRef(new Map<string, ResearchTask>());
+  const isHome = !selectedProjectId && activeTab === "overview";
   const isEn = locale === "en";
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const newProject = params.get("new") === "1";
@@ -127,11 +134,45 @@ export function ResearchPage() {
     void fetchProjects().then(list => {
       if (!active) return;
       setProjects(list);
+      setProjectsReady(true);
       const ids = new Set(list.map(project => project.id));
       for (const id of projectCache.keys()) if (!ids.has(id)) projectCache.delete(id);
-    }).catch(() => {});
+    }).catch(() => { if (active) setProjectsFailed(true); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!isHome || !projectsReady) return;
+    let active = true;
+    const reads = projects.map(async ({ id }) => {
+      try {
+        const rows = await fetchProjectTasks(id);
+        if (!active) return;
+        setAllProjectTasks(previous => {
+          // A shared task can be checked before a different project's read finishes.
+          const tasks = rows.map(row => {
+            const newer = acknowledgedTasks.current.get(row.id);
+            return newer && (newer.revision ?? 0) > (row.revision ?? 0)
+              ? { ...newer, projectId: row.projectId } : row;
+          });
+          return new Map(previous).set(id, tasks);
+        });
+      } catch (error) {
+        if (active && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          setAllProjectTasks(previous => {
+            const next = new Map(previous);
+            next.delete(id);
+            return next;
+          });
+        }
+        throw error;
+      }
+    });
+    void Promise.allSettled(reads).then(results => {
+      if (active) setFailedTaskProjects(new Set(projects.filter((_, i) => results[i].status === "rejected").map(p => p.id)));
+    });
+    return () => { active = false; };
+  }, [isHome, projects, projectsReady, homeRefresh]);
 
   const [lastLoaded, setLastLoaded] = useState<{ id: string; data: ProjectData } | null>(null);
   const [busy, setBusy] = useState(true);
@@ -147,7 +188,10 @@ export function ResearchPage() {
     const previous = projectCache.get(id) ?? emptyData;
     let failed = false;
     function recover<T>(error: unknown, cached: T[]): T[] {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return [];
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        if (!id) failed = true;
+        return [];
+      }
       failed = true;
       return cached;
     }
@@ -184,13 +228,42 @@ export function ResearchPage() {
     if (!switching) lastView.current = { activeTab, graph, graphProject };
   }, [activeTab, graph, graphProject, switching]);
 
-  function updateTasks(id: string, update: (rows: ResearchTask[]) => ResearchTask[]) {
-    const cached = projectCache.get(id);
-    if (!cached) return;
-    const next = { ...cached, tasks: update(cached.tasks) };
-    projectCache.set(id, next);
-    if (currentScope.current === id) setLastLoaded({ id, data: next });
+  function updateTasks(id: string, task: ResearchTask) {
+    acknowledgedTasks.current.set(task.id, task);
+    function replace(rows: ResearchTask[]) {
+      return rows.some(row => row.id === task.id)
+        ? rows.map(row => row.id === task.id ? { ...task, projectId: row.projectId } : row)
+        : [task, ...rows];
+    }
+    // A single task may be visible through several project memberships.
+    for (const [projectId, cached] of projectCache) {
+      if (projectId !== id && !cached.tasks.some(row => row.id === task.id)) continue;
+      const next = { ...cached, tasks: replace(cached.tasks) };
+      projectCache.set(projectId, next);
+      if (currentScope.current === projectId) setLastLoaded({ id: projectId, data: next });
+    }
+    setAllProjectTasks(previous => {
+      const next = new Map(previous);
+      for (const [projectId, rows] of previous) {
+        if (projectId === id || rows.some(row => row.id === task.id)) next.set(projectId, replace(rows));
+      }
+      return next;
+    });
   }
+
+  async function toggleHomeTask(id: string, task: ResearchTask) {
+    if (!task.revision) return;
+    try {
+      const updated = await updateProjectTask(id, task.id, {
+        status: task.status === "done" ? "open" : "done", revision: task.revision,
+      });
+      updateTasks(id, updated);
+    } catch (error) {
+      setHomeRefresh(value => value + 1);
+      throw error;
+    }
+  }
+
   const activeProject = projects.find(p => p.id === selectedProjectId);
   function syncTheme(next: "light" | "dark") {
     setTheme(next);
@@ -290,11 +363,16 @@ export function ResearchPage() {
       />
 
       <div aria-busy={busy || switching} inert={switching} className={switching ? "opacity-70" : undefined}>
-        <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
+        {!displayedId && displayedView.activeTab === "overview" ? (
+          <HomeDashboard locale={locale} projects={projects} papers={data.papers} tasksByProject={allProjectTasks}
+            projectsReady={projectsReady} papersReady={lastLoaded?.id === "" && !loadError} reminderStatus={reminderStatus}
+            failedTaskProjects={failedTaskProjects} loadError={projectsFailed || loadError}
+            onToggleTask={toggleHomeTask} onCreateProject={() => setCreateDialogOpen(true)} />
+        ) : <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
           locale={locale} data={data} busy={busy} loadError={loadError}
           created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
-          loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} />
+          loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} />}
       </div>
     </AppShell>
   );
@@ -315,7 +393,7 @@ interface WorkspaceContentProps {
   created: ResearchProject | null;
   onCreate: () => void;
   loadWorkspaceData: (id: string) => Promise<void>;
-  updateTasks: (id: string, update: (rows: ResearchTask[]) => ResearchTask[]) => void;
+  updateTasks: (id: string, task: ResearchTask) => void;
 }
 
 function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
@@ -361,7 +439,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
       const added = await createProjectTask(selectedProjectId, { title: newTaskTitle.trim() });
       setNewTaskTitle("");
       setStatusMessage(isEn ? "Task added" : "已新增项目任务");
-      updateTasks(selectedProjectId, rows => [added, ...rows.filter(row => row.id !== added.id)]);
+      updateTasks(selectedProjectId, added);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isEn ? "Failed to add task" : "新增任务失败");
     } finally {
@@ -386,7 +464,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
       const updated = await updateProjectTask(selectedProjectId, task.id, {
         status: task.status === "done" ? "open" : "done", revision: task.revision,
       });
-      updateTasks(selectedProjectId, (rows) => rows.map((row) => row.id === updated.id ? updated : row));
+      updateTasks(selectedProjectId, updated);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isEn ? "Task update failed" : "任务更新失败");
       await loadWorkspaceData(selectedProjectId);
@@ -447,7 +525,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   const overview = activeTab === "overview";
   const showGraph = activeTab === "library" && graph;
   const graphScope = activeProject?.id || projects.find(p => p.id === graphProject)?.id || projects[0]?.id || "";
-  const visiblePapers = overview ? filteredPapers.slice(0, 5) : filteredPapers;
+  const visiblePapers = filteredPapers;
   const visibleSelected = visiblePapers.filter(paper => selectedPaperIds.has(paper.id)).length;
   const recentNotes = notes.slice(0, 2);
   const recentClaims = useMemo(() => [...claims].sort((a, b) =>
@@ -640,80 +718,14 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           </div>
         </section>}
 
-        {!selectedProjectId && (activeTab === "overview" || activeTab === "projects") && (
+        {!selectedProjectId && activeTab === "projects" && (
           <div className="space-y-6">
-            {activeTab === "overview" && (
-              <div className="grid gap-3.5 sm:grid-cols-3">
-                <button
-                  type="button"
-                  onClick={() => navigate("/research?view=projects")}
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
-                >
-                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
-                    <span>{isEn ? "Projects" : "项目管理"}</span>
-                    <FolderKanban className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                  </div>
-                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                    {projects.length}
-                  </div>
-                  <div className="mt-1 text-[11.5px] text-ink-muted">
-                    {isEn ? "Manage projects, tasks, and notes" : "集中管理科研项目、任务与笔记"}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/research?view=library")}
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
-                >
-                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
-                    <span>{isEn ? "Library" : "文献库"}</span>
-                    <BookOpen className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                  </div>
-                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                    {papers.length}
-                  </div>
-                  <div className="mt-1 text-[11.5px] text-ink-muted">
-                    {isEn ? "PDF & Markdown papers and BibTeX" : "支持 PDF 原件、Markdown 精读与引文导出"}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/lab")}
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
-                >
-                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
-                    <span>
-                      {isEn ? "AI Assistant" : "AI 助手"}
-                    </span>
-                    <MessageSquare className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                  </div>
-                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                    {isEn ? "Chat" : "启动"}
-                  </div>
-                  <div className="mt-1 text-[11.5px] text-ink-muted">
-                    {isEn ? "AI chat & built-in Roundtable tool" : "科研对话与圆桌讨论工具"}
-                  </div>
-                </button>
-              </div>
-            )}
-
-            {overview && <ScheduleCard en={isEn} status={reminderStatus} compact />}
             {projects.length > 0 ? (
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="m-0 text-[14px] font-semibold text-ink-strong">
                     {isEn ? "My Projects" : "我的项目"}
                   </h2>
-                  {activeTab === "overview" && !activeProject && (
-                    <a
-                      href="/research?view=projects"
-                      className="text-[12.5px] font-medium text-accent no-underline hover:underline"
-                    >
-                      {isEn ? "Manage all →" : "全部项目 →"}
-                    </a>
-                  )}
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {projects.map(project => {
@@ -756,11 +768,11 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           </div>
         )}
 
-        {((activeTab === "overview" && !selectedProjectId) || activeTab === "library") && (
+        {activeTab === "library" && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="m-0 text-[15px] font-semibold text-ink-strong">
-                {overview ? (isEn ? "Recent papers" : "最近文献") : (isEn ? "Paper Library" : "文献库")}
+                {isEn ? "Paper Library" : "文献库"}
               </h2>
               {!showGraph && <div className="flex flex-wrap items-center gap-2">
                 <label className="relative inline-flex items-center">
@@ -1026,15 +1038,15 @@ function useReminderStatus() {
   return status;
 }
 
-function ScheduleCard({ en, status, compact = false }: { en: boolean; status: ReminderStatus; compact?: boolean }) {
+function ScheduleCard({ en, status }: { en: boolean; status: ReminderStatus }) {
   const labels = {
     loading: en ? "Checking…" : "读取中…",
     on: en ? "New tasks sync to Apple Reminders" : "已开启新任务同步至 Apple 提醒事项",
     off: en ? "New task sync to Apple Reminders is off" : "已关闭新任务同步至 Apple 提醒事项",
     unknown: en ? "Reminder sync status unavailable" : "提醒同步状态暂不可用",
   };
-  return <Card className={cn("flex flex-wrap items-center justify-between gap-2", compact && "px-4 py-3")}>
-    <div><CardTitle>{compact ? (en ? "Schedule & Reminders" : "日程与提醒") : (en ? "Schedule & Reminders" : "日程与提醒同步")}</CardTitle>
+  return <Card className="flex flex-wrap items-center justify-between gap-2">
+    <div><CardTitle>{en ? "Schedule & Reminders" : "日程与提醒同步"}</CardTitle>
       <CardDescription>{labels[status]}</CardDescription></div>
     <a className="text-xs font-medium text-accent hover:underline" href={withModernQuery("/settings?section=storage#calendar")}>
       {en ? "Calendar & Reminders settings →" : "日历与提醒设置 →"}

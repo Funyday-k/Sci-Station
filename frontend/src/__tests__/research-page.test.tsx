@@ -12,6 +12,7 @@ describe("ResearchPage", () => {
   });
 
   it("loads projects and papers, filters library, and creates a project via canonical dialog", async () => {
+    window.history.replaceState({}, "", "/research?view=library");
     const projects = [{ id: "p1", name: "扩散模型" }];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
@@ -169,8 +170,8 @@ describe("ResearchPage", () => {
     expect(removed).toBe(true);
   });
 
-  it.each(["overview", "projects"])("shows descriptions and aligned project actions on %s", async view => {
-    window.history.replaceState({}, "", `/research?view=${view}`);
+  it("shows descriptions and aligned actions in project management", async () => {
+    window.history.replaceState({}, "", "/research?view=projects");
     const id = "/fixture/project-id";
     const path = "/private/workspace/project";
     vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
@@ -191,10 +192,150 @@ describe("ResearchPage", () => {
     expect(screen.getByText(/暂未填写项目简介/)).toBeVisible();
     expect(document.body).not.toHaveTextContent(path);
     expect(document.body).not.toHaveTextContent(id);
-    if (view === "overview") {
-      expect(await screen.findByText(/已关闭新任务同步/)).toBeVisible();
-      expect(screen.getByRole("link", { name: "日历与提醒设置 →" })).toHaveAttribute("href", "/settings?section=storage#calendar");
+  });
+
+  it("shows live Home counts, filters the local week, and writes back shared tasks", async () => {
+    window.history.replaceState({}, "", "/research");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 30, 10));
+    const meta = document.createElement("meta");
+    meta.name = "sci-station-runtime";
+    meta.dataset.apple = "true";
+    document.head.append(meta);
+    const shared = { id: "shared", title: "核对曝光", revision: 4, status: "open" };
+    const today = { id: "today", title: "校准", revision: 2, status: "open", dueDate: "2026-12-30", appleReminderId: "linked" };
+    const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/research/projects") return Response.json([{ id: "atlas", name: "星图" }, { id: "deep", name: "深场" }]);
+      if (url === "/api/research/papers") return Response.json([{ id: "p", title: "Library only", project_ids: ["atlas", "deep"] }]);
+      if (url.endsWith("/reminder-settings")) return Response.json({ syncNewAppleReminders: true });
+      if (url.endsWith("/tools/schedule")) return Response.json({ items: [
+        { id: "meet", kind: "event", title: "交接班", start: "2026-12-29T23:30:00", end: "2026-12-30T01:30:00", calendar: "观测日历" },
+        { id: "linked", kind: "reminder", title: "已关联提醒", start: "2026-12-30T10:00:00" },
+        { id: "remind", kind: "reminder", title: "提交观测申请", start: "2027-01-06T00:00:00", calendar: "个人事项" },
+        { id: "later", kind: "event", title: "下周之外", start: "2027-01-07T00:00:00" },
+      ] });
+      if (url.endsWith("/atlas/tasks")) return Response.json([shared, today,
+        { id: "up", title: "整理下月样本", status: "open", revision: 1, due_date: "2027-01-06" },
+        { id: "old", title: "已取消", status: "cancelled", revision: 1 },
+      ]);
+      if (url.endsWith("/deep/tasks")) return Response.json([shared]);
+      if (url.endsWith("/tasks/shared") || url.endsWith("/tasks/today")) {
+        const task = url.endsWith("/shared") ? shared : today;
+        const patch = JSON.parse(String(init?.body));
+        expect(patch).toEqual({ status: "done", revision: task.revision });
+        return Response.json({ ...task, status: "done", revision: task.revision + 1 });
+      }
+      return Response.json([]);
+    });
+    try {
+      const user = userEvent.setup();
+      render(<ResearchPage />);
+      const main = within(screen.getByRole("main"));
+      expect(within(screen.getByRole("navigation", { name: "主导航" })).getAllByRole("link").map(link => link.textContent))
+        .toEqual(["首页", "项目管理", "文献库", "AI 助手"]);
+      expect(main.getByRole("heading", { name: "研究工作台" })).toBeVisible();
+      expect(main.getByText("12 月 30 日 · 星期三")).toBeVisible();
+      expect(await main.findByText("3 项待办")).toBeVisible();
+      expect(main.getByText("2 个项目")).toBeVisible();
+      expect(main.getByText("1 篇文献")).toBeVisible();
+      const schedule = within(main.getByRole("region", { name: "日程" }));
+      const projects = within(main.getByRole("region", { name: "我的项目" }));
+      const pending = within(main.getByRole("region", { name: "未排期待办" }));
+      expect(main.queryByRole("table")).toBeNull();
+      expect(main.queryByText("Library only")).toBeNull();
+      expect(projects.getByRole("link", { name: /星图.*1 篇文献.*3 项待办/ })).toHaveAttribute("href", "/research?project=atlas");
+      expect(projects.getByRole("link", { name: "管理项目" })).toHaveAttribute("href", "/research?view=projects");
+      expect(schedule.getByRole("link", { name: "日历与提醒已同步" })).toHaveAttribute("href", "/settings?section=storage#calendar");
+      const request = calls.mock.calls.find(([url]) => String(url).endsWith("/tools/schedule"))?.[1];
+      expect(request?.method).toBe("POST");
+      expect(JSON.parse(String(request?.body))).toEqual({ reference: "2026-12-30", prompt: false });
+      expect(new Headers(request?.headers).get("X-Sci-Station")).toBe("1");
+      expect(schedule.getByText("交接班")).toBeVisible();
+      expect(schedule.getByText("观测日历")).toBeVisible();
+      expect(schedule.queryByText("已关联提醒")).toBeNull();
+      expect(schedule.queryByText("提交观测申请")).toBeNull();
+      await user.click(schedule.getByRole("checkbox", { name: "校准" }));
+      expect(schedule.getByRole("checkbox", { name: "校准" })).toBeChecked();
+      await user.click(pending.getAllByRole("checkbox", { name: "核对曝光" })[0]);
+      expect(await pending.findByText("暂无未排期待办。")).toBeVisible();
+      expect(main.getByText("1 项待办")).toBeVisible();
+      expect(projects.getByRole("link", { name: /深场.*0 项待办/ })).toBeVisible();
+      await user.click(schedule.getByRole("button", { name: "即将到来" }));
+      expect(schedule.getByRole("button", { name: "即将到来", pressed: true })).toBeVisible();
+      expect(schedule.getByText("提交观测申请")).toBeVisible();
+      expect(schedule.getByText("全天")).toBeVisible();
+      expect(schedule.queryByText("下周之外")).toBeNull();
+      expect(schedule.getByRole("checkbox", { name: "整理下月样本" })).toBeVisible();
+      expect(schedule.queryByRole("checkbox", { name: "校准" })).toBeNull();
+    } finally {
+      meta.remove();
+      vi.useRealTimers();
     }
+  });
+
+  it("keeps an acknowledged checkbox ahead of a late read from another project", async () => {
+    window.history.replaceState({}, "", "/research");
+    const task = { id: "overlap", title: "合并样本", status: "open", revision: 7 };
+    let finishRead!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = String(input);
+      if (url.endsWith("/projects")) return Response.json([{ id: "late", name: "甲" }, { id: "early", name: "乙" }]);
+      if (url.endsWith("/late/tasks")) return new Promise<Response>(resolve => { finishRead = resolve; });
+      if (url.endsWith("/early/tasks")) return Response.json([task]);
+      if (url.endsWith("/tasks/overlap")) return Response.json({ ...task, status: "done", revision: 8 });
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const main = within(screen.getByRole("main"));
+    await user.click(await main.findByRole("checkbox", { name: "合并样本" }));
+    await waitFor(() => expect(main.queryByRole("checkbox", { name: "合并样本" })).toBeNull());
+    await act(async () => finishRead(Response.json([task])));
+    expect(main.getByText("0 项待办")).toBeVisible();
+    expect(main.getByText("暂无未排期待办。")).toBeVisible();
+    expect(main.getByRole("link", { name: /甲.*0 项待办/ })).toBeVisible();
+  });
+
+  it("retains readable tasks when another project and the desktop calendar are unavailable", async () => {
+    window.history.replaceState({}, "", "/research");
+    const meta = document.createElement("meta");
+    meta.name = "sci-station-runtime";
+    meta.dataset.apple = "true";
+    document.head.append(meta);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = String(input);
+      if (url.endsWith("/projects")) return Response.json([{ id: "ok", name: "甲" }, { id: "bad", name: "乙" }]);
+      if (url.endsWith("/ok/tasks")) return Response.json([{ id: "ok", title: "检查仪器", status: "open", revision: 1 }]);
+      if (url.endsWith("/reminder-settings")) return Response.json({ syncNewAppleReminders: true });
+      if (url.endsWith("/bad/tasks") || url.endsWith("/tools/schedule")) return Response.json({}, { status: 409 });
+      return Response.json([]);
+    });
+    try {
+      render(<ResearchPage />);
+      const main = within(screen.getByRole("main"));
+      expect(await main.findByText("部分工作区数据未能刷新。")).toBeVisible();
+      expect(main.getByRole("checkbox", { name: "检查仪器" })).toBeEnabled();
+      expect(main.getByRole("link", { name: "连接 Apple 日历" })).toBeVisible();
+      expect(main.getByText("— 项待办")).toBeVisible();
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it("keeps an empty Home usable without Apple Calendar and opens the project editor", async () => {
+    window.history.replaceState({}, "", "/research?view=overview");
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input =>
+      Response.json(String(input).endsWith("reminder-settings") ? { syncNewAppleReminders: false } : []));
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const main = within(screen.getByRole("main"));
+    expect(await main.findByText("暂无未排期待办。")).toBeVisible();
+    expect(main.getByText("日历与提醒已关闭")).toBeVisible();
+    expect(main.getByText("此范围没有日程。")).toBeVisible();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/tools/schedule"))).toBe(false);
+    await user.click(main.getByRole("button", { name: "新建项目" }));
+    expect(screen.getByLabelText("项目名称")).toBeVisible();
   });
 
   it("keeps the previous layout on cold navigation and restores the cached project before revalidation", async () => {
@@ -223,7 +364,7 @@ describe("ResearchPage", () => {
     try {
       render(<ResearchPage />);
       await user.click(await screen.findByRole("link", { name: "LHAASO" }));
-      expect(screen.getByRole("heading", { name: "主页" }).closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("heading", { name: "研究工作台" }).closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
       await act(async () => requests.alpha[0](Response.json([{ id: "first", title: "First observation" }])));
       for (const name of ["核心文献", "项目笔记与溯源主张", "待办任务", "日程与提醒同步"]) {
         expect(screen.getByRole("heading", { name })).toBeVisible();
