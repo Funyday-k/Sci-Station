@@ -28,6 +28,7 @@ type RoundOptions struct {
 	labRecovery     *LabScope
 	Continuous      *ContinuousConfig
 	Preset, Phase   string
+	ExpectedModel   string
 	AgendaVersion   *int
 	MaterialIDs     []string
 	RequireSubagent bool
@@ -70,6 +71,14 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 		}
 		if s.Status == "running" {
 			return fmt.Errorf("%w: a round is running", ErrConflict)
+		}
+		// A seat edit does not advance the round count. Check the model in
+		// the same transaction that snapshots it, before binding any input.
+		if options.ExpectedModel != "" && s.historyMode() == ConversationSingle {
+			member := s.memberForSeat(s.Seats[0])
+			if member == nil || member.Model != options.ExpectedModel {
+				return fmt.Errorf("%w: 对话模型已更改，请刷新并确认后再发送", ErrConflict)
+			}
 		}
 		if options.AgendaVersion != nil && *options.AgendaVersion != s.AgendaVersion {
 			return fmt.Errorf("%w: 议程已变化，请刷新后发起本轮", ErrConflict)

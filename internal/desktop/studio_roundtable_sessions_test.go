@@ -59,6 +59,7 @@ func TestStudioLinkedRoundtableHTTP(t *testing.T) {
 		return out
 	}
 	parent := post("", `{"scope":"global","topic":"private","members":[{"model":"external-magpie/one/model"}],"conversation_mode":"single","start_agenda_draft":false}`, 201)
+	post("/"+parent.ID+"/run", `{"expected_round":0,"expected_model":"external-magpie/two/model","note":"stale input"}`, 409)
 	payload := fmt.Sprintf(`{"scope":"global","topic":"approved","parent_session_id":%q,"parent_round":0,"request_id":"confirm-1",
 		"roundtable_plan":{"question":"approved?","method":"compare evidence","expected_result":"assessment","roles":["analyze","verify"]},
 		"continuous":{"keep_discussing":true},"conversation_mode":"roundtable","members":[{"model":"external-magpie/one/model"},{"model":"external-magpie/two/model"}]}`, parent.ID)

@@ -287,6 +287,7 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 		var b struct {
 			Note, Target, Preset, Phase string
 			Expected                    *int                      `json:"expected_round"`
+			ExpectedModel               string                    `json:"expected_model,omitempty"`
 			AgendaVersion               *int                      `json:"agenda_version"`
 			RequireSubagent             bool                      `json:"require_subagent"`
 			Continuous                  *meeting.ContinuousConfig `json:"continuous"`
@@ -300,7 +301,8 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 			return
 		}
 		next, e := a.meetings.StartRound(id, b.Note, b.Target, *b.Expected, meeting.RoundOptions{
-			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
+			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion,
+			ExpectedModel: b.ExpectedModel, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
 		})
 		if e != nil {
 			fail(w, e)

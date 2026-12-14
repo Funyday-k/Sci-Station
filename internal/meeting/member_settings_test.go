@@ -199,3 +199,40 @@ func TestSeatSwitchWithdrawsAnOutstandingTitleFromThePreviousChair(t *testing.T)
 		t.Fatal(name, err)
 	}
 }
+
+func TestSingleRoundRejectsConcurrentModelChange(t *testing.T) {
+	calls := make(chan string, 2)
+	e, _ := engine(t, func(_ context.Context, _, model, _, _ string) (string, error) {
+		calls <- model
+		return say("answer"), nil
+	})
+	s, err := e.CreateConversation("topic", ProjectScope{Global: true}, ConversationSingle, []Member{{Model: "A"}}, "work", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := New(e.dir, e.call, testSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := changeSeatForTest(other, s.ID, "member-1", "B", "auto", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := RoundOptions{ExpectedModel: s.Members[0].Model}
+	if _, err := e.StartRound(s.ID, "private message", "", 0, stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale model allowed: %v", err)
+	}
+	fresh, err := e.Get(s.ID)
+	if err != nil || fresh.UpdatedAt != changed.UpdatedAt || len(fresh.Rounds) != 0 || fresh.Members[0].Model != "B" || len(calls) != 0 {
+		t.Fatalf("stale send changed the conversation: %+v, %v", fresh, err)
+	}
+	for i, opts := range []RoundOptions{{ExpectedModel: "B"}, {}} {
+		if _, err := e.StartRound(s.ID, "confirmed message", "", i, opts); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, e, s.ID)
+		if len(calls) != 1 || <-calls != "B" {
+			t.Fatal("confirmed send did not use the current model")
+		}
+	}
+}
