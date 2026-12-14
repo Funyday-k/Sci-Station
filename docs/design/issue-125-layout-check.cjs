@@ -6,10 +6,13 @@ const path = require('node:path');
 const fs = require('node:fs');
 const {JSDOM} = require(require.resolve('jsdom', {paths: [path.resolve(__dirname, '../../frontend')]}));
 const src = fs.readFileSync(path.join(__dirname, 'issue-125-library-layout.html'), 'utf8');
+let viewportWidth=1380;
+const deviceTheme={matches:false,addEventListener(_,fn){this.onchange=fn}};
 const dom=new JSDOM(src,{url:'https://prototype.invalid/',runScripts:'dangerously',pretendToBeVisual:true,beforeParse(win){
+ win.matchMedia=()=>deviceTheme;
  Object.defineProperty(win.document,'fonts',{value:{ready:Promise.resolve()}})
  Object.defineProperty(win.HTMLElement.prototype,'clientWidth',{get(){return this.id==='content'?Number(win.document.getElementById('screen').style.width.slice(0,-2))-192:852}});
- win.Element.prototype.getBoundingClientRect=function(){return {width:1380,height:900,top:0,bottom:900,right:1380,left:0}};
+ win.Element.prototype.getBoundingClientRect=function(){return {width:viewportWidth,height:900,top:0,bottom:900,right:viewportWidth,left:0}};
 }});
 const d=dom.window.document,el=s=>d.querySelector(s),count=s=>d.querySelectorAll(s).length,click=s=>el(s).click();
 function event(s,n){el(s).dispatchEvent(new dom.window.Event(n,{bubbles:true}))}
@@ -41,8 +44,29 @@ click('#clearFilter');set('#q','no-such-title','input');ok(!el('#empty').hidden&
 click('#clear');click('#multi');click('[data-select="0"]');click('#assign');set('#assignTo','LHAASO');click('#confirmAssign');click('[data-project="LHAASO"]');ok(count('tbody tr')===17,'multi assign');
 click('[data-project=""]');click('#multi');click('[data-select="1"]');click('#mark');click('tr[data-id="1"] td.title');ok(el('#state').value==='已读','mark');
 click('#display');click('[data-column="status"]');ok(el('td.status'),'status column');click('#done');
-click('#type');click('[data-pref="size"][data-val="18"]');click('[data-pref="font"][data-val="inter"]');ok(el('#screen').style.getPropertyValue('--sz')==='18px'&&el('#screen').classList.contains('inter'),'font');
-click('#done');click('#theme');ok(el('#screen').classList.contains('dark'),'theme');
+ok(!el('#type')&&!el('#theme')&&!el('#nowSize')&&!el('#tools [data-pref]'),'no inline preferences');
+ok(el('#rail #settings svg')&&el('#settings').textContent.trim()==='设置','single sidebar settings entry');
+ok(!/@(?:Settings2|Trash2|X)\b/.test(d.body.textContent),'no unresolved icons');
+click('#more');ok(!el('#popup').textContent.includes('设置'),'wide library menu only contains tasks');esc();
+click('#display');ok(!el('[data-pref="density"]')&&el('#display').getAttribute('aria-label')==='选择列','column panel excludes density');click('#done');
+click('#settings');
+ok(el('#popup').getAttribute('aria-label')==='设置'&&el('[aria-label="外观"]')&&el('#popup [aria-label="文献库"]'),'grouped preferences');
+click('[data-pref="density"][data-val="2"]');ok(el('#screen').style.getPropertyValue('--row')==='48px','density from settings');
+click('[data-pref="scheme"][data-val="system"]');deviceTheme.matches=true;deviceTheme.onchange();
+ok(el('#screen').classList.contains('dark'),'system changes followed');
+click('[data-pref="scheme"][data-val="light"]');deviceTheme.onchange();
+ok(!el('#screen').classList.contains('dark'),'manual light retained');
+click('[data-pref="size"][data-val="18"]');click('[data-pref="font"][data-val="inter"]');ok(el('#screen').style.getPropertyValue('--sz')==='18px'&&el('#screen').classList.contains('inter'),'font');
+click('[data-pref="scheme"][data-val="dark"]');click('#done');ok(el('#screen').classList.contains('dark'),'theme');
+const saved=JSON.parse(dom.window.localStorage.getItem('sci-station.125.library.design.v3'));
+ok(saved.scheme==='dark'&&saved.size===18&&saved.density===2,'preferences persisted');
+click('#settings');click('#restoreSettings');
+ok(!el('#screen').classList.contains('dark')&&el('#screen').style.getPropertyValue('--row')==='36px'&&el('td.status'),'restore appearance retains columns');
+esc();ok(d.activeElement===el('#settings'),'keyboard focus returned');
+viewportWidth=540;dom.window.dispatchEvent(new dom.window.Event('resize'));
+click('#more');click('#mobileSettings');ok(el('#popup [data-pref="scheme"]'),'settings without rail');esc();
+viewportWidth=1380;dom.window.dispatchEvent(new dom.window.Event('resize'));
+
 click('[data-w="900"]');ok(el('#inspect').hidden&&!el('#filter').hidden,'900 collapsed');
 click('#filter');ok(!el('#inspect').hidden&&d.activeElement===el('#q'),'drawer opens filter');
 set('#q','no-such-title','input');ok(!el('#inspect').hidden&&el('#q').value,'zero drawer stable');
