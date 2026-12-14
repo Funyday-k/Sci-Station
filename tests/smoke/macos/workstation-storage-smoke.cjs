@@ -67,14 +67,15 @@ async function main() {
         !!document.querySelector('[data-setup="default-storage"]')?.textContent), "workspace recovery");
       const borderColors = [];
       for (const mode of ["light", "dark"]) {
-        const timeOrigin = await driver.ui.evaluate(theme => {
+        await driver.ui.evaluate(theme => {
+          window.__welcomeDocument = document;
           localStorage.setItem("studio.appearance", theme);
           setTimeout(() => location.reload(), 0);
-          return performance.timeOrigin;
+          return true;
         }, mode);
-        await eventually(() => driver.ui.evaluate(([origin, theme]) =>
-          performance.timeOrigin !== origin && document.readyState === "complete" &&
-          document.documentElement.dataset.theme === theme, [timeOrigin, mode]), "saved welcome theme on reload");
+        await eventually(() => driver.ui.evaluate(theme =>
+          window.__welcomeDocument !== document && document.readyState === "complete" &&
+          document.documentElement.dataset.theme === theme, mode), "saved welcome theme on reload");
         const styles = await driver.ui.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
           const button = getComputedStyle(document.querySelector('[data-setup="default-storage"]'));

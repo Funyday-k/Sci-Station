@@ -726,10 +726,15 @@ async function run({app, browser, gateway, dataDir, defaultDir}, output, {baseli
       await ui.click("#member-picker");
       await ui.click(".studio-seating-diagram > summary");
       await ui.visible("#seating-room .seated-person");
-      const timeOrigin = await ui.evaluate(() => performance.timeOrigin);
+      // WebKit can round repeated timeOrigin reads differently within the same page.
+      await ui.evaluate(() => { window.__setupDocument = document; return true; });
       await ui.click("#create-submit");
       await ui.visible("#chat-header");
-      assert.equal(await ui.evaluate(() => performance.timeOrigin), timeOrigin, "creating a meeting keeps the live document");
+      assert.equal(await ui.evaluate(() => {
+        const same = window.__setupDocument === document;
+        delete window.__setupDocument;
+        return same;
+      }), true, "creating a meeting keeps the live document");
       await checkStudioResources("Created meeting", ["studio-room.css", "modules/studio/meeting-board.js", "modules/studio/cli-edit-review.js"],
         ["studio-diff.css", "modules/shared/plugin-market.js"]);
       await open(chat);
