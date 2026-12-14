@@ -32,6 +32,7 @@ export interface ResearchProject {
   badgeLabel?: string;
   path?: string;
   revision?: number;
+  updatedAt?: string;
   managedDirectory?: boolean;
   additionalFolders?: Array<{ path: string }>;
 }
@@ -82,6 +83,13 @@ export function updateStudioSettings(
 let cachedProjects: ResearchProject[] = [];
 
 export function getCachedProjects(): ResearchProject[] {
+  return cachedProjects;
+}
+
+// Keep the workspace sidebar consistent across route changes after an acknowledged write.
+export function cacheProjectChange(project: ResearchProject, archived = false): ResearchProject[] {
+  const rest = cachedProjects.filter(item => item.id !== project.id);
+  cachedProjects = archived ? rest : [...rest, project].sort((a, b) => a.name.localeCompare(b.name));
   return cachedProjects;
 }
 

@@ -19,12 +19,14 @@ export function ProjectEditorDialog({
   open,
   onOpenChange,
   locale,
-  onCreated,
+  project,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
   locale: "zh-CN" | "en";
-  onCreated: (project: ResearchProject) => void;
+  project?: ResearchProject;
+  onSaved: (project: ResearchProject) => void;
 }) {
   const isEn = locale === "en";
   const [name, setName] = useState("");
@@ -41,17 +43,18 @@ export function ProjectEditorDialog({
 
   useEffect(() => {
     if (!open) return;
-    setName("");
-    setDescription("");
-    setColorHex(PROJECT_COLOR_PRESETS[0].hex);
-    setBadgeShape("rounded");
-    setBadgeLabel("");
+    setName(project?.name ?? "");
+    setDescription(project?.description ?? "");
+    setColorHex(project ? normalizeProjectColor(project.colorHex || project.color) : PROJECT_COLOR_PRESETS[0].hex);
+    const shape = project?.badgeShape;
+    setBadgeShape(shape && Object.hasOwn(PROJECT_BADGE_SHAPES, shape) ? shape as ProjectBadgeShape : "rounded");
+    setBadgeLabel(project?.badgeLabel ?? "");
     setPrimaryFolder("");
     setAttachedFolders([]);
     setShowCreateFolder(false);
     setNewFolderName("");
     setErrorText("");
-  }, [open]);
+  }, [open, project]);
 
   async function pickFolder(input: { newFolderName?: string }) {
     setBusy(true);
@@ -101,7 +104,7 @@ export function ProjectEditorDialog({
   async function handleSubmit(event?: React.FormEvent) {
     event?.preventDefault();
     const cleanName = name.trim();
-    if (!cleanName || busy) return;
+    if (!cleanName || busy || (project && !project.revision)) return;
     setBusy(true);
     setErrorText("");
     try {
@@ -117,17 +120,19 @@ export function ProjectEditorDialog({
         colorHex: normalizeProjectColor(colorHex),
         badgeShape,
         badgeLabel: normalizeProjectBadgeLabel(badgeLabel),
-        folders,
+        // Metadata edits must never replace the existing directory grants.
+        ...(project ? { revision: project.revision } : { folders }),
       };
-      const created = await requestJSON<ResearchProject>("/api/research/projects", {
-        method: "POST",
+      const endpoint = "/api/research/projects" + (project ? "/" + encodeURIComponent(project.id) : "");
+      const saved = await requestJSON<ResearchProject>(endpoint, {
+        method: project ? "PATCH" : "POST",
         body: payload,
       });
       onOpenChange(false);
-      onCreated(created);
+      onSaved(saved);
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : isEn ? "Failed to create project." : "新建项目失败。"
+        err instanceof Error ? err.message : isEn ? "Failed to save project." : "保存项目失败。"
       );
     } finally {
       setBusy(false);
@@ -137,9 +142,9 @@ export function ProjectEditorDialog({
   const folderOptions = ["", ...attachedFolders];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent
-        title={isEn ? "New project" : "新建项目"}
+        title={project ? (isEn ? "Edit project" : "编辑项目") : (isEn ? "New project" : "新建项目")}
         closeLabel={isEn ? "Close" : "关闭"}
         footer={
           <>
@@ -156,11 +161,11 @@ export function ProjectEditorDialog({
               />
               <Button
                 variant="primary"
-                disabled={busy || !name.trim()}
+                disabled={busy || !name.trim() || (!!project && !project.revision)}
                 onClick={() => void handleSubmit()}
               >
-                <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Create project" : "创建项目"}</span>
+                {!project && <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />}
+                <span>{project ? (isEn ? "Save changes" : "保存更改") : (isEn ? "Create project" : "创建项目")}</span>
               </Button>
             </div>
           </>
@@ -184,8 +189,7 @@ export function ProjectEditorDialog({
             />
           </label>
 
-          {/* Project folders (classic parity) */}
-          <fieldset className="space-y-2.5 rounded-[10px] border border-line bg-canvas p-3">
+          {!project && <fieldset className="space-y-2.5 rounded-[10px] border border-line bg-canvas p-3">
             <legend className="px-1 text-[12px] font-semibold text-ink-muted">
               {isEn ? "Project folders" : "项目文件夹"}
             </legend>
@@ -279,7 +283,7 @@ export function ProjectEditorDialog({
                 </Button>
               </div>
             )}
-          </fieldset>
+          </fieldset>}
 
           {/* Color and Logo (classic parity) */}
           <fieldset className="space-y-3 rounded-[10px] border border-line bg-canvas p-3">
@@ -356,14 +360,14 @@ export function ProjectEditorDialog({
                 />
               </label>
 
-              <div className="inline-flex items-center gap-2 rounded-[8px] border border-line bg-elevated px-3 py-1.5">
+              <div className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-[8px] border border-line bg-elevated px-3 py-1.5">
                 <ProjectBadge
                   colorHex={colorHex}
                   badgeShape={badgeShape}
                   badgeLabel={badgeLabel}
                   size={22}
                 />
-                <strong className="text-[13px] font-semibold text-ink-strong">
+                <strong className="truncate text-[13px] font-semibold text-ink-strong">
                   {name.trim() || (isEn ? "Project preview" : "项目预览")}
                 </strong>
               </div>

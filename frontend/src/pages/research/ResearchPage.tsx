@@ -37,6 +37,7 @@ import {
   type ResearchTask,
 } from "@/bridge/research-api";
 import {
+  cacheProjectChange,
   fetchProjects,
   getCachedProjects,
   updateStudioSettings,
@@ -49,6 +50,7 @@ import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { HomeDashboard } from "@/components/research/HomeDashboard";
 import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
+import { ProjectManager } from "@/components/research/ProjectManager";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
 import { Badge } from "@/components/ui/badge";
@@ -121,9 +123,10 @@ export function ResearchPage() {
   const [projectsFailed, setProjectsFailed] = useState(false);
   const [allProjectTasks, setAllProjectTasks] = useState<Map<string, ResearchTask[]>>(() => new Map());
   const [failedTaskProjects, setFailedTaskProjects] = useState<Set<string>>(() => new Set());
-  const [homeRefresh, setHomeRefresh] = useState(0);
+  const [projectRefresh, setProjectRefresh] = useState(0);
+  const [taskRefresh, setTaskRefresh] = useState(0);
   const acknowledgedTasks = useRef(new Map<string, ResearchTask>());
-  const isHome = !selectedProjectId && activeTab === "overview";
+  const needsProjectTasks = !selectedProjectId && (activeTab === "overview" || activeTab === "projects");
   const isEn = locale === "en";
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const newProject = params.get("new") === "1";
@@ -135,14 +138,15 @@ export function ResearchPage() {
       if (!active) return;
       setProjects(list);
       setProjectsReady(true);
+      setProjectsFailed(false);
       const ids = new Set(list.map(project => project.id));
       for (const id of projectCache.keys()) if (!ids.has(id)) projectCache.delete(id);
     }).catch(() => { if (active) setProjectsFailed(true); });
     return () => { active = false; };
-  }, []);
+  }, [projectRefresh]);
 
   useEffect(() => {
-    if (!isHome || !projectsReady) return;
+    if (!needsProjectTasks || !projectsReady) return;
     let active = true;
     const reads = projects.map(async ({ id }) => {
       try {
@@ -172,7 +176,7 @@ export function ResearchPage() {
       if (active) setFailedTaskProjects(new Set(projects.filter((_, i) => results[i].status === "rejected").map(p => p.id)));
     });
     return () => { active = false; };
-  }, [isHome, projects, projectsReady, homeRefresh]);
+  }, [needsProjectTasks, projects, projectsReady, taskRefresh]);
 
   const [lastLoaded, setLastLoaded] = useState<{ id: string; data: ProjectData } | null>(null);
   const [busy, setBusy] = useState(true);
@@ -251,7 +255,7 @@ export function ResearchPage() {
     });
   }
 
-  async function toggleHomeTask(id: string, task: ResearchTask) {
+  async function toggleSummaryTask(id: string, task: ResearchTask) {
     if (!task.revision) return;
     try {
       const updated = await updateProjectTask(id, task.id, {
@@ -259,9 +263,14 @@ export function ResearchPage() {
       });
       updateTasks(id, updated);
     } catch (error) {
-      setHomeRefresh(value => value + 1);
+      setTaskRefresh(value => value + 1);
       throw error;
     }
+  }
+
+  function changeProject(project: ResearchProject, archived: boolean) {
+    if (archived) projectCache.delete(project.id);
+    setProjects(cacheProjectChange(project, archived));
   }
 
   const activeProject = projects.find(p => p.id === selectedProjectId);
@@ -282,6 +291,11 @@ export function ResearchPage() {
 
   const displayedProject = projects.find(p => p.id === displayedId);
   const displayedView = switching ? lastView.current : { activeTab, graph, graphProject };
+  const summary = {
+    locale, projects, papers: data.papers, tasksByProject: allProjectTasks, projectsReady,
+    papersReady: lastLoaded?.id === "" && !loadError, failedTaskProjects, loadError: projectsFailed || loadError,
+    onToggleTask: toggleSummaryTask, onCreateProject: () => setCreateDialogOpen(true),
+  };
 
   return (
     <AppShell
@@ -355,19 +369,21 @@ export function ResearchPage() {
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         locale={locale}
-        onCreated={(created) => {
+        onSaved={(created) => {
           setCreated(created);
-          setProjects(list => [...list.filter(p => p.id !== created.id), created]);
+          setProjects(cacheProjectChange(created));
           navigate(`/research?project=${encodeURIComponent(created.id)}`);
         }}
       />
 
       <div aria-busy={busy || switching} inert={switching} className={switching ? "opacity-70" : undefined}>
         {!displayedId && displayedView.activeTab === "overview" ? (
-          <HomeDashboard locale={locale} projects={projects} papers={data.papers} tasksByProject={allProjectTasks}
-            projectsReady={projectsReady} papersReady={lastLoaded?.id === "" && !loadError} reminderStatus={reminderStatus}
-            failedTaskProjects={failedTaskProjects} loadError={projectsFailed || loadError}
-            onToggleTask={toggleHomeTask} onCreateProject={() => setCreateDialogOpen(true)} />
+          <HomeDashboard {...summary} reminderStatus={reminderStatus} />
+        ) : !displayedId && displayedView.activeTab === "projects" ? (
+          <ProjectManager {...summary} onProjectChange={changeProject} onRetry={() => {
+            setProjectRefresh(n => n + 1);
+            void loadWorkspaceData("");
+          }} />
         ) : <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
           locale={locale} data={data} busy={busy} loadError={loadError}
@@ -530,15 +546,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   const recentNotes = notes.slice(0, 2);
   const recentClaims = useMemo(() => [...claims].sort((a, b) =>
     (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 2), [claims]);
-  const paperCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (!selectedProjectId) {
-      for (const paper of papers) {
-        for (const id of paper.project_ids ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [papers, selectedProjectId]);
 
   function tabLink(view: WorkbenchTab, label: string) {
     return <button type="button" className="text-xs font-medium text-accent hover:underline"
@@ -717,56 +724,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             </div>
           </div>
         </section>}
-
-        {!selectedProjectId && activeTab === "projects" && (
-          <div className="space-y-6">
-            {projects.length > 0 ? (
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="m-0 text-[14px] font-semibold text-ink-strong">
-                    {isEn ? "My Projects" : "我的项目"}
-                  </h2>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {projects.map(project => {
-                    const cached = projectCache.get(project.id);
-                    const count = paperCounts.get(project.id) ?? 0;
-                    const pending = cached?.tasks.filter(task => task.status !== "done" && task.status !== "cancelled").length;
-                    return <Card key={project.id} aria-label={project.name} className="flex min-w-0 flex-col gap-2 p-4">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <ProjectBadge size={24} colorHex={project.colorHex || project.color} badgeShape={project.badgeShape} badgeLabel={project.badgeLabel} />
-                        <h3 className="truncate text-sm font-semibold">{project.name}</h3>
-                      </div>
-                      <p className="line-clamp-2 text-sm text-ink-muted">{project.description?.trim() ||
-                        (isEn ? "No description yet — open to browse papers and tasks." : "暂未填写项目简介，点击进入查看文献与任务。")}</p>
-                      <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                        {!busy && !loadError && <span>{isEn ? `${count} papers` : `${count} 篇文献`}</span>}
-                        {pending !== undefined && <span>{isEn ? `${pending} pending tasks` : `${pending} 项待办`}</span>}
-                      </div>
-                      <footer className="flex flex-wrap items-center gap-1">
-                        <Button size="sm" variant="secondary" onClick={() => navigate(`/research?project=${encodeURIComponent(project.id)}`)}>
-                          {isEn ? "Open project" : "打开项目"}</Button>
-                        <Button size="sm" variant="ghost" onClick={() => navigate(`/lab?project=${encodeURIComponent(project.id)}`)}>
-                          {isEn ? "Discuss with AI" : "AI 讨论"}</Button>
-                      </footer>
-                    </Card>;
-                  })}
-                </div>
-              </section>
-            ) : (
-              <div className="flex h-13 items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                <span>{isEn ? "No research projects yet." : "当前工作区尚未创建科研项目。"}</span>
-                <button
-                  type="button"
-                  onClick={onCreate}
-                  className="cursor-pointer border-0 bg-transparent font-medium text-accent hover:underline"
-                >
-                  {isEn ? "Create first project →" : "新建首个项目 →"}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
 
         {activeTab === "library" && (
           <section className="space-y-3">

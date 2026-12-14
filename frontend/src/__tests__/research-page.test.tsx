@@ -188,7 +188,8 @@ describe("ResearchPage", () => {
     expect(card.getByText("恒星观测目录")).toHaveClass("line-clamp-2");
     expect(await card.findByText("1 篇文献")).toBeVisible();
     expect(card.getByRole("button", { name: "打开项目" })).toHaveClass("h-7");
-    expect(card.getByRole("button", { name: "AI 讨论" })).toHaveClass("h-7");
+    expect(card.queryByRole("button", { name: "AI 讨论" })).toBeNull();
+    expect(card.getByRole("button", { name: "管理项目 Atlas" })).toBeVisible();
     expect(screen.getByText(/暂未填写项目简介/)).toBeVisible();
     expect(document.body).not.toHaveTextContent(path);
     expect(document.body).not.toHaveTextContent(id);

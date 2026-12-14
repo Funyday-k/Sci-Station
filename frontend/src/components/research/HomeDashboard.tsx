@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, CalendarDays, ChevronRight } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
-import { runtimeMeta, type ResolvedLocale } from "@/bridge/appearance";
-import type { ResearchPaper, ResearchTask } from "@/bridge/research-api";
+import { runtimeMeta } from "@/bridge/appearance";
+import type { ResearchTask } from "@/bridge/research-api";
 import { withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
+import { isOpen, useProjectSummary, type ProjectSummaryProps } from "@/components/research/ProjectSummary";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,18 +29,9 @@ interface CalendarItem {
   hasTime?: boolean;
 }
 
-interface HomeDashboardProps {
-  locale: ResolvedLocale;
-  projects: ResearchProject[];
-  papers: ResearchPaper[];
+interface HomeDashboardProps extends ProjectSummaryProps {
   tasksByProject: ReadonlyMap<string, HomeTask[]>;
-  projectsReady: boolean;
-  failedTaskProjects: ReadonlySet<string>;
-  loadError: boolean;
-  papersReady: boolean;
   reminderStatus: "loading" | "on" | "off" | "unknown";
-  onToggleTask: (projectId: string, task: ResearchTask) => Promise<void>;
-  onCreateProject: () => void;
 }
 
 function dayKey(date: Date) {
@@ -136,10 +128,6 @@ const skyPlate = (
   </svg>
 );
 
-function isOpen(task: HomeTask) {
-  return task.status !== "done" && task.status !== "cancelled";
-}
-
 function dueDate(task: HomeTask) {
   return task.dueDate || task.due_date || "";
 }
@@ -153,14 +141,14 @@ function projectBadge(project: ResearchProject, size: number) {
     badgeShape={project.badgeShape} badgeLabel={project.badgeLabel} />;
 }
 
-export function HomeDashboard({ locale, projects, papers, tasksByProject, projectsReady, papersReady,
-  reminderStatus, failedTaskProjects, loadError, onToggleTask, onCreateProject }: HomeDashboardProps) {
+export function HomeDashboard(props: HomeDashboardProps) {
+  const { locale, projects, papers, tasksByProject, projectsReady, papersReady, reminderStatus,
+    failedTaskProjects, loadError, onCreateProject } = props;
+  const { checkbox, countLabel, error, paperCounts } = useProjectSummary(props);
   const en = locale === "en";
   const today = useToday();
   const calendar = useCalendar(today);
   const [upcoming, setUpcoming] = useState(false);
-  const [saving, setSaving] = useState<Set<string>>(() => new Set());
-  const [error, setError] = useState("");
 
   const date = dayOffset(today, 0);
   const from = dayOffset(today, upcoming ? 1 : 0);
@@ -173,10 +161,6 @@ export function HomeDashboard({ locale, projects, papers, tasksByProject, projec
   const todayLabel = en ? shortDate.format(date) : `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
   const rangeText = upcoming ? shortDate.formatRange(from, dayOffset(today, 7)) : todayLabel;
 
-  const paperCounts = new Map<string, number>();
-  for (const paper of papers) {
-    for (const id of paper.project_ids ?? []) paperCounts.set(id, (paperCounts.get(id) ?? 0) + 1);
-  }
   const groups = projects.map(project => ({ project, tasks: tasksByProject.get(project.id) }));
   const allTasksReady = projectsReady && failedTaskProjects.size === 0 && groups.every(({ tasks }) => tasks !== undefined);
   const uniqueTasks = new Map<string, { project: ResearchProject; task: HomeTask }>();
@@ -204,35 +188,6 @@ export function HomeDashboard({ locale, projects, papers, tasksByProject, projec
     const end = item.end && Date.parse(item.end);
     return start < until.getTime() && (start >= from.getTime() || Boolean(end && end > from.getTime()));
   });
-
-  function countLabel(count: number | undefined, zhUnit: string, noun: string) {
-    const n = count ?? "—";
-    return en ? `${n} ${noun}${count === 1 ? "" : "s"}` : `${n} ${zhUnit}`;
-  }
-
-  async function toggle(project: ResearchProject, task: HomeTask) {
-    setSaving(previous => new Set(previous).add(task.id));
-    setError("");
-    try {
-      await onToggleTask(project.id, task);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : en ? "Could not update task." : "未能更新任务。");
-    } finally {
-      setSaving(previous => {
-        const next = new Set(previous);
-        next.delete(task.id);
-        return next;
-      });
-    }
-  }
-
-  function checkbox(project: ResearchProject, task: HomeTask) {
-    return <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 text-sm">
-      <input type="checkbox" checked={task.status === "done"} disabled={saving.has(task.id) || !task.revision}
-        onChange={() => void toggle(project, task)} className="size-4 shrink-0 accent-accent" />
-      <span className={cn("min-w-0 break-words", task.status === "done" ? "text-ink-muted line-through" : "text-ink-strong")}>{task.title}</span>
-    </label>;
-  }
 
   const synced = reminderStatus === "on" && !calendar.accessError;
   const syncLabel = synced ? (en ? "Calendar & Reminders synced" : "日历与提醒已同步")
