@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReaderPage } from "@/pages/reader/ReaderPage";
@@ -14,7 +14,7 @@ describe("ReaderPage", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/research/projects") {
-        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        return Response.json([{ id: "project-1", name: "Transport", colorHex: "#0D9488", badgeShape: "hex", badgeLabel: "T" }]);
       }
       if (url === "/api/research/papers?project=project-1") {
         return new Response(
@@ -28,6 +28,8 @@ describe("ReaderPage", () => {
             id: "p-1",
             title: "Optimal Transport Flow Matching",
             authors: ["Lipman", "Chen"],
+            project_ids: ["project-1"],
+            tags: ["Simulation"],
             venue: "ICLR",
             year: 2023,
             has_pdf: true,
@@ -58,7 +60,13 @@ describe("ReaderPage", () => {
       ).toBeInTheDocument()
     );
     expect(screen.getByText("Key NFE finding")).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "文献信息" })).toBeVisible();
+    const inspector = within(screen.getByRole("complementary", { name: "文献信息" }));
+    const projects = inspector.getByRole("group", { name: "所属项目" });
+    expect(within(projects).getByText("Transport")).toBeVisible();
+    expect(within(projects).getByText("T")).toBeVisible();
+    expect(projects.querySelector("svg path")).toHaveAttribute("fill", "#0D9488");
+    expect(projects.querySelector("[data-tag-tone]")).toBeNull();
+    expect(inspector.getByRole("group", { name: "标签" })).toHaveTextContent("Simulation");
     expect(screen.queryByText(/精读|批注与伴读/)).toBeNull();
     expect(screen.getByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/body"))).toBe(false);

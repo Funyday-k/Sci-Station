@@ -1,14 +1,18 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ResearchPaper } from "@/bridge/research-api";
 import { PaperInspector } from "@/components/research/PaperInspector";
+import { PaperDetailsPane } from "@/components/research/PaperDetailsPane";
+import { defaults, panelKey, readLayout } from "@/components/research/paperSections";
 import { PaperTag } from "@/components/research/PaperTag";
 import { paperFields } from "@/components/research/libraryDisplay";
 
-function Inspector({ tag, en = false, revision = 3 }: { tag: string; en?: boolean; revision?: number }) {
-  const [paper, setPaper] = useState<ResearchPaper>({ id: "p1", title: "Orbit", tags: [tag], revision });
+function Inspector({ tag, en = false, revision = 3, more = [] }: {
+  tag: string; en?: boolean; revision?: number; more?: string[];
+}) {
+  const [paper, setPaper] = useState<ResearchPaper>({ id: "p1", title: "Orbit", tags: [tag, ...more], revision });
   const [busy, setBusy] = useState(false);
   return <>
     <PaperTag name={tag} className="sidebar-chip"><small>4</small></PaperTag>
@@ -118,5 +122,100 @@ describe("Paper inspector and shared tag colors", () => {
     expect(button("Edit tag Neon")).toBeDisabled();
     expect(button("Add tag")).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Reading status" })).toBeDisabled();
+  });
+});
+
+describe("Shared paper sections", () => {
+  it("uses the new default order and merges older visibility and folding preferences", () => {
+    const order = ["info", "identifiers", "attachments", "projects", "tags", "annotations", "abstract", "notes"];
+    storage.set(panelKey, JSON.stringify({ order, hidden: ["tags", "notes"], folded: ["info", "identifiers"] }));
+    expect(readLayout()).toEqual({ order: defaults.order, hidden: ["notes"], folded: ["info"] });
+    storage.set(panelKey, JSON.stringify({
+      order: ["tags", "abstract", "identifiers", "projects", "info", "future", "abstract"],
+      hidden: ["tags", "projects", "identifiers"], folded: ["projects", "annotations"],
+    }));
+    expect(readLayout()).toEqual({
+      order: ["projects", "abstract", "info", "attachments", "annotations", "notes"],
+      hidden: ["projects"], folded: ["annotations"],
+    });
+    storage.set(panelKey, "{malformed");
+    expect(readLayout()).toEqual(defaults);
+    storage.set(panelKey, JSON.stringify({ order: [null, "notes", "notes"], hidden: "notes", folded: [false] }));
+    expect(readLayout().order).toEqual(["notes", "info", "abstract", "projects", "attachments", "annotations"]);
+  });
+
+  it("lets readers expand clipped abstracts and collapse them again", async () => {
+    const user = userEvent.setup();
+    const paper = { id: "p1", title: "Orbit", abstract: "A long abstract ".repeat(30).trim() };
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(160);
+    render(<PaperInspector row={{ paper, values: paperFields(paper, new Map(), true) }} allTags={[]}
+      onBusy={vi.fn()} onChange={vi.fn()} busy={false} en onPage={vi.fn()} />);
+    const prose = screen.getByText(paper.abstract);
+    expect(prose).toHaveClass("line-clamp-5");
+    await user.click(button("Read full abstract"));
+    expect(prose).not.toHaveClass("line-clamp-5");
+    await user.click(button("Show less"));
+    expect(prose).toHaveClass("line-clamp-5");
+  });
+
+  it("moves sections by their handles and keeps annotations accessible when hidden and folded", async () => {
+    const user = userEvent.setup();
+    const paper = { id: "p1", revision: 1, title: "Orbit", doi: "10.1234/demo", abstract: "A short abstract",
+      project_ids: ["missing"], notes: "Key result", tags: ["Sky"] };
+    const props = {
+      en: false, row: { paper, values: paperFields(paper, new Map(), false) }, allTags: ["Sky"], busy: false,
+      onBusy: vi.fn(), onPage: vi.fn(), onChange: vi.fn(),
+    };
+    const view = (request: number) => <PaperDetailsPane width={320} en={false} onClose={vi.fn()} record={props} annotationRequest={request} />;
+    const { container, rerender } = render(view(0));
+    const order = () => Array.from(container.querySelectorAll<HTMLElement>("[data-paper-section]"), node => node.dataset.paperSection);
+    expect(order()).toEqual(["info", "abstract", "projects", "attachments", "annotations", "notes"]);
+    expect(screen.getByText("10.1234/demo").closest("section")).toHaveAttribute("data-paper-section", "info");
+    expect(within(screen.getByRole("group", { name: "所属项目" })).getByText("missing")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "展开摘要" })).toBeNull();
+    await user.click(button("批注 0"));
+    fireEvent.contextMenu(button("摘要"), { button: 2 });
+    const menu = within(await screen.findByRole("dialog", { name: "自定义信息栏" }));
+    const handle = menu.getByRole("button", { name: "拖动调整顺序 · 附件" });
+    const rows = menu.getAllByRole("switch").map(node => node.closest<HTMLElement>("[data-reorder-item]")!);
+    rows.forEach((row, i) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, i * 40, 280, 40)));
+    fireEvent.pointerDown(handle, { button: 0, clientX: 15, clientY: 140 });
+    fireEvent.pointerMove(handle, { clientX: 15, clientY: 60 });
+    fireEvent.pointerUp(handle, { clientX: 15, clientY: 60 });
+    expect(order()).toEqual(["info", "attachments", "abstract", "projects", "annotations", "notes"]);
+    await user.click(menu.getByRole("switch", { name: "批注" }));
+    await user.keyboard("{Escape}");
+    expect(readLayout()).toEqual({ order: order(), hidden: ["annotations"], folded: ["annotations"] });
+    rerender(view(1));
+    expect(button("添加批注")).toBeVisible();
+    expect(readLayout()).toEqual({ order: order(), hidden: [], folded: [] });
+  });
+
+  it("reorders wrapped tags with a single revision-checked write, without activating the editor", async () => {
+    const user = userEvent.setup();
+    const tags = ["Gas", "Dust", "Sun"];
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id: "p1", tags, revision: 4 }));
+    render(<Inspector tag="Sun" more={["Gas", "Dust"]} />);
+    const first = button("编辑标签 Sun");
+    const order = () => within(screen.getByRole("group", { name: "标签" })).getAllByRole("button", { name: /^编辑标签/ });
+    order().forEach((node, i) => vi.spyOn(node, "getBoundingClientRect").mockReturnValue(new DOMRect(i % 2 * 60, i > 1 ? 32 : 0, 54, 24)));
+    fireEvent.pointerDown(first, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(first, { clientX: 10, clientY: 40 });
+    fireEvent.pointerCancel(first);
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.pointerDown(first, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(first, { clientX: 10, clientY: 40 });
+    fireEvent.pointerUp(first, { clientX: 10, clientY: 40 });
+    await waitFor(() => expect(order().map(node => node.textContent)).toEqual(tags));
+    fireEvent.click(first, { detail: 1 });
+    expect(screen.queryByRole("combobox", { name: "标签名" })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/api/research/papers/p1", expect.objectContaining({ method: "PATCH" }));
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ revision: 3, tags });
+    await user.click(first);
+    expect(input()).toHaveValue("Sun");
+    fireEvent.keyDown(first, { key: "ArrowLeft", altKey: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

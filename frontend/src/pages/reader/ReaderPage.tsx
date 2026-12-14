@@ -309,7 +309,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
           <PaneDivider reverse controls="library-inspector" label={isEn ? "Resize paper details" : "调整文献信息栏宽度"}
             min={minWidth} max={maxWidth} value={width} initial={drawer ? 356 : 320} onResize={drawer ? setOverlaySize : setSize} />
           <PaperDetailsPane en={isEn} width={width} onClose={() => setRailOpen(false)}
-            record={paper ? { en: isEn, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, drafts, busy,
+            record={paper ? { en: isEn, projects, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, drafts, busy,
               currentPage: pdf ? page : undefined, onPage: openPage, onBusy: setBusy, onChange(updated) {
                 if (updated.id !== selectedPaperId) return;
                 if (updated.file_sha256 !== paper.file_sha256 || updated.has_pdf !== paper.has_pdf) {
