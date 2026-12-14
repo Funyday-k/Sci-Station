@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import { ArrowUp, Square, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 
 export interface ModelOption {
   id: string;
@@ -18,8 +17,7 @@ export function FloatingComposer({
   models,
   selectedModel,
   onSelectModel,
-  autoRetrieve,
-  onToggleAutoRetrieve,
+  groupSeatCount,
   onInvokeRoundtable,
   placeholder,
   locale,
@@ -33,8 +31,7 @@ export function FloatingComposer({
   models: readonly ModelOption[];
   selectedModel: string;
   onSelectModel: (id: string) => void;
-  autoRetrieve: boolean;
-  onToggleAutoRetrieve: (next: boolean) => void;
+  groupSeatCount: number;
   onInvokeRoundtable?: () => void;
   placeholder?: string;
   locale: "zh-CN" | "en";
@@ -42,7 +39,7 @@ export function FloatingComposer({
   const isEn = locale === "en";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const canSend = !running && !disabled && value.trim().length > 0 && Boolean(selectedModel);
+  const canSend = !running && !disabled && value.trim().length > 0 && (groupSeatCount > 1 || Boolean(selectedModel));
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-surface via-surface/95 to-transparent px-6 pt-2 pb-5">
@@ -71,36 +68,32 @@ export function FloatingComposer({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[12px] text-ink-muted">
-              <span className="sr-only">{isEn ? "Model" : "模型"}</span>
-              <select
-                value={selectedModel}
-                onChange={(event) => onSelectModel(event.target.value)}
-                disabled={models.length === 0 || running}
-                aria-label={isEn ? "Select model" : "选择模型"}
-                className="h-7 max-w-[220px] truncate rounded-full border border-line bg-subtle px-2.5 text-[12px] font-medium text-ink-strong outline-none hover:bg-hover disabled:opacity-50"
-              >
-                {models.length === 0 ? (
-                  <option value="">{isEn ? "No models configured" : "未配置可用模型"}</option>
-                ) : (
-                  models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
-
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-subtle px-2.5 py-1 text-[12px] text-ink">
-              <Switch
-                checked={autoRetrieve}
-                onCheckedChange={onToggleAutoRetrieve}
-                disabled={running}
-                aria-label={isEn ? "Auto-retrieve sources" : "自动检索原文"}
-              />
-              <span>{isEn ? "Auto-retrieve" : "自动检索原文"}</span>
-            </label>
+            {groupSeatCount > 1 ? (
+              <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent">
+                {isEn ? `${groupSeatCount} AI seats replying` : `${groupSeatCount} AI 席位参与回复`}
+              </span>
+            ) : (
+              <label className="inline-flex items-center gap-1.5 text-[12px] text-ink-muted">
+                <span className="sr-only">{isEn ? "Model" : "模型"}</span>
+                <select
+                  value={selectedModel}
+                  onChange={(event) => onSelectModel(event.target.value)}
+                  disabled={models.length === 0 || running}
+                  aria-label={isEn ? "Select model" : "选择模型"}
+                  className="h-7 max-w-[220px] truncate rounded-full border border-line bg-subtle px-2.5 text-[12px] font-medium text-ink-strong outline-none hover:bg-hover disabled:opacity-50"
+                >
+                  {models.length === 0 ? (
+                    <option value="">{isEn ? "No models configured" : "未配置可用模型"}</option>
+                  ) : (
+                    models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            )}
 
             {onInvokeRoundtable && (
               <button

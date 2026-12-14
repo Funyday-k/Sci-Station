@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Sparkles, Trash2, Users, X } from "lucide-react";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
 import type { ResearchProject } from "@/bridge/studio-api";
@@ -17,11 +17,11 @@ export interface RoundtableToolProposal {
   prefilledByAI?: boolean;
 }
 
-const PRESETS = [
-  { id: "seminar", zh: "学术研讨", en: "Seminar" },
-  { id: "debate", zh: "批判辩论", en: "Debate" },
-  { id: "review", zh: "模拟审稿", en: "Mock Review" },
-  { id: "work", zh: "协作攻关", en: "Synthesis" },
+export const ROUNDTABLE_PRESETS = [
+  { id: "seminar", zh: "学术研讨", en: "Seminar", descZh: "多视角拆解假设与证据链", descEn: "Explore hypotheses from complementary angles" },
+  { id: "debate", zh: "批判辩论", en: "Debate", descZh: "正反交锋检验论证薄弱点", descEn: "Stress-test claims with structured opposition" },
+  { id: "review", zh: "模拟审稿", en: "Mock Review", descZh: "对标高水平期刊审稿维度", descEn: "Rigorous peer-review critique before submission" },
+  { id: "work", zh: "协作攻关", en: "Synthesis", descZh: "收敛方案并形成可执行计划", descEn: "Converge on concrete action plans" },
 ] as const;
 
 export const SEAT_COLORS = [
@@ -33,11 +33,13 @@ export const SEAT_COLORS = [
 
 export function buildPrefilledRoundtableProposal({
   contextTopic,
+  prefilledByAI = false,
   projectId,
   models,
   locale,
 }: {
   contextTopic?: string;
+  prefilledByAI?: boolean;
   projectId?: string;
   models: readonly ModelOption[];
   locale: "zh-CN" | "en";
@@ -60,7 +62,7 @@ export function buildPrefilledRoundtableProposal({
     preset,
     projectId: projectId || "",
     continuous: false,
-    prefilledByAI: true,
+    prefilledByAI,
     seats: [
       { seat: "seat-1", label: isEn ? "Lead Analyst" : "主讲分析", model: m0 },
       { seat: "seat-2", label: isEn ? "Method Reviewer" : "方法评审", model: m1 },
@@ -75,6 +77,7 @@ export function RoundtableToolCard({
   projects,
   locale,
   launching = false,
+  disabled = false,
   onDismiss,
   onLaunch,
 }: {
@@ -83,6 +86,7 @@ export function RoundtableToolCard({
   projects: readonly ResearchProject[];
   locale: "zh-CN" | "en";
   launching?: boolean;
+  disabled?: boolean;
   onDismiss: () => void;
   onLaunch: (config: RoundtableToolProposal) => void;
 }) {
@@ -94,6 +98,22 @@ export function RoundtableToolCard({
   const [seats, setSeats] = useState<RoundtableMemberDraft[]>(() =>
     proposal.seats.map((s) => ({ ...s, model: s.model || models[0]?.id || "" }))
   );
+
+  useEffect(() => {
+    setTopic(proposal.topic);
+    setPreset(proposal.preset);
+    setProjectId(proposal.projectId);
+    setContinuous(proposal.continuous);
+    setSeats(proposal.seats);
+  }, [proposal]);
+
+  useEffect(() => {
+    if (models.length) {
+      setSeats((current) => current.map((seat, i) =>
+        seat.model ? seat : { ...seat, model: models[i % models.length].id }
+      ));
+    }
+  }, [models, proposal]);
 
   function addSeat() {
     if (seats.length >= 6) return;
@@ -115,7 +135,7 @@ export function RoundtableToolCard({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!topic.trim() || launching) return;
+    if (!topic.trim() || disabled || launching || !models.length) return;
     onLaunch({
       topic: topic.trim(),
       preset,
@@ -198,7 +218,7 @@ export function RoundtableToolCard({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex flex-wrap gap-1.5" role="group" aria-label={isEn ? "Discussion mode" : "讨论模式"}>
-            {PRESETS.map((item) => (
+            {ROUNDTABLE_PRESETS.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -212,6 +232,7 @@ export function RoundtableToolCard({
                 )}
               >
                 {isEn ? item.en : item.zh}
+                <span className="block text-[12px] text-ink-muted">{isEn ? item.descEn : item.descZh}</span>
               </button>
             ))}
           </div>
@@ -222,7 +243,7 @@ export function RoundtableToolCard({
               onCheckedChange={setContinuous}
               aria-label={isEn ? "Continuous multi-round discussion" : "持续多轮推进"}
             />
-            <span>{isEn ? "Continuous" : "持续推进"}</span>
+            <span>{isEn ? "Continuous · runs up to 8 rounds, or until stopped" : "持续推进 · 自动讨论最多 8 轮，可随时停止"}</span>
           </label>
         </div>
 
@@ -263,7 +284,7 @@ export function RoundtableToolCard({
                         )
                       }
                       aria-label={isEn ? `Role ${idx + 1}` : `席位 ${idx + 1} 角色`}
-                      className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] font-semibold text-ink-strong outline-none"
+                      className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] font-semibold text-ink-strong focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
                     />
                   </div>
                   {seats.length > 2 && (
@@ -318,7 +339,7 @@ export function RoundtableToolCard({
             type="submit"
             variant="primary"
             size="sm"
-            disabled={launching || !topic.trim() || models.length === 0}
+            disabled={disabled || launching || !topic.trim() || models.length === 0}
           >
             <Users className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
             <span>

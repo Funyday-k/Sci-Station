@@ -20,14 +20,16 @@ import {
   cleanMessageText,
   createLabSession,
   fetchLabSession,
-  fetchLabSessions,
+  fetchConversationHistory,
+  sessionStatusLabel,
   parseRecordedSources,
   runLabRound,
   type LabSession,
   type LabSessionSummary,
 } from "@/bridge/lab-api";
-import { createRoundtableSession, fetchRoundtableSessions } from "@/bridge/roundtable-api";
-import { useAppLocation } from "@/bridge/router";
+import { createRoundtableSession, startRoundtable } from "@/bridge/roundtable-api";
+import { fetchPaperDetail, type ResearchPaper } from "@/bridge/research-api";
+import { navigate, useAppLocation } from "@/bridge/router";
 import {
   fetchModelCatalog,
   fetchProjects,
@@ -59,6 +61,15 @@ function initialQueryParam(name: string): string {
   }
 }
 
+function replaceLabQuery(values: Record<string, string>) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(values)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  navigate(url.pathname + url.search + url.hash, { replace: true });
+}
+
 function isGroupSession(session: { seats?: unknown[] } | null | undefined): boolean {
   return Boolean(session?.seats && session.seats.length > 1);
 }
@@ -88,7 +99,8 @@ export function LabPage() {
   const [activeSession, setActiveSession] = useState<LabSession | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
-  const [autoRetrieve, setAutoRetrieve] = useState(true);
+  const [paper, setPaper] = useState<ResearchPaper | null>(null);
+  const [failedPaperId, setFailedPaperId] = useState("");
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState("");
@@ -99,10 +111,26 @@ export function LabPage() {
   const [launchingRoundtable, setLaunchingRoundtable] = useState(false);
   const [joiningOverlay, setJoiningOverlay] = useState<RoundtableToolProposal | null>(null);
 
-  const activeProjectId = useMemo(
-    () => new URLSearchParams(search).get("project") || initialQueryParam("project"),
-    [search]
-  );
+  const params = new URLSearchParams(search);
+  const activeProjectId = activeSession ? activeSession.project_id || "" : params.get("project") || "";
+  const paperId = params.get("paper") || "";
+  const currentPaper = paperId && paper?.id === paperId ? paper : null;
+  const waitingForPaper = Boolean(paperId && !currentPaper);
+  useEffect(() => {
+    let current = true;
+    setPaper(null);
+    setFailedPaperId("");
+    if (paperId) {
+      void fetchPaperDetail(paperId).then((detail) => {
+        if (detail.id !== paperId) throw new Error("Paper ID mismatch");
+        if (current) setPaper(detail);
+      }).catch(() => {
+        if (current) setFailedPaperId(paperId);
+      });
+    }
+    return () => { current = false; };
+  }, [paperId]);
+
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const isEn = locale === "en";
 
@@ -113,15 +141,7 @@ export function LabPage() {
   }, [models]);
 
   const refreshSessions = useCallback(async () => {
-    const [singleList, groupList] = await Promise.all([
-      fetchLabSessions().catch(() => [] as LabSessionSummary[]),
-      fetchRoundtableSessions().catch(() => [] as LabSessionSummary[]),
-    ]);
-    const byId = new Map<string, LabSessionSummary>();
-    for (const item of [...singleList, ...groupList]) {
-      byId.set(item.id, item);
-    }
-    const merged = Array.from(byId.values()).sort((a, b) =>
+    const merged = (await fetchConversationHistory()).sort((a, b) =>
       String(b.updated_at || b.created_at || "").localeCompare(
         String(a.updated_at || a.created_at || "")
       )
@@ -130,14 +150,17 @@ export function LabPage() {
     return merged;
   }, []);
 
+  const openRequest = useRef(0);
   const openSession = useCallback(
     async (id: string) => {
+      const request = ++openRequest.current;
       setErrorText("");
       setRoundtableProposal(null);
       try {
         const full = await fetchLabSession(id);
-        setActiveSession(full);
+        if (request === openRequest.current) setActiveSession(full);
       } catch (err) {
+        if (request !== openRequest.current) return;
         setErrorText(
           err instanceof Error ? err.message : isEn ? "Failed to open thread" : "无法读取会话"
         );
@@ -185,6 +208,7 @@ export function LabPage() {
   useEffect(() => {
     const tool = new URLSearchParams(search).get("tool");
     if (tool === "roundtable") {
+      replaceLabQuery({ tool: "" });
       setRoundtableProposal(
         buildPrefilledRoundtableProposal({
           contextTopic: activeSession ? cleanMessageText(activeSession.topic, true) : draft,
@@ -200,17 +224,20 @@ export function LabPage() {
   const running = submitting || activeSession?.status === "running";
   useEffect(() => {
     if (!activeSession || activeSession.status !== "running") return;
+    let current = true;
     const timer = window.setInterval(() => {
       void fetchLabSession(activeSession.id)
         .then((fresh) => {
+          if (!current) return;
           setActiveSession(fresh);
           if (fresh.status !== "running") {
-            void refreshSessions();
+            void refreshSessions().catch(() => {});
             if (sessionSuggestedRoundtable(fresh)) {
               setRoundtableProposal((prev) =>
                 prev ??
                 buildPrefilledRoundtableProposal({
                   contextTopic: cleanMessageText(fresh.topic, true),
+                  prefilledByAI: true,
                   projectId: activeProjectId,
                   models,
                   locale,
@@ -221,7 +248,10 @@ export function LabPage() {
         })
         .catch(() => {});
     }, 1500);
-    return () => window.clearInterval(timer);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
   }, [activeProjectId, activeSession, locale, models, refreshSessions]);
 
   function openRoundtableToolCard(seedTopic?: string) {
@@ -266,12 +296,11 @@ export function LabPage() {
       setJoiningOverlay(null);
       setRoundtableProposal(null);
       setActiveSession(created);
-      await refreshSessions();
 
       // Immediately start Round 1 of the multi-AI group discussion.
-      const updated = await runLabRound(created.id, 1);
+      const updated = await startRoundtable(created, config, paperContext);
       setActiveSession(updated);
-      void refreshSessions();
+      void refreshSessions().catch(() => {});
     } catch (err) {
       setJoiningOverlay(null);
       setErrorText(
@@ -286,9 +315,14 @@ export function LabPage() {
     }
   }
 
+  const paperContext = currentPaper
+    ? [isEn ? "Discussing paper:" : "当前伴读文献：", currentPaper.title || currentPaper.id,
+       currentPaper.doi, currentPaper.abstract?.slice(0, 4000)].filter(Boolean).join(" ")
+    : "";
+
   async function handleSend() {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || waitingForPaper || running) return;
 
     // Slash shortcut inside chat: /roundtable <topic> opens the pre-filled inline tool card.
     if (/^\/(?:roundtable|圆桌)(?:\s+(.*))?$/i.test(text)) {
@@ -312,15 +346,14 @@ export function LabPage() {
           projectId: activeProjectId || undefined,
         });
         setActiveSession(target);
-        await refreshSessions();
-        const updated = await runLabRound(target.id, 1);
+        const updated = await runLabRound(target.id, target.rounds?.length ?? 0, paperContext || undefined);
         setActiveSession(updated);
       } else {
-        const nextRound = (target.rounds?.length ?? 0) + 1;
-        const updated = await runLabRound(target.id, nextRound, text);
+        const nextRound = target.rounds?.length ?? 0;
+        const updated = await runLabRound(target.id, nextRound, paperContext ? `${text}\n\n${paperContext}` : text);
         setActiveSession(updated);
       }
-      await refreshSessions();
+      void refreshSessions().catch(() => {});
       transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : isEn ? "Request failed" : "发送失败");
@@ -389,9 +422,25 @@ export function LabPage() {
         "帮我整理一份结构化文献精读卡片，包含方法逻辑、核心公式与局限性分析。",
       ];
 
+  function newConversation() {
+    ++openRequest.current;
+    replaceLabQuery({ session: "", paper: "", tool: "", project: activeProjectId });
+    setActiveSession(null);
+    setRoundtableProposal(null);
+    setDraft("");
+    setErrorText("");
+    setHistoryOpen(false);
+  }
+
+  function openHistorySession(id: string) {
+    replaceLabQuery({ paper: "", session: id });
+    setDraft("");
+    void openSession(id);
+  }
+
   const activeProjectName =
     projects.find((p) => p.id === activeProjectId)?.name ||
-    (isEn ? "AI Assistant" : "AI 助手");
+    (activeProjectId || activeSession?.project || (isEn ? "Global workspace" : "全局工作区"));
 
   return (
     <AppShell
@@ -413,23 +462,59 @@ export function LabPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarEndActions={
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-pressed={historyOpen}
-          aria-label={isEn ? "Conversations" : "对话管理"}
-          onClick={() => setHistoryOpen((open) => !open)}
-        >
-          <History className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-          <span>{isEn ? "History" : "对话管理"}</span>
-        </Button>
+        <>
+          <Button variant="ghost" size="sm" disabled={submitting || launchingRoundtable} onClick={newConversation}>
+            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            {isEn ? "New Conversation" : "新建对话"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={historyOpen}
+            aria-label={isEn ? "Conversations" : "对话管理"}
+            onClick={() => setHistoryOpen((open) => !open)}
+          >
+            <History className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+            <span>{isEn ? "History" : "对话管理"}</span>
+          </Button>
+        </>
       }
     >
       <div className="flex h-full min-h-0">
         <div className="flex min-w-0 flex-1 flex-col bg-surface">
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-7">
             <div className="mx-auto max-w-[74ch]">
-              {models.length === 0 && (
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
+                {activeSession ? (
+                  <span>{isEn ? "Scope" : "对话范围"} · {activeProjectName}</span>
+                ) : (
+                  <label className="inline-flex items-center gap-2">
+                    {isEn ? "Conversation scope" : "对话范围"}
+                    <select value={activeProjectId}
+                      disabled={submitting || launchingRoundtable}
+                      onChange={(event) => replaceLabQuery({ project: event.target.value })}
+                      className="rounded-md border border-line bg-canvas px-2 py-1 text-ink">
+                      <option value="">{isEn ? "Global workspace" : "全局工作区"}</option>
+                      {activeProjectId && !projects.some((p) => p.id === activeProjectId) && (
+                        <option value={activeProjectId}>{activeProjectId}</option>
+                      )}
+                      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {paperId && (
+                  <div className="inline-flex items-center gap-1 rounded-lg bg-accent-soft px-2 text-accent">
+                    <span role="status">{currentPaper
+                      ? `${isEn ? "Discussing paper: " : "当前伴读文献："}${currentPaper.title || paperId}`
+                      : failedPaperId === paperId
+                        ? (isEn ? "Could not load paper" : "无法加载伴读文献")
+                        : (isEn ? "Loading paper…" : "正在加载伴读文献…")}</span>
+                    <Button variant="ghost" size="icon" aria-label={isEn ? "Dismiss paper" : "移除伴读文献"}
+                      onClick={() => replaceLabQuery({ paper: "" })}><X className="h-3.5 w-3.5" /></Button>
+                  </div>
+                )}
+              </div>
+              {models.length === 0 && !inGroupChat && (
                 <div
                   role="status"
                   className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-canvas px-4 py-2.5 text-[13px] text-ink-muted"
@@ -498,13 +583,13 @@ export function LabPage() {
                       </span>
                       <div>
                         <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-strong">
-                          <span>{isEn ? "Roundtable Discussion Tool" : "圆桌讨论工具"}</span>
+                          <span>{isEn ? "Roundtable Tool" : "圆桌讨论工具"}</span>
                           <Badge variant="neutral">{isEn ? "AI Tool" : "对话工具"}</Badge>
                         </div>
                         <p className="mt-0.5 mb-0 text-[12px] text-ink-muted">
                           {isEn
-                            ? "Pops up a pre-filled setup card in chat and invites multiple AI models into a dedicated group discussion."
-                            : "在对话中弹出预填配置卡片，一键拉起多位 AI 成员加入独立群聊展开交叉论证。"}
+                            ? "Invite multiple AI members to discuss a topic. You can also type /roundtable followed by a topic."
+                            : "邀请多位 AI 成员讨论同一议题，也可输入 /圆桌 加上议题。"}
                         </p>
                       </div>
                     </div>
@@ -528,7 +613,7 @@ export function LabPage() {
                           <button
                             key={session.id}
                             type="button"
-                            onClick={() => void openSession(session.id)}
+                            onClick={() => openHistorySession(session.id)}
                             className="flex cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-line bg-elevated px-3.5 py-2.5 text-left text-[13px] text-ink transition-colors hover:border-button-line hover:text-ink-strong"
                           >
                             <span className="truncate font-medium">
@@ -542,7 +627,7 @@ export function LabPage() {
                                     : `群聊 · ${session.seats?.length} 席`}
                                 </Badge>
                               )}
-                              <span className="text-[11px] text-ink-muted">{session.status}</span>
+                              <span className="text-[11px] text-ink-muted">{sessionStatusLabel(session.status, locale)}</span>
                             </div>
                           </button>
                         ))}
@@ -619,7 +704,7 @@ export function LabPage() {
                               <div className="flex items-center gap-2">
                                 {inGroupChat ? (
                                   <span
-                                    className="grid h-5 w-5 place-items-center rounded-full text-[10.5px] font-bold text-white"
+                                    className="grid h-5 w-5 place-items-center rounded-full text-[10.5px] font-bold text-canvas"
                                     style={{
                                       backgroundColor: SEAT_COLORS[seatIndex % SEAT_COLORS.length],
                                     }}
@@ -638,7 +723,7 @@ export function LabPage() {
                                 </strong>
                                 {turn.status !== "done" && (
                                   <Badge variant={turn.status === "running" ? "accent" : "warning"}>
-                                    {turn.status}
+                                    {sessionStatusLabel(turn.status, locale)}
                                   </Badge>
                                 )}
                               </div>
@@ -705,6 +790,7 @@ export function LabPage() {
                   projects={projects}
                   locale={locale}
                   launching={launchingRoundtable}
+                  disabled={waitingForPaper || submitting}
                   onDismiss={() => setRoundtableProposal(null)}
                   onLaunch={(cfg) => void handleLaunchRoundtable(cfg)}
                 />
@@ -720,12 +806,11 @@ export function LabPage() {
             onSubmit={() => void handleSend()}
             onCancel={() => void handleCancel()}
             running={running}
-            disabled={models.length === 0 && !inGroupChat}
+            disabled={waitingForPaper || launchingRoundtable || (models.length === 0 && !inGroupChat)}
             models={models}
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
-            autoRetrieve={autoRetrieve}
-            onToggleAutoRetrieve={setAutoRetrieve}
+            groupSeatCount={activeSession?.seats?.length ?? 0}
             onInvokeRoundtable={() => openRoundtableToolCard()}
             placeholder={
               inGroupChat
@@ -749,18 +834,6 @@ export function LabPage() {
                 {isEn ? "Conversations" : "对话管理"}
               </strong>
               <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isEn ? "New conversation" : "新建对话"}
-                  onClick={() => {
-                    setActiveSession(null);
-                    setRoundtableProposal(null);
-                    setErrorText("");
-                  }}
-                >
-                  <MessageSquarePlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                </Button>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -804,7 +877,7 @@ export function LabPage() {
                     <button
                       key={session.id}
                       type="button"
-                      onClick={() => void openSession(session.id)}
+                      onClick={() => openHistorySession(session.id)}
                       className={cn(
                         "w-full cursor-pointer rounded-[7px] px-2.5 py-2 text-left transition-colors",
                         selected
@@ -830,7 +903,7 @@ export function LabPage() {
                               ? "Direct chat"
                               : "单人对话"}
                         </span>
-                        <span>{session.status}</span>
+                        <span>{sessionStatusLabel(session.status, locale)}</span>
                       </div>
                     </button>
                   );

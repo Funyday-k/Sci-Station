@@ -81,6 +81,14 @@ describe("StudioPage", () => {
     await user.click(screen.getByRole("button", { name: "确认并开始圆桌" }));
 
     await waitFor(() => expect(screen.getByText("第 1 轮")).toBeInTheDocument());
-    expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/rt-1/run", expect.anything());
+    expect(screen.getByText("已完成")).toBeVisible();
+    expect(screen.queryByText("done")).not.toBeInTheDocument();
+    const firstRun = fetchSpy.mock.calls.find(([url]) => url === "/api/studio/sessions/rt-1/run");
+    expect(JSON.parse(String(firstRun?.[1]?.body))).toMatchObject({
+      expected_round: 0, continuous: { max_rounds: 8 },
+    });
+    await user.type(screen.getByRole("textbox", { name: "主持人引导意见" }), "复核数据{Enter}");
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/rt-1/run",
+      expect.objectContaining({ body: JSON.stringify({ expected_round: 1, note: "复核数据" }) })));
   });
 });

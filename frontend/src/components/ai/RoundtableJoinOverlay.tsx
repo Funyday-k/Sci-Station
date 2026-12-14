@@ -44,7 +44,7 @@ export function RoundtableJoinOverlay({
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-4 backdrop-blur-[2px] animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-4 backdrop-blur-[2px]"
     >
       <div className="w-full max-w-[460px] rounded-[16px] border border-line bg-elevated p-6 shadow-lg">
         <div className="flex items-center gap-3">
@@ -67,17 +67,17 @@ export function RoundtableJoinOverlay({
               <div
                 key={seat.seat + idx}
                 className={cn(
-                  "flex items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5 transition-all duration-300",
+                  "flex items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5 transition-[opacity,transform,border-color,background-color] duration-300",
                   joined
                     ? "translate-y-0 border-accent/30 bg-surface opacity-100"
                     : entering
-                      ? "translate-y-0 border-line bg-canvas opacity-90"
-                      : "translate-y-1.5 border-line/60 bg-canvas/60 opacity-45"
+                      ? "translate-y-0 border-line bg-canvas opacity-100"
+                      : "translate-y-1.5 border-line/60 bg-canvas opacity-100"
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold text-white shadow-xs transition-transform duration-300"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold text-canvas shadow-xs transition-transform duration-300"
                     style={{
                       backgroundColor: SEAT_COLORS[idx % SEAT_COLORS.length],
                       transform: joined ? "scale(1)" : "scale(0.88)",

@@ -3,6 +3,7 @@
 @import "tailwindcss";
 
 @theme inline {
+  --color-scrim: var(--scrim);
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);

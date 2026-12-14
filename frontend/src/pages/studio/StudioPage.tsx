@@ -2,12 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowUp,
   History,
-  MessageSquare,
   Plus,
   Sparkles,
   Square,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import {
@@ -19,6 +17,7 @@ import {
 import {
   cancelLabSession,
   cleanMessageText,
+  sessionStatusLabel,
   fetchLabSession,
   runLabRound,
   type LabSession,
@@ -26,6 +25,7 @@ import {
 } from "@/bridge/lab-api";
 import {
   createRoundtableSession,
+  startRoundtable,
   fetchRoundtableSessions,
   type RoundtableMemberDraft,
 } from "@/bridge/roundtable-api";
@@ -36,6 +36,7 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { ROUNDTABLE_PRESETS } from "@/components/ai/RoundtableToolCard";
 import type { ModelOption } from "@/components/ai/FloatingComposer";
 import { ReasoningDisclosure } from "@/components/ai/ReasoningDisclosure";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
@@ -44,13 +45,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
-
-const PRESETS = [
-  { id: "seminar", zh: "学术研讨", en: "Seminar", descZh: "多视角拆解假设与证据链", descEn: "Explore hypotheses from complementary angles" },
-  { id: "debate", zh: "批判辩论", en: "Debate", descZh: "正反交锋检验论证薄弱点", descEn: "Stress-test claims with structured opposition" },
-  { id: "review", zh: "模拟审稿", en: "Mock Review", descZh: "对标高水平期刊审稿维度", descEn: "Rigorous peer-review critique before submission" },
-  { id: "work", zh: "协作攻关", en: "Synthesis", descZh: "收敛方案并形成可执行计划", descEn: "Converge on concrete action plans" },
-] as const;
 
 const SEAT_DOT_COLORS = [
   "var(--seat-blue)",
@@ -73,12 +67,12 @@ export function StudioPage() {
 
   // Setup state
   const [topic, setTopic] = useState("");
-  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState(() => new URLSearchParams(window.location.search).get("project") || "");
   const [preset, setPreset] = useState<string>("seminar");
   const [continuous, setContinuous] = useState(false);
   const [seats, setSeats] = useState<RoundtableMemberDraft[]>([
-    { seat: "seat-1", label: "主讲席位", model: "" },
-    { seat: "seat-2", label: "评审席位", model: "" },
+    { seat: "seat-1", label: locale === "en" ? "Lead seat" : "主讲席位", model: "" },
+    { seat: "seat-2", label: locale === "en" ? "Review seat" : "评审席位", model: "" },
   ]);
 
   // Live room state
@@ -141,6 +135,7 @@ export function StudioPage() {
     return () => window.clearInterval(timer);
   }, [activeRoom, refreshSessions]);
 
+  const scopeId = activeRoom ? activeRoom.project_id : selectedProjectId;
   const running = busy || activeRoom?.status === "running";
 
   async function openRoom(id: string) {
@@ -167,7 +162,7 @@ export function StudioPage() {
         continuous,
       });
       setActiveRoom(created);
-      const started = await runLabRound(created.id, created.rounds?.length ?? 0);
+      const started = await startRoundtable(created, { preset, continuous, seats });
       setActiveRoom(started);
       void refreshSessions();
     } catch (err) {
@@ -207,8 +202,8 @@ export function StudioPage() {
   }
 
   function addSeat() {
-    if (seats.length >= 4) return;
-    const nextIdx = seats.length + 1;
+    if (seats.length >= 6) return;
+    const nextIdx = Math.max(...seats.map((seat) => Number(seat.seat.slice(5)))) + 1;
     setSeats((prev) => [
       ...prev,
       {
@@ -241,7 +236,7 @@ export function StudioPage() {
 
   return (
     <AppShell
-      title={activeRoom ? cleanMessageText(activeRoom.topic, true) : isEn ? "Roundtable Plugin" : "圆桌插件"}
+      title={activeRoom ? cleanMessageText(activeRoom.topic, true) : isEn ? "Roundtable Tool" : "圆桌讨论工具"}
       breadcrumbParent={isEn ? "AI Assistant" : "AI 助手"}
       locale={locale}
       mode="workspace"
@@ -263,90 +258,17 @@ export function StudioPage() {
             <span>{isEn ? "Sessions" : "圆桌历史"}</span>
           </Button>
 
-          <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-            <a
-              href="/lab"
-              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
-            >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Launcher" : "启动页"}</span>
-            </a>
-            <a
-              href="/lab"
-              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
-            >
-              <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Chat" : "单人对话"}</span>
-            </a>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-elevated px-2.5 py-1 text-[12px] font-medium text-ink-strong whitespace-nowrap shadow-xs">
-              <Users className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Roundtable Plugin" : "圆桌插件"}</span>
-            </span>
-          </div>
+          <a
+            href={scopeId ? `/lab?project=${encodeURIComponent(scopeId)}` : "/lab"}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-accent hover:underline"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {isEn ? "AI Assistant" : "AI 助手"}
+          </a>
         </div>
       }
     >
       <div className="flex h-full min-h-0">
-        {historyOpen && (
-          <aside
-            aria-label={isEn ? "Roundtable sessions" : "圆桌历史"}
-            className="flex w-[240px] shrink-0 flex-col border-r border-line bg-canvas"
-          >
-            <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
-              <strong className="text-[12.5px] font-semibold text-ink-strong">
-                {isEn ? "Roundtable History" : "圆桌历史"}
-              </strong>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isEn ? "New roundtable" : "新建圆桌"}
-                  onClick={() => setActiveRoom(null)}
-                >
-                  <Plus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isEn ? "Close history" : "收起圆桌历史"}
-                  onClick={() => setHistoryOpen(false)}
-                >
-                  <X className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-1 overflow-y-auto p-2">
-              {sessions.length === 0 ? (
-                <p className="px-2 py-4 text-[12px] text-ink-muted">
-                  {isEn ? "No roundtable sessions yet." : "暂无历史圆桌。"}
-                </p>
-              ) : (
-                sessions.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => void openRoom(item.id)}
-                    className={cn(
-                      "w-full cursor-pointer rounded-[7px] px-2.5 py-2 text-left transition-colors",
-                      activeRoom?.id === item.id
-                        ? "bg-elevated text-ink-strong shadow-xs"
-                        : "text-ink hover:bg-hover"
-                    )}
-                  >
-                    <div className="truncate text-[13px] font-medium">
-                      {cleanMessageText(item.topic, true) || item.id}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-ink-muted">
-                      {item.seats?.length ?? 0} {isEn ? "seats" : "席"} · {item.status}
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </aside>
-        )}
-
         <div className="flex min-w-0 flex-1 flex-col bg-surface">
           {!activeRoom ? (
             <div className="min-h-0 flex-1 overflow-y-auto px-8 py-7">
@@ -356,10 +278,10 @@ export function StudioPage() {
               >
                 <header>
                   <div className="mb-2 flex items-center gap-2">
-                    <Badge variant="accent">{isEn ? "AI Assistant Plugin" : "AI 助手内置插件"}</Badge>
+                    <Badge variant="accent">{isEn ? "AI Assistant Tool" : "AI 助手工具"}</Badge>
                   </div>
                   <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-                    {isEn ? "Roundtable Discussion" : "圆桌讨论"}
+                    {isEn ? "Roundtable Tool" : "圆桌讨论工具"}
                   </h1>
                   <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
                     {isEn
@@ -417,14 +339,14 @@ export function StudioPage() {
                       {isEn ? "Discussion method & round mode" : "讨论方法与轮次模式"}
                     </div>
                     <div className="grid gap-2.5 sm:grid-cols-4">
-                      {PRESETS.map((item) => (
+                      {ROUNDTABLE_PRESETS.map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           aria-pressed={preset === item.id}
                           onClick={() => setPreset(item.id)}
                           className={cn(
-                            "cursor-pointer rounded-[9px] border p-3 text-left transition-all",
+                            "cursor-pointer rounded-[9px] border p-3 text-left transition-colors",
                             preset === item.id
                               ? "border-accent bg-accent-soft/60 text-ink-strong"
                               : "border-line bg-surface text-ink hover:border-button-line"
@@ -469,14 +391,14 @@ export function StudioPage() {
                       <CardTitle>{isEn ? "Participant Seats" : "参会席位"}</CardTitle>
                       <CardDescription>
                         {isEn
-                          ? "Assign 2–4 seats with independent models."
-                          : "为圆桌配置 2–4 个独立发言席位与对应模型。"}
+                          ? "Assign 2–6 seats with independent models."
+                          : "为圆桌配置 2–6 个独立发言席位与对应模型。"}
                       </CardDescription>
                     </div>
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={seats.length >= 4}
+                      disabled={seats.length >= 6}
                       onClick={addSeat}
                     >
                       <Plus className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
@@ -507,7 +429,7 @@ export function StudioPage() {
                                   )
                                 )
                               }
-                              className="w-32 border-0 bg-transparent text-[13px] font-semibold text-ink-strong outline-none"
+                              className="w-32 border-0 bg-transparent text-[13px] font-semibold text-ink-strong focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
                             />
                           </div>
                           {seats.length > 2 && (
@@ -564,6 +486,7 @@ export function StudioPage() {
             <>
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-7">
                 <div className="mx-auto max-w-[78ch] space-y-6">
+                  {errorText && <p role="alert" className="text-danger">{errorText}</p>}
                   <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
                     <div>
                       <h1 className="m-0 font-reading text-[22px] font-semibold text-ink-strong">
@@ -608,7 +531,7 @@ export function StudioPage() {
                               </strong>
                             </div>
                             <Badge variant={turn.status === "done" ? "success" : "accent"}>
-                              {turn.status}
+                              {sessionStatusLabel(turn.status, locale)}
                             </Badge>
                           </div>
 
@@ -635,6 +558,13 @@ export function StudioPage() {
                 <div className="mx-auto flex max-w-[78ch] items-center gap-2">
                   <input
                     type="text"
+                    aria-label={isEn ? "Host steering note" : "主持人引导意见"}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        void handleNextRound();
+                      }
+                    }}
                     value={followUp}
                     disabled={running}
                     onChange={(e) => setFollowUp(e.target.value)}
@@ -661,6 +591,66 @@ export function StudioPage() {
             </>
           )}
         </div>
+        {historyOpen && (
+          <aside
+            aria-label={isEn ? "Roundtable sessions" : "圆桌历史"}
+            className="flex w-[240px] shrink-0 flex-col border-l border-line bg-canvas"
+          >
+            <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
+              <strong className="text-[12.5px] font-semibold text-ink-strong">
+                {isEn ? "Roundtable History" : "圆桌历史"}
+              </strong>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={isEn ? "New roundtable" : "新建圆桌"}
+                  onClick={() => setActiveRoom(null)}
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={isEn ? "Close history" : "收起圆桌历史"}
+                  onClick={() => setHistoryOpen(false)}
+                >
+                  <X className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto p-2">
+              {sessions.length === 0 ? (
+                <p className="px-2 py-4 text-[12px] text-ink-muted">
+                  {isEn ? "No roundtable sessions yet." : "暂无历史圆桌。"}
+                </p>
+              ) : (
+                sessions.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void openRoom(item.id)}
+                    className={cn(
+                      "w-full cursor-pointer rounded-[7px] px-2.5 py-2 text-left transition-colors",
+                      activeRoom?.id === item.id
+                        ? "bg-elevated text-ink-strong shadow-xs"
+                        : "text-ink hover:bg-hover"
+                    )}
+                  >
+                    <div className="truncate text-[13px] font-medium">
+                      {cleanMessageText(item.topic, true) || item.id}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-muted">
+                      {item.seats?.length ?? 0} {isEn ? "seats" : "席"} · {sessionStatusLabel(item.status, locale)}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
+
       </div>
     </AppShell>
   );

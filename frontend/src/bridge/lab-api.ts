@@ -124,14 +124,45 @@ export function parseRecordedSources(
   return results;
 }
 
-export async function fetchLabSessions(): Promise<LabSessionSummary[]> {
-  const list = await requestJSON<LabSessionSummary[]>("/api/studio/sessions");
-  if (!Array.isArray(list)) return [];
-  return list.filter((session) => (session.seats?.length ?? 0) === 1);
+const statusLabels: Record<string, [string, string]> = {
+  idle: ["Idle", "空闲"], ready: ["Ready", "就绪"], running: ["Running", "进行中"],
+  pending: ["Pending", "等待中"], done: ["Completed", "已完成"], failed: ["Failed", "失败"],
+  error: ["Error", "出错"], cancelled: ["Cancelled", "已取消"], canceled: ["Cancelled", "已取消"],
+  skipped: ["Skipped", "已跳过"], closed: ["Closed", "已关闭"], stopped: ["Stopped", "已停止"],
+  interrupted: ["Interrupted", "已中断"], blocked: ["Blocked", "受阻"],
+};
+
+export function sessionStatusLabel(status: string, locale: "en" | "zh-CN"): string {
+  return statusLabels[status]?.[locale === "en" ? 0 : 1] ?? (locale === "en" ? "Unknown status" : "未知状态");
+}
+
+type SessionResponse = Omit<LabSession, "seats"> & {
+  seats?: Array<string | LabSeat>;
+  members?: Array<{ id: string; model?: string; label?: string }>;
+};
+
+function normalizeSession(session: SessionResponse): LabSession {
+  return {
+    ...session,
+    seats: (session.seats ?? []).map((seat) => {
+      if (typeof seat !== "string") return seat;
+      const member = session.members?.find((item) => item.id === seat);
+      return { seat, model: member?.model, label: member?.label };
+    }),
+  };
+}
+
+export async function fetchConversationHistory(): Promise<LabSessionSummary[]> {
+  const response = await requestJSON<{ sessions?: SessionResponse[] } | SessionResponse[]>("/api/studio/sessions");
+  return (Array.isArray(response) ? response : response.sessions ?? []).map(normalizeSession);
+}
+
+export function requestSession(url: string, options?: Parameters<typeof requestJSON>[1]): Promise<LabSession> {
+  return requestJSON<SessionResponse>(url, options).then(normalizeSession);
 }
 
 export function fetchLabSession(id: string): Promise<LabSession> {
-  return requestJSON<LabSession>(`/api/studio/sessions/${encodeURIComponent(id)}`);
+  return requestSession(`/api/studio/sessions/${encodeURIComponent(id)}`);
 }
 
 export function createLabSession(input: {
@@ -140,13 +171,13 @@ export function createLabSession(input: {
   projectId?: string;
 }): Promise<LabSession> {
   const scope = input.projectId ? { projectId: input.projectId } : { scope: "global" };
-  return requestJSON<LabSession>("/api/studio/sessions", {
+  return requestSession("/api/studio/sessions", {
     method: "POST",
     body: {
       ...scope,
       topic: input.topic,
-      members: [{ seat: "assistant", model: input.model }],
-      preset: "chat",
+      members: [{ model: input.model }],
+      preset: "work",
       material_ids: [],
       conversation_mode: "single",
       start_agenda_draft: false,
@@ -157,11 +188,12 @@ export function createLabSession(input: {
 export function runLabRound(
   sessionId: string,
   expectedRound: number,
-  note?: string
+  note?: string,
+  continuous?: { max_rounds: number }
 ): Promise<LabSession> {
-  return requestJSON<LabSession>(`/api/studio/sessions/${encodeURIComponent(sessionId)}/run`, {
+  return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/run`, {
     method: "POST",
-    body: note ? { expected_round: expectedRound, note } : { expected_round: expectedRound },
+    body: { expected_round: expectedRound, note, continuous },
   });
 }
 
