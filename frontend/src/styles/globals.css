@@ -31,6 +31,7 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
 
+  --text-base: var(--text-md);
   --font-sans: var(--workspace-font);
   --font-reading: var(--workspace-reading-font);
   --font-mono: var(--workspace-mono);
@@ -41,7 +42,10 @@
 }
 
 @layer base {
-  html,
+  /* Only the text follows the size preference. Keep rem-based controls and
+     layout spacing independent, including on the compact desktop. */
+  html { --library-font: var(--text-md); }
+
   body {
     margin: 0;
     padding: 0;
@@ -80,7 +84,22 @@
 
 @layer components {
   .settings-row { @apply flex flex-wrap items-center justify-between gap-3 text-sm; }
-  .settings-input { @apply min-w-0 rounded-md border border-control-line bg-surface px-2.5 py-1.5 text-sm text-ink; }
+  .settings-input { @apply min-w-0 rounded-md border border-control-line bg-surface px-2.5 py-1 text-sm text-ink; line-height: 1.25; }
   .settings-segments { @apply inline-flex items-center rounded-md border border-line bg-subtle p-0.5; }
   .settings-segments button[aria-pressed="true"] { @apply bg-elevated text-ink-strong shadow-sm; }
+}
+
+/* Older React surfaces use literal Tailwind sizes. Bind those text utilities
+   to the same scale as new controls, leaving PDF text layers and SVGs alone. */
+@layer utilities {
+  .text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-\[12px\] {
+    font-size: var(--text-xs);
+  }
+  .text-\[12\.5px\], .text-\[13px\] { font-size: var(--text-sm); }
+  .text-\[13\.5px\], .text-\[14px\], .text-\[14\.5px\] { font-size: var(--text-md); }
+  .text-\[15px\], .text-\[16px\], .text-\[16\.5px\], .text-\[17px\] { font-size: var(--text-lg); }
+  .text-\[19px\], .text-\[20px\], .text-\[22px\] { font-size: var(--text-xl); }
+  .text-\[24px\], .text-\[26px\] { font-size: var(--text-2xl); }
+
+  :is(h1, h2, h3).font-reading:not(.editorial-prose *) { font-family: var(--workspace-font); }
 }

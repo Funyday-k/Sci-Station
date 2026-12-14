@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
 import {
-  COLOR_SUITES, presetContrast, runtimeMeta, type CustomPreset,
+  COLOR_SUITES, interfaceSizes, presetContrast, runtimeMeta, type CustomPreset,
   useAppearance,
   useInterfaceLanguage,
   type ColorSuite,
@@ -25,6 +25,7 @@ import {
 } from "@/bridge/studio-api";
 import { getCredentialSession } from "@/bridge/provider-api";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { displayKey, readDisplay, type Display } from "@/components/research/libraryDisplay";
 import { ShortcutsPanel } from "@/components/settings/ShortcutsPanel";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type AppShellProps, type SidebarItem } from "@/components/layout/AppShell";
@@ -40,11 +41,11 @@ import { cn } from "@/lib/cn";
 
 const sections = [
   ["general", "通用", "General", Settings, "语言 language 启动 startup sidebar"],
-  ["appearance", "外观与主题", "Appearance & Themes", Palette, "显示 模式 对比度 自定义 预设 阅读 字体 font contrast dark color"],
+  ["appearance", "外观与主题", "Appearance & Themes", Palette, "显示 模式 对比度 自定义 预设 阅读 字体 字号 font size contrast dark color"],
   ["shortcuts", "快捷键", "Shortcuts", Keyboard, "键盘 keyboard commands"],
   ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
   ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 approval execution templates"],
-  ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 项目 模块 转换 日历 提醒 library projects modules mineru pdf calendar reminders"],
+  ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 行距 密度 项目 模块 转换 日历 提醒 library density row spacing projects modules mineru pdf calendar reminders"],
   ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "连接器 MCP 扩展 插件 connectors plugins installed"],
   ["about", "关于", "About", Info, "api 文档 runtime"],
 ] as const;
@@ -101,7 +102,7 @@ function settingsProjectQuery(search: string): string {
 }
 
 export function SettingsPage() {
-  const appearance = useAppearance();
+  const appearance = useAppearance({ loadsSettings: true });
   const { theme, colorTheme, readingFont, setTheme, setColorTheme, setReadingFont, setTextSize, restoreServerAppearance } = appearance;
   const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
   const { search, hash } = useAppLocation();
@@ -111,7 +112,7 @@ export function SettingsPage() {
   const apiDocsHref = projectQuery ? `/api-docs?${projectQuery}` : "/api-docs";
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   useEffect(() => {
-    if (section === "storage" && (hash === "#calendar" || hash === "#mineru")) {
+    if (section === "storage" && (hash === "#calendar" || hash === "#mineru" || hash === "#library")) {
       document.getElementById(hash.slice(1))?.scrollIntoView();
     }
   }, [hash, section]);
@@ -275,7 +276,7 @@ export function SettingsPage() {
     setTextSize(next);
     void saveInstantAppearance(
       { text_size: next },
-      isEn ? "Reading text size saved" : "阅读字号已即时保存"
+      isEn ? "Interface size saved" : "界面字号已保存"
     );
   }
 
@@ -423,6 +424,33 @@ export function SettingsPage() {
         )}
 
         {section === "appearance" && <div className="space-y-4">
+          <Card className="space-y-3">
+            <CardTitle>{isEn ? "Typography" : "字体与字号"}</CardTitle>
+            <PreferenceSelect label={isEn ? "Interface font" : "界面字体"} value={appearance.uiFont}
+              options={[["inter", "Inter"], ["system", isEn ? "System" : "系统字体"]]} onChange={appearance.setUiFont} />
+            <PreferenceSelect label={isEn ? "Interface size" : "界面字号"} value={appearance.textSize}
+              options={interfaceSizes} onChange={handleTextSize} />
+            <PreferenceSelect label={isEn ? "Reading font" : "阅读字体"} value={readingFont}
+              options={[["serif", isEn ? "Serif" : "衬线体"], ["sans", isEn ? "Sans serif" : "无衬线体"]]} onChange={handleReadingFont} />
+            <PreferenceSelect label={isEn ? "Code font" : "代码字体"} value={appearance.codeFont}
+              options={[["jetbrains", "JetBrains Mono"], ["system", isEn ? "System monospace" : "系统等宽字体"]]} onChange={appearance.setCodeFont} />
+            <div className="overflow-hidden rounded-md border border-line bg-surface">
+              <div className="settings-row bg-subtle px-3 py-1.5">
+                <span>{isEn ? "Library preview" : "文献库预览"}</span>
+                <Button size="sm" onClick={() => navigate(`/settings?section=storage${projectQuery ? "&" + projectQuery : ""}#library`)}>
+                  {isEn ? "Row spacing" : "列表行距"} <ArrowRight size={14} aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-line px-3 py-2">
+                <span className="truncate font-medium text-ink-strong">Solar capture beyond the isothermal limit</span>
+                <span className="text-sm text-ink-muted">A. Chen, J. Lin · 2026</span>
+              </div>
+              <p className="editorial-prose px-3 py-2">
+                {isEn ? "A good research note starts with a question." : "一篇研究笔记，始于一个值得追问的问题。"}
+              </p>
+            </div>
+          </Card>
+          <p role="status" className="text-sm text-ink-muted">{appearanceStatus}</p>
           <Card className="space-y-5">
             <div className="settings-row"><span>{isEn ? "Display mode" : "显示模式"}</span>
               <div className="settings-segments" role="group" aria-label={isEn ? "Display mode" : "显示模式"}>
@@ -443,22 +471,6 @@ export function SettingsPage() {
             <ThemeSuitePicker value={appearance.activePreset ? undefined : colorTheme} onChange={handleColorSuite} locale={locale} />
           </Card>
           <CustomThemes appearance={appearance} isEn={isEn} />
-          <Card className="space-y-3">
-            <CardTitle>{isEn ? "Typography" : "阅读与字体"}</CardTitle>
-            <PreferenceSelect label={isEn ? "Interface font" : "界面字体"} value={appearance.uiFont}
-              options={[["inter", "Inter"], ["system", isEn ? "System" : "系统字体"]]} onChange={appearance.setUiFont} />
-            <PreferenceSelect label={isEn ? "Reading font" : "阅读字体"} value={readingFont}
-              options={[["serif", isEn ? "Serif" : "衬线体"], ["sans", isEn ? "Sans serif" : "无衬线体"]]} onChange={handleReadingFont} />
-            <PreferenceSelect label={isEn ? "Code font" : "代码字体"} value={appearance.codeFont}
-              options={[["jetbrains", "JetBrains Mono"], ["system", isEn ? "System monospace" : "系统等宽字体"]]} onChange={appearance.setCodeFont} />
-            <PreferenceSelect label={isEn ? "Reading text size" : "阅读字号"} value={appearance.textSize}
-              options={[["standard", isEn ? "Standard" : "标准"], ["large", isEn ? "Large" : "大"],
-                ["extra-large", isEn ? "Extra large" : "特大"]]} onChange={handleTextSize} />
-            <p className="editorial-prose rounded-md border border-line bg-surface p-4">
-              {isEn ? "A good research note starts with a question." : "一篇研究笔记，始于一个值得追问的问题。"}
-            </p>
-          </Card>
-          <p role="status" className="text-sm text-ink-muted">{appearanceStatus}</p>
         </div>}
 
         {section === "shortcuts" && <ShortcutsPanel isEn={isEn} />}
@@ -538,6 +550,7 @@ export function SettingsPage() {
                 {isEn ? "Export library bibliography" : "导出文献库 BibTeX"}
               </a>
             </Card>
+            <LibraryDensity isEn={isEn} />
             <ModuleSettings projects={projects} isEn={isEn} />
             <MinerSettings isEn={isEn} />
             <Card id="calendar">
@@ -780,6 +793,37 @@ function PreferenceSelect<T extends string>({ label, value, options, onChange }:
       {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
   </label>;
+}
+
+function LibraryDensity({ isEn }: { isEn: boolean }) {
+  const [density, setDensity] = useState(() => readDisplay().density);
+  const [status, setStatus] = useState("");
+  function update(next: Display["density"]) {
+    try {
+      // Read the latest column order, labels and widths before changing only
+      // density. Keep fields introduced by newer clients intact.
+      const existing = localStorage.getItem(displayKey);
+      let current = readDisplay();
+      if (existing) {
+        try {
+          const stored = JSON.parse(existing);
+          if (Array.isArray(stored?.columns)) current = stored;
+        } catch { /* The display reader already supplied safe defaults. */ }
+      }
+      localStorage.setItem(displayKey, JSON.stringify({ ...current, density: next }));
+      setDensity(next);
+      setStatus(isEn ? "Library row spacing saved" : "文献库行距已保存");
+    } catch {
+      setStatus(isEn ? "Cannot save row spacing on this device." : "无法在此设备上保存行距。");
+    }
+  }
+  return <Card id="library" className="space-y-3">
+    <CardTitle>{isEn ? "Library" : "文献库"}</CardTitle>
+    <PreferenceSelect label={isEn ? "Row spacing" : "列表行距"} value={density} onChange={update}
+      options={[["compact", isEn ? "Compact" : "紧凑"], ["standard", isEn ? "Standard" : "标准"],
+        ["relaxed", isEn ? "Relaxed" : "宽松"]]} />
+    {status && <p role="status" className="text-sm text-ink-muted">{status}</p>}
+  </Card>;
 }
 
 function StartupPreference({ isEn }: { isEn: boolean }) {

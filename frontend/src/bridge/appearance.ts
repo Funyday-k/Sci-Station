@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { requestJSON } from "@/bridge/api-client";
 
 export type ThemeMode = "light" | "dark";
 export type ColorSuite = "codex-gray" | "clean" | "terracotta" | "iris" | "teal" | "amber" | "blue";
 export type ReadingFont = "serif" | "sans";
 export type TextSize = "standard" | "large" | "extra-large";
+export const interfaceSizes = [
+  ["standard", "14 px"], ["large", "16 px"], ["extra-large", "18 px"],
+] as const satisfies readonly (readonly [TextSize, string])[];
+const sizeOptions = interfaceSizes.map(([size]) => size);
+type TypographyPreferences = { text_size: TextSize; reading_font: ReadingFont };
 export type LanguagePreference = "system" | "zh-Hans" | "en";
 export type ResolvedLocale = "zh-CN" | "en";
 
@@ -174,7 +179,7 @@ export function runtimeMeta() {
   return document.querySelector<HTMLMetaElement>('meta[name="sci-station-runtime"]');
 }
 
-export function useAppearance(options: { persist?: boolean } = {}) {
+export function useAppearance(options: { persist?: boolean; loadsSettings?: boolean } = {}) {
   const persist = options.persist ?? true;
   const root = document.documentElement;
   const serverSuite = persist ? runtimeMeta()?.dataset.suite : root.dataset.colorTheme;
@@ -183,7 +188,7 @@ export function useAppearance(options: { persist?: boolean } = {}) {
   const [displayMode, chooseMode] = usePreference<DisplayMode>("studio.appearance", "system", ["system", "light", "dark"], persist);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [readingFont, setReadingFont] = usePreference<ReadingFont>("studio.reading-font", "serif", ["serif", "sans"], persist);
-  const [textSize, setTextSize] = usePreference<TextSize>("studio.text-size", "standard", ["standard", "large", "extra-large"], persist);
+  const [textSize, setTextSize] = usePreference<TextSize>("studio.text-size", "large", sizeOptions, persist);
   const [contrast, setContrast] = usePreference<"default" | "strong">("studio.contrast", "default", ["default", "strong"], persist);
   const [uiFont, setUiFont] = usePreference<"inter" | "system">("studio.ui-font", "inter", ["inter", "system"], persist);
   const [codeFont, setCodeFont] = usePreference<"jetbrains" | "system">("studio.code-font", "jetbrains", ["jetbrains", "system"], persist);
@@ -200,7 +205,7 @@ export function useAppearance(options: { persist?: boolean } = {}) {
     return () => media.removeEventListener("change", sync);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyAppearanceToDocument({ theme, colorTheme, readingFont, textSize });
     Object.assign(root.dataset, { contrast, uiFont, codeFont });
     applyCustomPreset(activePreset);
@@ -238,13 +243,33 @@ export function useAppearance(options: { persist?: boolean } = {}) {
     storePresets(customPresets.filter(preset => preset.name !== name));
   }
 
+  // The legacy API returns "standard" even before a size has been chosen.
+  // Preserve explicit local choices, including 14 px, and otherwise start at 16 px.
+  const restoreTypography = useCallback((data: TypographyPreferences) => {
+    if (!sizeOptions.includes(readStorage("studio.text-size") as TextSize)) {
+      setTextSize(data.text_size === "extra-large" ? "extra-large" : "large");
+    }
+    if (!readStorage("studio.reading-font")) setReadingFont(data.reading_font === "sans" ? "sans" : "serif");
+  }, [setReadingFont, setTextSize]);
+
+  // Desktop URLs can change between launches. Restore saved text settings on
+  // direct entry to any surface, without a second request on the Settings page.
+  useEffect(() => {
+    if (!persist || options.loadsSettings || !serverSuite ||
+        (readStorage("studio.text-size") && readStorage("studio.reading-font"))) return;
+    const controller = new AbortController();
+    void requestJSON<TypographyPreferences>("/api/studio/settings", { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) restoreTypography(data); })
+      .catch(() => { /* Retain local typography if the settings service is unavailable. */ });
+    return () => controller.abort();
+  }, [persist, options.loadsSettings, serverSuite, restoreTypography]);
+
   // Legacy servers return terracotta even when no preference has ever been saved.
-  const restoreServerAppearance = useCallback((data: { appearance: DisplayMode; color_theme: ColorSuite; text_size: TextSize; reading_font: ReadingFont }) => {
+  const restoreServerAppearance = useCallback((data: TypographyPreferences & { appearance: DisplayMode; color_theme: ColorSuite }) => {
     if (!readStorage("studio.color-theme") && isColorSuite(data.color_theme) && data.color_theme !== "terracotta") chooseSuite(data.color_theme);
     if (!readStorage("studio.appearance")) chooseMode(data.appearance);
-    if (!readStorage("studio.text-size")) setTextSize(data.text_size);
-    if (!readStorage("studio.reading-font")) setReadingFont(data.reading_font || "serif");
-  }, [chooseMode, chooseSuite, setReadingFont, setTextSize]);
+    restoreTypography(data);
+  }, [chooseMode, chooseSuite, restoreTypography]);
 
   return { theme, displayMode, colorTheme, readingFont, textSize, contrast, uiFont, codeFont,
     setTheme, setColorTheme, setReadingFont, setTextSize, setContrast, setUiFont, setCodeFont,

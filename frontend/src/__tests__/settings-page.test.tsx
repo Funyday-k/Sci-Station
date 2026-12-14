@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProfileFromPreset, type ProviderConfigV2 } from "@/bridge/provider-api";
-import { contrastRatio } from "@/bridge/appearance";
+import { displayKey, readDisplay } from "@/components/research/libraryDisplay";
+import { contrastRatio, useAppearance } from "@/bridge/appearance";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 
 function mockSettingsFetch() {
@@ -332,6 +333,69 @@ describe("SettingsPage", () => {
     await user.clear(screen.getByRole("searchbox"));
     await user.click(within(nav).getByRole("button", { name: "快捷键" }));
     expect(within(screen.getByRole("table")).getByText("Shift+Enter")).toBeInTheDocument();
+  });
+
+  it("starts at 16 px, applies UI sizing independently of reading font and restores saved sizes", async () => {
+    const fetchSpy = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=appearance");
+    const first = render(<SettingsPage />);
+    await waitFor(() => expect(localStorage.getItem("studio.text-size")).toBe("large"));
+    const size = screen.getByLabelText("界面字号");
+    expect(size).toHaveDisplayValue("16 px");
+    expect(screen.getByText("文献库预览")).toBeInTheDocument();
+    await user.selectOptions(size, "extra-large");
+    expect(document.documentElement.dataset.textSize).toBe("extra-large");
+    expect(document.documentElement.dataset.readingFont).toBe("serif");
+    await user.selectOptions(size, "standard");
+    expect(size).toHaveDisplayValue("14 px");
+    expect(fetchSpy.mock.calls.filter(([url, init]) => url === "/api/studio/settings" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ text_size: "extra-large" }, { text_size: "standard" }]);
+    first.unmount();
+    render(<SettingsPage />);
+    expect(screen.getByLabelText("界面字号")).toHaveDisplayValue("14 px");
+    await waitFor(() => expect(document.documentElement.dataset.textSize).toBe("standard"));
+  });
+
+  it("restores saved server typography on entering a workspace with an empty local cache", async () => {
+    const meta = document.createElement("meta");
+    meta.name = "sci-station-runtime";
+    meta.dataset.suite = "teal";
+    document.head.append(meta);
+    try {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({ text_size: "extra-large", reading_font: "sans" })
+      );
+      const first = renderHook(() => useAppearance());
+      await waitFor(() => expect(document.documentElement.dataset).toMatchObject({ textSize: "extra-large", readingFont: "sans" }));
+      first.unmount();
+      renderHook(() => useAppearance());
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledWith("/api/studio/settings", expect.objectContaining({ method: "GET" }));
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it("links to library spacing and preserves project scope, columns and unknown display keys", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=appearance&project=p1");
+    const existing = { ...readDisplay(), sort: "year", future: true };
+    existing.columns[0].label = "Article";
+    localStorage.setItem(displayKey, JSON.stringify(existing));
+    render(<SettingsPage />);
+    await user.click(screen.getByRole("button", { name: "列表行距" }));
+    expect(window.location.search + window.location.hash).toBe("?section=storage&project=p1#library");
+    const density = await screen.findByLabelText("列表行距");
+    await user.selectOptions(density, "relaxed");
+    expect(JSON.parse(localStorage.getItem(displayKey)!)).toEqual({ ...existing, density: "relaxed" });
+    expect(readDisplay().density).toBe("relaxed");
+    expect(screen.getByText("文献库行距已保存")).toBeInTheDocument();
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    await user.selectOptions(density, "standard");
+    expect(screen.getByText("无法在此设备上保存行距。")).toBeInTheDocument();
+    expect(density).toHaveValue("relaxed");
   });
 
   it("preserves a saved paper suite and restores a custom preset, contrast and fonts after remount", async () => {
