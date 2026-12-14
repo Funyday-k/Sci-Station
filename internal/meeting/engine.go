@@ -119,6 +119,8 @@ type ProjectRuleSnapshot struct {
 }
 
 type Round struct {
+	QuestionID string `json:"question_id,omitempty"`
+
 	// A recovered provider write can update a previously settled round.
 	usageChanged bool
 
@@ -175,6 +177,11 @@ type UserChange struct {
 }
 
 type Session struct {
+	RoundtableLink
+	PendingQuestions       []RoundtableQuestion `json:"pending_questions,omitempty"`
+	ConversationGeneration *uint64              `json:"conversation_generation,omitempty"`
+	CreationDigest         string               `json:"creation_digest,omitempty"`
+
 	Usage             *ModelUsage      `json:"usage,omitempty"`
 	ConversationMode  ConversationMode `json:"conversation_mode,omitempty"`
 	AgendaPrompt      *PromptOverride  `json:"agenda_prompt_override,omitempty"`
@@ -207,6 +214,7 @@ type Session struct {
 }
 
 type Summary struct {
+	RoundtableLink
 	ConversationMode ConversationMode `json:"conversation_mode"`
 	Usage            *UsageRollup     `json:"usage,omitempty"`
 

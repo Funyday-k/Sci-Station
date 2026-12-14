@@ -25,7 +25,7 @@ func (p *RoundtablePlan) Normalize(memberCount int) error {
 	}
 	clean := func(name string, text *string, limit int) error {
 		*text = strings.TrimSpace(*text)
-		if *text == "" || utf8.RuneCountInString(*text) > limit {
+		if *text == "" || strings.ContainsRune(*text, 0) || utf8.RuneCountInString(*text) > limit {
 			return fmt.Errorf("%s须为 1 至 %d 个字符", name, limit)
 		}
 		if credentials.ContainsSecret(*text) {

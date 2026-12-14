@@ -24,6 +24,7 @@ func (e *Engine) StartWithDiscussion(id, note, target string, expectedRound int,
 }
 
 type RoundOptions struct {
+	control         string
 	labRecovery     *LabScope
 	Continuous      *ContinuousConfig
 	Preset, Phase   string
@@ -91,6 +92,26 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 				}
 			}
 		}
+		deliverQuestion := false
+		if s.ParentSessionID != "" || options.control != "" {
+			phase, err = s.prepareLinkedRound(options.control)
+			if err != nil {
+				return err
+			}
+			preset, target, namedSeat = "review", "", false
+			options.Phase, options.Continuous = phase, &s.Continuous.Config
+			if options.control == "finish" {
+				note = finishRoundtableNote
+			} else if len(s.PendingQuestions) > 0 {
+				q := s.PendingQuestions[0]
+				note, target, deliverQuestion = q.Note, q.Target, true
+			}
+			if len(options.MaterialIDs) == 0 {
+				for _, m := range s.Materials {
+					options.MaterialIDs = append(options.MaterialIDs, m.ID)
+				}
+			}
+		}
 		previousMaterials := len(s.Materials)
 		materialIDs, err := e.bindMaterials(s, options.MaterialIDs)
 		if err != nil {
@@ -121,6 +142,9 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 		prior := s.Continuous
 		if err = s.armContinuous(options.Continuous, plan.Preset, note); err != nil {
 			return err
+		}
+		if options.control == "finish" {
+			s.Continuous.FinishRequested = true
 		}
 		if options.Continuous != nil && prior.budgetPaused() && s.canResumeContinuous(prior, s.Continuous.Config, plan.Preset, note) {
 			previous := s.Rounds[len(s.Rounds)-1]
@@ -168,6 +192,9 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 			return fmt.Errorf("%w: scheduler already active", ErrConflict)
 		}
 		appendRound(s, plan, note, target, selected, settings, projectRules, pluginGuidance, materialIDs, false)
+		if deliverQuestion {
+			s.markQuestionDelivered()
+		}
 		if run := s.Rounds[len(s.Rounds)-1].LabRun; run != nil {
 			run.RetryOfRound = retryOf
 		}
@@ -241,6 +268,10 @@ func appendRound(s *Session, plan deliberation.Plan, note, target string, seats 
 }
 
 func (e *Engine) Cancel(id string) (*Session, error) {
+	return e.cancelRound(id, nil)
+}
+
+func (e *Engine) cancelRound(id string, expected *int) (*Session, error) {
 	var result *Session
 	err := e.locked(func() error {
 		s, err := e.load(id)
@@ -249,6 +280,14 @@ func (e *Engine) Cancel(id string) (*Session, error) {
 		}
 		if err = e.recover(s); err != nil {
 			return err
+		}
+		if expected != nil {
+			if err := s.requireLinkedRoundtable(); err != nil {
+				return err
+			}
+			if len(s.Rounds) != *expected || s.Status != "running" || !s.Continuous.active() {
+				return fmt.Errorf("%w: 圆桌状态已变化，请刷新后重试", ErrConflict)
+			}
 		}
 		if s.Status == "running" && !s.CancelRequested {
 			s.CancelRequested = true
@@ -410,21 +449,27 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 			}
 		}
 	}()
+	// Publish terminal state and release the scheduling lease in the same
+	// storage lock. A client observing "paused" may resume immediately.
+	released := false
+	releaseRun := func() {
+		e.cancelMu.Lock()
+		delete(e.cancels, id)
+		delete(e.activeRounds, id)
+		e.cancelMu.Unlock()
+		release(lease)
+		released = true
+	}
 	var stopReason string
 	defer func() {
+		defer cancel()
 		close(done)
 		<-watcherDone
-		// Publish terminal status and release the scheduling lease in one lock.
-		released := false
+		if released {
+			return
+		}
 		finishErr := e.locked(func() error {
-			defer func() {
-				e.cancelMu.Lock()
-				delete(e.cancels, id)
-				delete(e.activeRounds, id)
-				e.cancelMu.Unlock()
-				release(lease)
-				released = true
-			}()
+			defer releaseRun()
 			s, err := e.load(id)
 			if err != nil {
 				return err
@@ -451,18 +496,13 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 			return e.save(s)
 		})
 		if !released {
-			release(lease)
-			e.cancelMu.Lock()
-			delete(e.cancels, id)
-			delete(e.activeRounds, id)
-			e.cancelMu.Unlock()
+			releaseRun()
 		}
 		if finishErr != nil {
 			e.cancelMu.Lock()
 			e.backgroundErr = errors.Join(e.backgroundErr, finishErr)
 			e.cancelMu.Unlock()
 		}
-		cancel()
 	}()
 	for {
 		s, err := e.Get(id)
@@ -486,7 +526,7 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 		if !s.Continuous.active() {
 			return
 		}
-		guidance, again, err := e.afterContinuousRound(ctx, id)
+		guidance, again, err := e.afterContinuousRound(ctx, id, releaseRun)
 		if err != nil {
 			stopReason = err.Error()
 			return

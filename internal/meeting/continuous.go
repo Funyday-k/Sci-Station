@@ -27,6 +27,7 @@ func (b *TokenBudget) UnmarshalJSON(data []byte) error {
 }
 
 type ContinuousConfig struct {
+	KeepDiscussing  bool        `json:"keep_discussing,omitempty"`
 	Goal            string      `json:"goal"`
 	Criteria        string      `json:"criteria,omitempty"`
 	MaxRounds       int         `json:"max_rounds"`
@@ -35,6 +36,8 @@ type ContinuousConfig struct {
 }
 
 type ContinuousState struct {
+	FinishRequested bool `json:"finish_requested,omitempty"`
+
 	Config       ContinuousConfig      `json:"config"`
 	Status       string                `json:"status"`
 	Stage        string                `json:"stage,omitempty"`
@@ -160,7 +163,7 @@ func recordRoundEnd(s *Session, cancelled bool, interruptedMessage string) {
 
 func pauseContinuous(s *Session, reason string) {
 	c := s.Continuous
-	c.Status, c.Stage, c.Reason = "paused", "", reason
+	c.Status, c.Stage, c.Reason, c.FinishRequested = "paused", "", reason, false
 	addEvent(s, "continuous_paused", "", reason)
 }
 
@@ -219,7 +222,7 @@ func nextContinuousPhase(r Round) string {
 
 // Each continuation reuses the human-started lease. No browser poll, timer,
 // or second worker can submit the same round.
-func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance string, again bool, err error) {
+func (e *Engine) afterContinuousRound(ctx context.Context, id string, releaseRun func()) (guidance string, again bool, err error) {
 	var snapshot *Session
 	err = e.locked(func() error {
 		s, err := e.load(id)
@@ -238,16 +241,25 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 			s.Status, c.Stage = "running", "review"
 			snapshot = s
 		}
-		return e.save(s)
+		if err := e.save(s); err != nil {
+			return err
+		}
+		if snapshot == nil {
+			releaseRun()
+		}
+		return nil
 	})
 	if err != nil || snapshot == nil {
 		return
 	}
-	v, err := e.assessContinuous(ctx, snapshot)
-	if err != nil {
-		return "", false, err
-	}
 	c := snapshot.Continuous
+	v := ContinuousVerdict{Decision: "continue", Reason: "已按要求结束讨论并汇总。", Next: finishRoundtableNote, Progress: true}
+	if !c.FinishRequested {
+		v, err = e.assessContinuous(ctx, snapshot)
+		if err != nil {
+			return "", false, err
+		}
+	}
 	r := snapshot.Rounds[len(snapshot.Rounds)-1]
 	used := r.Number - c.StartRound + 1
 	key := repeatKey(r)
@@ -255,13 +267,16 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 	if !v.Progress || c.LastResult == key {
 		stalled = c.Stalled + 1
 	}
-	done := v.Decision == "complete" && (r.Preset == "work" || r.Phase == "synthesis")
+	keepDiscussing := snapshot.ParentSessionID != "" && c.Config.KeepDiscussing
+	done := !keepDiscussing && v.Decision == "complete" && (r.Preset == "work" || r.Phase == "synthesis")
 	phase := nextContinuousPhase(r)
 	next := strings.TrimSpace(v.Next)
-	if next == "" && !done {
+	if keepDiscussing && v.Decision == "complete" {
+		next = "继续检验结论中最不确定的假设，寻找可核实的反例、适用边界或证据缺口，避免重复已有观点。"
+	} else if next == "" && !done {
 		next = "按本模式的下一阶段核对目标、验收条件和仍待解决的问题。"
 	}
-	shouldCompact := used%c.Config.SummaryEvery == 0 && r.Number > 1 && !done && v.Decision != "blocked"
+	shouldCompact := !c.FinishRequested && used%c.Config.SummaryEvery == 0 && r.Number > 1 && !done && v.Decision != "blocked"
 	err = e.locked(func() error {
 		s, err := e.load(id)
 		if err != nil {
@@ -309,13 +324,14 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 		}
 		budgetReason := s.continuousBudgetPauseReason()
 		switch {
-		case done:
+		case (done && len(s.PendingQuestions) == 0) || (state.FinishRequested && r.Phase == "synthesis"):
 			s.Status, state.Status, state.Stage, state.Next = "ready", "completed", "", ""
+			state.FinishRequested = false
 			addEvent(s, "continuous_completed", "", v.Reason)
 		case budgetReason != "":
 			s.Status = "ready"
 			pauseContinuous(s, budgetReason)
-		case v.Decision == "blocked":
+		case v.Decision == "blocked" && !state.FinishRequested:
 			s.Status = "ready"
 			pauseContinuous(s, v.Reason)
 		case used >= state.Config.MaxRounds:
@@ -325,12 +341,19 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 			s.Status = "ready"
 			pauseContinuous(s, "连续两轮没有可核实的新进展。")
 		default:
+			target := state.Target
+			deliverQuestion := len(s.PendingQuestions) > 0
+			if state.FinishRequested {
+				phase, next, target = "synthesis", finishRoundtableNote, ""
+			} else if deliverQuestion {
+				q := s.PendingQuestions[0]
+				phase, next, target = "challenge", q.Note, q.Target
+			}
 			plan, er := deliberation.Resolve(r.Preset, phase)
 			if er != nil {
 				return er
 			}
 			seats := s.Seats
-			target := state.Target
 			if target == "" && plan.Synthesis() {
 				target = seats[0]
 			}
@@ -350,7 +373,10 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 				return er
 			}
 			guidance = rules.Guidance
-			appendRound(s, plan, next, target, seats, settings, rules, pluginGuidance, r.MaterialIDs, true)
+			appendRound(s, plan, next, target, seats, settings, rules, pluginGuidance, r.MaterialIDs, !deliverQuestion)
+			if deliverQuestion {
+				s.markQuestionDelivered()
+			}
 			state.Stage = "round"
 			again = true
 		}
@@ -361,6 +387,8 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string) (guidance 
 			e.cancelMu.Lock()
 			e.activeRounds[id] = len(s.Rounds)
 			e.cancelMu.Unlock()
+		} else {
+			releaseRun()
 		}
 		return nil
 	})
