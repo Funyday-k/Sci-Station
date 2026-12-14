@@ -510,6 +510,30 @@ describe("Lab conversation routing", () => {
     window.history.replaceState({}, "", "/");
   });
 
+  it("displays the saved member and switches it before sending a private follow-up", async () => {
+    window.history.replaceState({}, "", "/lab?project=beta&session=direct");
+    const user = userEvent.setup();
+    const record = (model: string) => ({ ...direct, members: [{ id: "a", model, version: 4 }] });
+    const calls = mockLab(url => {
+      if (url === "/api/studio/models") return Response.json({ default_model: "local", models: [{id:"local"}, {id:"cloud"}] });
+      if (url === "/api/studio/sessions/direct") return Response.json(record("cloud"));
+      if (url === "/api/studio/sessions/direct/members" || url === "/api/studio/sessions/direct/run") return Response.json(record("local"));
+    });
+    render(<LabPage />);
+    const select = screen.getByLabelText("选择模型");
+    await waitFor(() => expect(select).toHaveValue("cloud"));
+    await user.selectOptions(select, "local");
+    await waitFor(() => expect(select).toHaveValue("local"));
+    const bodyFor = (suffix: string) => calls.mock.calls.find(([url]) => String(url).endsWith(suffix))?.[1]?.body;
+    expect(JSON.parse(String(bodyFor("/members")))).toEqual({
+      seat_id: "a", model: "local", expected_version: 4, effort: "auto",
+    });
+    expect(bodyFor("/run")).toBeUndefined();
+    await user.type(screen.getByLabelText("向 AI 提问"), "私聊{Enter}");
+    await waitFor(() => expect(bodyFor("/run")).toBeDefined());
+    expect(JSON.parse(String(bodyFor("/run")))).toMatchObject({ note: "私聊", expected_model: "local" });
+  });
+
   it("tracks the actual project across history, a new conversation and a global chat", async () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", "/lab?ui=modern&project=alpha&keep=one&keep=two#anchor");

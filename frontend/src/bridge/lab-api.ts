@@ -3,6 +3,7 @@ import { fetchPaperBody, fetchPaperDetail, fetchPapers, fetchProjectNotes, type 
 
 export interface LabSeat {
   seat: string;
+  version?: number;
   model?: string;
   label?: string;
 }
@@ -170,7 +171,7 @@ export function sessionStatusLabel(status: string, locale: "en" | "zh-CN"): stri
 
 type SessionResponse = Omit<LabSession, "seats"> & {
   seats?: Array<string | LabSeat>;
-  members?: Array<{ id: string; model?: string; label?: string }>;
+  members?: Array<{ id: string; model?: string; label?: string; version?: number }>;
 };
 
 function normalizeSession(session: SessionResponse): LabSession {
@@ -179,7 +180,7 @@ function normalizeSession(session: SessionResponse): LabSession {
     seats: (session.seats ?? []).map((seat) => {
       if (typeof seat !== "string") return seat;
       const member = session.members?.find((item) => item.id === seat);
-      return { seat, model: member?.model, label: member?.label };
+      return { seat, model: member?.model, label: member?.label, version: member?.version };
     }),
   };
 }
@@ -220,16 +221,23 @@ export function createLabSession(input: {
   });
 }
 
+export function changeChatModel(id: string, seat: LabSeat, model: string) {
+  return requestSession("/api/studio/sessions/" + encodeURIComponent(id) + "/members", {
+    body: { seat_id: seat.seat, model, effort: "auto", expected_version: seat.version || 0 },
+  });
+}
+
 export function runLabRound(
   sessionId: string,
   expectedRound: number,
   note?: string,
   continuous?: { max_rounds: number },
-  materialIds?: string[]
+  materialIds?: string[],
+  expectedModel?: string
 ): Promise<LabSession> {
   return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/run`, {
     method: "POST",
-    body: { expected_round: expectedRound, note, continuous, material_ids: materialIds },
+    body: { expected_round: expectedRound, note, continuous, material_ids: materialIds, expected_model: expectedModel },
   });
 }
 

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/AppShell";
 import {
+  calendarPath,
   canHandleSpaUrl,
   installShellMenuCommands,
   installSpaLinkInterceptor,
@@ -79,6 +80,15 @@ describe("SPA client-side router", () => {
       });
       expect(window.location.hash).toBe("#last");
     } finally { dispose(); }
+  });
+
+  it("routes the native calendar command to the task calendar even from a modern document", () => {
+    window.history.replaceState({}, "", "/research?ui=modern");
+    const url = new URL(calendarPath(), location.origin);
+    expect(url.pathname).toBe("/research");
+    expect(url.searchParams.get("view")).toBe("tasks");
+    expect(url.searchParams.get("tab")).toBe("calendar");
+    expect(canHandleSpaUrl(url)).toBe(false);
   });
 
   it("marks only the selected project and exposes the main content landmark", async () => {

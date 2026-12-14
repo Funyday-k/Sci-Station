@@ -115,8 +115,9 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
         <label className="flex min-w-0 items-center gap-1 rounded-md bg-subtle px-1.5">
           {model && <ModelLogo model={model.id} label={model.label} source={model.source} provider={model.provider} size={14} />}
           <select aria-label={en ? "Select model" : "选择模型"} value={selectedModel}
-            onChange={e => onSelectModel(e.target.value)} disabled={!models.length || running}
+            onChange={e => onSelectModel(e.target.value)} disabled={!models.length || running || disabled}
             className="h-7 min-w-0 max-w-36 truncate rounded-md bg-subtle text-xs text-ink">
+            {!!models.length && !selectedModel && <option value="" disabled>{en ? "Model unavailable · choose another" : "原模型不可用，请重新选择"}</option>}
             {!models.length && <option value="">{en ? "No models" : "暂无模型"}</option>}
             {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>

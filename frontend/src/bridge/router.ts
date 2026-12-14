@@ -214,6 +214,12 @@ export function invokeRoundtable() {
   navigate(route.pathname + route.search + route.hash, { replace: inChat });
 }
 
+// Calendar and task editing still live in the existing research calendar.
+// Open its document explicitly, keeping the access settings link separate.
+export function calendarPath() {
+  return withModernQuery("/research?view=tasks&tab=calendar&ui=classic");
+}
+
 // Native menu accelerators are delivered through the WebView command bridge.
 export function installShellMenuCommands(): () => void {
   const previous = window.SciStationNav;
@@ -228,7 +234,7 @@ export function installShellMenuCommands(): () => void {
     const routes: Record<string, string> = {
       home: "/research", projects: "/research?view=projects", library: "/research?view=library",
       lab: "/lab", settings: "/settings",
-      plugins: "/settings?section=extensions", calendar: "/settings?section=storage#calendar",
+      plugins: "/settings?section=extensions", calendar: calendarPath(),
       newProject: "/research?view=projects&new=1",
     };
     const libraryAction = id === "importPDF" || id === "importIdentifier" || id === "find";

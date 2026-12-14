@@ -15,6 +15,7 @@ import {
 import {
   ATTACHMENT_MARKER,
   cancelLabSession,
+  changeChatModel,
   cleanMessageText,
   createLabSession,
   fetchLabSession,
@@ -111,8 +112,11 @@ export function LabPage() {
     id: m.id, label: m.label || m.id, source: m.source, provider: m.provider,
   })), [catalog]);
   const [chosenModel, setSelectedModel] = useState("");
-  const selectedModel = models.find(m => m.id === chosenModel)?.id
+  const [changingModel, setChangingModel] = useState(false);
+  const seat = activeSession?.seats?.[0];
+  const defaultModel = models.find(m => m.id === chosenModel)?.id
     || models.find(m => m.id === catalog?.default_model)?.id || models[0]?.id || "";
+  const selectedModel = seat?.model ? models.find(m => m.id === seat.model)?.id || "" : defaultModel;
   const planningModels = useMemo(() => [...models].sort((a, b) =>
     Number(b.id === selectedModel) - Number(a.id === selectedModel)), [models, selectedModel]);
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
@@ -187,6 +191,7 @@ export function LabPage() {
     setDraft("");
     setErrorText("");
     setSubmitting(false);
+    setChangingModel(false);
     setLaunchingRoundtable(false);
     setGroup(null);
     setFocusTurn("");
@@ -500,9 +505,33 @@ export function LabPage() {
     else addDiscovery(topic);
   }
 
+  async function selectModel(id: string) {
+    if (!activeSession) { setSelectedModel(id); return; }
+    if (!seat || id === seat.model || changingModel || running) return;
+    const epoch = conversationEpoch.current;
+    setChangingModel(true);
+    setErrorText("");
+    try {
+      const fresh = await changeChatModel(activeSession.id, seat, id);
+      if (epoch !== conversationEpoch.current) return;
+      if (fresh.id !== activeSession.id || isGroupSession(fresh) || fresh.seats?.[0]?.model !== id ||
+          (fresh.project_id || "") !== activeProjectId) throw new Error(isEn ? "Model change failed" : "模型切换失败");
+      setRouteSession(fresh);
+    } catch (err) {
+      if (epoch !== conversationEpoch.current) return;
+      setErrorText(err instanceof Error ? err.message : String(err));
+      // A response may have been lost after the model change was saved.
+      const fresh = await fetchLabSession(activeSession.id).catch(() => null);
+      if (epoch === conversationEpoch.current && fresh?.id === activeSession.id &&
+          !isGroupSession(fresh) && (fresh.project_id || "") === activeProjectId) setRouteSession(fresh);
+    } finally {
+      if (epoch === conversationEpoch.current) setChangingModel(false);
+    }
+  }
+
   async function handleSend() {
     const text = draft.trim();
-    if (!text || waitingForPaper || openingSession || running || launchingRoundtable) return;
+    if (!text || waitingForPaper || openingSession || changingModel || running || launchingRoundtable) return;
     const command = /^\/(roundtable|discover|圆桌)(?:\s|$)/i.exec(text);
     if (command) {
       invoke(command[1].toLowerCase() === "discover" ? "discover" : "roundtable", true);
@@ -565,7 +594,7 @@ export function LabPage() {
         replaceLabQuery({ session: owner, run: "", panel: "", ...projectQuery(activeProjectId) });
       }
       const updated = await runLabRound(target.id, target.rounds?.length || 0, note || undefined, undefined,
-        materialIds.length ? materialIds : undefined);
+        materialIds.length ? materialIds : undefined, selectedModel);
       if (!stillCurrent()) return;
       setRouteSession(updated);
       setAttachments([]);
@@ -703,9 +732,19 @@ export function LabPage() {
           <div className="flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => void openGroup(entry.id)}>
               {isEn ? "View discussion" : "查看圆桌讨论"}</Button>
-            {turns.slice(-4).map(turn => <Button key={turn.key} size="sm" variant="ghost" title={turn.text.slice(0, 160)}
-              onClick={() => void openGroup(entry.id, turn.key)}>{isEn ? "Locate" : "定位"} · {turn.model}</Button>)}
+            {last && <Button size="sm" variant="ghost" onClick={() => void openGroup(entry.id, last.key)}>
+              {done ? (isEn ? "Locate conclusion" : "定位综合判断") : (isEn ? "Latest statement" : "定位最新发言")}
+            </Button>}
           </div>
+          {turns.length > 1 && <details className="text-xs text-ink-muted">
+            <summary className="cursor-pointer">{isEn ? "Earlier statements" : "查看前序发言"}</summary>
+            {turns.slice(0, -1).map(turn => <button type="button" key={turn.key}
+              className="mt-1 flex w-full cursor-pointer items-baseline gap-2 rounded-md p-1.5 text-left hover:bg-subtle"
+              title={turn.text.slice(0, 160)} onClick={() => void openGroup(entry.id, turn.key)}>
+              <strong className="max-w-[40%] shrink-0 truncate text-ink">{turn.model}</strong>
+              <span className="truncate">{turn.text}</span>
+            </button>)}
+          </details>}
         </article>;
       })}
     </>;
@@ -944,10 +983,10 @@ export function LabPage() {
             onSubmit={() => void handleSend()}
             onCancel={() => void handleCancel()}
             running={running}
-            disabled={waitingForPaper || launchingRoundtable || openingSession}
+            disabled={waitingForPaper || launchingRoundtable || openingSession || changingModel}
             models={models}
             selectedModel={selectedModel}
-            onSelectModel={setSelectedModel}
+            onSelectModel={id => void selectModel(id)}
             onCommand={invoke}
             onAttach={() => setAttachOpen(true)}
             attachments={attachments}
