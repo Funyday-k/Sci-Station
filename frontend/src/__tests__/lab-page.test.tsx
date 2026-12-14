@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoundtableToolCard, buildPrefilledRoundtableProposal } from "@/components/ai/RoundtableToolCard";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { LabPage } from "@/pages/lab/LabPage";
+import { navigate } from "@/bridge/router";
 
 async function chooseComposerMenuItem(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
   await user.click(screen.getByRole("button", { name: "添加资料或调用指令" }));
@@ -75,7 +76,7 @@ describe("LabPage", () => {
   it("displays a Reader paper and sends its title with the question in the selected project", async () => {
     const title = "Particle transport in the solar wind";
     const requests: Array<{ url: string; body: string }> = [];
-    const room = { id: "s1", topic: "Which particles?", seats: ["m1"], status: "ready", rounds: [] };
+    const room = { id: "s1", project_id: "p1", topic: "Which particles?", seats: ["m1"], status: "ready", rounds: [] };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/research/papers/paper-1") return Response.json({ id: "paper-1", title });
@@ -103,6 +104,7 @@ describe("LabPage", () => {
     expect(requests.some(({ body }) => body.includes(title))).toBe(true);
     expect(requests.some(({ body }) => body.includes("Which particles?"))).toBe(true);
     expect(JSON.parse(requests[1].body)).toMatchObject({ expected_round: 0 });
+    expect(new URLSearchParams(window.location.search).get("session")).toBe("s1");
     await user.click(screen.getByRole("button", { name: "移除伴读文献" }));
     expect(new URLSearchParams(window.location.search).has("paper")).toBe(false);
     expect(screen.queryByText(new RegExp(title))).not.toBeInTheDocument();
@@ -418,5 +420,214 @@ describe("LabPage", () => {
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(JSON.parse(calls[1]).note).toContain(paper.abstract);
     expect(screen.queryByRole("button", { name: "移除 " + paper.title })).not.toBeInTheDocument();
+  });
+});
+
+describe("Lab conversation routing", () => {
+  const projects = [{ id: "alpha", name: "项目甲" }, { id: "beta", name: "项目乙" }];
+  const direct = { id: "direct", project_id: "beta", topic: "乙项目对话", status: "ready", seats: ["a"],
+    rounds: [{ number: 1, turns: [{ seat: "a", status: "done", text: "乙项目历史消息" }] }] };
+  const globalChat = { id: "global", topic: "全局会话", status: "ready", seats: ["a"],
+    rounds: [{ number: 1, turns: [{ seat: "a", status: "done", text: "全局历史消息" }] }] };
+  const roundtable = { id: "group", project_id: "alpha", topic: "甲项目圆桌", seats: ["a", "b"], status: "ready",
+    rounds: [{ number: 1, turns: [{ seat: "b", status: "done", text: "甲项目讨论结果" }] }] };
+  const source = { id: "paper", project_ids: ["beta"], title: "乙项目资料" };
+
+  function mockLab(override?: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const response = override?.(url, init);
+      if (response) return response;
+      if (url === "/api/research/projects") return Response.json(projects);
+      if (url === "/api/research/papers?project=beta") return Response.json([source]);
+      if (url === "/api/studio/models") return Response.json({ models: [] });
+      const history = [direct, globalChat, roundtable];
+      if (url === "/api/studio/sessions") return Response.json({ sessions: history });
+      const session = history.find(item => url === "/api/studio/sessions/" + item.id);
+      return Response.json(session ?? []);
+    });
+  }
+
+  function expectScope(id: string) {
+    const query = new URLSearchParams(window.location.search);
+    expect(screen.getByLabelText("对话范围")).toHaveValue(id);
+    expect(query.get("project")).toBe(id || null);
+    if (id) expect(query.get("scope")).not.toBe("global");
+    const project = document.querySelector<HTMLAnchorElement>('#shell-projects a[aria-current="page"]');
+    if (id) expect(project).toHaveTextContent(projects.find(p => p.id === id)!.name);
+    else {
+      expect(project).toBeNull();
+      expect(screen.getByRole("link", { name: "AI 助手" })).toHaveAttribute("aria-current", "page");
+    }
+    for (const name of ["设置", "前往配置模型 →"]) {
+      const link = screen.getByRole<HTMLAnchorElement>("link", { name });
+      expect(new URL(link.href).searchParams.get("project")).toBe(id || null);
+    }
+  }
+
+  async function attachSource(user: ReturnType<typeof userEvent.setup>) {
+    await chooseComposerMenuItem(user, "引用项目文献与文档");
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByLabelText(source.title));
+    await user.click(dialog.getByRole("button", { name: "确认引用" }));
+  }
+
+  const panel = () => within(screen.getByRole("complementary", { name: "会话与讨论" }));
+  async function openFromHistory(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+    await user.click(screen.getByRole("button", { name: "会话与讨论" }));
+    await user.click(await panel().findByRole("button", { name }));
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("tracks the actual project across history, a new conversation and a global chat", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?ui=modern&project=alpha&keep=one&keep=two#anchor");
+    const length = window.history.length;
+    mockLab();
+    render(<LabPage />);
+    await openFromHistory(user, /乙项目对话/);
+    await screen.findByText("乙项目历史消息");
+    await waitFor(() => expectScope("beta"));
+    expect(new URLSearchParams(window.location.search).get("session")).toBe("direct");
+    await user.click(screen.getByRole("button", { name: "新建对话" }));
+    expectScope("beta");
+    expect(screen.getByLabelText("对话范围")).toBeEnabled();
+    expect(new URLSearchParams(window.location.search).has("session")).toBe(false);
+    await openFromHistory(user, /全局会话/);
+    await screen.findByText("全局历史消息");
+    await waitFor(() => expectScope(""));
+    await user.click(screen.getByRole("button", { name: "新建对话" }));
+    expectScope("");
+    expect(new URLSearchParams(window.location.search).getAll("keep")).toEqual(["one", "two"]);
+    expect(window.location.hash).toBe("#anchor");
+    expect(window.history.length).toBe(length);
+  });
+
+  it.each(["session", "run"])("resolves a %s deep link before opening the scoped discovery card", async key => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/app/lab?" + key + "=direct&ui=modern&skill=discover&query=solar#round-1");
+    const fetch = mockLab(url => url.startsWith("/api/research/tools/discover") ? Response.json({ items: [] }) : undefined);
+    render(<LabPage />);
+    await screen.findByText("乙项目历史消息");
+    await waitFor(() => expectScope("beta"));
+    expect(await screen.findByLabelText("检索主题")).toHaveValue("solar");
+    expect(fetch).toHaveBeenCalledWith("/api/research/tools/discover?project=beta", expect.anything());
+    expect(window.location.pathname).toBe("/app/lab");
+    expect(window.location.hash).toBe("#round-1");
+    expect(new URLSearchParams(window.location.search).has("skill")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "新建对话" }));
+    expectScope("beta");
+    expect(new URLSearchParams(window.location.search).has(key)).toBe(false);
+  });
+
+  it("fixes a stale scope on the same session without dropping edits or reloading its transcript", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?scope=global&session=direct&tool=roundtable");
+    const fetch = mockLab();
+    render(<LabPage />);
+    await screen.findByText("乙项目历史消息");
+    await waitFor(() => expectScope("beta"));
+    expect(screen.getByLabelText("讨论议题")).toHaveValue(direct.topic);
+    await user.click(screen.getByRole("button", { name: "收起圆桌配置卡片" }));
+    await user.type(screen.getByLabelText("向 AI 提问"), "继续推导");
+    act(() => { navigate("/lab?project=alpha&session=direct&extra=1"); });
+    await waitFor(() => expectScope("beta"));
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("继续推导");
+    expect(new URLSearchParams(window.location.search).get("extra")).toBe("1");
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/direct"))).toHaveLength(1);
+  });
+
+  it("keeps a side discussion separate and releases the direct chat's draft and attachments on SPA navigation", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta&session=direct");
+    mockLab();
+    render(<LabPage />);
+    await screen.findByText("乙项目历史消息");
+    await attachSource(user);
+    await user.type(screen.getByLabelText("向 AI 提问"), "乙项目草稿");
+    await openFromHistory(user, /甲项目圆桌/);
+    expect(await panel().findByText("甲项目讨论结果")).toBeVisible();
+    expect(screen.getByText("乙项目历史消息")).toBeVisible();
+    expectScope("beta");
+    expect(new URLSearchParams(window.location.search).get("session")).toBe("direct");
+    expect(screen.getByRole("button", { name: "移除 乙项目资料" })).toBeVisible();
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("乙项目草稿");
+    act(() => { navigate("/lab?session=global"); });
+    await screen.findByText("全局历史消息");
+    await waitFor(() => expectScope(""));
+    expect(screen.queryByRole("button", { name: "移除 乙项目资料" })).toBeNull();
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("");
+    act(() => { navigate("/lab?project=alpha"); });
+    await waitFor(() => expectScope("alpha"));
+    expect(screen.getByLabelText("对话范围")).toBeEnabled();
+    expect(screen.queryByText("全局历史消息")).toBeNull();
+  });
+
+  it("does not let a late response replace a newer route, and a standalone roundtable uses its own project", async () => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const fetch = mockLab(url => url.endsWith("/direct") ? delayed : undefined);
+    window.history.replaceState({}, "", "/lab?session=direct");
+    render(<LabPage />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/studio/sessions/direct", expect.anything()));
+    act(() => { navigate("/lab?session=group&panel=roundtable&extra=1"); });
+    await screen.findByText("甲项目讨论结果");
+    await act(async () => { finish(Response.json(direct)); });
+    expect(screen.queryByText("乙项目历史消息")).toBeNull();
+    expect(screen.getByLabelText("圆桌追问")).toBeVisible();
+    expectScope("alpha");
+    expect(new URLSearchParams(window.location.search).get("extra")).toBe("1");
+  });
+
+  it("does not send a prior direct chat's attachment to the next route while preparing it", async () => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const fetch = mockLab((url, init) => {
+      if (url === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (url === "/api/research/papers/paper") return delayed;
+      if (init?.method === "POST" && url.endsWith("/run")) return Response.json(direct);
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta&session=direct");
+    render(<LabPage />);
+    await screen.findByText("乙项目历史消息");
+    await attachSource(user);
+    await user.type(screen.getByLabelText("向 AI 提问"), "追问{Enter}");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/research/papers/paper", expect.anything()));
+    act(() => { navigate("/lab?session=global"); });
+    await screen.findByText("全局历史消息");
+    await act(async () => { finish(Response.json(source)); });
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/run"))).toHaveLength(0);
+    expect(screen.getByText("全局历史消息")).toBeVisible();
+    expect(screen.getByLabelText("向 AI 提问")).toBeEnabled();
+  });
+
+  it.each(["create", "run"])("ignores a late %s response after switching chats", async stage => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const path = stage === "create" ? "/api/studio/sessions" : "/api/studio/sessions/direct/run";
+    const fetch = mockLab((url, init) => {
+      if (url === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (init?.method === "POST" && url === path) return delayed;
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta" + (stage === "run" ? "&session=direct" : ""));
+    render(<LabPage />);
+    if (stage === "run") await screen.findByText("乙项目历史消息");
+    await waitFor(() => expect(screen.getByLabelText("选择模型")).toHaveValue("a"));
+    await user.type(screen.getByLabelText("向 AI 提问"), "乙项目追问{Enter}");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })));
+    act(() => { navigate("/lab?session=global"); });
+    await screen.findByText("全局历史消息");
+    await user.type(screen.getByLabelText("向 AI 提问"), "全局草稿");
+    await act(async () => { finish(Response.json(direct)); });
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/run"))).toHaveLength(stage === "run" ? 1 : 0);
+    expect(screen.getByText("全局历史消息")).toBeVisible();
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("全局草稿");
+    expect(new URLSearchParams(window.location.search).get("session")).toBe("global");
   });
 });

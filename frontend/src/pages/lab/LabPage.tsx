@@ -31,7 +31,7 @@ import {
 } from "@/bridge/lab-api";
 import { createRoundtableSession, startRoundtable } from "@/bridge/roundtable-api";
 import { fetchPaperDetail, type ResearchPaper } from "@/bridge/research-api";
-import { navigate, useAppLocation } from "@/bridge/router";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import {
   fetchProjects,
   getCachedProjects,
@@ -60,6 +60,14 @@ type ChatCard =
   | { key: number; afterRound: number; kind: "discover"; query: string; project: string }
   | { key: number; afterRound: number; kind: "receipt"; session: LabSession };
 
+function sessionFromQuery(params: URLSearchParams) {
+  return params.get("session") || params.get("run") || "";
+}
+
+function projectQuery(project: string) {
+  return { project, scope: project ? "" : "global" };
+}
+
 function replaceLabQuery(values: Record<string, string>) {
   const url = new URL(window.location.href);
   for (const [key, value] of Object.entries(values)) {
@@ -86,7 +94,7 @@ export function LabPage() {
   });
 
   const { locale } = useInterfaceLanguage();
-  const { search } = useAppLocation();
+  const { pathname, search } = useAppLocation();
   const [tab, setTab] = useState<PanelTab | null>(null);
   const [group, setGroup] = useState<LabSession | null>(null);
   const [cards, setCards] = useState<ChatCard[]>([]);
@@ -96,12 +104,14 @@ export function LabPage() {
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projects, setProjects] = useState<Array<ResearchProject & { conversationGeneration?: number }>>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
-  const [activeSession, setActiveSession] = useState<LabSession | null>(null);
+  // A standalone roundtable can own the route. Opening a side discussion
+  // from history never changes that route or the direct chat's draft.
+  const [routeSession, setRouteSession] = useState<LabSession | null>(null);
+  const activeSession = routeSession && !isGroupSession(routeSession) ? routeSession : null;
   const { catalog, error: catalogError, loading: loadingModels, refresh: refreshModels } = useModelCatalog();
   const models = useMemo<ModelOption[]>(() => (catalog?.models ?? []).map(m => ({
     id: m.id, label: m.label || m.id,
   })), [catalog]);
-  const [openingSession, setOpeningSession] = useState(false);
   const [chosenModel, setSelectedModel] = useState("");
   const selectedModel = models.find(m => m.id === chosenModel)?.id
     || models.find(m => m.id === catalog?.default_model)?.id || models[0]?.id || "";
@@ -117,7 +127,11 @@ export function LabPage() {
 
 
   const params = new URLSearchParams(search);
-  const activeProjectId = activeSession ? activeSession.project_id || "" : params.get("project") || "";
+  const requestedSession = sessionFromQuery(params);
+  const requestedGroupPanel = params.get("panel") === "roundtable";
+  const loaded = routeSession?.id === requestedSession;
+  const openingSession = !!requestedSession && !loaded;
+  const activeProjectId = routeSession ? routeSession.project_id || "" : params.get("project") || "";
   const selectedProject = projects.find(p => p.id === activeProjectId);
   const paperId = params.get("paper") || "";
   const currentPaper = paperId && paper?.id === paperId ? paper : null;
@@ -150,10 +164,22 @@ export function LabPage() {
     return merged;
   }, []);
 
-  const openRequest = useRef(0);
-  const requestedSession = params.get("session") || "";
-  const requestedGroupPanel = params.get("panel") === "roundtable";
+  const conversationEpoch = useRef(0);
   const groupRequest = useRef(0);
+  const resetConversation = useCallback(() => {
+    ++conversationEpoch.current;
+    ++groupRequest.current;
+    setRouteSession(null);
+    setAttachments([]);
+    setAttachOpen(false);
+    setCards([]);
+    setRoundtableProposal(null);
+    setDraft("");
+    setErrorText("");
+    setSubmitting(false);
+    setLaunchingRoundtable(false);
+    setTab(null);
+  }, []);
 
   const updateGroup = useCallback((fresh: LabSession) => {
     setGroup(prev => prev?.id === fresh.id ? fresh : prev);
@@ -174,30 +200,44 @@ export function LabPage() {
   }, [updateGroup]);
 
   useEffect(() => {
-    if (!requestedSession) { setOpeningSession(false); return; }
-    setOpeningSession(true);
-    const request = ++openRequest.current;
+    if (loaded || sessionFromQuery(new URLSearchParams(window.location.search)) !== requestedSession) return;
+    resetConversation();
+    if (!requestedSession) return;
+    let current = true;
     void fetchLabSession(requestedSession).then(fresh => {
-      if (request !== openRequest.current) return;
+      const url = new URL(window.location.href);
+      if (!current || sessionFromQuery(url.searchParams) !== requestedSession) return;
+      if (fresh.id !== requestedSession) throw new Error("Session ID mismatch");
       if (fresh.project && !fresh.project_id) {
-        // A pasted or client-side link bypassed the host's archive routing.
-        // Re-enter the canonical route so the host validates scope before display.
-        const url = new URL(window.location.href);
-        if (!["/lab", "/app/lab"].includes(url.pathname) || url.searchParams.get("session") !== fresh.id) return;
+        if (!["/lab", "/app/lab"].includes(url.pathname)) return;
+        // Re-enter the host's archive route to validate a path-only session.
         url.pathname = "/studio";
+        url.searchParams.set("session", fresh.id);
+        url.searchParams.delete("run");
         window.location.replace(url.href);
         return;
       }
       if (isGroupSession(fresh) || (!fresh.conversation_mode && requestedGroupPanel)) {
         setGroup(fresh);
         setTab("current");
+        setRouteSession({ ...fresh, conversation_mode: "roundtable" });
       } else {
-        setActiveSession(fresh);
+        setRouteSession(fresh);
       }
-    }).catch(err => { if (request === openRequest.current) setErrorText(String(err.message || err)); })
-      .finally(() => { if (request === openRequest.current) setOpeningSession(false); });
-    return () => { ++openRequest.current; };
-  }, [requestedSession, requestedGroupPanel]);
+    }).catch(err => { if (current) setErrorText(String(err.message || err)); });
+    return () => { current = false; };
+  }, [requestedSession, requestedGroupPanel, loaded, resetConversation]);
+
+  // The shell also reads the URL. Repair a stale scope without reopening the
+  // transcript, changing browser history, or replaying a deep-linked tool.
+  useEffect(() => {
+    if (!loaded || search !== window.location.search) return;
+    const params = new URLSearchParams(search);
+    if (params.get("project") !== (activeProjectId || null) ||
+        (activeProjectId && params.has("scope"))) {
+      replaceLabQuery(projectQuery(activeProjectId));
+    }
+  }, [activeProjectId, loaded, search]);
 
   const groupId = group?.id || "";
   const groupStatus = group?.status;
@@ -231,14 +271,17 @@ export function LabPage() {
 
     return () => {
       active = false;
+      ++conversationEpoch.current;
+      ++groupRequest.current;
     };
   }, [refreshSessions]);
 
   // Read the live URL so a consumed deep link is not replayed by StrictMode.
   useEffect(() => {
+    if (search !== window.location.search || (routeSession?.id || "") !== requestedSession) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("skill") === "discover") {
-      if ((activeProjectId && !projectsLoaded) || (waitingForPaper && failedPaperId !== paperId) || (requestedSession && !activeSession && !group)) return;
+      if ((activeProjectId && !projectsLoaded) || (waitingForPaper && failedPaperId !== paperId)) return;
       replaceLabQuery({ skill: "" });
       addDiscovery(params.get("query") || params.get("q") || draft || currentPaper?.title || cleanMessageText(activeSession?.topic, true));
     }
@@ -254,7 +297,7 @@ export function LabPage() {
         })
       );
     }
-  }, [activeProjectId, activeSession, draft, locale, models, search, currentPaper, waitingForPaper, failedPaperId, paperId, requestedSession, group, projectsLoaded]);
+  }, [activeProjectId, activeSession, draft, locale, models, search, currentPaper, waitingForPaper, failedPaperId, paperId, requestedSession, routeSession, projectsLoaded]);
 
   // Poll while running
   const running = submitting || activeSession?.status === "running";
@@ -265,7 +308,7 @@ export function LabPage() {
       void fetchLabSession(activeSession.id)
         .then((fresh) => {
           if (!current) return;
-          setActiveSession(fresh);
+          setRouteSession(fresh);
           if (fresh.status !== "running") {
             void refreshSessions().catch(() => {});
             if (sessionSuggestedRoundtable(fresh)) {
@@ -310,20 +353,25 @@ export function LabPage() {
   async function handleLaunchRoundtable(config: RoundtableToolProposal) {
     setErrorText("");
     setLaunchingRoundtable(true);
-    ++groupRequest.current;
+    const epoch = conversationEpoch.current;
+    const request = ++groupRequest.current;
     try {
       const created = await createRoundtableSession({
         topic: config.topic, preset: config.preset, projectId: activeProjectId || undefined,
         conversationGeneration: selectedProject?.conversationGeneration,
         continuous: config.continuous, members: config.seats,
       });
-      setGroup(created);
-      setTab("current");
+      if (epoch !== conversationEpoch.current) return;
+      if (request === groupRequest.current) {
+        setGroup(created);
+        setTab("current");
+      }
       setRoundtableProposal(null);
       const key = ++cardSequence.current;
       setCards(prev => [...prev, { key, afterRound: activeSession?.rounds?.length || 0, kind: "receipt", session: created }]);
       updateGroup(await startRoundtable(created, config, paperContext));
     } catch (err) {
+      if (epoch !== conversationEpoch.current) return;
       setErrorText(
         err instanceof Error
           ? err.message
@@ -332,7 +380,7 @@ export function LabPage() {
             : "无法启动圆桌群聊"
       );
     } finally {
-      setLaunchingRoundtable(false);
+      if (epoch === conversationEpoch.current) setLaunchingRoundtable(false);
       void refreshSessions().catch(() => {});
     }
   }
@@ -371,9 +419,17 @@ export function LabPage() {
     setErrorText("");
     setSubmitting(true);
     setDraft("");
+    const epoch = conversationEpoch.current;
+    let owner = requestedSession;
+    const stillCurrent = () => {
+      const params = new URLSearchParams(window.location.search);
+      return epoch === conversationEpoch.current && pathname === window.location.pathname &&
+        sessionFromQuery(params) === owner && (!!owner || (params.get("project") || "") === activeProjectId);
+    };
 
     try {
       const prepared = await Promise.all(attachments.map(item => prepareChatAttachment(item, activeProjectId)));
+      if (!stillCurrent()) return;
       const materialIds = prepared.map(item => item.materialId).filter(Boolean);
       const context = [paperContext, ...prepared.map(item => item.context)].filter(Boolean);
       const question = activeSession && (activeSession.topic !== text || activeSession.rounds?.length) ? text : "";
@@ -391,28 +447,38 @@ export function LabPage() {
           topic: text, model: selectedModel, projectId: activeProjectId || undefined,
           conversationGeneration: selectedProject?.conversationGeneration,
         });
-        setActiveSession(target);
+        if (!stillCurrent()) return;
+        if ((target.project_id || "") !== activeProjectId || isGroupSession(target)) {
+          throw new Error(isEn ? "Conversation scope changed." : "对话范围已变更。");
+        }
+        owner = target.id;
+        setRouteSession(target);
+        replaceLabQuery({ session: owner, run: "", panel: "", ...projectQuery(activeProjectId) });
       }
       const updated = await runLabRound(target.id, target.rounds?.length || 0, note || undefined, undefined,
         materialIds.length ? materialIds : undefined);
-      setActiveSession(updated);
+      if (!stillCurrent()) return;
+      setRouteSession(updated);
       setAttachments([]);
       void refreshSessions().catch(() => {});
       transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch (err) {
+      if (!stillCurrent()) return;
       setErrorText(err instanceof Error ? err.message : isEn ? "Request failed" : "发送失败");
       setDraft(text);
     } finally {
-      setSubmitting(false);
+      if (epoch === conversationEpoch.current) setSubmitting(false);
     }
   }
 
   async function handleCancel() {
     if (!activeSession) return;
+    const epoch = conversationEpoch.current;
     try {
       const fresh = await cancelLabSession(activeSession.id);
-      setActiveSession(prev => prev?.id === fresh.id ? fresh : prev);
+      if (epoch === conversationEpoch.current) setRouteSession(prev => prev?.id === fresh.id ? fresh : prev);
     } catch (err) {
+      if (epoch !== conversationEpoch.current) return;
       setErrorText(err instanceof Error ? err.message : isEn ? "Cancel failed" : "停止失败");
     }
   }
@@ -456,34 +522,19 @@ export function LabPage() {
       ];
 
   function newConversation() {
-    ++openRequest.current;
-    replaceLabQuery({ session: "", panel: "", skill: "", paper: "", tool: "", project: activeProjectId });
-    ++groupRequest.current;
-    setAttachments([]);
-    setCards([]);
+    replaceLabQuery({ session: "", run: "", panel: "", skill: "", paper: "", tool: "", ...projectQuery(activeProjectId) });
+    resetConversation();
     setGroup(null);
-    setActiveSession(null);
-    setRoundtableProposal(null);
-    setDraft("");
-    setErrorText("");
-    setTab(null);
   }
 
   function openHistorySession(session: LabSessionSummary) {
     if (submitting || launchingRoundtable) return;
     if (isGroupSession(session)) { void openGroup(session.id); return; }
     ++groupRequest.current;
-    if (activeSession?.id !== session.id) {
-      setCards([]);
-      setAttachments([]);
-      setRoundtableProposal(null);
-      setDraft("");
-      setActiveSession(null);
-      setOpeningSession(true);
-    }
     setErrorText("");
     setTab(null);
-    replaceLabQuery({ paper: "", panel: "", session: session.id });
+    if (activeSession?.id === session.id) return;
+    replaceLabQuery({ paper: "", panel: "", run: "", session: session.id, ...projectQuery(session.project_id || "") });
   }
 
   function renderCards(afterRound: number) {
@@ -526,9 +577,9 @@ export function LabPage() {
       topbarActions={<label className="flex min-w-0 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-xs">
         <Globe size={14} aria-hidden="true" />
         <select aria-label={isEn ? "Conversation scope" : "对话范围"} value={activeProjectId}
-          disabled={!!activeSession || submitting || launchingRoundtable}
+          disabled={!!routeSession || openingSession || submitting || launchingRoundtable}
           className="h-7 max-w-28 truncate bg-transparent text-ink"
-          onChange={e => replaceLabQuery({ project: e.target.value })}>
+          onChange={e => replaceLabQuery(projectQuery(e.target.value))}>
           <option value="">{isEn ? "Global" : "全局"}</option>
           {activeProjectId && !projects.some(p => p.id === activeProjectId) && <option value={activeProjectId}>{activeProjectId}</option>}
           {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -573,7 +624,7 @@ export function LabPage() {
                   </span>
                   <Button size="sm" onClick={refreshModels}>{isEn ? "Refresh" : "刷新"}</Button>
                   <a
-                    href="/settings?section=models"
+                    href={withModernQuery("/settings?section=models" + (activeProjectId ? "&project=" + encodeURIComponent(activeProjectId) : ""))}
                     className="font-medium text-accent no-underline hover:underline"
                   >
                     {isEn ? "Configure Models →" : "前往配置模型 →"}
@@ -747,7 +798,7 @@ export function LabPage() {
                   models={models}
                   locale={locale}
                   launching={launchingRoundtable}
-                  disabled={waitingForPaper || submitting}
+                  disabled={waitingForPaper || openingSession || submitting}
                   onDismiss={() => setRoundtableProposal(null)}
                   onLaunch={(cfg) => void handleLaunchRoundtable(cfg)}
                 />
