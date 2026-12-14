@@ -143,16 +143,52 @@ describe("ReaderPage", () => {
     expect(screen.queryByRole("img", { name: "First，第 3 页" })).toBeNull();
   });
 
-  it("links discovery and conversion to their current destinations", async () => {
-    window.history.replaceState({}, "", "/reader");
+  it.each([
+    ["/reader", ""],
+    ["/reader?project=p&ui=modern", "&project=p&ui=modern"],
+    ["/reader?project=p&paper=missing", "&project=p"],
+  ])("preserves the scope of empty and unavailable readers at %s", async (route, suffix) => {
+    window.history.replaceState({}, "", route);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+      String(url).endsWith("/papers/missing") ? Response.json({}, { status: 404 }) : Response.json([])
+    );
+    render(<ReaderPage />);
+    expect(await screen.findByRole("link", { name: "文献发现" })).toHaveAttribute("href", "/lab?skill=discover" + suffix);
+    expect(screen.getByRole("link", { name: "前往科研工作台" })).toHaveAttribute("href", "/research?view=library" + suffix);
+  });
+
+  it("does not offer PDF conversion on a metadata-only paper", async () => {
+    window.history.replaceState({}, "", "/reader?paper=metadata");
     vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
       Response.json(url === "/api/research/papers/metadata" ? { id: "metadata", title: "Metadata only" } : [])
     );
-    const reader = render(<ReaderPage />);
-    expect(screen.getByRole("link", { name: "文献发现" })).toHaveAttribute("href", "/lab?skill=discover");
-    reader.unmount();
-    window.history.replaceState({}, "", "/reader?paper=metadata");
     render(<ReaderPage />);
-    expect(await screen.findByRole("link", { name: "前往 PDF 转换 →" })).toHaveAttribute("href", "/settings?section=storage#mineru");
+    expect(await screen.findByText("该文献暂无转换正文。")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /转换/ })).toBeNull();
+  });
+
+  it.each([404, 503])("distinguishes a missing body from a failed read (%i) without uploading the PDF", async status => {
+    window.history.replaceState({}, "", "/reader?project=p&paper=a&ui=modern");
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (String(url).endsWith("/papers/a/body")) return Response.json({ error: "body" }, { status });
+      if (String(url).endsWith("/papers/a")) return Response.json({ id: "a", title: "Paper", has_pdf: true });
+      return Response.json([]);
+    });
+    render(<ReaderPage />);
+    await user.click(await screen.findByRole("button", { name: "更多文献操作" }));
+    await user.click(screen.getByRole("button", { name: "查看转换正文" }));
+    if (status === 404) {
+      expect(await screen.findByRole("link", { name: "打开 PDF 转换工具" }))
+        .toHaveAttribute("href", "/tools?ui=classic&tab=convert&paper=a&project=p");
+      expect(screen.getByRole("link", { name: "配置转换服务" }))
+        .toHaveAttribute("href", "/settings?section=storage&project=p&ui=modern#mineru");
+    } else {
+      expect(await screen.findByText("无法加载文献正文。")).toBeVisible();
+      expect(screen.queryByRole("link", { name: /转换/ })).toBeNull();
+    }
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "查看原件 PDF" }));
+    expect(await screen.findByTitle("Paper")).toHaveAttribute("src", "/api/research/papers/a/pdf");
   });
 });

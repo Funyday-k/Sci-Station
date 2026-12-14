@@ -25,6 +25,7 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { ApiError } from "@/bridge/api-client";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
@@ -62,7 +63,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!!requestedId);
-  const [bodyMarkdown, setBodyMarkdown] = useState("");
+  const [body, setBody] = useState<{ markdown: string } | "error" | null>(null);
   const [showText, setShowText] = useState(false);
   // The embedded original does not report scroll position. Keep the last
   // explicit page as both its resume hint and the editable default for notes.
@@ -133,11 +134,14 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
 
   const bodyId = !pdf && paper?.id;
   useEffect(() => {
+    setBody(null);
     if (!bodyId) return;
     let active = true;
     void fetchPaperBody(bodyId)
-      .then(res => { if (active) setBodyMarkdown(res.markdown || res.content || res.text || ""); })
-      .catch(() => { if (active) setBodyMarkdown(""); });
+      .then(res => { if (active) setBody({ markdown: res.markdown || res.content || res.text || "" }); })
+      .catch(error => {
+        if (active) setBody(error instanceof ApiError && error.status === 404 ? { markdown: "" } : "error");
+      });
     return () => { active = false; };
   }, [bodyId]);
 
@@ -228,13 +232,13 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
               </p>
               <div className="flex justify-center gap-2">
                 <a
-                  href={withModernQuery("/research?view=library")}
+                  href={withModernQuery("/research?view=library" + scope)}
                   className="inline-flex h-8 items-center rounded-[6px] bg-accent px-3.5 text-[13px] font-medium text-accent-ink no-underline hover:bg-accent-hover"
                 >
                   {isEn ? "Open Workbench" : "前往科研工作台"}
                 </a>
                 <a
-                  href={withModernQuery("/lab?skill=discover")}
+                  href={withModernQuery("/lab?skill=discover" + scope)}
                   className="inline-flex h-8 items-center rounded-[6px] border border-button-line bg-elevated px-3.5 text-[13px] font-medium text-ink-strong no-underline hover:bg-subtle"
                 >
                   {isEn ? "Discover Papers" : "文献发现"}
@@ -275,29 +279,35 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
                   </section>
                 )}
 
-                {bodyMarkdown ? (
+                {body === null ? (
+                  <p role="status" className="text-sm text-ink-muted">{isEn ? "Loading text…" : "正在加载正文…"}</p>
+                ) : body !== "error" && body.markdown ? (
                   <section className="border-t border-line pt-5">
-                    <ScientificMarkdown content={bodyMarkdown} />
+                    <ScientificMarkdown content={body.markdown} />
                   </section>
                 ) : (
-                  <div className="flex min-h-13 flex-wrap items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                    <span>
-                      {isEn
-                        ? "Converted Markdown body is not available yet."
-                        : "该文献暂无转换正文。"}
+                  <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-dashed border-button-line bg-canvas px-4 py-3 text-[13px] text-ink-muted">
+                    <span className="w-full">
+                      {body === "error"
+                        ? isEn ? "Could not load the paper text." : "无法加载文献正文。"
+                        : isEn ? "This paper has no converted text yet." : "该文献暂无转换正文。"}
                     </span>
-                    {paper.has_pdf ? (
-                      <Button variant="secondary" size="sm" onClick={() => setShowText(false)}>
+                    {paper.has_pdf && <>
+                      {/* The existing converter handles preview, upload confirmation and revision-checked saves. */}
+                      {body !== "error" && <>
+                        <a href={"/tools?ui=classic&tab=convert&paper=" + encodeURIComponent(paper.id) + scope}
+                          className="font-medium text-accent hover:underline">
+                          {isEn ? "Open PDF conversion tool" : "打开 PDF 转换工具"}
+                        </a>
+                        <a href={withModernQuery("/settings?section=storage" + scope + "#mineru")}
+                          className="font-medium text-accent hover:underline">
+                          {isEn ? "Configure conversion service" : "配置转换服务"}
+                        </a>
+                      </>}
+                      <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setShowText(false)}>
                         {isEn ? "Open PDF" : "查看原件 PDF"}
                       </Button>
-                    ) : (
-                      <a
-                        href={withModernQuery("/settings?section=storage#mineru")}
-                        className="font-medium text-accent no-underline hover:underline"
-                      >
-                        {isEn ? "Convert PDF →" : "前往 PDF 转换 →"}
-                      </a>
-                    )}
+                    </>}
                   </div>
                 )}
               </div>
