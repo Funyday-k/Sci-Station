@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { BookOpen, Copy, Pencil, Plus } from "lucide-react";
 import { ApiError } from "@/bridge/api-client";
 import { fetchPaperBibTeX, fetchPaperDetail, updatePaperReading, type ResearchPaper } from "@/bridge/research-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { displayValue, statuses, type PaperRow } from "./libraryDisplay";
+import { PaperTag, saveTagColor, TagColors, useTagColor } from "./PaperTag";
 
 interface InspectorProps {
   en: boolean;
@@ -14,31 +15,58 @@ interface InspectorProps {
   onChange: (updated: ResearchPaper) => void;
   onBusy: (busy: boolean) => void;
   onRemove: () => void;
-  onClose: () => void;
 }
 
-export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, onRemove, onClose }: InspectorProps) {
+export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, onRemove }: InspectorProps) {
   const { paper, values } = row;
   const tags = paper.tags ?? [];
-  const [editing, setEditing] = useState("");
+  // null means closed, an empty string means adding a new tag.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [color, setColor] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const suggestionsId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement | null>(null);
+  const automaticColor = useTagColor(draft.trim());
   const locked = busy || !paper.revision;
 
-  async function save(patch: Parameters<typeof updatePaperReading>[1]) {
+  useEffect(() => {
+    if (editing !== null) inputRef.current?.focus();
+    else if (editButton.current) {
+      (editButton.current.isConnected ? editButton.current : addButton.current)?.focus({ preventScroll: true });
+      editButton.current = null;
+    }
+  }, [editing]);
+
+  function editTag(name: string | null, button?: HTMLButtonElement) {
+    if (button) editButton.current = button;
+    setEditing(name);
+    setDraft(name ?? "");
+    setColor(null);
+    setError("");
+    setNotice("");
+    if (name !== null) inputRef.current?.focus();
+  }
+
+  function finishTag(name?: string) {
+    const persisted = !name || color == null || saveTagColor(name, color);
+    editTag(null);
+    if (!persisted) setError(en ? "Color applied for this session only. Local storage is unavailable." : "本地存储不可用，标签颜色仅在本次使用期间生效。");
+    else setNotice(en ? "Saved" : "已保存");
+  }
+
+  async function save(patch: Parameters<typeof updatePaperReading>[1], tagName?: string) {
     if (locked) return;
     setError("");
     setNotice("");
     onBusy(true);
     try {
       onChange(await updatePaperReading(paper, patch));
-      setNotice(en ? "Saved" : "已保存");
-      if ("tags" in patch) {
-        setEditing("");
-        setDraft("");
-      }
+      if ("tags" in patch) finishTag(tagName);
+      else setNotice(en ? "Saved" : "已保存");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         try {
@@ -66,7 +94,10 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
       setError(en ? "This tag was removed. Cancel to add a new one." : "此标签已被移除，请取消编辑后重新添加。");
       return;
     }
-    void save({ tags: editing ? tags.map(tag => tag === editing ? name : tag) : [...tags, name] });
+    // A color-only edit is a local preference. For a rename or addition,
+    // only publish its color after the revision-checked paper write succeeds.
+    if (editing === name) finishTag(name);
+    else void save({ tags: editing ? tags.map(tag => tag === editing ? name : tag) : [...tags, name] }, name);
   }
 
   async function copyBibTeX() {
@@ -88,7 +119,7 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
 
   function field(label: string, value?: string | number, href?: string) {
     if (value == null || value === "") return null;
-    return <div className="grid grid-cols-[5.5em_minmax(0,1fr)] gap-2">
+    return <div className="grid grid-cols-[minmax(0,4.8em)_minmax(0,1fr)] gap-2">
       <dt className="text-ink-muted">{label}</dt>
       <dd>{href && /^https?:\/\//i.test(href)
         ? <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">{value}</a>
@@ -96,56 +127,27 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
     </div>;
   }
 
-  return <aside aria-label={en ? "Paper details" : "文献信息"}
-    className="max-h-[max(240px,calc(100vh-265px))] @max-[600px]:absolute @max-[600px]:top-0 @max-[600px]:right-0 @max-[600px]:z-20 @max-[600px]:w-[min(320px,100%)] @max-[600px]:shadow-lg min-w-0 space-y-3 overflow-y-auto overscroll-contain rounded-[10px] border border-line bg-elevated p-4 text-[13px] [overflow-wrap:anywhere]">
-    <div className="flex items-start justify-between gap-2">
-      <h2 className="min-w-0 text-[15px] leading-snug font-semibold text-ink-strong">{values.title}</h2>
-      <Button size="icon" variant="ghost" className="-mt-1 -mr-1 h-7 w-7 shrink-0" onClick={onClose}
-        aria-label={en ? "Close paper details" : "关闭文献信息"}><X size={15} /></Button>
-    </div>
-    <div className="flex flex-wrap gap-2">
-      <a className={buttonVariants({ size: "sm" })} href={reader}>{en ? "Open in reader" : "在阅读器打开"}</a>
-      <Button size="sm" variant="ghost" onClick={copyBibTeX}>{en ? "Copy BibTeX" : "复制 BibTeX"}</Button>
-    </div>
-    <label className="flex flex-wrap items-center justify-between gap-2">
-      {en ? "Reading status" : "阅读状态"}
-      <select className="settings-input" disabled={locked} value={paper.status || "unread"}
-        onChange={event => void save({ status: event.target.value as keyof typeof statuses })}>
-        {Object.entries(statuses).map(([key, labels]) => <option key={key} value={key}>{labels[en ? 1 : 0]}</option>)}
-      </select>
-    </label>
-    <section className="space-y-2 border-y border-line py-3">
-      <h3 className="font-semibold">{en ? "Tags" : "标签"}</h3>
-      {tags.length > 0 && <div className="flex flex-wrap gap-1.5">
-        {tags.map(tag => <span key={tag} className="inline-flex max-w-full items-center rounded-md bg-subtle">
-          <Button variant="ghost" size="sm" className="min-w-0 justify-start px-2 text-ink" disabled={locked}
-            aria-label={en ? `Rename tag ${tag}` : `编辑标签 ${tag}`} onClick={() => {
-              setEditing(tag); setDraft(tag); setError(""); setNotice(""); inputRef.current?.focus();
-            }}>
-            <span className="truncate" title={tag}>{tag}</span>
-          </Button>
-          <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" disabled={locked || !!editing}
-            aria-label={en ? `Remove tag ${tag}` : `移除标签 ${tag}`}
-            onClick={() => void save({ tags: tags.filter(name => name !== tag) })}><X size={12} /></Button>
-        </span>)}
-      </div>}
-      <form className="flex flex-wrap items-center gap-1.5" onSubmit={event => { event.preventDefault(); submitTag(); }}>
-        <input ref={inputRef} className="settings-input w-24 flex-1" maxLength={128} list="paper-tag-suggestions" value={draft}
-          disabled={locked} placeholder={en ? "Tag name" : "标签名"} aria-label={en ? "Tag name" : "标签名"}
-          onChange={event => setDraft(event.target.value)} />
-        <datalist id="paper-tag-suggestions">{allTags.filter(tag => !tags.includes(tag)).map(tag => <option key={tag} value={tag} />)}</datalist>
-        <Button type="submit" size="sm" disabled={locked || !draft.trim() || editing === draft.trim()}>
-          {editing ? en ? "Rename" : "保存标签" : en ? "Add tag" : "添加标签"}
+  return <div className="min-w-0 space-y-4 p-4 text-[length:calc(var(--library-font,16px)-1px)] [overflow-wrap:anywhere]">
+    <div className="space-y-2">
+      <h3 className="text-[length:calc(var(--library-font,16px)+3px)] leading-snug font-semibold text-ink-strong">{values.title}</h3>
+      {values.authors && <p className="text-ink-muted">{values.authors}</p>}
+      <div className="flex flex-wrap gap-1 pt-1">
+        <a className={buttonVariants({ size: "sm", className: "text-[length:inherit]" })} href={reader}>
+          <BookOpen size={15} aria-hidden="true" />{en ? "Open in reader" : "在阅读器打开"}
+        </a>
+        <Button size="sm" variant="ghost" className="text-[length:inherit]" onClick={copyBibTeX}>
+          <Copy size={15} aria-hidden="true" />{en ? "Copy BibTeX" : "复制 BibTeX"}
         </Button>
-        {editing && <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
-          setEditing(""); setDraft(""); setError("");
-        }}>{en ? "Cancel" : "取消"}</Button>}
-      </form>
-      {error && <p role="alert" className="text-danger">{error}</p>}
-      {notice && <p role="status" className="text-ink-muted">{notice}</p>}
-    </section>
-    <dl className="space-y-2">
-      {field(en ? "Authors" : "作者", values.authors)}
+      </div>
+    </div>
+    <dl className="space-y-2 border-t border-line pt-3">
+      <div className="grid grid-cols-[minmax(0,4.8em)_minmax(0,1fr)] items-center gap-2">
+        <dt className="text-ink-muted">{en ? "Reading status" : "阅读状态"}</dt>
+        <dd><select className="settings-input w-full" aria-label={en ? "Reading status" : "阅读状态"} disabled={locked}
+          value={paper.status || "unread"} onChange={event => void save({ status: event.target.value as keyof typeof statuses })}>
+          {Object.entries(statuses).map(([key, labels]) => <option key={key} value={key}>{labels[en ? 1 : 0]}</option>)}
+        </select></dd>
+      </div>
       {field(en ? "Year" : "年份", values.year)}
       {field(en ? "Journal" : "期刊 / 会议", values.venue)}
       {field(en ? "Publisher" : "出版方", values.publisher)}
@@ -158,13 +160,58 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
       {field(en ? "Annotations" : "批注数", values.annotations)}
       {paper.updated_at && field(en ? "Updated" : "更新时间", displayValue(row, "updated", en))}
     </dl>
+    <section className="space-y-2 border-t border-line pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">{en ? "Tags" : "标签"}</h3>
+        <Button variant="ghost" size="sm" className="text-[length:inherit] text-accent"
+          ref={addButton} disabled={locked} onClick={event => editTag("", event.currentTarget)}>
+          <Plus size={15} aria-hidden="true" />{en ? "Add tag" : "添加标签"}
+        </Button>
+      </div>
+      {tags.length > 0 && <div className="flex flex-wrap gap-1.5">
+        {tags.map(tag => <Button key={tag} variant="ghost" size="sm" className="h-auto min-w-0 max-w-full border-0 p-0"
+          disabled={locked} aria-label={en ? `Edit tag ${tag}` : `编辑标签 ${tag}`} onClick={event => editTag(tag, event.currentTarget)}>
+          <PaperTag name={tag}><Pencil size={12} className="shrink-0" aria-hidden="true" /></PaperTag>
+        </Button>)}
+      </div>}
+      {editing !== null && <form className="space-y-2 pt-1" onSubmit={event => {
+        event.preventDefault();
+        submitTag();
+      }} onKeyDown={event => {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          if (!busy) editTag(null);
+        }
+      }}>
+        <fieldset disabled={locked} className="min-w-0 space-y-2">
+          <TagColors en={en} color={color ?? automaticColor} onSelect={setColor} />
+          <p className="text-sm text-ink-muted">{en ? "Color applies to all tags with this name on this device." : "本机所有同名标签使用同一颜色。"}</p>
+          <input ref={inputRef} className="settings-input w-full" maxLength={128} list={suggestionsId} value={draft} required
+            placeholder={en ? "Tag name" : "标签名"} aria-label={en ? "Tag name" : "标签名"}
+            onChange={event => setDraft(event.target.value)} />
+          <datalist id={suggestionsId}>{allTags.filter(tag => !tags.includes(tag)).map(tag => <option key={tag} value={tag} />)}</datalist>
+          <div className="flex flex-wrap gap-1">
+            <Button type="submit" size="sm" className="text-[length:inherit]"
+              disabled={!draft.trim() || (editing === draft.trim() && (color == null || color === automaticColor))}>
+              {en ? "Save tag" : "保存标签"}
+            </Button>
+            <Button variant="ghost" size="sm" className="text-[length:inherit]" onClick={() => editTag(null)}>{en ? "Cancel" : "取消"}</Button>
+            {editing && <Button variant="ghost" size="sm" className="text-[length:inherit] text-danger" disabled={!tags.includes(editing)}
+              aria-label={en ? `Remove tag ${editing}` : `移除标签 ${editing}`}
+              onClick={() => void save({ tags: tags.filter(name => name !== editing) })}>{en ? "Remove" : "移除"}</Button>}
+          </div>
+        </fieldset>
+      </form>}
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      {notice && <p role="status" className="text-ink-muted">{notice}</p>}
+    </section>
     {([["abstract", en ? "Abstract" : "摘要"], ["notes", en ? "Notes" : "笔记"]] as const).map(([key, title]) =>
       paper[key] && <details key={key} className="border-t border-line pt-3" open>
         <summary className="cursor-pointer font-semibold">{title}</summary>
-        <p className="mt-2 whitespace-pre-wrap">{paper[key]}</p>
+        <p className="mt-2 font-reading text-[length:var(--library-font,16px)] leading-relaxed whitespace-pre-wrap text-ink-muted">{paper[key]}</p>
       </details>)}
     <Button variant="ghost" size="sm" className="text-danger hover:bg-danger-soft hover:text-danger" onClick={onRemove} disabled={busy}>
       {en ? "Remove paper…" : "移除文献…"}
     </Button>
-  </aside>;
+  </div>;
 }
