@@ -1,5 +1,5 @@
 # Build the unsigned Windows 11 x64 portable ZIP from go.mod and release metadata.
-# Requires Windows PowerShell 7. Invoke this file with pwsh -File so a native
+# Requires PowerShell 7, Node.js 22.13+ and npm. Invoke with pwsh -File so a native
 # tool's exit code is the process exit code. Git Bash absolute paths are
 # accepted only when they name an existing drive.
 
@@ -63,6 +63,44 @@ function Read-SciStationBuild {
         exit 1
     }
     return $build
+}
+
+function Build-SciStationFrontend {
+    param([string]$Repository)
+
+    # The Windows runner has its own checkout. Go embeds web/app at compile
+    # time and would otherwise silently ship only the classic templates.
+    $nodeVersion = & node -p 'process.versions.node'
+    if ($LASTEXITCODE -ne 0 -or [version]$nodeVersion -lt [version]'22.13.0') {
+        throw 'Building the Windows frontend requires Node.js 22.13 or newer.'
+    }
+    $output = Join-Path $Repository 'web/app'
+    foreach ($folder in @((Join-Path $Repository 'web'), $output)) {
+        if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Refusing to build into a linked directory: $folder"
+        }
+    }
+    $manager = 'pnpm@11.1.3'
+    & npx.cmd --yes $manager --dir frontend install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # As in make frontend, remove only generated outputs. Preserve README.md.
+    foreach ($name in @('assets', 'index.html', 'manifest.json')) {
+        $path = Join-Path $output $name
+        if (Test-Path -LiteralPath $path) {
+            if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing to clean a linked output: $path"
+            }
+            Remove-Item -LiteralPath $path -Recurse -Force
+        }
+    }
+    & npx.cmd --yes $manager --dir frontend run build
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (-not (Test-Path -LiteralPath (Join-Path $output 'index.html') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $output 'manifest.json') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $output 'assets') -PathType Container)) {
+        throw 'Vite did not produce the complete Windows frontend.'
+    }
 }
 
 function Build-SciStationWindowsExe {
@@ -218,6 +256,7 @@ try {
             [Console]::Error.WriteLine("Refusing to overwrite pre-existing Windows resource object in cmd/sci-station: $($existingSyso[0].Name)")
             exit 1
         }
+        Build-SciStationFrontend -Repository $Root
         & $python $sysoGenerator --root $Root --output $sysoPath --exclusive
         $code = $LASTEXITCODE
         if ($code -ne 0) {
