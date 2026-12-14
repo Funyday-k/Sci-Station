@@ -174,6 +174,15 @@ export function LabPage() {
     const request = ++openRequest.current;
     void fetchLabSession(requestedSession).then(fresh => {
       if (request !== openRequest.current) return;
+      if (fresh.project && !fresh.project_id) {
+        // A pasted or client-side link bypassed the host's archive routing.
+        // Re-enter the canonical route so the host validates scope before display.
+        const url = new URL(window.location.href);
+        if (!["/lab", "/app/lab"].includes(url.pathname) || url.searchParams.get("session") !== fresh.id) return;
+        url.pathname = "/studio";
+        window.location.replace(url.href);
+        return;
+      }
       if (isGroupSession(fresh) || (!fresh.conversation_mode && requestedGroupPanel)) {
         setGroup(fresh);
         setTab("current");

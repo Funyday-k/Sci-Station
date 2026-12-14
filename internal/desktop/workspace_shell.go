@@ -61,9 +61,9 @@ func wantsModernSurface(path string, r *http.Request) bool {
 
 // Supply workspace-specific appearance and runtime details without baking them
 // into the shared frontend bundle or exposing the rest of studio settings.
-var modernShellMeta = template.Must(template.New("meta").Parse(`<meta name="sci-station-runtime" content="{{.About.Platform}}" data-version="{{.About.Version}}" data-build="{{.About.Build}}" data-apple="{{.About.AppleIntegrations}}" data-suite="{{.Suite}}">`))
+var modernShellMeta = template.Must(template.New("meta").Parse(`<meta name="sci-station-runtime" content="{{.About.Platform}}" data-version="{{.About.Version}}" data-build="{{.About.Build}}" data-apple="{{.About.AppleIntegrations}}" data-suite="{{.Suite}}"{{with .ArchiveID}} data-archive-id="{{.}}"{{end}}>`))
 
-func (a *apiServer) writeModernShell(w http.ResponseWriter, body []byte) {
+func (a *apiServer) writeModernShell(w http.ResponseWriter, body []byte, archiveID string) {
 	var suite string
 	if a.prefs != nil {
 		// A fresh settings store also returns terracotta through the legacy API.
@@ -74,9 +74,10 @@ func (a *apiServer) writeModernShell(w http.ResponseWriter, body []byte) {
 	var head bytes.Buffer
 	head.WriteString("<head>")
 	_ = modernShellMeta.Execute(&head, struct {
-		About settingsAbout
-		Suite string
-	}{a.settingsAbout(), suite})
+		About     settingsAbout
+		Suite     string
+		ArchiveID string
+	}{a.settingsAbout(), suite, archiveID})
 	_, _ = w.Write(bytes.Replace(body, []byte("<head>"), head.Bytes(), 1))
 }
 
@@ -133,7 +134,7 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, resolved, http.StatusTemporaryRedirect)
 		return true
 	}
-	if archive == nil && wantsModernSurface(path, r) {
+	if wantsModernSurface(path, r) {
 		if body, err := web.ReadAsset("app/index.html"); err == nil {
 			if r.URL.Path == "/api.html" {
 				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
@@ -142,7 +143,13 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
-				a.writeModernShell(w, body)
+				// Route historical records to the read-only viewer. Do not embed
+				// the saved project path or session contents in the shell.
+				var archiveID string
+				if archive != nil {
+					archiveID = archive.ID
+				}
+				a.writeModernShell(w, body, archiveID)
 			}
 			return true
 		}

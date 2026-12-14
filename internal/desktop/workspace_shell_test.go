@@ -398,7 +398,38 @@ func TestWorkspaceAIScopesFollowModuleSettings(t *testing.T) {
 	check("/lab?run="+room.ID, "/lab?project="+p.ID+"&run="+room.ID)
 }
 
+func TestArchivedTranscriptOpensReadOnlyInModernShell(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
+	api := openNavigationFixture(t, t.TempDir())
+	const id = "00000000000000000000000000000abc"
+	record := meeting.Session{ID: id, Topic: "Private archive topic", Seats: []string{"member-1"}}
+	api.meetings = reviewFixture(t, record).meetings
+	link := "/studio?session=" + id
+	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	if _, err := web.ReadAsset("app/index.html"); err == nil {
+		if !strings.Contains(page, `id="root"`) || !strings.Contains(page, `data-archive-id="`+id+`"`) {
+			t.Fatal("historical record must open in the modern read-only view")
+		}
+		for _, forbidden := range []string{"project-does-not-exist", record.Topic, "session-transcript.css"} {
+			if strings.Contains(page, forbidden) {
+				t.Errorf("unexpected archive data in shell: %q", forbidden)
+			}
+		}
+		if strings.Contains(navigationRequest(t, api, "GET", "/studio", "", 200).Body.String(), "data-archive-id") {
+			t.Fatal("read-only marker leaked into a normal studio navigation")
+		}
+		page = navigationRequest(t, api, "GET", link+"&ui=classic", "", 200).Body.String()
+	}
+	if !strings.Contains(page, `data-workspace-surface="session-transcript"`) || !strings.Contains(page, record.Topic) {
+		t.Fatal("explicit classic view or unbundled fallback must retain the read-only transcript")
+	}
+	if dest := navigationRequest(t, api, "GET", link+"&scope=global", "", 307).Header().Get("Location"); dest != "/research" {
+		t.Fatal(dest)
+	}
+}
+
 func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
 	root := t.TempDir()
 	instance, err := startWorkspace(root, 0, false, true)
 	if err != nil {
@@ -432,7 +463,11 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	if total.ReadableSessions != 0 || total.UnreadableSessions != 0 {
 		t.Fatalf("folder-only archive appeared in workspace usage: %+v", total)
 	}
-	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	page := navigationRequest(t, api, "GET", link+"&ui=classic", "", 200).Body.String()
+	snapshot := scienceWorkflowDecode[meeting.Session](t, navigationRequest(t, api, "GET", "/api/studio/sessions/"+id, "", 200).Body.Bytes())
+	if !snapshot.PathOnly() || snapshot.ID != id || len(snapshot.Rounds) != 1 || len(snapshot.Rounds[0].Turns) != 1 || snapshot.Rounds[0].Turns[0].Text != message {
+		t.Fatal("read-only snapshot does not match the saved speech")
+	}
 	assertWorkspaceScriptOrder(t, link, page, "session-transcript")
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",
 		`id="round-1-member-1"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
@@ -462,6 +497,7 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 		}
 	}
 	navigationRequest(t, api, "GET", export, "", 409)
+	navigationRequest(t, api, "GET", "/api/studio/sessions/"+id, "", 409)
 	if strings.Contains(navigationRequest(t, api, "GET", "/api/studio/sessions", "", 200).Body.String(), id) {
 		t.Fatal("disabled workspace listed an unscoped historical record")
 	}
@@ -527,7 +563,7 @@ func TestModernShellUsesOnlyPersistedLegacySuite(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	page := func() string {
 		result := httptest.NewRecorder()
-		api.writeModernShell(result, []byte("<html><head></head></html>"))
+		api.writeModernShell(result, []byte("<html><head></head></html>"), "")
 		return result.Body.String()
 	}
 	if fresh := page(); !strings.Contains(fresh, `data-suite=""`) {
