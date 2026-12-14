@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { LibraryColumns } from "@/components/research/LibraryColumns";
@@ -8,16 +8,16 @@ import { PaperGrid } from "@/components/research/PaperGrid";
 
 const rows = [
   { id: "a", title: "Solar capture", tags: ["Solar", "Orbit", "Theory"] },
-  { id: "b", title: "Atmospheric cascades", tags: ["Air"] },
+  { id: "b", title: "Atmospheric cascades", doi: "10.1234/air", tags: ["Air"] },
 ].map(paper => ({ paper, values: paperFields(paper, new Map(), true) }));
 
-function setup(batch = false) {
-  const actions = { onInspect: vi.fn(), onSelect: vi.fn(), onDisplay: vi.fn(), onStartBatch: vi.fn(), onOpen: vi.fn() };
+function setup(batch = false, busy = false) {
+  const actions = { onPaperAction: vi.fn(), onInspect: vi.fn(), onSelect: vi.fn(), onDisplay: vi.fn(), onStartBatch: vi.fn(), onOpen: vi.fn() };
   function Grid() {
     const [display, setDisplay] = useState(defaultDisplay);
     const [active, setActive] = useState("a");
     const [selected, setSelected] = useState(new Set(["outside"]));
-    return <PaperGrid en batch={batch} busy={false} selected={selected} active={active} rows={rows}
+    return <PaperGrid en batch={batch} busy={busy} selected={selected} active={active} rows={rows}
       display={display} {...actions}
       onInspect={(id, open) => { actions.onInspect(id, open); setActive(id); }}
       onSelect={next => { actions.onSelect(next); setSelected(next); }}
@@ -73,6 +73,61 @@ describe("PaperGrid", () => {
     fireEvent.doubleClick(row);
     expect(actions.onInspect).not.toHaveBeenCalled();
     expect(actions.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("targets the right-clicked paper without opening or selecting another row", async () => {
+    const actions = setup();
+    const user = userEvent.setup();
+    const cell = screen.getByText("Air");
+    fireEvent.contextMenu(cell, { clientX: 1018, clientY: 759, button: 2 });
+    const menu = within(await screen.findByRole("menu", { name: "Paper actions" }));
+    expect(menu.getByRole("menuitem", { name: "Export BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?paper=b");
+    await user.click(menu.getByRole("menuitem", { name: "Remove from library…" }));
+    expect(actions.onPaperAction).toHaveBeenCalledWith("remove", "b");
+    expect(actions.onOpen).not.toHaveBeenCalled();
+    expect(actions.onSelect).not.toHaveBeenCalled();
+    expect(actions.onInspect).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("supports keyboard opening, dismissal and a row-specific reader action", async () => {
+    const actions = setup();
+    const user = userEvent.setup();
+    const row = screen.getByText("Solar capture").closest("tr")!;
+    row.focus();
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: "Copy DOI" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(row).toHaveFocus());
+    fireEvent.keyDown(row, { key: "ContextMenu" });
+    await screen.findByRole("menu");
+    await user.keyboard("{Home}{Enter}");
+    expect(actions.onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("copies the right-clicked DOI and delegates reading and annotation actions", async () => {
+    const actions = setup();
+    const user = userEvent.setup();
+    const cell = screen.getByText("Air");
+    fireEvent.contextMenu(cell);
+    await user.click(await screen.findByRole("menuitem", { name: "Copy DOI" }));
+    expect(await navigator.clipboard.readText()).toBe("10.1234/air");
+    for (const [label, key] of [["Mark as read", "read"], ["Paper details", "inspect"], ["Annotations", "annotate"]]) {
+      fireEvent.contextMenu(cell);
+      await user.click(await screen.findByRole("menuitem", { name: label }));
+      expect(actions.onPaperAction).toHaveBeenLastCalledWith(key, "b");
+    }
+  });
+
+  it.each([[true, false], [false, true]])("hides the menu during batch %s or busy %s", (batch, busy) => {
+    setup(batch, busy);
+    const row = screen.getByText("Air").closest("tr")!;
+    fireEvent.contextMenu(row);
+    fireEvent.keyDown(row, { key: "ContextMenu" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(row).not.toHaveAttribute("aria-haspopup");
   });
 
   it("previews captured pointer movement, persists once and cancels without sorting", () => {

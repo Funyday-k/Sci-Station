@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { defaultDisplay, displayValue, fieldName, type Column, type Display, type Field, type PaperRow } from "./libraryDisplay";
+import { PaperRowMenu, type PaperRowAction } from "./PaperRowMenu";
 import { PaperTag } from "./PaperTag";
 
 interface GridProps {
@@ -17,6 +18,7 @@ interface GridProps {
   onInspect: (id: string, open: boolean) => void;
   onOpen: (id: string) => void;
   onStartBatch: (id: string) => void;
+  onPaperAction?: (action: PaperRowAction, id: string) => void;
   busy: boolean;
 }
 
@@ -162,7 +164,7 @@ const PaperCells = memo(function PaperCells({ row, columns, en }: { row: PaperRo
 });
 
 export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSelect,
-  active, onInspect, onOpen, onStartBatch, busy }: GridProps) {
+  active, onInspect, onOpen, onStartBatch, onPaperAction, busy }: GridProps) {
   const columns = useMemo(() => display.columns.filter(c => c.visible), [display.columns]);
   const activeRow = useRef<HTMLTableRowElement>(null);
   const checked = batch ? rows.filter(({ paper }) => selected.has(paper.id)).length : 0;
@@ -198,12 +200,12 @@ export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSel
   </th>;
 
   return <SizedTable columns={columns} en={en} display={display} onDisplay={onDisplay} selectAll={selectAll}>
-    <tbody>
+    <PaperRowMenu rows={rows} en={en} disabled={batch || busy} onOpen={onOpen} onAction={onPaperAction}>
       {rows.map((row, index) => {
         const { id } = row.paper;
         const inspected = current === id;
         const highlighted = batch ? selected.has(id) : inspected;
-        return <tr key={id} ref={inspected ? activeRow : null} tabIndex={inspected ? 0 : -1}
+        return <tr key={id} data-paper-id={id} aria-haspopup={batch || busy ? undefined : "menu"} ref={inspected ? activeRow : null} tabIndex={inspected ? 0 : -1}
           aria-selected={highlighted}
           style={{ height: `calc(${rowHeight}px + max(0px, var(--library-font, 16px) - 16px))` }}
           className={cn("cursor-pointer hover:bg-subtle focus-visible:-outline-offset-2",
@@ -242,6 +244,6 @@ export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSel
           <PaperCells row={row} columns={columns} en={en} />
         </tr>;
       })}
-    </tbody>
+    </PaperRowMenu>
   </SizedTable>;
 }
