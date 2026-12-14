@@ -31,7 +31,8 @@ async function main() {
       const child = spawn(binary, [], {stdio: ["ignore", "ignore", "inherit"], env: {
         HOME: home, CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"),
         TMPDIR: base + "/", PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8",
-        SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: custom
+        // This scenario verifies the classic storage page after workspace recovery.
+        SCI_STATION_MODERN_UI: "0", SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: custom
       }});
       const exited = once(child, "exit");
       try {

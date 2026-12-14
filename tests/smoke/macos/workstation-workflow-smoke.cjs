@@ -682,7 +682,8 @@ async function main() {
     gateway = await localGateway();
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Registration fixture; the smoke gateway never runs a real plugin.\n");
-    const environment = await fixtureHome(base, gateway.port, spec);
+    // This fixture tests the classic Reader and Studio document transitions.
+    const environment = {...await fixtureHome(base, gateway.port, spec), SCI_STATION_MODERN_UI: "0"};
     await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const serverPort = probe.address().port;

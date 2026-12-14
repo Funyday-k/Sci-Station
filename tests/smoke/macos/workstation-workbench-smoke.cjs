@@ -63,7 +63,8 @@ async function fixture(source, base) {
     await closeServer(probe);
     const browser = await webkitDriver(mailbox);
     const app = await launch(binary, port, dataDir, {
-      ...env, TMPDIR:base + "/", SCI_STATION_WORKFLOW_DRIVER_DIR:mailbox, SCI_STATION_DEV_UI_KIT:"1"
+      // Preserve the classic Living UI Kit and workspace contracts even after a local Vite build.
+      ...env, SCI_STATION_MODERN_UI: "0", TMPDIR:base + "/", SCI_STATION_WORKFLOW_DRIVER_DIR:mailbox, SCI_STATION_DEV_UI_KIT:"1"
     }, "app", browser.quit, {PATH:"/usr/bin:/bin:/opt/homebrew/bin", LANG:"en_US.UTF-8", NO_PROXY:"127.0.0.1,localhost"});
     return {browser, app, gateway, dataDir, defaultDir:path.join(env.SCI_STATION_WORKSPACE_REGISTRY, "Data")};
   } catch (error) {
