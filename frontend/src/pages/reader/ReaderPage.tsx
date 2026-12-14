@@ -191,7 +191,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
             <Popover.Trigger render={<Button variant="ghost" size="icon" />} aria-label={menu} title={menu}>
               <Ellipsis size={18} />
             </Popover.Trigger>
-            <Popover.Portal>
+            {more && <Popover.Portal>
               <Popover.Positioner sideOffset={6} align="end" className="z-30">
                 <Popover.Popup aria-label={menu} className="rounded-lg border border-line bg-elevated p-2 text-ink shadow-lg">
                   {paper.has_pdf && <Button variant="ghost" className={menuItem} onClick={() => { setShowText(!showText); setMore(false); }}>
@@ -202,7 +202,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
                   </a>
                 </Popover.Popup>
               </Popover.Positioner>
-            </Popover.Portal>
+            </Popover.Portal>}
           </Popover.Root>}
         </div>
       }

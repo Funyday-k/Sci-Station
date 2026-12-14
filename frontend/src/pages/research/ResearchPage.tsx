@@ -417,7 +417,8 @@ export function ResearchPage() {
         }}
       />
 
-      <Dialog open={removalLines.length > 0} onOpenChange={open => { if (!open) finishRemovalReview(false); }}>
+      {/* A WebView can suspend animation frames in the background. Remove the backdrop with the decision. */}
+      {removalLines.length > 0 && <Dialog open onOpenChange={open => { if (!open) finishRemovalReview(false); }}>
         <DialogContent title={isEn ? "Remove papers from library" : "从文献库移除文献"}
           closeLabel={isEn ? "Close" : "关闭"} footer={<>
             <DialogClose render={<Button>{isEn ? "Cancel" : "取消"}</Button>} />
@@ -430,7 +431,7 @@ export function ResearchPage() {
             {removalLines.map((line, index) => <li key={index} className="wrap-anywhere py-2">{line}</li>)}
           </ul>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
 
       <div aria-busy={busy || switching} inert={switching} className={cn(showingLibrary && "h-full", switching && "opacity-70")}>
         {!displayedId && displayedView.activeTab === "overview" ? (

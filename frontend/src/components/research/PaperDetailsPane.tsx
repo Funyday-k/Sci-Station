@@ -78,7 +78,7 @@ export function PaperDetailsPane({ en, width, onClose, record, navigation, foote
         <Popover.Trigger render={<Button size="icon" variant="ghost" />} disabled={batch} title={customize} aria-label={customize}>
           <Ellipsis size={17} />
         </Popover.Trigger>
-        <Popover.Portal>
+        {menu && <Popover.Portal>
           <Popover.Positioner sideOffset={5} align="end" className="z-40">
             <Popover.Popup className="max-h-[min(80vh,var(--available-height))] w-[min(300px,calc(100vw-24px))] overflow-auto rounded-lg border border-line bg-elevated p-3 text-sm text-ink shadow-lg">
               <div className="mb-1 flex items-center justify-between">
@@ -103,7 +103,7 @@ export function PaperDetailsPane({ en, width, onClose, record, navigation, foote
               </div>
             </Popover.Popup>
           </Popover.Positioner>
-        </Popover.Portal>
+        </Popover.Portal>}
       </Popover.Root>
       <Button size="icon" variant="ghost" title={close} aria-label={close} onClick={onClose}><X size={17} /></Button>
     </div>

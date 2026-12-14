@@ -58,47 +58,45 @@ export function PaperRowMenu({ en, rows, disabled, onOpen, onAction, children }:
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2,
         clientX: Math.max(left, rect.left) + 20, clientY: rect.bottom - 4 }));
     }}>{children}</ContextMenu.Trigger>
-    <ContextMenu.Portal>
+    {paper && <ContextMenu.Portal>
       <ContextMenu.Positioner className="z-30" collisionPadding={8}>
         <ContextMenu.Popup aria-label={en ? "Paper actions" : "文献操作"} finalFocus={() => target}
           className="max-h-[var(--available-height)] w-[min(244px,calc(100vw-16px))] overflow-auto rounded-lg border border-line bg-elevated p-1 text-ink shadow-lg">
-          {paper && <>
-            <p className="truncate px-2 py-1.5 text-xs text-ink-muted" title={paper.title}>{paper.title || paper.id}</p>
-            <ContextMenu.Item className={item} onClick={() => onOpen(paper.id)}>
-              <BookOpen size={15} aria-hidden="true" />{en ? "Open in reader" : "在阅读器打开"}
+          <p className="truncate px-2 py-1.5 text-xs text-ink-muted" title={paper.title}>{paper.title || paper.id}</p>
+          <ContextMenu.Item className={item} onClick={() => onOpen(paper.id)}>
+            <BookOpen size={15} aria-hidden="true" />{en ? "Open in reader" : "在阅读器打开"}
+          </ContextMenu.Item>
+          {onAction && <>
+            <ContextMenu.Item className={item} onClick={() => onAction("inspect", paper.id)}>
+              <PanelRight size={15} aria-hidden="true" />{en ? "Paper details" : "文献信息"}
             </ContextMenu.Item>
-            {onAction && <>
-              <ContextMenu.Item className={item} onClick={() => onAction("inspect", paper.id)}>
-                <PanelRight size={15} aria-hidden="true" />{en ? "Paper details" : "文献信息"}
-              </ContextMenu.Item>
-              <ContextMenu.Item className={item} onClick={() => onAction("annotate", paper.id)}>
-                <Highlighter size={15} aria-hidden="true" />{en ? "Annotations" : "批注"}
-              </ContextMenu.Item>
-              <ContextMenu.Item className={item} disabled={paper.status === "read"} onClick={() => onAction("read", paper.id)}>
-                <Check size={15} aria-hidden="true" />{en ? "Mark as read" : "标为已读"}
-              </ContextMenu.Item>
-            </>}
+            <ContextMenu.Item className={item} onClick={() => onAction("annotate", paper.id)}>
+              <Highlighter size={15} aria-hidden="true" />{en ? "Annotations" : "批注"}
+            </ContextMenu.Item>
+            <ContextMenu.Item className={item} disabled={paper.status === "read"} onClick={() => onAction("read", paper.id)}>
+              <Check size={15} aria-hidden="true" />{en ? "Mark as read" : "标为已读"}
+            </ContextMenu.Item>
+          </>}
+          <ContextMenu.Separator className={separator} />
+          {paper.title && <ContextMenu.Item className={item} onClick={() => void copy(paper.title!)}>
+            <Copy size={15} aria-hidden="true" />{en ? "Copy title" : "复制标题"}
+          </ContextMenu.Item>}
+          {paper.doi && <ContextMenu.Item className={item} onClick={() => void copy(paper.doi!)}>
+            <Link size={15} aria-hidden="true" />{en ? "Copy DOI" : "复制 DOI"}
+          </ContextMenu.Item>}
+          <ContextMenu.LinkItem className={item} closeOnClick download="paper.bib" onClick={exportBibTeX}
+            href={"/api/research/papers/bibtex?" + new URLSearchParams({ paper: paper.id })}>
+            <Download size={15} aria-hidden="true" />{en ? "Export BibTeX" : "导出 BibTeX"}
+          </ContextMenu.LinkItem>
+          {onAction && <>
             <ContextMenu.Separator className={separator} />
-            {paper.title && <ContextMenu.Item className={item} onClick={() => void copy(paper.title!)}>
-              <Copy size={15} aria-hidden="true" />{en ? "Copy title" : "复制标题"}
-            </ContextMenu.Item>}
-            {paper.doi && <ContextMenu.Item className={item} onClick={() => void copy(paper.doi!)}>
-              <Link size={15} aria-hidden="true" />{en ? "Copy DOI" : "复制 DOI"}
-            </ContextMenu.Item>}
-            <ContextMenu.LinkItem className={item} closeOnClick download="paper.bib" onClick={exportBibTeX}
-              href={"/api/research/papers/bibtex?" + new URLSearchParams({ paper: paper.id })}>
-              <Download size={15} aria-hidden="true" />{en ? "Export BibTeX" : "导出 BibTeX"}
-            </ContextMenu.LinkItem>
-            {onAction && <>
-              <ContextMenu.Separator className={separator} />
-              <ContextMenu.Item className={cn(item, "text-danger")} onClick={() => onAction("remove", paper.id)}>
-                <Trash2 size={15} aria-hidden="true" />{en ? "Remove from library…" : "从文献库移除…"}
-              </ContextMenu.Item>
-            </>}
+            <ContextMenu.Item className={cn(item, "text-danger")} onClick={() => onAction("remove", paper.id)}>
+              <Trash2 size={15} aria-hidden="true" />{en ? "Remove from library…" : "从文献库移除…"}
+            </ContextMenu.Item>
           </>}
         </ContextMenu.Popup>
       </ContextMenu.Positioner>
-    </ContextMenu.Portal>
+    </ContextMenu.Portal>}
     {status}
   </ContextMenu.Root>;
 }

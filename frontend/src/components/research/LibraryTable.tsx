@@ -179,12 +179,11 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       else if (open) toggleInfo();
     }}>
     {leaveDialog}
-    <Dialog open={!!blocked} onOpenChange={open => { if (!open) setBlocked(null); }}>
+    {blocked && <Dialog open onOpenChange={open => { if (!open) setBlocked(null); }}>
       <DialogContent title={en ? "Unsaved annotation" : "有未保存的批注"} closeLabel={en ? "Close" : "关闭"}
         footer={<>
           <DialogClose render={<Button>{en ? "Cancel" : "取消"}</Button>} />
           <Button variant="primary" onClick={() => {
-            if (!blocked) return;
             if (batch) changeBatch(false);
             setInspected(blocked.id);
             showInfo();
@@ -192,10 +191,10 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
             setBlocked(null);
           }}>{en ? "View annotation" : "查看批注"}</Button>
         </>}>
-        <p className="break-words">{blocked?.title || blocked?.id}</p>
+        <p className="break-words">{blocked.title || blocked.id}</p>
         {en ? "Save or cancel this annotation before removing the paper." : "请先保存或取消这条批注，再移除文献。"}
       </DialogContent>
-    </Dialog>
+    </Dialog>}
     {frame.slot && createPortal(filters, frame.slot)}
     <LibraryToolbar en={en} projectId={projectId} projects={projects} count={visible.length} total={papers.length}
       busy={busy} batch={batch} selected={picked.map(row => row.id)} infoOpen={open} toggleInfo={toggleInfo}

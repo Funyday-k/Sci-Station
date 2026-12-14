@@ -266,6 +266,26 @@ describe("Library list and paper details", () => {
     expect(screen.getByRole("cell", { name: "Second paper" })).toBeVisible();
   });
 
+  it("releases the removal dialog and context menu without waiting for a WebView animation frame", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const cell = await screen.findByRole("cell", { name: "Solar" });
+    fireEvent.contextMenu(cell, {button:2});
+    const menu = await screen.findByRole("menu");
+    // Background WKWebViews can suspend animation frames indefinitely.
+    Object.defineProperty(menu, "getAnimations", { value: () => [] });
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    await user.click(screen.getByRole("menuitem", { name: "从文献库移除…" }));
+    const review = await screen.findByRole("dialog", { name: "从文献库移除文献" });
+    Object.defineProperty(review, "getAnimations", { value: () => [] });
+    await user.click(within(review).getByRole("button", {name:"取消"}));
+    expect(review).not.toBeInTheDocument();
+    expect(menu).not.toBeInTheDocument();
+    expect(papers).toHaveLength(2);
+    fireEvent.contextMenu(cell, {button:2});
+    expect(await screen.findByRole("menuitem", {name:"导出 BibTeX"})).toBeVisible();
+  });
+
   it("customizes sections independently from columns and restores hidden annotations via the row menu", async () => {
     const user = userEvent.setup();
     const view = render(<ResearchPage />);

@@ -108,7 +108,7 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
       <Popover.Trigger render={<Button variant="ghost" size="icon" />} aria-label={menu} title={menu}>
         <Ellipsis size={18} />
       </Popover.Trigger>
-      <Popover.Portal>
+      {more && <Popover.Portal>
         <Popover.Positioner sideOffset={6} align="end" className="z-30">
           <Popover.Popup className={cn(popup,"max-h-[var(--available-height)] overflow-auto")} aria-label={menu}>
             <a className={menuItem} href={withModernQuery("/lab?skill=discover" + scopeQuery)}><Compass size={16} />{en ? "Discover papers" : "发现论文"}</a>
@@ -124,7 +124,7 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
               <Settings size={16} />{en ? "Settings" : "设置"}</a>}
           </Popover.Popup>
         </Popover.Positioner>
-      </Popover.Portal>
+      </Popover.Portal>}
     </Popover.Root>
     <Button variant="ghost" size="icon" data-library-details aria-pressed={infoOpen} aria-controls="library-inspector"
       title={infoOpen ? en ? "Hide details" : "收起文献信息" : en ? "Show details" : "显示文献信息"} aria-label={info}

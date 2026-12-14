@@ -173,7 +173,7 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
         {cloud(false)}
       </>}
     </div>
-    <Popover.Portal>
+    {open && !disabled && <Popover.Portal>
       <Popover.Positioner side="right" align="end" sideOffset={8} collisionAvoidance={{ side: "shift", align: "shift" }} className="z-40">
         <Popover.Popup className="flex max-h-[min(calc(100vh-24px),var(--available-height))] w-[min(340px,calc(100vw-24px))] flex-col rounded-[10px] border border-line bg-elevated text-ink shadow-lg"
           style={{ fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
@@ -204,6 +204,6 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
           </div>
         </Popover.Popup>
       </Popover.Positioner>
-    </Popover.Portal>
+    </Popover.Portal>}
   </Popover.Root>;
 }

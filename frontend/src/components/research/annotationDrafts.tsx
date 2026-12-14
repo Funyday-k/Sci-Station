@@ -80,7 +80,7 @@ export function useAnnotationDrafts(en: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
 
-  const leaveDialog = <Dialog open={!!pending} onOpenChange={open => { if (!open) setPending(null); }}>
+  const leaveDialog = pending && <Dialog open onOpenChange={open => { if (!open) setPending(null); }}>
     <DialogContent title={saving ? en ? "Saving annotation" : "正在保存批注" :
       en ? "Discard unsaved annotations?" : "放弃未保存的批注？"}
       closeLabel={en ? "Close" : "关闭"} footer={<>
@@ -88,7 +88,7 @@ export function useAnnotationDrafts(en: boolean) {
         {!saving && <Button variant="danger" onClick={() => {
           drafts.discard();
           setPending(null);
-          pending?.();
+          pending();
         }}>{en ? "Discard and leave" : "放弃并离开"}</Button>}
       </>}>
       {saving ? en ? "Waiting for the save to finish before leaving." : "正在等待保存结果，若无其他草稿会自动离开。" :

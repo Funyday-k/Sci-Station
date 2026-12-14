@@ -34,7 +34,7 @@ export function LibraryColumns({ en, display, onChange, open, onOpenChange }: Co
     <Popover.Trigger render={<Button variant="ghost" />}>
       <SlidersHorizontal size={14} aria-hidden="true" />{en ? "Choose columns" : "选择列"}
     </Popover.Trigger>
-    <Popover.Portal>
+    {open !== false && <Popover.Portal>
       <Popover.Positioner side="top" align="end" sideOffset={6} className="z-30">
         <Popover.Popup className="flex max-h-[min(70vh,var(--available-height))] w-[min(420px,calc(100vw-24px))] flex-col rounded-[10px] border border-line bg-elevated text-[13px] text-ink shadow-lg">
           <div className="space-y-2 border-b border-line p-3">
@@ -73,7 +73,7 @@ export function LibraryColumns({ en, display, onChange, open, onOpenChange }: Co
           </div>
         </Popover.Popup>
       </Popover.Positioner>
-    </Popover.Portal>
+    </Popover.Portal>}
   </Popover.Root>;
 }
 
