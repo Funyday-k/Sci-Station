@@ -38,6 +38,7 @@ describe("Paper annotations", () => {
     await user.click(button("第 7 页"));
     expect(go).toHaveBeenCalledWith(7);
     await user.click(button("编辑批注 1"));
+    expect(button("第 7 页")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("批注内容"), { target: { value: "changed" } });
     await user.click(button("保存批注"));
     expect(await screen.findByText("changed")).toBeInTheDocument();
@@ -50,6 +51,7 @@ describe("Paper annotations", () => {
   it("creates a page note and only repeats the GET if refreshing the committed write failed", async () => {
     const added = { id: "a2", kind: "note", page: 9, note: "saved" };
     const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({pages: 10}))
       .mockResolvedValueOnce(Response.json(added, { status: 201 }))
       .mockResolvedValueOnce(Response.json({}, { status: 500 }))
       .mockResolvedValueOnce(Response.json({ ...paper, revision: 4, annotations: [added] }));
@@ -62,9 +64,22 @@ describe("Paper annotations", () => {
     await user.click(await screen.findByRole("button", { name: "重新读取" }));
     expect(await screen.findByText("saved")).toBeInTheDocument();
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-      [path + "/annotations?revision=3", "POST"], [path, "GET"], [path, "GET"],
+      [path + "/pages", "GET"], [path + "/annotations?revision=3", "POST"], [path, "GET"], [path, "GET"],
     ]);
-    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ kind: "note", page: 9, note: "saved" });
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ kind: "note", page: 9, note: "saved" });
+  });
+
+  it("keeps an out-of-range note editable and prevents sending it", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({pages: 2}));
+    const { user } = setup();
+    await user.click(button("添加批注"));
+    await user.type(screen.getByLabelText("批注内容"), "typed");
+    fireEvent.change(screen.getByLabelText("页码"), {target:{value:"99"}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("只有 2 页");
+    expect(button("保存批注")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("页码"), {target:{value:"2"}});
+    expect(button("保存批注")).toBeEnabled();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes a conflict without replaying the draft or replacing a newer selection", async () => {

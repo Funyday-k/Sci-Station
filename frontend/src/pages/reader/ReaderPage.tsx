@@ -30,6 +30,7 @@ import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Popover } from "@base-ui/react/popover";
+import { useAnnotationDrafts } from "@/components/research/PaperAnnotations";
 import { PaperDetailsPane } from "@/components/research/PaperDetailsPane";
 import { paperFields } from "@/components/research/libraryDisplay";
 import { usePaneSize } from "@/components/layout/libraryLayout";
@@ -54,6 +55,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
 
   const { locale } = useInterfaceLanguage();
   const isEn = locale === "en";
+  const drafts = useAnnotationDrafts(isEn);
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const selectedPaperId = requestedId || papers[0]?.id || "";
@@ -304,7 +306,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
           <PaneDivider reverse controls="library-inspector" label={isEn ? "Resize paper details" : "调整文献信息栏宽度"}
             min={minWidth} max={maxWidth} value={width} initial={drawer ? 356 : 320} onResize={drawer ? setOverlaySize : setSize} />
           <PaperDetailsPane en={isEn} width={width} onClose={() => setRailOpen(false)}
-            record={paper ? { en: isEn, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, busy,
+            record={paper ? { en: isEn, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, drafts, busy,
               currentPage: pdf ? page : undefined, onPage: openPage, onBusy: setBusy, onChange(updated) {
                 if (updated.id !== selectedPaperId) return;
                 setPaper(updated);

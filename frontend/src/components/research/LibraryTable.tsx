@@ -13,6 +13,7 @@ import { LibraryFilters, emptyLibraryFilter, filterPapers, hasLibraryFilter, nor
 import { LibraryToolbar, type PaperAction } from "./LibraryToolbar";
 import { displayKey, paperFields, readDisplay, sortRows, type Display } from "./libraryDisplay";
 import { PaperGrid } from "./PaperGrid";
+import { useAnnotationDrafts } from "@/components/research/PaperAnnotations";
 import { PaperDetailsPane } from "./PaperDetailsPane";
 
 export type { PaperAction };
@@ -32,6 +33,7 @@ interface TableProps {
 }
 
 export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, onAction, onChange, readerHref, onImport, onGraph }: TableProps) {
+  const drafts = useAnnotationDrafts(en);
   const frame = useContext(LibraryLayout)!;
   const root = useRef<HTMLDivElement>(null);
   const [display, setDisplay] = useState(readDisplay);
@@ -181,7 +183,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       {open && <div className={cn("flex min-h-0 shrink-0 bg-surface", drawer && "absolute inset-y-0 right-0 z-20 shadow-lg")}>
         {split}
         <PaperDetailsPane en={en} width={width} onClose={toggleInfo} batch={batch} annotationRequest={annotationRequest}
-          record={current && { en, row: current, reader: readerHref(active), allTags: tags, busy, onBusy, onChange,
+          record={current && { en, row: current, reader: readerHref(active), allTags: tags, drafts, busy, onBusy, onChange,
             onPage: page => navigate(readerHref(active) + "&page=" + page) }}
           navigation={<>
             {current && <span className="truncate text-xs max-[1150px]:hidden text-ink-muted tabular-nums">{index + 1} / {visible.length}</span>}

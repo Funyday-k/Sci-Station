@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { ApiError } from "@/bridge/api-client";
+import { useSpaLeaveGuard } from "@/bridge/router";
+import { ApiError, requestJSON } from "@/bridge/api-client";
 import { fetchPaperDetail, savePaperAnnotation, type PaperAnnotation, type ResearchPaper } from "@/bridge/research-api";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +10,7 @@ interface AnnotationProps {
   paper: ResearchPaper;
   busy: boolean;
   currentPage?: number;
+  drafts?: Map<string, Draft>;
   onBusy: (busy: boolean) => void;
   onChange: (updated: ResearchPaper) => void;
   onPage: (page: number) => void;
@@ -21,6 +23,18 @@ interface Draft {
   note: string;
 }
 
+// Never send unsaved annotation text to persistent browser storage. Keep drafts
+// across pane toggles and paper switches until the user leaves this route.
+export function useAnnotationDrafts(en: boolean) {
+  const [drafts] = useState(() => new Map<string, Draft>());
+  const guard = useCallback(() => {
+    if (![...drafts.values()].some(item => item.note !== (item.original?.note ?? ""))) return true;
+    return window.confirm(en ? "Leave and discard unsaved annotations?" : "仍有未保存的批注，离开并放弃草稿吗？");
+  }, [drafts, en]);
+  useSpaLeaveGuard(guard);
+  return drafts;
+}
+
 function validPage(page?: number): page is number {
   return Number.isInteger(page) && !!page && page > 0 && page <= 1_000_000;
 }
@@ -29,8 +43,27 @@ export function PaperAnnotations(props: AnnotationProps) {
   return <AnnotationList key={props.paper.id} {...props} />;
 }
 
-function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage }: AnnotationProps) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage, drafts }: AnnotationProps) {
+  const [draft, showDraft] = useState<Draft | null>(() => drafts?.get(paper.id) ?? null);
+  function setDraft(next: Draft | null) {
+    if (next) drafts?.set(paper.id, next);
+    else drafts?.delete(paper.id);
+    showDraft(next);
+  }
+  const addingToPdf = !!(draft && !draft.original && paper.has_pdf);
+  const [pages, setPages] = useState<number | null>(null);
+  useEffect(() => {
+    if (!addingToPdf) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setPages(null);
+    void requestJSON<{ pages?: number }>("/api/research/papers/" + encodeURIComponent(paper.id) + "/pages", { signal })
+      .then(result => { if (!signal.aborted) setPages(validPage(result.pages) ? result.pages : 0); })
+      .catch(() => { if (!signal.aborted) setPages(0); });
+    return () => controller.abort();
+  }, [addingToPdf, paper.id, paper.file_sha256]);
+  const outOfRange = !!(addingToPdf && pages && draft && +draft.page > pages);
+  const pagePending = addingToPdf && pages === null;
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [needsRefresh, setNeedsRefresh] = useState(false);
@@ -66,7 +99,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
   }
 
   async function save() {
-    if (!draft || locked || stale || missing || !changed || tooLong || (!note && !canClear) || !validPage(+draft.page)) return;
+    if (!draft || pagePending || outOfRange || locked || stale || missing || !changed || tooLong || (!note && !canClear) || !validPage(+draft.page)) return;
     setError("");
     onBusy(true);
     try {
@@ -97,9 +130,10 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
   }}>
     {!draft.original && <label className="flex items-center gap-2">
       {en ? "Page" : "页码"}
-      <input className="settings-input w-24" type="number" min={1} max={1_000_000} required value={draft.page}
+      <input className="settings-input w-24" type="number" min={1} max={pages || 1_000_000} required value={draft.page}
         disabled={busy} onChange={event => setDraft({ ...draft, page: event.target.value })} />
     </label>}
+    {outOfRange && <p role="alert" className="text-danger">{en ? "This PDF has only " + pages + " pages." : "这份 PDF 只有 " + pages + " 页，请修改页码。"}</p>}
     <textarea className="settings-input block w-full resize-y" rows={4} autoFocus
       aria-label={en ? "Annotation text" : "批注内容"} placeholder={en ? "Write a note…" : "写下批注…"}
       value={draft.note} disabled={busy} onChange={event => setDraft({ ...draft, note: event.target.value })} />
@@ -111,7 +145,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
       {stale && !missing ? <Button size="sm" disabled={locked}
         onClick={() => { if (paper.revision) setDraft({ ...draft, revision: paper.revision, original: current }); }}>
         {en ? "Continue after review" : "已核对，继续编辑"}
-      </Button> : <Button size="sm" type="submit" disabled={locked || !!missing || tooLong || !changed || (!note && !canClear) || !validPage(+draft.page)}>
+      </Button> : <Button size="sm" type="submit" disabled={pagePending || outOfRange || locked || !!missing || tooLong || !changed || (!note && !canClear) || !validPage(+draft.page)}>
         {en ? "Save annotation" : "保存批注"}
       </Button>}
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>
@@ -141,7 +175,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
         return <article key={entry.id || index} className="space-y-1.5 py-2">
           <div className="flex items-center justify-between gap-1 text-sm text-ink-muted">
             {paper.has_pdf && validPage(page)
-              ? <Button variant="ghost" size="sm" className="px-1 text-accent" onClick={() => onPage(page)}>{pageLabel}</Button>
+              ? <Button variant="ghost" size="sm" className="px-1 text-accent" disabled={!!draft || busy} onClick={() => onPage(page)}>{pageLabel}</Button>
               : <span>{pageLabel}</span>}
             {!draft && <Button variant="ghost" size="icon" className="size-7" disabled={locked || !entry.id || !validPage(page)}
               title={en ? "Edit annotation" : "编辑批注"} aria-label={en ? `Edit annotation ${index + 1}` : `编辑批注 ${index + 1}`} onClick={() => edit(entry)}>

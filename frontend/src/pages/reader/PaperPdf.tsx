@@ -22,6 +22,7 @@ function PdfDocument({ paper, en, page, onPage }: PdfProps) {
   const jumping = Number.isSafeInteger(page) && page > 0;
   // null = not probed yet, 0 = native page rendering unavailable.
   const [pages, setPages] = useState<number | null>(null);
+  const [missing, setMissing] = useState(0);
   const [resume, setResume] = useState(0);
   const [failed, setFailed] = useState(0);
   const [loaded, setLoaded] = useState(0);
@@ -41,8 +42,11 @@ function PdfDocument({ paper, en, page, onPage }: PdfProps) {
 
   const current = jumping ? Math.min(page, pages || 1_000_000) : 0;
   useEffect(() => {
-    if (jumping && current !== page) onPage(current);
-  }, [jumping, page, current, onPage]);
+    if (jumping && current !== page) {
+      setMissing(page);
+      onPage(current);
+    } else if (!jumping || current !== pages) setMissing(0);
+  }, [jumping, page, current, onPage, pages]);
 
   // Keep the selectable original as the default. Fragments are only hints to
   // the embedded viewer; use PDFKit for exact annotation jumps when available.
@@ -65,6 +69,9 @@ function PdfDocument({ paper, en, page, onPage }: PdfProps) {
       </Button>
       {loading && <LoaderCircle className="animate-spin text-ink-muted motion-reduce:animate-none"
         size={15} role="status" aria-label={en ? "Loading page" : "正在读取页面"} />}
+      {missing > 0 && <span role="alert" className="text-xs text-warning">
+        {en ? "Page " + missing + " is unavailable. Showing page " + current + "." : "未找到第 " + missing + " 页，已显示第 " + current + " 页。"}
+      </span>}
       {fallback && <span role="status" className="text-xs text-ink-muted">
         {en ? "Check the page in the original PDF" : "已打开 PDF 原件，请核对页码"}
       </span>}

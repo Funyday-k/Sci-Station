@@ -41,7 +41,8 @@ export function PaperDetailsPane({ en, width, onClose, record, navigation, foote
 
   const handled = useRef(0);
   useLayoutEffect(() => {
-    if (!annotationRequest || handled.current === annotationRequest) return;
+    if (!annotationRequest) { handled.current = 0; return; }
+    if (handled.current === annotationRequest) return;
     if (layout.folded.includes("annotations") || layout.hidden.includes("annotations")) {
       change({ ...layout, folded: layout.folded.filter(k => k !== "annotations"),
         hidden: layout.hidden.filter(k => k !== "annotations") });

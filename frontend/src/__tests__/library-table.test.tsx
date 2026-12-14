@@ -247,6 +247,34 @@ describe("Library list and paper details", () => {
     expect(await screen.findByRole("dialog",{name:"选择列"})).toBeVisible();
   });
 
+  it("retains annotation drafts by paper when hiding the pane or changing the highlighted row", async () => {
+    const user = userEvent.setup();
+    const leave = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", { name: "A very long title" });
+    const second = screen.getByRole("cell", { name: "Second paper" });
+    const choose = async (target: HTMLElement, name: string) => {
+      fireEvent.contextMenu(target, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name}));
+    };
+    await choose(first,"批注");
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "private note");
+    await user.click(screen.getByRole("button", {name:"收起文献信息"}));
+    await user.click(screen.getByRole("button", {name:"文献信息"}));
+    expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
+    await choose(second, "文献信息");
+    expect(screen.queryByLabelText("批注内容")).toBeNull();
+    await user.click(screen.getByRole("button", {name:/^批注 0/}));
+    await choose(second, "批注");
+    expect(screen.getByRole("button", {name:"添加批注"})).toBeVisible();
+    await user.click(first);
+    expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
+    await user.dblClick(first);
+    expect(leave).toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/research");
+  });
+
   it("persists visible columns, custom labels, order, width, density and sorting, and restores the default list", async () => {
     const user = userEvent.setup();
     localStorage.setItem(displayKey, JSON.stringify({...defaultDisplay(),density:"standard"}));

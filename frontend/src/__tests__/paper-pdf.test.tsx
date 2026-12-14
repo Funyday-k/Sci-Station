@@ -63,6 +63,7 @@ describe("PaperPdf", () => {
     render(<PaperPdf paper={{ ...paper, title: "" }} en page={99} onPage={onPage} />);
     const image = await screen.findByRole("img");
     expect(onPage).toHaveBeenCalledWith(2);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Page 99 is unavailable. Showing page 2.");
     expect(image).toHaveAttribute("src", path + "/pages/2/image");
     fireEvent.error(image);
     expect(screen.getByTitle("PDF Preview")).toHaveAttribute("src", path + "/pdf#page=2&zoom=page-width");

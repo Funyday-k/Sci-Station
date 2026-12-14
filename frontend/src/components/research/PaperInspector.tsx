@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Copy, FileText, Pencil, Plus } from "lucide-react";
-import { PaperAnnotations } from "./PaperAnnotations";
+import { PaperAnnotations, type useAnnotationDrafts } from "./PaperAnnotations";
 import { defaults, sectionNames, type Section, type PanelLayout } from "./paperSections";
 import { ApiError } from "@/bridge/api-client";
 import { fetchPaperBibTeX, fetchPaperDetail, updatePaperReading, type ResearchPaper } from "@/bridge/research-api";
@@ -14,6 +14,7 @@ export interface InspectorProps {
   allTags: string[];
   reader?: string;
   currentPage?: number;
+  drafts?: ReturnType<typeof useAnnotationDrafts>;
   onPage: (page: number) => void;
   layout?: PanelLayout;
   onFold?: (key: Section) => void;
@@ -22,7 +23,7 @@ export interface InspectorProps {
   onBusy: (busy: boolean) => void;
 }
 
-export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, currentPage, onPage, layout = defaults, onFold }: InspectorProps) {
+export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, currentPage, drafts, onPage, layout = defaults, onFold }: InspectorProps) {
   const { paper, values } = row;
   const tags = paper.tags ?? [];
   // null means closed, an empty string means adding a new tag.
@@ -201,7 +202,7 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
       </form>}
     </>,
     annotations: <PaperAnnotations en={en} paper={paper} busy={busy} onBusy={onBusy} onChange={onChange}
-      currentPage={currentPage} onPage={onPage} />,
+      currentPage={currentPage} drafts={drafts} onPage={onPage} />,
     abstract: paper.abstract && <p className="font-reading leading-relaxed whitespace-pre-wrap">{paper.abstract}</p>,
     notes: paper.notes && <p className="leading-relaxed whitespace-pre-wrap">{paper.notes}</p>,
   };
