@@ -63,6 +63,64 @@ describe("Project management", () => {
     expect(await screen.findByText("No pending tasks.")).toBeVisible();
   });
 
+  it("refreshes after an edit conflict without replacing the draft or replaying it", async () => {
+    window.history.replaceState({}, "", "/research?view=projects");
+    const user = userEvent.setup();
+    let writes = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (input === endpoint) return Response.json([{id: "atlas", name: writes ? "Updated" : "Original", revision: writes ? 2 : 1}]);
+      if (input === endpoint + "/atlas" && init?.method === "PATCH") {
+        writes++;
+        return Response.json({error: "内容已改变"}, {status: 409});
+      }
+      return Response.json([]);
+    });
+    render(<ResearchPage />);
+    await user.click(await screen.findByRole("button", {name: "管理项目 Original"}));
+    await user.click(await screen.findByRole("menuitem", {name: "编辑"}));
+    const dialog = within(await screen.findByRole("dialog", {name: "编辑项目"}));
+    await user.type(dialog.getByLabelText("项目名称"), " draft");
+    await user.click(dialog.getByRole("button", {name: "保存更改"}));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("草稿仍保留");
+    expect(dialog.getByLabelText("项目名称")).toHaveValue("Original draft");
+    expect(dialog.getByRole("button", {name: "保存更改"})).toBeDisabled();
+    await user.click(dialog.getByRole("button", {name: "取消"}));
+    await user.click(await screen.findByRole("button", {name: "管理项目 Updated"}));
+    await user.click(await screen.findByRole("menuitem", {name: "编辑"}));
+    expect(await screen.findByLabelText("项目名称")).toHaveValue("Updated");
+    expect(writes).toBe(1);
+  });
+
+  it.each(["archive", "restore"])("refreshes %s conflicts and requires a new decision", async action => {
+    window.history.replaceState({}, "", "/research?view=projects");
+    const user = userEvent.setup();
+    let writes = 0;
+    const archive = action === "archive";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (input === (archive ? endpoint : endpoint + "?archived=1")) {
+        return Response.json([{id: "atlas", name: writes ? "Updated" : "Original", revision: writes ? 2 : 1}]);
+      }
+      if (init?.method === (archive ? "DELETE" : "POST") && String(input).startsWith(endpoint + "/atlas")) {
+        writes++;
+        return Response.json({error: "内容已改变"}, {status: 409});
+      }
+      return Response.json([]);
+    });
+    render(<ResearchPage />);
+    if (archive) {
+      await user.click(await screen.findByRole("button", {name: "管理项目 Original"}));
+      await user.click(await screen.findByRole("menuitem", {name: "归档"}));
+      await user.click(await screen.findByRole("button", {name: "归档"}));
+    } else {
+      await user.click(await screen.findByText(/已归档项目/));
+      await user.click(screen.getByRole("button", {name: "恢复项目"}));
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent("核对最新项目信息");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await within(screen.getByRole("main")).findByText("Updated")).toBeVisible();
+    expect(writes).toBe(1);
+  });
+
   it("edits metadata without touching grants and requires confirmation to archive, then restores", async () => {
     window.history.replaceState({}, "", "/research?view=projects");
     let project = {id: "atlas", name: "Atlas", description: "原说明", revision: 3, badgeShape: "hex", colorHex: "#123456"};

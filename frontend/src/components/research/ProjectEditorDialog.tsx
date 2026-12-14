@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderPlus, Plus, Trash2 } from "lucide-react";
-import { requestJSON } from "@/bridge/api-client";
+import { ApiError, requestJSON } from "@/bridge/api-client";
 import type { ResearchProject } from "@/bridge/studio-api";
 import {
   normalizeProjectBadgeLabel,
@@ -20,12 +20,14 @@ export function ProjectEditorDialog({
   onOpenChange,
   locale,
   project,
+  onConflict,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
   locale: "zh-CN" | "en";
   project?: ResearchProject;
+  onConflict?: () => void;
   onSaved: (project: ResearchProject) => void;
 }) {
   const isEn = locale === "en";
@@ -40,6 +42,7 @@ export function ProjectEditorDialog({
   const [newFolderName, setNewFolderName] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState("");
+  const [conflicted, setConflicted] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -54,6 +57,7 @@ export function ProjectEditorDialog({
     setShowCreateFolder(false);
     setNewFolderName("");
     setErrorText("");
+    setConflicted(false);
   }, [open, project]);
 
   async function pickFolder(input: { newFolderName?: string }) {
@@ -104,7 +108,7 @@ export function ProjectEditorDialog({
   async function handleSubmit(event?: React.FormEvent) {
     event?.preventDefault();
     const cleanName = name.trim();
-    if (!cleanName || busy || (project && !project.revision)) return;
+    if (!cleanName || busy || conflicted || (project && !project.revision)) return;
     setBusy(true);
     setErrorText("");
     try {
@@ -131,6 +135,15 @@ export function ProjectEditorDialog({
       onOpenChange(false);
       onSaved(saved);
     } catch (err) {
+      if (project && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        // Keep the original edit snapshot and the user's draft separate from the refreshed list.
+        setConflicted(true);
+        onConflict?.();
+        setErrorText(isEn
+          ? `${err.message} Your draft is still here. Copy your edits, then reopen the project to review its latest version.`
+          : `${err.message}。草稿仍保留在此处。请复制需要保留的修改，再重新打开项目核对最新内容。`);
+        return;
+      }
       setErrorText(
         err instanceof Error ? err.message : isEn ? "Failed to save project." : "保存项目失败。"
       );
@@ -161,7 +174,7 @@ export function ProjectEditorDialog({
               />
               <Button
                 variant="primary"
-                disabled={busy || !name.trim() || (!!project && !project.revision)}
+                disabled={busy || conflicted || !name.trim() || (!!project && !project.revision)}
                 onClick={() => void handleSubmit()}
               >
                 {!project && <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />}

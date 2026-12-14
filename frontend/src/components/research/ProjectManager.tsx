@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Archive, ChevronRight, Ellipsis, Pencil, Plus } from "lucide-react";
-import { requestJSON } from "@/bridge/api-client";
+import { ApiError, requestJSON } from "@/bridge/api-client";
 import { navigate, withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { normalizeProjectColor, ProjectBadge } from "@/components/research/ProjectBadge";
@@ -99,6 +99,14 @@ export function ProjectManager(props: ProjectManagerProps) {
         onProjectChange(restored, false);
       }
     } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 409 || cause.status === 404)) {
+        // The confirmed revision is no longer usable. Review the refreshed row before retrying.
+        setArchiving(undefined);
+        onRetry();
+        setError(en ? `${cause.message} Check the latest project details before trying again.`
+          : `${cause.message}。请核对最新项目信息后再操作。`);
+        return;
+      }
       setError(cause instanceof Error ? cause.message : en ? "Could not update project." : "项目更新失败。");
     } finally {
       setSaving(false);
@@ -118,7 +126,8 @@ export function ProjectManager(props: ProjectManagerProps) {
       {en ? "Some project data could not be refreshed." : "部分项目数据未能刷新。"}
       <Button size="sm" onClick={onRetry}>{en ? "Retry" : "重试"}</Button>
     </div>}
-    {(taskError || (error && !archiving)) && <p role="alert" className="text-sm text-danger">{taskError || error}</p>}
+    {taskError && <p role="alert" className="text-sm text-danger">{taskError}</p>}
+    {error && !archiving && <p role="alert" className="text-sm text-danger">{error}</p>}
     <div className="grid min-w-0 grid-cols-1 gap-4 @min-[552px]:grid-cols-2 @min-[860px]:grid-cols-3">
       {projects.map((project, index) => {
         const href = "/research?project=" + encodeURIComponent(project.id);
@@ -158,7 +167,7 @@ export function ProjectManager(props: ProjectManagerProps) {
               <Menu.Portal>
                 <Menu.Positioner side="top" align="end" sideOffset={4} className="z-20">
                   <Menu.Popup className="min-w-32 rounded-md border border-line bg-elevated p-1 text-ink shadow-md">
-                    <Menu.Item className={menuItem} onClick={() => setEditing(project)}>
+                    <Menu.Item className={menuItem} onClick={() => { setError(""); setEditing(project); }}>
                       <Pencil size={14} aria-hidden="true" />{en ? "Edit" : "编辑"}
                     </Menu.Item>
                     <Menu.Item className={menuItem} onClick={() => { setError(""); setArchiving(project); }}>
@@ -185,7 +194,7 @@ export function ProjectManager(props: ProjectManagerProps) {
       </ul>
     </details>}
     <ProjectEditorDialog open={!!editing} locale={locale} project={editing} onOpenChange={open => { if (!open) setEditing(undefined); }}
-      onSaved={project => onProjectChange(project, false)} />
+      onConflict={onRetry} onSaved={project => onProjectChange(project, false)} />
     <Dialog open={!!archiving} onOpenChange={open => { if (!open && !saving) { setArchiving(undefined); setError(""); } }}>
       <DialogContent title={en ? "Archive project" : "归档项目"} closeLabel={en ? "Close" : "关闭"} footer={<>
         <DialogClose render={<Button disabled={saving}>{en ? "Cancel" : "取消"}</Button>} />
