@@ -51,6 +51,26 @@ func TestCLIHealthNeverRunsUnknownName(t *testing.T) {
 	}
 }
 
+func TestAntigravityCLIRequiresStandaloneInstall(t *testing.T) {
+	home := t.TempDir()
+	other := filepath.Join(home, "project", "bin")
+	inventoryFixtureExecutable(t, filepath.Join(other, "agy"))
+	if c := inventoryByID(detectClients(home, []string{other}, nil, inventoryNoDiscover), "antigravity"); c.State != "unverified" || c.Installed {
+		t.Fatalf("unrelated agy command was accepted: %+v", c)
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	path := filepath.Join(bin, "agy")
+	inventoryFixtureExecutable(t, path)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 91\necho 'agy 1.2.3'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	candidates := detectClientsBy(home, []string{other, bin}, nil, inventoryNoDiscover, installedCLIIdentity)
+	results := checkInstalledClients(context.Background(), home, candidates)
+	if len(results) != 1 || results[0].ID != "antigravity" || results[0].Version != "1.2.3" || results[0].Path != path || results[0].Seat {
+		t.Fatalf("missing standalone CLI: %+v", results)
+	}
+}
+
 func TestCLIHealthFailureAndCancellation(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".amp/bin")
@@ -79,6 +99,7 @@ func TestClientVersionParsesOnlyVersionLines(t *testing.T) {
 		{"codex", "codex-cli 0.40.10", "0.40.10"},
 		{"cursor", "2026.11.22-e9042b2", "2026.11.22-e9042b2"},
 		{"claude", "2.5.6 (Claude Code)", "2.5.6"},
+		{"antigravity", "Antigravity CLI version 1.2.3", "1.2.3"},
 		{"gemini", "0.27.3", "0.27.3"},
 		{"copilot", "GitHub Copilot CLI v0.0.33.\nGitHub account redacted", ""},
 		{"copilot", "GitHub Copilot CLI v0.0.33\nGitHub account redacted", "0.0.33"},

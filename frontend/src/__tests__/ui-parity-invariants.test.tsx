@@ -248,9 +248,12 @@ describe("Issue #125 classic parity invariants", () => {
             timeout: 180,
             max_steps: 10,
             max_children: 1,
-            cli_status: Object.fromEntries(Object.keys(logos).map(name => [
-              name, { available: true, version: "1.0", path: `/fixture/bin/${name}` },
-            ])),
+          });
+        case "/api/studio/cli-health":
+          return Response.json({
+            clients: Object.keys(logos).map(name => ({
+              id: name, name, installed: true, state: "ready", version: "1.0", path: `/fixture/bin/${name}`,
+            })),
           });
         case "/api/research/interface":
           return Response.json({ language: "zh-Hans" });
@@ -266,7 +269,7 @@ describe("Issue #125 classic parity invariants", () => {
     const heading = await screen.findByRole("heading", { name: "已检测的 CLI 工具" });
     const card = heading.closest("section")!;
     for (const [name, src] of Object.entries(logos)) {
-      const details = within(card).getByText(new RegExp(`/fixture/bin/${name}$`));
+      const details = await within(card).findByText(new RegExp(`/fixture/bin/${name}$`));
       const row = details.parentElement?.parentElement;
       expect(row?.querySelector(`img[src="${src}"]`)).toBeVisible();
     }

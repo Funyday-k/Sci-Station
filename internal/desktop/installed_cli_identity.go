@@ -32,9 +32,10 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 				local = realLocal
 			}
 			winLocal := map[string][]string{
-				"codex":  {"OpenAI/Codex/codex.exe", "OpenAI/Codex/bin/*/codex.exe"},
-				"cursor": {"cursor-agent/agent.exe", "cursor-agent/versions/*/agent.exe", "Programs/cursor/resources/app/bin/agent.exe", "Programs/cursor/resources/app/bin/agent.cmd", "Programs/cursor/resources/app/bin/cursor-agent.cmd"},
-				"claude": {"Programs/claude/claude.exe"},
+				"antigravity": {"agy/bin/agy.exe"},
+				"codex":       {"OpenAI/Codex/codex.exe", "OpenAI/Codex/bin/*/codex.exe"},
+				"cursor":      {"cursor-agent/agent.exe", "cursor-agent/versions/*/agent.exe", "Programs/cursor/resources/app/bin/agent.exe", "Programs/cursor/resources/app/bin/agent.cmd", "Programs/cursor/resources/app/bin/cursor-agent.cmd"},
+				"claude":      {"Programs/claude/claude.exe"},
 			}
 			for _, pattern := range winLocal[def.id] {
 				if matchesCLIPath(local, filepath.FromSlash(pattern), resolved) {
@@ -52,15 +53,16 @@ func installedCLIIdentity(def clientDefinition, home, path, resolved string) boo
 		home = realHome
 	}
 	native := map[string][]string{
-		"cursor":   {".local/share/cursor-agent/versions/*/agent", ".local/share/cursor-agent/versions/*/cursor-agent", ".cursor-agent/versions/*/cursor-agent"},
-		"claude":   {".local/share/claude/versions/*"},
-		"copilot":  {".local/share/gh/copilot/copilot"},
-		"opencode": {".opencode/bin/opencode"},
-		"qwen":     {".local/lib/qwen-code/bin/qwen"},
-		"aider":    {".local/pipx/venvs/aider-chat/bin/aider", ".local/share/pipx/venvs/aider-chat/bin/aider", ".local/share/uv/tools/aider-chat/bin/aider"},
-		"kimi":     {".local/share/kimi-code/versions/*/kimi", ".local/share/kimi-code/bin/kimi", ".kimi-code/bin/kimi", ".local/share/uv/tools/kimi-cli/bin/kimi"},
-		"amp":      {".amp/bin/amp"},
-		"droid":    {".factory/bin/droid", ".factory/versions/*/droid"},
+		"cursor":      {".local/share/cursor-agent/versions/*/agent", ".local/share/cursor-agent/versions/*/cursor-agent", ".cursor-agent/versions/*/cursor-agent"},
+		"antigravity": {".local/bin/agy"},
+		"claude":      {".local/share/claude/versions/*"},
+		"copilot":     {".local/share/gh/copilot/copilot"},
+		"opencode":    {".opencode/bin/opencode"},
+		"qwen":        {".local/lib/qwen-code/bin/qwen"},
+		"aider":       {".local/pipx/venvs/aider-chat/bin/aider", ".local/share/pipx/venvs/aider-chat/bin/aider", ".local/share/uv/tools/aider-chat/bin/aider"},
+		"kimi":        {".local/share/kimi-code/versions/*/kimi", ".local/share/kimi-code/bin/kimi", ".kimi-code/bin/kimi", ".local/share/uv/tools/kimi-cli/bin/kimi"},
+		"amp":         {".amp/bin/amp"},
+		"droid":       {".factory/bin/droid", ".factory/versions/*/droid"},
 	}
 	if runtime.GOOS == "windows" {
 		native = map[string][]string{

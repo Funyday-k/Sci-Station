@@ -24,7 +24,7 @@ function mockSettingsFetch() {
     max_steps: 10,
     max_children: 1,
     cli_status: {
-      codex: { available: true, version: "1.2.3", path: "/test/bin/codex" },
+      codex: { available: true, path: "/legacy/bin/codex" },
       cursor: { available: false },
     },
     tool_budget: {
@@ -106,6 +106,11 @@ function mockSettingsFetch() {
         status: 200,
         headers: { "content-type": "application/json" },
       });
+    }
+    if (url === "/api/studio/cli-health") {
+      return Response.json({ clients: [
+        { id: "codex", name: "Codex", installed: true, state: "ready", version: "1.2.3", path: "/test/bin/codex" },
+      ] });
     }
     if (url === "/api/studio/models") {
       return new Response(JSON.stringify({ models: [] }), {
@@ -202,6 +207,7 @@ describe("SettingsPage", () => {
     const row = (await screen.findByText("Codex")).parentElement!.parentElement!;
     expect(within(row).getByText("1.2.3 · /test/bin/codex")).toBeInTheDocument();
     expect(within(row).getByText("可用")).toBeInTheDocument();
+    expect(screen.queryByText(/legacy\/bin/)).not.toBeInTheDocument();
     const logo = row.querySelector("img")!;
     expect(logo).toHaveAttribute("src", "/static/codex-avatar.svg");
     fireEvent.error(logo);

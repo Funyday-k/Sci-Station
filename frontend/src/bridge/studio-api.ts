@@ -19,7 +19,6 @@ export interface StudioSettings {
   max_steps: number;
   tool_budget: ToolBudget;
   models?: Record<string, string>;
-  cli_status?: Record<string, { available?: boolean; path?: string; version?: string }>;
 }
 
 export interface ResearchProject {
@@ -59,6 +58,8 @@ export interface WorkspaceInfo {
 }
 
 export interface ModelCatalogResponse {
+  magpie_error?: string;
+  default_model?: string;
   models?: Array<{
     id: string;
     label?: string;
@@ -120,6 +121,22 @@ export function updateWorkspaceModule(
   });
 }
 
-export function fetchModelCatalog(): Promise<ModelCatalogResponse> {
-  return requestJSON<ModelCatalogResponse>("/api/studio/models");
+export function fetchModelCatalog(signal?: AbortSignal): Promise<ModelCatalogResponse> {
+  return requestJSON<ModelCatalogResponse>("/api/studio/models", { signal });
+}
+
+export interface CliClient {
+  id: string;
+  name: string;
+  path?: string;
+  state: "installed" | "not_found" | "unverified" | "ready" | "check_failed";
+  version?: string;
+}
+
+export function fetchCliInventory(signal: AbortSignal) {
+  return requestJSON<{ clients: CliClient[] }>("/api/studio/clients", { signal });
+}
+
+export function fetchCliHealth(signal: AbortSignal) {
+  return requestJSON<{ clients: CliClient[] }>("/api/studio/cli-health", { signal });
 }

@@ -13,13 +13,11 @@ import {
   type TextSize,
 } from "@/bridge/appearance";
 import {
-  fetchModelCatalog,
   fetchProjects,
   fetchStudioSettings,
   fetchWorkspaceInfo,
   getCachedProjects,
   updateStudioSettings,
-  type ModelCatalogResponse,
   type ResearchProject,
   type StudioSettings,
   type WorkspaceInfo,
@@ -30,7 +28,7 @@ import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ShortcutsPanel } from "@/components/settings/ShortcutsPanel";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type AppShellProps, type SidebarItem } from "@/components/layout/AppShell";
-import { CliLogo } from "@/components/shared/CliLogo";
+import { CliHealthPanel } from "@/components/settings/CliHealthPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -122,7 +120,6 @@ export function SettingsPage() {
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
   const [workspace, setWorkspace] = useState<(WorkspaceInfo & { folder?: string; desktop?: boolean }) | null>(null);
-  const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
   const [reminderSync, setReminderSync] = useState<{
     available?: boolean;
     syncNewAppleReminders?: boolean;
@@ -168,12 +165,6 @@ export function SettingsPage() {
     void fetchWorkspaceInfo()
       .then((info) => {
         if (active) setWorkspace(info);
-      })
-      .catch(() => {});
-
-    void fetchModelCatalog()
-      .then((data) => {
-        if (active) setCatalog(data);
       })
       .catch(() => {});
 
@@ -585,46 +576,11 @@ export function SettingsPage() {
           </div>
         )}
 
-        {section === "models" && (
-          <ProviderSettingsPanel
-            locale={locale}
-            catalog={catalog}
-            onCatalogChange={setCatalog}
-          />
-        )}
+        {section === "models" && <ProviderSettingsPanel locale={locale} />}
 
         {section === "cli" && (
           <div className="space-y-5">
-            {settings?.cli_status && Object.keys(settings.cli_status).length > 0 && (
-              <Card>
-                <CardTitle>{isEn ? "Detected CLIs" : "已检测的 CLI 工具"}</CardTitle>
-                <CardDescription>
-                  {isEn
-                    ? "Local coding and research CLIs detected in your desktop environment."
-                    : "当前桌面环境中已检测到的本地 AI 命令行工具及其版本。"}
-                </CardDescription>
-                <div className="mt-4 divide-y divide-line">
-                  {Object.entries(settings.cli_status).map(([name, info]) => (
-                    <div key={name} className="flex min-w-0 items-center gap-3 py-2.5">
-                      <CliLogo name={name} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-medium text-ink-strong">{
-                          name === "codex" ? "Codex" : name === "cursor" ? "Cursor Agent" : name
-                        }</div>
-                        {(info.version || info.path) && (
-                          <div className="truncate font-mono text-[11.5px] text-ink-muted">
-                            {[info.version, info.path].filter(Boolean).join(" · ")}
-                          </div>
-                        )}
-                      </div>
-                      <Badge variant={info.available ? "success" : "neutral"}>
-                        {info.available ? (isEn ? "Available" : "可用") : isEn ? "Not found" : "未安装"}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            )}
+            <CliHealthPanel isEn={isEn} />
 
             <Card>
               <form onSubmit={handleSaveCollaboration}>

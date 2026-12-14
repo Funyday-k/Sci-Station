@@ -25,7 +25,7 @@ import {
   type ProviderConfigSnapshot,
   type ProviderProfileConfig,
 } from "@/bridge/provider-api";
-import { fetchModelCatalog, type ModelCatalogResponse } from "@/bridge/studio-api";
+import { useModelCatalog } from "@/bridge/model-catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -35,15 +35,8 @@ import { cn } from "@/lib/cn";
 
 type SourceFilter = "all" | "direct" | "magpie";
 
-export function ProviderSettingsPanel({
-  locale,
-  catalog,
-  onCatalogChange,
-}: {
-  locale: "zh-CN" | "en";
-  catalog: ModelCatalogResponse | null;
-  onCatalogChange: (next: ModelCatalogResponse) => void;
-}) {
+export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
+  const { catalog, error: catalogError, loading: catalogLoading, refresh: refreshCatalog } = useModelCatalog();
   const isEn = locale === "en";
   const [credSession, setCredSession] = useState<string>(getCredentialSession);
   const [snapshot, setSnapshot] = useState<ProviderConfigSnapshot | null>(null);
@@ -73,66 +66,79 @@ export function ProviderSettingsPanel({
   const [editorError, setEditorError] = useState("");
   const [editorBusy, setEditorBusy] = useState(false);
 
-  const loadAll = useCallback(
-    async (activeSession: string) => {
-      setErrorMessage("");
-      const tasks: Promise<void>[] = [
-        fetchModelCatalog()
-          .then((cat) => onCatalogChange(cat))
-          .catch(() => {}),
-        fetchMagpieAgentStatus()
-          .then((st) => setMagpieAgent(st))
-          .catch(() => {}),
-      ];
-      if (activeSession) {
-        setLoading(true);
-        tasks.push(
-          fetchProviderSnapshot(activeSession)
-            .then((snap) => {
-              setSnapshot(snap);
-              setBridgeEnabled(snap.config.external_magpie.enabled);
-              setBridgePort(String(snap.config.external_magpie.port || 3425));
-              if (snap.config.external_magpie.enabled) setBridgeOpen(true);
-            })
-            .catch((err) => {
-              setErrorMessage(
-                err instanceof Error
-                  ? err.message
-                  : isEn
-                    ? "Could not load provider configuration."
-                    : "无法读取模型服务商配置。"
-              );
-            })
-            .finally(() => setLoading(false))
-        );
-      }
-      await Promise.all(tasks);
-    },
-    [isEn, onCatalogChange]
-  );
+  const [agentError, setAgentError] = useState("");
+  const [agentRevision, setAgentRevision] = useState(0);
+  const [snapshotRevision, setSnapshotRevision] = useState(0);
+  const refreshBridge = useCallback(() => {
+    refreshCatalog();
+    setAgentRevision(revision => revision + 1);
+  }, [refreshCatalog]);
 
   useEffect(() => {
     const syncSession = () => {
-      const next = getCredentialSession();
-      setCredSession(next);
-      if (next) void loadAll(next);
+      setCredSession(getCredentialSession());
+      setSnapshotRevision(revision => revision + 1);
+      refreshBridge();
     };
     window.addEventListener("scistation:credential-session", syncSession);
-    void loadAll(getCredentialSession());
-    return () => {
-      window.removeEventListener("scistation:credential-session", syncSession);
-    };
-  }, [loadAll]);
+    return () => window.removeEventListener("scistation:credential-session", syncSession);
+  }, [refreshBridge]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setAgentError("");
+    setMagpieAgent(null);
+    void fetchMagpieAgentStatus(signal).then(agent => {
+      if (!signal.aborted) setMagpieAgent(agent);
+    }).catch(err => {
+      if (!signal.aborted) setAgentError(err instanceof Error ? err.message : String(err));
+    });
+    return () => controller.abort();
+  }, [agentRevision]);
+
+  useEffect(() => {
+    if (!credSession) {
+      setSnapshot(null);
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setErrorMessage("");
+    setLoading(true);
+    void fetchProviderSnapshot(credSession).then(snap => {
+      if (!active) return;
+      setSnapshot(snap);
+      setBridgeEnabled(snap.config.external_magpie.enabled);
+      setBridgePort(String(snap.config.external_magpie.port || 3425));
+      if (snap.config.external_magpie.enabled) setBridgeOpen(true);
+    }).catch(err => {
+      if (active) setErrorMessage(err instanceof Error ? err.message : String(err));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [credSession, snapshotRevision]);
 
   const directProfiles = snapshot?.config.profiles ?? [];
   const magpieModels = useMemo(
-    () => (catalog?.models ?? []).filter((m) => m.source === "magpie" || m.provider === "magpie"),
+    () => (catalog?.models ?? []).filter((m) =>
+      m.id.startsWith("external-magpie/") || m.source === "magpie" || m.provider === "magpie"
+    ),
     [catalog]
   );
 
   const savedBridge = snapshot?.config.external_magpie;
   const bridgeDirty = bridgeEnabled !== (savedBridge?.enabled ?? false)
     || Number(bridgePort) !== (savedBridge?.port ?? 3425);
+  // The Agents page lives in a separate app. Returning after selecting a
+  // model should update both status and catalog without losing unsaved edits.
+  useEffect(() => {
+    if (!savedBridge?.enabled || bridgeDirty || bridgeBusy) return;
+    window.addEventListener("focus", refreshBridge);
+    return () => window.removeEventListener("focus", refreshBridge);
+  }, [savedBridge?.enabled, bridgeDirty, bridgeBusy, refreshBridge]);
+
   const hasAnyProvider = directProfiles.length > 0 || magpieModels.length > 0 || savedBridge?.enabled;
   const removingProvider = confirmation?.kind === "remove";
   const confirmLabel = removingProvider
@@ -242,7 +248,7 @@ export function ProviderSettingsPanel({
       setStatusMessage(
         isEn ? `Saved provider: ${nextProfile.name}` : `已保存服务商：${nextProfile.name}`
       );
-      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
+      refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Save failed." : "保存失败。");
       setEditorStatus("");
@@ -274,7 +280,7 @@ export function ProviderSettingsPanel({
       setSnapshot(updated);
       setEditorOpen(false);
       setStatusMessage(isEn ? `Removed provider: ${draft.name}` : `已移除服务商：${draft.name}`);
-      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
+      refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Remove failed." : "移除失败。");
     } finally {
@@ -294,7 +300,7 @@ export function ProviderSettingsPanel({
       setSnapshot(updated);
       setSlotInputs((prev) => ({ ...prev, [slotId]: "" }));
       setEditorStatus(isEn ? "API key saved to OS Keychain." : "API 密钥已安全保存至系统凭据库。");
-      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
+      refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Key update failed." : "密钥保存失败。");
     } finally {
@@ -311,7 +317,7 @@ export function ProviderSettingsPanel({
       const updated = await fetchProviderSnapshot(credSession);
       setSnapshot(updated);
       setEditorStatus(isEn ? "API key cleared." : "密钥已清除。");
-      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
+      refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Failed to clear key." : "清除密钥失败。");
     } finally {
@@ -384,8 +390,8 @@ export function ProviderSettingsPanel({
       };
       const updated = await saveProviderConfig(credSession, nextConfig, snapshot.revision);
       setSnapshot(updated);
-      setBridgeStatus(isEn ? "Magpie bridge settings saved." : "Magpie 桥接设置已生效。");
-      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
+      setBridgeStatus(isEn ? "Bridge settings saved." : "桥接设置已保存。");
+      refreshBridge();
     } catch (err) {
       setBridgeStatus(err instanceof Error ? err.message : isEn ? "Save failed." : "保存失败。");
     } finally {
@@ -396,9 +402,11 @@ export function ProviderSettingsPanel({
   async function handleRegisterMagpieAgent() {
     setBridgeBusy(true);
     try {
-      const res = await registerMagpieAgent();
-      setMagpieAgent(res);
-      setBridgeStatus(isEn ? "Roundtable Agent registered." : "圆桌 Agent 已注册。");
+      const result = await registerMagpieAgent();
+      setBridgeStatus(result.registered
+        ? (isEn ? "Agent registered." : "圆桌 Agent 已注册。")
+        : (isEn ? "Registration has not been confirmed yet." : "尚未确认圆桌 Agent 注册成功。"));
+      refreshBridge();
     } catch (err) {
       setBridgeStatus(err instanceof Error ? err.message : isEn ? "Registration failed." : "注册失败。");
     } finally {
@@ -422,8 +430,12 @@ export function ProviderSettingsPanel({
             <Button
               variant="secondary"
               size="sm"
-              disabled={loading}
-              onClick={() => void loadAll(credSession)}
+              disabled={loading || catalogLoading || bridgeBusy}
+              onClick={() => {
+                setBridgeStatus("");
+                if (!bridgeDirty) setSnapshotRevision(revision => revision + 1);
+                refreshBridge();
+              }}
             >
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Refresh" : "刷新"}</span>
@@ -511,6 +523,22 @@ export function ProviderSettingsPanel({
             </button>
           </div>
         )}
+
+        {catalogLoading ? (
+          <p className="mt-3 text-[13px] text-ink-muted" role="status">
+            {isEn ? "Loading model catalog…" : "正在读取模型目录…"}
+          </p>
+        ) : catalogError ? (
+          <p className="mt-3 text-[13px] text-danger [overflow-wrap:anywhere]" role="alert">
+            {catalogError}
+          </p>
+        ) : savedBridge?.enabled && !magpieModels.length ? (
+          <p className="mt-3 text-[13px] text-ink-muted" role="status">
+            {isEn
+              ? "Magpie returned no chat models. Check the model selection for Sci-Station in Agents, then refresh."
+              : "Magpie 没有返回可用的对话模型。请在 Magpie 的 Agents 页面检查 Sci-Station 的模型选择，然后刷新。"}
+          </p>
+        ) : null}
 
         {/* Source filter & configured provider lists */}
         {hasAnyProvider && (
@@ -606,9 +634,9 @@ export function ProviderSettingsPanel({
                 {magpieModels.map((model) => (
                   <div
                     key={model.id}
-                    className="flex items-center justify-between rounded-[9px] border border-line bg-surface px-3.5 py-2"
+                    className="flex min-w-0 items-center justify-between gap-3 rounded-[9px] border border-line bg-surface px-3.5 py-2"
                   >
-                    <div>
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="text-[13px] font-medium text-ink-strong">
                         {model.label || model.id}
                       </div>
@@ -692,9 +720,27 @@ export function ProviderSettingsPanel({
               </span>
             </label>
 
+            {savedBridge?.enabled && bridgeEnabled && !bridgeDirty && (
+              <div className="space-y-1 text-[12px] text-ink-muted [overflow-wrap:anywhere]">
+                {agentError && <p role="alert" className="text-danger">{agentError}</p>}
+                {magpieAgent && <p role="status">
+                  {magpieAgent.connected
+                    ? (isEn ? "Agent model configured" : "Agent 已配置模型")
+                    : magpieAgent.registered
+                      ? (isEn ? "Agent registered, waiting for connection" : "Agent 已注册，等待连接")
+                      : magpieAgent.installed && !magpieAgent.enabled
+                        ? (isEn ? "Agent disabled" : "Agent 未启用")
+                        : magpieAgent.installed
+                          ? (isEn ? "Waiting for Magpie to load the agent" : "等待 Magpie 加载 Agent")
+                          : (isEn ? "Agent not registered" : "Agent 未注册")}
+                  {magpieAgent.connected && magpieAgent.model && " · " + magpieAgent.model}
+                </p>}
+                {!magpieAgent?.connected && magpieAgent?.detail && <p>{magpieAgent.detail}</p>}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               {bridgeDirty && <Badge role="status" variant="warning">{isEn ? "Unsaved" : "未保存"}</Badge>}
-              {savedBridge?.enabled && bridgeEnabled && magpieAgent && !magpieAgent.registered && (
+              {savedBridge?.enabled && bridgeEnabled && !bridgeDirty && magpieAgent?.can_install && (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -707,7 +753,7 @@ export function ProviderSettingsPanel({
               <Button
                 variant="primary"
                 size="sm"
-                disabled={bridgeBusy || !bridgeDirty}
+                disabled={bridgeBusy || loading || !bridgeDirty}
                 onClick={() => void handleApplyBridge()}
               >
                 {isEn ? "Apply" : "应用"}

@@ -330,18 +330,20 @@ export async function testProviderConnection(
 export interface MagpieAgentStatus {
   connected?: boolean;
   registered?: boolean;
-  agent?: string;
-  message?: string;
-  error?: string;
+  installed?: boolean;
+  enabled?: boolean;
+  can_install?: boolean;
+  detail?: string;
+  model?: string;
 }
 
-export function fetchMagpieAgentStatus(): Promise<MagpieAgentStatus> {
-  return requestJSON<MagpieAgentStatus>("/api/studio/magpie-agent");
+export function fetchMagpieAgentStatus(signal?: AbortSignal): Promise<MagpieAgentStatus> {
+  return requestJSON<MagpieAgentStatus>("/api/studio/magpie-agent", { signal });
 }
 
 export function registerMagpieAgent(): Promise<MagpieAgentStatus> {
   return requestJSON<MagpieAgentStatus>("/api/studio/magpie-agent", {
     method: "POST",
-    body: { action: "register" },
+    body: { action: "install" },
   });
 }

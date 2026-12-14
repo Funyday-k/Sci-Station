@@ -33,12 +33,12 @@ import { createRoundtableSession, startRoundtable } from "@/bridge/roundtable-ap
 import { fetchPaperDetail, type ResearchPaper } from "@/bridge/research-api";
 import { navigate, useAppLocation } from "@/bridge/router";
 import {
-  fetchModelCatalog,
   fetchProjects,
   getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { useModelCatalog } from "@/bridge/model-catalog";
 import { CitationPanel } from "@/components/ai/CitationPanel";
 import { FloatingComposer, type ModelOption } from "@/components/ai/FloatingComposer";
 import { ReasoningDisclosure } from "@/components/ai/ReasoningDisclosure";
@@ -97,9 +97,14 @@ export function LabPage() {
   const [projects, setProjects] = useState<Array<ResearchProject & { conversationGeneration?: number }>>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<LabSession | null>(null);
-  const [models, setModels] = useState<ModelOption[]>([]);
+  const { catalog, error: catalogError, loading: loadingModels, refresh: refreshModels } = useModelCatalog();
+  const models = useMemo<ModelOption[]>(() => (catalog?.models ?? []).map(m => ({
+    id: m.id, label: m.label || m.id,
+  })), [catalog]);
   const [openingSession, setOpeningSession] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("");
+  const [chosenModel, setSelectedModel] = useState("");
+  const selectedModel = models.find(m => m.id === chosenModel)?.id
+    || models.find(m => m.id === catalog?.default_model)?.id || models[0]?.id || "";
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
   const [failedPaperId, setFailedPaperId] = useState("");
   const [draft, setDraft] = useState("");
@@ -221,20 +226,6 @@ export function LabPage() {
         if (active) setProjects(list);
       })
       .catch(() => {}).finally(() => { if (active) setProjectsLoaded(true); });
-
-    void fetchModelCatalog()
-      .then((cat) => {
-        if (!active) return;
-        const list = (cat.models || []).map((m) => ({
-          id: m.id,
-          label: m.label || m.id,
-        }));
-        setModels(list);
-        if (list.length > 0) {
-          setSelectedModel((prev) => prev || list[0].id);
-        }
-      })
-      .catch(() => {});
 
     void refreshSessions().catch(() => {});
 
@@ -570,16 +561,17 @@ export function LabPage() {
                   </div>
                 )}
               </div>
-              {models.length === 0 && (
+              {!loadingModels && (catalogError || models.length === 0) && (
                 <div
                   role="status"
                   className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-canvas px-4 py-2.5 text-[13px] text-ink-muted"
                 >
-                  <span>
-                    {isEn
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    {catalogError || (isEn
                       ? "No active model configured yet. Add a provider or connect Magpie in Settings."
-                      : "当前尚未配置可用模型，请先前往设置添加模型服务商或链接 Magpie。"}
+                      : "当前尚未配置可用模型，请先前往设置添加模型服务商或连接 Magpie。")}
                   </span>
+                  <Button size="sm" onClick={refreshModels}>{isEn ? "Refresh" : "刷新"}</Button>
                   <a
                     href="/settings?section=models"
                     className="font-medium text-accent no-underline hover:underline"

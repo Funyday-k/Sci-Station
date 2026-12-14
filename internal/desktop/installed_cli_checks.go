@@ -27,18 +27,19 @@ type clientVersionCheck struct {
 }
 
 var clientVersionChecks = map[string]clientVersionCheck{
-	"codex":    {"--version", "codex(?:-cli)?"},
-	"cursor":   {"--version", "(?:cursor agent|cursor-agent|agent)"},
-	"claude":   {"--version", "claude(?: code)?"},
-	"gemini":   {"--version", "gemini(?: cli)?"},
-	"copilot":  {"--version", "(?:github )?copilot(?: cli)?"},
-	"opencode": {"--version", "opencode"},
-	"qwen":     {"--version", "qwen(?: code)?"},
-	"aider":    {"--version", "aider(?:-chat)?"},
-	"kimi":     {"--version", "kimi(?: code(?: cli)?)?"},
-	"pi":       {"--version", "pi(?: coding agent)?"},
-	"amp":      {"version", "amp(?: cli)?"},
-	"droid":    {"--version", "droid(?: cli)?"},
+	"codex":       {"--version", "codex(?:-cli)?"},
+	"cursor":      {"--version", "(?:cursor agent|cursor-agent|agent)"},
+	"claude":      {"--version", "claude(?: code)?"},
+	"antigravity": {"--version", "(?:agy|(?:google )?antigravity(?: cli)?)"},
+	"gemini":      {"--version", "gemini(?: cli)?"},
+	"copilot":     {"--version", "(?:github )?copilot(?: cli)?"},
+	"opencode":    {"--version", "opencode"},
+	"qwen":        {"--version", "qwen(?: code)?"},
+	"aider":       {"--version", "aider(?:-chat)?"},
+	"kimi":        {"--version", "kimi(?: code(?: cli)?)?"},
+	"pi":          {"--version", "pi(?: coding agent)?"},
+	"amp":         {"version", "amp(?: cli)?"},
+	"droid":       {"--version", "droid(?: cli)?"},
 }
 
 var versionWorkers = make(chan struct{}, 4)

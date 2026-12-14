@@ -6878,7 +6878,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "客户端稳定标识。目前为 codex、cursor、claude、gemini、copilot、opencode、qwen、aider、kimi、pi、amp、droid。"
+            "description": "客户端稳定标识。目前为 codex、cursor、claude、antigravity、gemini、copilot、opencode、qwen、aider、kimi、pi、amp、droid。"
           },
           "name": {
             "type": "string",
@@ -7171,7 +7171,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "客户端稳定标识。目前为 codex、cursor、claude、gemini、copilot、opencode、qwen、aider、kimi、pi、amp、droid。"
+            "description": "客户端稳定标识。目前为 codex、cursor、claude、antigravity、gemini、copilot、opencode、qwen、aider、kimi、pi、amp、droid。"
           },
           "name": {
             "type": "string",
@@ -7237,7 +7237,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "const": "roundtable"
+            "const": "sci-station"
           },
           "installed": {
             "type": "boolean"
