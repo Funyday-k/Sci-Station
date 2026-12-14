@@ -57,6 +57,24 @@ export interface KnowledgeRecordSummary {
   statement?: string;
   status?: string;
   source_health?: string;
+  updated_at?: string;
+}
+
+export interface ProjectGraphNode {
+  id: string;
+  label: string;
+  kind: string;
+  knowledge?: { body: string; sources: { paper_id?: string; health: string }[] };
+}
+
+export interface ProjectGraph {
+  nodes: ProjectGraphNode[];
+  edges: { source: string; target: string; kind: string }[];
+}
+
+export function fetchProjectGraph(projectId: string): Promise<ProjectGraph> {
+  return requestJSON<ProjectGraph>(`/api/research/projects/${encodeURIComponent(projectId)}/graph`)
+    .then(graph => ({ nodes: graph.nodes ?? [], edges: graph.edges ?? [] }));
 }
 
 export function createProject(input: { name: string }): Promise<ResearchProject> {
@@ -160,6 +178,12 @@ export function fetchProjectNotes(projectId: string): Promise<ResearchNote[]> {
   ).then((data) => (Array.isArray(data) ? data : []));
 }
 
+export function summarizeSourceHealth(health: string[]) {
+  return health.find(state => ["missing", "broken", "unreadable"].includes(state))
+    || health.find(state => ["changed", "stale", "invalidLocator"].includes(state))
+    || health.find(state => state !== "fresh") || health[0];
+}
+
 export function fetchKnowledgeRecords(projectId: string): Promise<KnowledgeRecordSummary[]> {
   interface Entry {
     record: { fields: KnowledgeRecordSummary; body?: string };
@@ -174,11 +198,7 @@ export function fetchKnowledgeRecords(projectId: string): Promise<KnowledgeRecor
     return rows.flatMap(row => {
       if (!("record" in row)) return [row];
       if (row.status === "archived" || !(row.path.endsWith(".md") || typeof row.record.body === "string")) return [];
-      const health = row.health || [];
-      const sourceHealth = health.find(state => ["missing", "broken", "unreadable"].includes(state))
-        || health.find(state => ["changed", "stale", "invalidLocator"].includes(state))
-        || health.find(state => state !== "fresh") || health[0];
-      return [{ ...row.record.fields, statement: row.record.body, status: row.status, source_health: sourceHealth }];
+      return [{ ...row.record.fields, statement: row.record.body, status: row.status, source_health: summarizeSourceHealth(row.health ?? []) }];
     });
   });
 }

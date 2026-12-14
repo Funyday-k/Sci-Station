@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
   Compass,
   Download,
-  FileSpreadsheet,
+  ChevronRight,
   FileText,
   FileUp,
   FolderKanban,
@@ -20,6 +20,7 @@ import {
   useInterfaceLanguage,
   type ColorSuite,
   type ReadingFont,
+  type ResolvedLocale,
 } from "@/bridge/appearance";
 import {
   createProjectTask,
@@ -42,7 +43,9 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { navigate, useAppLocation } from "@/bridge/router";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { ApiError, requestJSON } from "@/bridge/api-client";
+import { ClaimHealthBadge, LibraryGraphPanel } from "@/components/research/LibraryGraphPanel";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
@@ -73,35 +76,40 @@ function taskLabel(status: string, en: boolean) {
   }
 }
 
-function claimHealth(value: string, en: boolean) {
-  switch (value.toLowerCase()) {
-    case "healthy": case "ok": case "fresh":
-      return { variant: "success", label: en ? "Source verified" : "来源已核验" } as const;
-    case "stale": case "changed":
-      return { variant: "warning", label: en ? "Source changed" : "来源已变更" } as const;
-    case "invalidlocator":
-      return { variant: "warning", label: en ? "Invalid locator" : "来源定位无效" } as const;
-    case "unreadable": case "missing": case "broken":
-      return { variant: "danger", label: en ? "Source unavailable" : "来源不可用" } as const;
-    default:
-      return { variant: "neutral", label: en ? "Unverified" : "待核验" } as const;
-  }
+interface ProjectData {
+  papers: ResearchPaper[];
+  tasks: ResearchTask[];
+  notes: ResearchNote[];
+  claims: KnowledgeRecordSummary[];
+}
+
+const projectCache = new Map<string, ProjectData>();
+const emptyData: ProjectData = { papers: [], tasks: [], notes: [], claims: [] };
+
+function workspaceTitle(projectId: string, project: ResearchProject | undefined, tab: WorkbenchTab, en: boolean) {
+  if (projectId) return project?.name || (en ? "Project" : "项目");
+  if (tab === "projects") return en ? "Projects" : "项目管理";
+  if (tab === "library") return en ? "Library" : "文献库";
+  return en ? "Home" : "主页";
+}
+
+function openTab(project: string, view: WorkbenchTab, sub?: string, graphProject?: string) {
+  const params = new URLSearchParams({ view });
+  if (project) params.set("project", project);
+  if (sub) params.set("sub", sub);
+  if (graphProject) params.set("graphProject", graphProject);
+  navigate(`/research?${params}`);
 }
 
 export function ResearchPage() {
   const { search } = useAppLocation();
   const params = new URLSearchParams(search);
-  const project = params.get("project") || "";
+  const selectedProjectId = params.get("project") || "";
+  const activeTab = resolveTabFromParams(params);
+  const graph = activeTab === "library" && params.get("sub") === "graph";
+  const graphProject = params.get("graphProject") || "";
+  const reminderStatus = useReminderStatus();
   const [created, setCreated] = useState<ResearchProject | null>(null);
-  return <ResearchWorkspace key={project} selectedProjectId={project}
-    activeTab={resolveTabFromParams(params)} newProject={params.get("new") === "1"}
-    created={created?.id === project ? created : null} onCreated={setCreated} />;
-}
-
-function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, onCreated }: {
-  selectedProjectId: string; activeTab: WorkbenchTab; newProject: boolean;
-  created: ResearchProject | null; onCreated: (project: ResearchProject) => void;
-}) {
   const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
@@ -109,17 +117,212 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
   const { locale } = useInterfaceLanguage();
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
-  // Dialogs
+  const isEn = locale === "en";
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [importPaperOpen, setImportPaperOpen] = useState(false);
+  const newProject = params.get("new") === "1";
+  useEffect(() => { if (newProject) setCreateDialogOpen(true); }, [newProject]);
 
   useEffect(() => {
-    if (newProject) setCreateDialogOpen(true);
-  }, [newProject]);
-  const [papers, setPapers] = useState<ResearchPaper[]>([]);
-  const [tasks, setTasks] = useState<ResearchTask[]>([]);
-  const [notes, setNotes] = useState<ResearchNote[]>([]);
-  const [claims, setClaims] = useState<KnowledgeRecordSummary[]>([]);
+    let active = true;
+    void fetchProjects().then(list => {
+      if (!active) return;
+      setProjects(list);
+      const ids = new Set(list.map(project => project.id));
+      for (const id of projectCache.keys()) if (!ids.has(id)) projectCache.delete(id);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const [lastLoaded, setLastLoaded] = useState<{ id: string; data: ProjectData } | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const loadGenerationRef = useRef(0);
+  const currentScope = useRef<string | null>(selectedProjectId);
+
+  const loadWorkspaceData = useCallback(async (id: string) => {
+    if (id !== currentScope.current) return;
+    const generation = ++loadGenerationRef.current;
+    setBusy(true);
+    setLoadError(false);
+    const previous = projectCache.get(id) ?? emptyData;
+    let failed = false;
+    function recover<T>(error: unknown, cached: T[]): T[] {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return [];
+      failed = true;
+      return cached;
+    }
+    const [papers, tasks, notes, claims] = await Promise.all([
+      fetchPapers(id || undefined).catch(error => recover(error, previous.papers)),
+      id ? fetchProjectTasks(id).catch(error => recover(error, previous.tasks)) : [],
+      id ? fetchProjectNotes(id).catch(error => recover(error, previous.notes)) : [],
+      id ? fetchKnowledgeRecords(id).catch(error => recover(error, previous.claims)) : [],
+    ]);
+    if (loadGenerationRef.current !== generation) return;
+    // A task write acknowledged during this read owns the newer task list.
+    const latestTasks = projectCache.get(id)?.tasks;
+    const data = { papers, tasks: latestTasks && latestTasks !== previous.tasks ? latestTasks : tasks, notes, claims };
+    if (id) projectCache.set(id, data);
+    setLastLoaded({ id, data });
+    setLoadError(failed);
+    setBusy(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    currentScope.current = selectedProjectId;
+    const cached = projectCache.get(selectedProjectId);
+    if (cached) setLastLoaded({ id: selectedProjectId, data: cached });
+    void loadWorkspaceData(selectedProjectId);
+    return () => { ++loadGenerationRef.current; currentScope.current = null; };
+  }, [selectedProjectId, loadWorkspaceData]);
+
+  const cached = projectCache.get(selectedProjectId);
+  const displayedId = cached ? selectedProjectId : lastLoaded?.id ?? selectedProjectId;
+  const data = cached ?? lastLoaded?.data ?? emptyData;
+  const switching = displayedId !== selectedProjectId;
+  const lastView = useRef({ activeTab, graph, graphProject });
+  useLayoutEffect(() => {
+    if (!switching) lastView.current = { activeTab, graph, graphProject };
+  }, [activeTab, graph, graphProject, switching]);
+
+  function updateTasks(id: string, update: (rows: ResearchTask[]) => ResearchTask[]) {
+    const cached = projectCache.get(id);
+    if (!cached) return;
+    const next = { ...cached, tasks: update(cached.tasks) };
+    projectCache.set(id, next);
+    if (currentScope.current === id) setLastLoaded({ id, data: next });
+  }
+  const activeProject = projects.find(p => p.id === selectedProjectId);
+  function syncTheme(next: "light" | "dark") {
+    setTheme(next);
+    void updateStudioSettings({ appearance: next }).catch(() => {});
+  }
+
+  function syncSuite(next: ColorSuite) {
+    setColorTheme(next);
+    void updateStudioSettings({ color_theme: next }).catch(() => {});
+  }
+
+  function syncReadingFont(next: ReadingFont) {
+    setReadingFont(next);
+    void updateStudioSettings({ reading_font: next }).catch(() => {});
+  }
+
+  const displayedProject = projects.find(p => p.id === displayedId);
+  const displayedView = switching ? lastView.current : { activeTab, graph, graphProject };
+
+  return (
+    <AppShell
+      title={workspaceTitle(selectedProjectId, activeProject, activeTab, isEn)}
+      breadcrumbParent={activeProject ? (isEn ? "Projects" : "项目") : "Sci-Station"}
+      locale={locale}
+      mode="workspace"
+      projects={projects}
+      theme={theme}
+      readingFont={readingFont}
+      onToggleTheme={() => syncTheme(theme === "dark" ? "light" : "dark")}
+      onSelectColorSuite={syncSuite}
+      onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
+      onCreateProject={() => setCreateDialogOpen(true)}
+      topbarActions={
+        activeProject ? (
+          <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+            {(
+              [
+                ["overview", isEn ? "Overview" : "概览"],
+                ["library", isEn ? "Papers" : "文献"],
+                ["tasks", isEn ? "Tasks" : "任务"],
+                ["notes", isEn ? "Notes & Claims" : "笔记与知识"],
+              ] as const
+            ).map(([tabId, label]) => (
+              <button
+                key={tabId}
+                type="button"
+                aria-pressed={activeTab === tabId}
+                onClick={() => openTab(selectedProjectId, tabId)}
+                className={cn(
+                  "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                  activeTab === tabId
+                    ? "bg-elevated text-ink-strong shadow-xs"
+                    : "text-ink-muted hover:text-ink-strong"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : activeTab === "library" ? (
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <a
+              href="/lab?skill=discover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
+            >
+              <Compass className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Discover papers" : "发现论文"}</span>
+            </a>
+            <a
+              href={withModernQuery("/settings?section=storage#mineru")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Storage & conversion" : "存储与转换设置"}</span>
+            </a>
+          </div>
+        ) : activeTab === "projects" ? (
+          <a
+            href="/settings?section=projects"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink whitespace-nowrap no-underline hover:bg-hover"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+            <span>{isEn ? "Project Settings" : "项目管理设置"}</span>
+          </a>
+        ) : null
+      }
+    >
+      <ProjectEditorDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        locale={locale}
+        onCreated={(created) => {
+          setCreated(created);
+          setProjects(list => [...list.filter(p => p.id !== created.id), created]);
+          navigate(`/research?project=${encodeURIComponent(created.id)}`);
+        }}
+      />
+
+      <div aria-busy={busy || switching} inert={switching} className={switching ? "opacity-70" : undefined}>
+        <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
+          activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
+          locale={locale} data={data} busy={busy} loadError={loadError}
+          created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
+          loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} />
+      </div>
+    </AppShell>
+  );
+}
+
+interface WorkspaceContentProps {
+  selectedProjectId: string;
+  projects: ResearchProject[];
+  activeProject?: ResearchProject;
+  activeTab: WorkbenchTab;
+  locale: ResolvedLocale;
+  data: ProjectData;
+  busy: boolean;
+  loadError: boolean;
+  reminderStatus: ReminderStatus;
+  graph: boolean;
+  graphProject: string;
+  created: ResearchProject | null;
+  onCreate: () => void;
+  loadWorkspaceData: (id: string) => Promise<void>;
+  updateTasks: (id: string, update: (rows: ResearchTask[]) => ResearchTask[]) => void;
+}
+
+function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
+  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks }: WorkspaceContentProps) {
+  const isEn = locale === "en";
+  const { papers, tasks, notes, claims } = data;
+  const [importPaperOpen, setImportPaperOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
@@ -132,46 +335,6 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
   const [bulkBusy, setBulkBusy] = useState(false);
   const [targetProject, setTargetProject] = useState("");
   const [pendingTask, setPendingTask] = useState("");
-  const loadGeneration = useRef(0);
-
-  const isEn = locale === "en";
-
-  const loadWorkspaceData = useCallback(async (projectId: string) => {
-    const generation = ++loadGeneration.current;
-    const [projList, paperList] = await Promise.all([
-      fetchProjects().catch(() => [] as ResearchProject[]),
-      fetchPapers(projectId || undefined).catch(() => [] as ResearchPaper[]),
-    ]);
-    if (generation !== loadGeneration.current) return;
-    setProjects(projList);
-    setPapers(paperList);
-
-    if (projectId) {
-      const [taskList, noteList, claimList] = await Promise.all([
-        fetchProjectTasks(projectId).catch(() => [] as ResearchTask[]),
-        fetchProjectNotes(projectId).catch(() => [] as ResearchNote[]),
-        fetchKnowledgeRecords(projectId).catch(() => [] as KnowledgeRecordSummary[]),
-      ]);
-      if (generation !== loadGeneration.current) return;
-      setTasks(taskList);
-      setNotes(noteList);
-      setClaims(claimList);
-    } else {
-      setTasks([]);
-      setNotes([]);
-      setClaims([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadWorkspaceData(selectedProjectId);
-  }, [loadWorkspaceData, selectedProjectId]);
-
-  const activeProject = useMemo(
-    () => projects.find((p) => p.id === selectedProjectId) ?? null,
-    [projects, selectedProjectId]
-  );
-
   const filteredPapers = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
     if (!needle) return papers;
@@ -191,15 +354,18 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
 
   async function handleAddTask(event: React.FormEvent) {
     event.preventDefault();
-    if (!selectedProjectId || !newTaskTitle.trim()) return;
+    if (busy || pendingTask || !selectedProjectId || !newTaskTitle.trim()) return;
+    setPendingTask("adding");
+    setActionError("");
     try {
-      await createProjectTask(selectedProjectId, { title: newTaskTitle.trim() });
+      const added = await createProjectTask(selectedProjectId, { title: newTaskTitle.trim() });
       setNewTaskTitle("");
       setStatusMessage(isEn ? "Task added" : "已新增项目任务");
-      const updated = await fetchProjectTasks(selectedProjectId);
-      setTasks(updated);
+      updateTasks(selectedProjectId, rows => [added, ...rows.filter(row => row.id !== added.id)]);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isEn ? "Failed to add task" : "新增任务失败");
+    } finally {
+      setPendingTask("");
     }
   }
 
@@ -212,20 +378,15 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
     });
   }
 
-  function openTab(view: WorkbenchTab) {
-    const params = new URLSearchParams({ project: selectedProjectId, view });
-    navigate(`/research?${params}`);
-  }
-
   async function toggleTask(task: ResearchTask) {
-    if (!task.revision || pendingTask) return;
+    if (busy || !task.revision || pendingTask) return;
     setPendingTask(task.id);
     setActionError("");
     try {
       const updated = await updateProjectTask(selectedProjectId, task.id, {
         status: task.status === "done" ? "open" : "done", revision: task.revision,
       });
-      setTasks((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+      updateTasks(selectedProjectId, (rows) => rows.map((row) => row.id === updated.id ? updated : row));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isEn ? "Task update failed" : "任务更新失败");
       await loadWorkspaceData(selectedProjectId);
@@ -277,159 +438,136 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
     }
   }
 
-  const visibleSelected = filteredPapers.filter((paper) => selectedPaperIds.has(paper.id)).length;
-
-  function syncTheme(next: "light" | "dark") {
-    setTheme(next);
-    void updateStudioSettings({ appearance: next }).catch(() => {});
-  }
-
-  function syncSuite(next: ColorSuite) {
-    setColorTheme(next);
-    void updateStudioSettings({ color_theme: next }).catch(() => {});
-  }
-
-  function syncReadingFont(next: ReadingFont) {
-    setReadingFont(next);
-    void updateStudioSettings({ reading_font: next }).catch(() => {});
-  }
-
   const readerHref = (paperId: string) => {
     const qs = new URLSearchParams({ paper: paperId, ui: "modern" });
     if (selectedProjectId) qs.set("project", selectedProjectId);
     return `/reader?${qs.toString()}`;
   };
 
-  const pageTitle = activeProject
-    ? activeProject.name
-    : activeTab === "projects"
-      ? isEn
-        ? "Projects"
-        : "项目管理"
-      : activeTab === "library"
-        ? isEn
-          ? "Library"
-          : "文献库"
-        : isEn
-          ? "Home"
-          : "主页";
+  const overview = activeTab === "overview";
+  const showGraph = activeTab === "library" && graph;
+  const graphScope = activeProject?.id || projects.find(p => p.id === graphProject)?.id || projects[0]?.id || "";
+  const visiblePapers = overview ? filteredPapers.slice(0, 5) : filteredPapers;
+  const visibleSelected = visiblePapers.filter(paper => selectedPaperIds.has(paper.id)).length;
+  const recentNotes = notes.slice(0, 2);
+  const recentClaims = useMemo(() => [...claims].sort((a, b) =>
+    (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 2), [claims]);
+  const paperCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!selectedProjectId) {
+      for (const paper of papers) {
+        for (const id of paper.project_ids ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [papers, selectedProjectId]);
+
+  function tabLink(view: WorkbenchTab, label: string) {
+    return <button type="button" className="text-xs font-medium text-accent hover:underline"
+      onClick={() => openTab(selectedProjectId, view)}>{label}</button>;
+  }
+
+  const taskCard = (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>{isEn ? "Project Tasks" : "待办任务"}</CardTitle>
+        {overview && tabLink("tasks", isEn ? "All tasks →" : "全部任务 →")}
+      </div>
+      {!overview && <CardDescription>
+        {activeProject
+          ? isEn
+            ? `Tasks scoped to ${activeProject.name}`
+            : `当前项目「${activeProject.name}」的实验与阅读任务`
+          : isEn
+            ? "Select a project from Overview to manage project tasks."
+            : "请先在概览中选中一个项目以管理任务。"}
+      </CardDescription>}
+
+      {activeProject && (
+        <form onSubmit={(e) => void handleAddTask(e)} className="mt-4 flex gap-2">
+          <input
+            aria-label={isEn ? "Task title" : "任务标题"}
+            type="text"
+            value={newTaskTitle}
+            onChange={(e) => setNewTaskTitle(e.target.value)}
+            placeholder={isEn ? "Add a task…" : "输入新任务标题…"}
+            className="h-9 min-w-0 flex-1 rounded-[6px] border border-control-line bg-surface px-3 text-[13.5px] text-ink-strong"
+          />
+          <Button type="submit" variant={overview ? "secondary" : "primary"} disabled={busy || !!pendingTask || !newTaskTitle.trim()}>
+            <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>{isEn ? "Add Task" : "添加"}</span>
+          </Button>
+        </form>
+      )}
+
+      <div className="mt-4 space-y-2">
+        {tasks.length > 0 ? (
+          (overview ? tasks.slice(0, 5) : tasks).map((task) => (
+            <div
+              key={task.id}
+              className="flex items-center justify-between rounded-[8px] border border-line bg-surface px-3.5 py-2.5"
+            >
+              <button type="button" aria-pressed={task.status === "done"} disabled={busy || !!pendingTask || !task.revision || task.status === "cancelled"}
+                onClick={() => void toggleTask(task)} className="flex items-center gap-2.5">
+                <CheckCircle2
+                  className={cn(
+                    "h-4 w-4",
+                    task.status === "done" ? "text-success" : "text-ink-muted"
+                  )}
+                  strokeWidth={1.65}
+                  aria-hidden="true"
+                />
+                <span className="text-[13.5px] font-medium text-ink-strong">
+                  {task.title}
+                </span>
+              </button>
+              <Badge variant={task.status === "done" ? "success" : "neutral"}>
+                {taskLabel(task.status, isEn)}
+              </Badge>
+            </div>
+          ))
+        ) : (
+          <div className="flex h-12 items-center rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
+            {isEn ? "No tasks in this scope yet." : "当前范围内暂无任务。"}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
 
   return (
-    <AppShell
-      title={pageTitle}
-      breadcrumbParent={activeProject ? (isEn ? "Projects" : "项目管理") : "Sci-Station"}
-      locale={locale}
-      mode="workspace"
-      projects={projects}
-      theme={theme}
-      readingFont={readingFont}
-      onToggleTheme={() => syncTheme(theme === "dark" ? "light" : "dark")}
-      onSelectColorSuite={syncSuite}
-      onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
-      onCreateProject={() => setCreateDialogOpen(true)}
-      topbarActions={
-        activeProject ? (
-          <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-            {(
-              [
-                ["overview", isEn ? "Overview" : "概览"],
-                ["library", isEn ? "Papers" : "文献"],
-                ["tasks", isEn ? "Tasks" : "任务"],
-                ["notes", isEn ? "Notes & Graph" : "笔记与知识"],
-              ] as const
-            ).map(([tabId, label]) => (
-              <button
-                key={tabId}
-                type="button"
-                aria-pressed={activeTab === tabId}
-                onClick={() => openTab(tabId)}
-                className={cn(
-                  "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                  activeTab === tabId
-                    ? "bg-elevated text-ink-strong shadow-xs"
-                    : "text-ink-muted hover:text-ink-strong"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : activeTab === "library" ? (
-          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-            <a
-              href="/tools?tab=discover"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
-            >
-              <Compass className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Discover" : "文献发现"}</span>
-            </a>
-            <a
-              href="/tools?tab=convert"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "PDF Convert" : "PDF 转换"}</span>
-            </a>
-            <a
-              href="/settings?section=library"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Library Settings" : "文献库设置"}</span>
-            </a>
-          </div>
-        ) : activeTab === "projects" ? (
-          <a
-            href="/settings?section=projects"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink whitespace-nowrap no-underline hover:bg-hover"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-            <span>{isEn ? "Project Settings" : "项目管理设置"}</span>
-          </a>
-        ) : null
-      }
-    >
       <div className="mx-auto max-w-[980px] space-y-6 px-8 py-7">
         <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-              {pageTitle}
-            </h1>
-            <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
-              {selectedProjectId ? activeProject?.description || (isEn ? "Project workspace" : "项目工作区")
-                : isEn ? `${papers.length} papers · ${projects.length} projects` : `${papers.length} 篇文献 · ${projects.length} 个科研项目`}
-
-            </p>
+          <div className="flex min-w-0 items-center gap-3">
+            {activeProject && <ProjectBadge size={36} colorHex={activeProject.colorHex || activeProject.color}
+              badgeLabel={activeProject.badgeLabel} badgeShape={activeProject.badgeShape} />}
+            <div className="min-w-0">
+              <h1 className="m-0 break-words font-reading text-[26px] font-semibold tracking-tight text-ink-strong">{workspaceTitle(selectedProjectId, activeProject, activeTab, isEn)}</h1>
+              <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
+                {selectedProjectId ? activeProject?.description?.trim() || (isEn ? "Project workspace" : "项目工作区")
+                  : isEn ? `${papers.length} papers · ${projects.length} projects` : `${papers.length} 篇文献 · ${projects.length} 个科研项目`}
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {selectedProjectId && (
-              <Button variant="secondary" size="sm" onClick={() => navigate("/research?view=projects")}>
-                {isEn ? "All Projects" : "返回项目列表"}
-              </Button>
-            )}
-
+          <div className="flex flex-wrap items-center gap-2">
+            {activeProject && overview && <Button variant="primary" onClick={() => navigate(`/lab?project=${encodeURIComponent(selectedProjectId)}`)}>
+              <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
+            </Button>}
             <Button variant={activeTab === "library" ? "primary" : "secondary"} onClick={() => setImportPaperOpen(true)}>
               <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Import Paper" : "导入文献"}</span>
             </Button>
 
-            {!selectedProjectId && <Button variant={activeTab === "library" ? "secondary" : "primary"} onClick={() => setCreateDialogOpen(true)}>
+            {selectedProjectId && <Button variant="ghost" onClick={() => openTab("", "projects")}>
+              {isEn ? "All Projects" : "返回项目列表"}
+            </Button>}
+            {!selectedProjectId && <Button variant={activeTab === "library" ? "secondary" : "primary"} onClick={onCreate}>
               <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "New Project" : "新建项目"}</span>
             </Button>}
           </div>
         </header>
-
-        <ProjectEditorDialog
-          open={createDialogOpen}
-          onOpenChange={setCreateDialogOpen}
-          locale={locale}
-          onCreated={(created) => {
-            onCreated(created);
-            navigate(`/research?project=${encodeURIComponent(created.id)}`);
-          }}
-        />
 
         <ImportPaperDialog
           open={importPaperOpen}
@@ -448,30 +586,59 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
           </p>
         )}
 
+        {loadError && <p role="alert" className="text-ink-muted">{isEn ? "Some workspace data could not be refreshed." : "部分工作区数据未能刷新。"}</p>}
         {actionError && <p role="alert" className="text-danger">{actionError}</p>}
-        {activeProject && activeTab === "overview" && (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="break-all text-ink-muted">{activeProject.path}</span>
-              <Button onClick={() => navigate(`/lab?project=${encodeURIComponent(activeProject.id)}`)}>
-                <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
-              </Button>
+        {activeProject && overview && <section className="space-y-4">
+          <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-[10px] border border-line bg-elevated">
+            {([
+              ["library", isEn ? "Papers" : "文献数", papers.length],
+              ["tasks", isEn ? "Task progress" : "待办进度", `${tasks.filter(t => t.status === "done").length} / ${tasks.length}`],
+              ["notes", isEn ? "Notes & Claims" : "笔记与知识主张", notes.length + claims.length],
+            ] as const).map(([view, label, count]) => <button key={view} type="button" onClick={() => openTab(selectedProjectId, view)}
+              className="flex items-center justify-between gap-1 p-3 text-left hover:bg-subtle sm:px-4">
+              <span><span className="block text-xs text-ink-muted">{label}</span>
+                <strong className="block text-xl tabular-nums">{count}</strong></span>
+              <ChevronRight size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+            </button>)}
+          </div>
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <div className="min-w-0 space-y-4">
+              <Card>
+                <div className="flex items-center justify-between gap-2"><CardTitle>{isEn ? "Core Papers" : "核心文献"}</CardTitle>
+                  {tabLink("library", isEn ? "View all →" : "查看全部 →")}</div>
+                {papers.length ? <ul className="mt-2 divide-y divide-line">{papers.slice(0, 5).map(paper =>
+                  <li key={paper.id} className="space-y-1 py-2">
+                    <div className="line-clamp-2 text-sm font-medium">{paper.title || paper.id}</div>
+                    <div className="flex flex-wrap gap-4 text-xs text-accent">
+                      <a href={readerHref(paper.id)}>{isEn ? "Read" : "阅读"}</a>
+                      <a href={`/lab?${new URLSearchParams({ paper: paper.id, project: selectedProjectId })}`}>{isEn ? "Ask AI" : "向 AI 提问"}</a>
+                    </div>
+                  </li>)}</ul> : <CardDescription>{isEn ? "No papers in this project yet." : "该项目暂无文献。"}</CardDescription>}
+              </Card>
+              <Card>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle>{isEn ? "Notes & Grounded Claims" : "项目笔记与溯源主张"}</CardTitle>
+                  {tabLink("notes", isEn ? "View all →" : "查看全部 →")}
+                </div>
+                <ul className="mt-2 divide-y divide-line text-sm">
+                  {recentNotes.map(note => <li key={note.id} className="py-2">
+                    <button type="button" className="text-left hover:text-accent" onClick={() => {
+                      setActiveNote(note); openTab(selectedProjectId, "notes");
+                    }}>{note.title}</button>
+                  </li>)}
+                  {recentClaims.map(claim => <li key={claim.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="line-clamp-2">{claim.title || claim.statement}</span><ClaimHealthBadge value={claim.source_health} en={isEn} />
+                  </li>)}
+                </ul>
+                {!notes.length && !claims.length && <CardDescription>{isEn ? "No notes or claims yet." : "该项目暂无笔记或知识主张。"}</CardDescription>}
+              </Card>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {([
-                ["library", BookOpen, isEn ? "Project Papers" : "项目文献", papers.length],
-                ["tasks", CheckCircle2, isEn ? "Project Tasks" : "项目任务", `${tasks.filter(t => t.status === "done").length} / ${tasks.length}`],
-                ["notes", Network, isEn ? "Notes & Claims" : "笔记与知识主张", `${notes.length} / ${claims.length}`],
-              ] as const).map(([view, Icon, label, count]) => (
-                <button key={view} type="button" onClick={() => openTab(view)}
-                  className="rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs hover:bg-surface">
-                  <span className="flex items-center justify-between">{label}<Icon size={16} aria-hidden="true" /></span>
-                  <strong className="mt-2 block text-[24px] tabular-nums">{count}</strong>
-                </button>
-              ))}
+            <div className="min-w-0 space-y-4">
+              {taskCard}
+              <ScheduleCard en={isEn} status={reminderStatus} />
             </div>
-          </section>
-        )}
+          </div>
+        </section>}
 
         {!selectedProjectId && (activeTab === "overview" || activeTab === "projects") && (
           <div className="space-y-6">
@@ -532,11 +699,12 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
               </div>
             )}
 
+            {overview && <ScheduleCard en={isEn} status={reminderStatus} compact />}
             {projects.length > 0 ? (
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="m-0 text-[14px] font-semibold text-ink-strong">
-                    {isEn ? "My Projects" : "我的科研项目"}
+                    {isEn ? "My Projects" : "我的项目"}
                   </h2>
                   {activeTab === "overview" && !activeProject && (
                     <a
@@ -548,39 +716,28 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                   )}
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {projects.map((project) => {
-                    const selected = project.id === selectedProjectId;
-                    return (
-                      <button
-                        key={project.id}
-                        type="button"
-                        onClick={() => navigate(`/research?project=${encodeURIComponent(project.id)}`)}
-                        className={cn(
-                          "cursor-pointer rounded-[10px] border p-4 text-left transition-[transform,border-color,background-color]",
-                          selected
-                            ? "border-accent bg-elevated ring-2 ring-accent/20"
-                            : "border-line bg-elevated hover:-translate-y-[1px] hover:border-button-line"
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <ProjectBadge
-                              colorHex={project.colorHex || project.color}
-                              badgeShape={project.badgeShape}
-                              badgeLabel={project.badgeLabel}
-                              size={20}
-                            />
-                            <strong className="truncate text-[14px] font-semibold text-ink-strong">
-                              {project.name}
-                            </strong>
-                          </div>
-                          {selected && <Badge variant="accent">{isEn ? "Active" : "当前"}</Badge>}
-                        </div>
-                        <div className="mt-1.5 truncate text-[12px] text-ink-muted">
-                          {project.path || project.id}
-                        </div>
-                      </button>
-                    );
+                  {projects.map(project => {
+                    const cached = projectCache.get(project.id);
+                    const count = paperCounts.get(project.id) ?? 0;
+                    const pending = cached?.tasks.filter(task => task.status !== "done" && task.status !== "cancelled").length;
+                    return <Card key={project.id} aria-label={project.name} className="flex min-w-0 flex-col gap-2 p-4">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <ProjectBadge size={24} colorHex={project.colorHex || project.color} badgeShape={project.badgeShape} badgeLabel={project.badgeLabel} />
+                        <h3 className="truncate text-sm font-semibold">{project.name}</h3>
+                      </div>
+                      <p className="line-clamp-2 text-sm text-ink-muted">{project.description?.trim() ||
+                        (isEn ? "No description yet — open to browse papers and tasks." : "暂未填写项目简介，点击进入查看文献与任务。")}</p>
+                      <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                        {!busy && !loadError && <span>{isEn ? `${count} papers` : `${count} 篇文献`}</span>}
+                        {pending !== undefined && <span>{isEn ? `${pending} pending tasks` : `${pending} 项待办`}</span>}
+                      </div>
+                      <footer className="flex flex-wrap items-center gap-1">
+                        <Button size="sm" variant="secondary" onClick={() => navigate(`/research?project=${encodeURIComponent(project.id)}`)}>
+                          {isEn ? "Open project" : "打开项目"}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => navigate(`/lab?project=${encodeURIComponent(project.id)}`)}>
+                          {isEn ? "Discuss with AI" : "AI 讨论"}</Button>
+                      </footer>
+                    </Card>;
                   })}
                 </div>
               </section>
@@ -589,7 +746,7 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                 <span>{isEn ? "No research projects yet." : "当前工作区尚未创建科研项目。"}</span>
                 <button
                   type="button"
-                  onClick={() => setCreateDialogOpen(true)}
+                  onClick={onCreate}
                   className="cursor-pointer border-0 bg-transparent font-medium text-accent hover:underline"
                 >
                   {isEn ? "Create first project →" : "新建首个项目 →"}
@@ -603,9 +760,9 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="m-0 text-[15px] font-semibold text-ink-strong">
-                {isEn ? "Paper Library" : "文献库"}
+                {overview ? (isEn ? "Recent papers" : "最近文献") : (isEn ? "Paper Library" : "文献库")}
               </h2>
-              <div className="flex flex-wrap items-center gap-2">
+              {!showGraph && <div className="flex flex-wrap items-center gap-2">
                 <label className="relative inline-flex items-center">
                   <Search
                     className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
@@ -629,9 +786,27 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                   <Download className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
                   <span>BibTeX</span>
                 </a>
-              </div>
+              </div>}
             </div>
 
+            {activeTab === "library" && <div role="tablist" aria-label={isEn ? "Library views" : "文献库视图"} className="flex gap-1 border-b border-line pb-2">
+              {([["papers", isEn ? "Papers" : "文献列表"], ["graph", isEn ? "Knowledge Graph" : "知识图谱"]] as const).map(([sub, label]) =>
+                <Button key={sub} size="sm" role="tab" id={`library-tab-${sub}`} aria-controls="library-panel"
+                  aria-selected={showGraph === (sub === "graph")} tabIndex={showGraph === (sub === "graph") ? 0 : -1}
+                  onKeyDown={event => {
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                    event.preventDefault();
+                    const nextGraph = event.key === "End" || (event.key !== "Home" && !showGraph);
+                    openTab(selectedProjectId, "library", nextGraph ? "graph" : undefined);
+                    document.getElementById(`library-tab-${nextGraph ? "graph" : "papers"}`)?.focus();
+                  }} variant={showGraph === (sub === "graph") ? "secondary" : "ghost"}
+                  onClick={() => openTab(selectedProjectId, "library", sub === "graph" ? sub : undefined)}>{label}</Button>)}
+            </div>}
+            <div className="space-y-3" id="library-panel" role={overview ? undefined : "tabpanel"}
+              aria-labelledby={overview ? undefined : `library-tab-${showGraph ? "graph" : "papers"}`}>
+            {showGraph ? <LibraryGraphPanel en={isEn} projects={projects} papers={papers} projectId={graphScope}
+              projectRecords={selectedProjectId === graphScope ? claims : undefined}
+              onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} /> : <>
             {selectedPaperIds.size > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-subtle p-2">
                 <strong aria-live="polite">{isEn ? `${selectedPaperIds.size} ${selectedPaperIds.size === 1 ? "paper" : "papers"} selected` : `已选 ${selectedPaperIds.size} 篇文献`}</strong>
@@ -649,7 +824,7 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                 <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelectedPaperIds(new Set())}>{isEn ? "Clear selection" : "清除选择"}</Button>
               </div>
             )}
-            {filteredPapers.length > 0 ? (
+            {visiblePapers.length > 0 ? (
               <div className="overflow-hidden rounded-[10px] border border-line bg-elevated shadow-xs">
                 <table className="w-full border-collapse text-left text-[13px]">
                   <thead>
@@ -657,11 +832,11 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                       <th className="w-9 px-3 py-2.5">
                         <input type="checkbox" data-checkbox-role="selection" disabled={bulkBusy}
                           aria-label={isEn ? "Select all visible papers" : "全选可见文献"}
-                          checked={visibleSelected === filteredPapers.length}
-                          ref={el => { if (el) el.indeterminate = visibleSelected > 0 && visibleSelected < filteredPapers.length; }}
+                          checked={visibleSelected === visiblePapers.length}
+                          ref={el => { if (el) el.indeterminate = visibleSelected > 0 && visibleSelected < visiblePapers.length; }}
                           onChange={e => {
                             const next = new Set(selectedPaperIds);
-                            for (const paper of filteredPapers) {
+                            for (const paper of visiblePapers) {
                               if (e.target.checked) next.add(paper.id);
                               else next.delete(paper.id);
                             }
@@ -674,7 +849,7 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {filteredPapers.map((paper) => (
+                    {visiblePapers.map((paper) => (
                       <tr key={paper.id} className="transition-colors hover:bg-surface">
                         <td className="px-3 py-2.5">
                           <input
@@ -737,79 +912,19 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                       : "文献库暂空，可通过文献发现检索或导入本地 PDF。"}
                 </span>
                 <a
-                  href="/tools?ui=modern"
+                  href="/lab?skill=discover"
                   className="font-medium text-accent no-underline hover:underline"
                 >
                   {isEn ? "Discover Literature →" : "前往文献发现 →"}
                 </a>
               </div>
             )}
+            </>}
+            </div>
           </section>
         )}
 
-        {activeTab === "tasks" && (
-          <Card>
-            <CardTitle>{isEn ? "Project Tasks" : "科研任务清单"}</CardTitle>
-            <CardDescription>
-              {activeProject
-                ? isEn
-                  ? `Tasks scoped to ${activeProject.name}`
-                  : `当前项目「${activeProject.name}」的实验与阅读任务`
-                : isEn
-                  ? "Select a project from Overview to manage project tasks."
-                  : "请先在概览中选中一个项目以管理任务。"}
-            </CardDescription>
-
-            {activeProject && (
-              <form onSubmit={(e) => void handleAddTask(e)} className="mt-4 flex gap-2">
-                <input
-                  type="text"
-                  value={newTaskTitle}
-                  onChange={(e) => setNewTaskTitle(e.target.value)}
-                  placeholder={isEn ? "Add a follow-up task…" : "输入新任务标题，例如：复现 Table 1 消融实验…"}
-                  className="h-9 flex-1 rounded-[6px] border border-control-line bg-surface px-3 text-[13.5px] text-ink-strong"
-                />
-                <Button type="submit" variant="primary" disabled={!newTaskTitle.trim()}>
-                  <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>{isEn ? "Add Task" : "添加"}</span>
-                </Button>
-              </form>
-            )}
-
-            <div className="mt-4 space-y-2">
-              {tasks.length > 0 ? (
-                tasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="flex items-center justify-between rounded-[8px] border border-line bg-surface px-3.5 py-2.5"
-                  >
-                    <button type="button" aria-pressed={task.status === "done"} disabled={!!pendingTask || !task.revision || task.status === "cancelled"}
-                      onClick={() => void toggleTask(task)} className="flex items-center gap-2.5">
-                      <CheckCircle2
-                        className={cn(
-                          "h-4 w-4",
-                          task.status === "done" ? "text-success" : "text-ink-muted"
-                        )}
-                        strokeWidth={1.65}
-                        aria-hidden="true"
-                      />
-                      <span className="text-[13.5px] font-medium text-ink-strong">
-                        {task.title}
-                      </span>
-                    </button>
-                    <Badge variant={task.status === "done" ? "success" : "neutral"}>
-                      {taskLabel(task.status, isEn)}
-                    </Badge>
-                  </div>
-                ))
-              ) : (
-                <div className="flex h-12 items-center rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                  {isEn ? "No tasks in this scope yet." : "当前范围内暂无任务。"}
-                </div>
-              )}
-            </div>
-          </Card>
-        )}
+        {activeTab === "tasks" && taskCard}
 
         {activeTab === "notes" && (
           <div className="grid gap-5 lg:grid-cols-[1fr_1.3fr]">
@@ -864,11 +979,7 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
                           <div className="font-medium text-ink-strong">
                             {claim.title || claim.statement || claim.id}
                           </div>
-                          {claim.source_health && (
-                            <Badge variant={claimHealth(claim.source_health, isEn).variant} className="mt-1">
-                              {claimHealth(claim.source_health, isEn).label}
-                            </Badge>
-                          )}
+                          <ClaimHealthBadge value={claim.source_health} en={isEn} />
                         </div>
                       ))}
                     </div>
@@ -896,6 +1007,37 @@ function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, 
           </div>
         )}
       </div>
-    </AppShell>
+
   );
+}
+
+type ReminderStatus = "loading" | "on" | "off" | "unknown";
+
+function useReminderStatus() {
+  const [status, setStatus] = useState<ReminderStatus>("loading");
+  useEffect(() => {
+    let active = true;
+    void requestJSON<{ syncNewAppleReminders?: boolean }>("/api/research/tools/reminder-settings")
+      .then(data => {
+        if (active) setStatus(typeof data?.syncNewAppleReminders === "boolean" ? data.syncNewAppleReminders ? "on" : "off" : "unknown");
+      }).catch(() => { if (active) setStatus("unknown"); });
+    return () => { active = false; };
+  }, []);
+  return status;
+}
+
+function ScheduleCard({ en, status, compact = false }: { en: boolean; status: ReminderStatus; compact?: boolean }) {
+  const labels = {
+    loading: en ? "Checking…" : "读取中…",
+    on: en ? "New tasks sync to Apple Reminders" : "已开启新任务同步至 Apple 提醒事项",
+    off: en ? "New task sync to Apple Reminders is off" : "已关闭新任务同步至 Apple 提醒事项",
+    unknown: en ? "Reminder sync status unavailable" : "提醒同步状态暂不可用",
+  };
+  return <Card className={cn("flex flex-wrap items-center justify-between gap-2", compact && "px-4 py-3")}>
+    <div><CardTitle>{compact ? (en ? "Schedule & Reminders" : "日程与提醒") : (en ? "Schedule & Reminders" : "日程与提醒同步")}</CardTitle>
+      <CardDescription>{labels[status]}</CardDescription></div>
+    <a className="text-xs font-medium text-accent hover:underline" href={withModernQuery("/settings?section=storage#calendar")}>
+      {en ? "Calendar & Reminders settings →" : "日历与提醒设置 →"}
+    </a>
+  </Card>;
 }
