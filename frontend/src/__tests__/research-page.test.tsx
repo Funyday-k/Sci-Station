@@ -58,12 +58,14 @@ describe("ResearchPage", () => {
       expect(screen.getByText("Flow Matching for Generative Modeling")).toBeInTheDocument()
     );
 
-    const search = screen.getByRole("searchbox", { name: "搜索文献" });
+    await user.click(screen.getByRole("button",{name:"筛选文献"}));
+    const search = await screen.findByRole("searchbox", { name: "搜索文献" });
     await user.type(search, "nonexistent");
     expect(screen.getByText("未找到匹配的文献。")).toBeInTheDocument();
     await user.clear(search);
     expect(screen.getByText("Flow Matching for Generative Modeling")).toBeInTheDocument();
 
+    await user.keyboard("{Escape}");
     const createButtons = screen.getAllByRole("button", { name: "新建项目" });
     await user.click(createButtons[createButtons.length - 1]);
     await user.type(screen.getByLabelText("项目名称"), "分子采样");
@@ -86,18 +88,21 @@ describe("ResearchPage", () => {
     );
     const user = userEvent.setup();
     render(<ResearchPage />);
+    await screen.findByRole("cell",{name:"Paper A"});
+    expect(screen.getByRole("button", { name: "导入文件" })).toHaveClass("bg-accent");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(screen.getByRole("button",{name:"多选"}));
     const firstPaper = await screen.findByRole("checkbox", { name: "Paper A" });
-    expect(screen.getByRole("button", { name: "导入文献" })).toHaveClass("bg-accent");
     const selectAll = screen.getByRole("checkbox", { name: /全选/ });
     await user.click(firstPaper);
-    expect(screen.getByText("已选 1 篇文献")).toBeVisible();
+    expect(screen.getByText("已选 1 / 2 篇")).toBeVisible();
     expect(selectAll).toBePartiallyChecked();
     await user.click(selectAll);
-    expect(screen.getByText("已选 2 篇文献")).toBeVisible();
+    expect(screen.getByText("已选 2 / 2 篇")).toBeVisible();
     expect(selectAll).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "清除选择" }));
-    expect(screen.queryByText(/已选.*篇文献/)).toBeNull();
-    expect(firstPaper).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "退出多选" }));
+    expect(screen.queryByText(/已选.*篇/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("routes project cards and toggles a task with the last acknowledged revision", async () => {
@@ -157,10 +162,13 @@ describe("ResearchPage", () => {
     });
     const user = userEvent.setup();
     render(<ResearchPage />);
+    await screen.findByRole("cell",{name:"Paper A"});
+    await user.click(screen.getByRole("button",{name:"多选"}));
     await user.click(await screen.findByRole("checkbox", { name: "Paper A" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "目标项目" }), "target");
     await user.click(screen.getByRole("button", { name: "添加到项目" }));
-    await waitFor(() => expect(screen.queryByText("已选 1 篇文献")).toBeNull());
+    await user.selectOptions(screen.getByRole("combobox", { name: "目标项目" }), "target");
+    await user.click(screen.getByRole("button", { name: "确认添加" }));
+    await user.click(await screen.findByRole("button",{name:"多选"}));
     await user.click(screen.getByRole("checkbox", { name: "Paper A" }));
     await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Paper A"));

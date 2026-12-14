@@ -119,7 +119,7 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
 
   function field(label: string, value?: string | number, href?: string) {
     if (value == null || value === "") return null;
-    return <div className="grid grid-cols-[minmax(0,4.8em)_minmax(0,1fr)] gap-2">
+    return <div className="grid grid-cols-[minmax(0,5.4em)_minmax(0,1fr)] gap-2">
       <dt className="text-ink-muted">{label}</dt>
       <dd>{href && /^https?:\/\//i.test(href)
         ? <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">{value}</a>
@@ -132,16 +132,16 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
       <h3 className="text-[length:calc(var(--library-font,16px)+3px)] leading-snug font-semibold text-ink-strong">{values.title}</h3>
       {values.authors && <p className="text-ink-muted">{values.authors}</p>}
       <div className="flex flex-wrap gap-1 pt-1">
-        <a className={buttonVariants({ size: "sm", className: "text-[length:inherit]" })} href={reader}>
+        <a className={buttonVariants({ size: "sm", className: "px-2 text-[length:inherit]" })} href={reader}>
           <BookOpen size={15} aria-hidden="true" />{en ? "Open in reader" : "在阅读器打开"}
         </a>
-        <Button size="sm" variant="ghost" className="text-[length:inherit]" onClick={copyBibTeX}>
+        <Button size="sm" variant="ghost" className="px-1.5 text-[length:inherit]" onClick={copyBibTeX}>
           <Copy size={15} aria-hidden="true" />{en ? "Copy BibTeX" : "复制 BibTeX"}
         </Button>
       </div>
     </div>
     <dl className="space-y-2 border-t border-line pt-3">
-      <div className="grid grid-cols-[minmax(0,4.8em)_minmax(0,1fr)] items-center gap-2">
+      <div className="grid grid-cols-[minmax(0,5.4em)_minmax(0,1fr)] items-center gap-2">
         <dt className="text-ink-muted">{en ? "Reading status" : "阅读状态"}</dt>
         <dd><select className="settings-input w-full" aria-label={en ? "Reading status" : "阅读状态"} disabled={locked}
           value={paper.status || "unread"} onChange={event => void save({ status: event.target.value as keyof typeof statuses })}>

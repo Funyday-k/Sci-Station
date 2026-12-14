@@ -6,7 +6,10 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
-- Browse and sort papers in compact single-line rows. Customize column labels, visibility, widths, order and row spacing. Select a paper to review metadata, edit tags and reading status, or copy its BibTeX in the right sidebar. Double-click to open the reader.
+- Browse papers in a single-row toolbar layout with a resizable sidebar, tag area, columns and fixed details pane. Drag a divider or use the arrow keys to resize it. Double-click to restore its default size.
+- Filter by any, all or none of the selected tags, find untagged papers, or combine tags with title, author, DOI, reading status, year and journal. Edit each paper’s tags, assign local colors and export only the visible or selected papers.
+- Enter selection mode for bulk reading status, project assignment, BibTeX export and reviewed removal. Changing projects cancels pending confirmations and unsent requests.
+- Adjust interface fonts and size in Appearance and set library row spacing in Settings. Keep existing per-column names, visibility, widths, ordering and sorting.
 - Review and complete pending tasks on project cards, with edit and archive actions in the project menu.
 - Customize keyboard shortcuts in Settings, review extension permissions, and manage public MCP resources for each project.
 - Recognize Magpie models identified by the gateway, refresh the catalog after registration, and show connection errors. Settings now checks the full CLI inventory, including standalone Antigravity CLI.

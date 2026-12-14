@@ -12,13 +12,15 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import { COLOR_SUITES, type ColorSuite, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
+import { COLOR_SUITES, type ColorSuite, type TextSize, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ariaShortcut, shortcutChord, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandAction } from "@/components/ui/command-palette";
+import { PaneDivider } from "./PaneDivider";
+import { LibraryLayout, useLibraryLayout } from "./libraryLayout";
 import { cn } from "@/lib/cn";
 
 export interface SidebarItem {
@@ -44,6 +46,7 @@ export interface AppShellProps {
   onToggleTheme: () => void;
   onSelectColorSuite: (suite: ColorSuite) => void;
   onToggleReadingFont: () => void;
+  libraryTextSize?: TextSize;
   topbarActions?: React.ReactNode;
   topbarEndActions?: React.ReactNode;
   onCreateProject?: () => void;
@@ -75,6 +78,7 @@ export function AppShell({
   onToggleTheme,
   onSelectColorSuite,
   onToggleReadingFont,
+  libraryTextSize,
   topbarActions,
   topbarEndActions,
   onCreateProject,
@@ -83,6 +87,9 @@ export function AppShell({
   const [sidebarOpen, setSidebarOpen] = useState(initiallyOpen);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const library = !!libraryTextSize;
+  const panes = useLibraryLayout(libraryTextSize, sidebarOpen);
+  const mini = library && panes.frame.compact;
   const shortcuts = useShortcuts();
   const isEn = locale === "en";
 
@@ -122,11 +129,15 @@ export function AppShell({
   }, [currentParams, currentPathname, project]);
 
   const toggleSidebar = React.useCallback(() => {
+    if (library && panes.narrow) {
+      if (panes.canExpand) panes.toggleCompact();
+      return;
+    }
     setSidebarOpen((open) => {
       rememberedSidebarOpen = !open;
       return !open;
     });
-  }, []);
+  }, [library, panes.narrow, panes.canExpand, panes.toggleCompact]);
 
   React.useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -266,7 +277,7 @@ export function AppShell({
   ]);
 
   const sidebarToggle = (
-    <Button variant="ghost" size="icon" aria-expanded={sidebarOpen}
+    <Button variant="ghost" size="icon" aria-expanded={library ? !mini : sidebarOpen}
       aria-label={isEn ? "Toggle navigation" : "切换导航"} aria-keyshortcuts={ariaShortcut(shortcuts.sidebar)}
       title={shortcutLabel(shortcuts.sidebar)}
       onClick={toggleSidebar}>
@@ -282,13 +293,16 @@ export function AppShell({
       >
         {isEn ? "Skip to main content" : "跳至主要内容"}
       </a>
-      {sidebarOpen && (
+      {(library ? panes.navWidth > 0 : sidebarOpen) && (
         <aside
           aria-label={isEn ? "Workspace navigation" : "工作区导航"}
-          className="flex w-[clamp(185px,23vw,236px)] shrink-0 flex-col border-r border-line bg-surface select-none"
+          id="workspace-navigation"
+          style={library ? { width: panes.navWidth } : undefined}
+          className={cn("relative flex shrink-0 flex-col bg-surface select-none",
+            library ? "bg-subtle" : "w-[clamp(185px,23vw,236px)] border-r border-line", mini && "border-r border-line")}
         >
-          <div className="flex h-12 items-center justify-between px-3.5">
-            {mode === "settings" ? (
+          <div className={cn("flex h-12 shrink-0 items-center justify-between px-3", mini && "justify-center px-0")}>
+            {mini ? null : mode === "settings" ? (
               <a
                 href={withModernQuery(backHref)}
                 className="inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[13px] font-medium text-ink-muted no-underline transition-colors hover:bg-hover hover:text-ink-strong"
@@ -299,16 +313,16 @@ export function AppShell({
             ) : (
               <a
                 href={withModernQuery("/research")}
-                className="inline-flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-strong no-underline"
+                className="inline-flex min-w-0 items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-strong no-underline"
               >
-                <img src="/static/roundtable-mark.png" width={24} height={24} alt="" />
-                <span>Sci-Station</span>
+                {(!library || panes.navWidth >= 188) && <img src="/static/roundtable-mark.png" width={24} height={24} alt="" />}
+                <span className="truncate">Sci-Station</span>
               </a>
             )}
-            {sidebarToggle}
+            {(!library || panes.canExpand) && sidebarToggle}
           </div>
 
-          <div className="flex-1 overflow-y-auto px-2.5 pb-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
             {mode === "settings" ? (
               <nav
                 aria-label={isEn ? "Settings categories" : "设置分类"}
@@ -340,7 +354,7 @@ export function AppShell({
             ) : (
               <div className="space-y-4">
                 <nav aria-label={isEn ? "Primary destinations" : "主导航"} className="space-y-0.5">
-                  <div className="px-2 pb-1 text-[11px] font-semibold text-ink-muted">
+                  <div hidden={library} className="px-2 pb-1 text-[11px] font-semibold text-ink-muted">
                     {isEn ? "Workspace" : "工作台"}
                   </div>
                   {[
@@ -368,6 +382,7 @@ export function AppShell({
                     return (
                       <a
                         key={key}
+                        title={mini ? label : undefined}
                         href={withModernQuery(href)}
                         aria-current={isCurrent ? "page" : undefined}
                         className={cn(
@@ -382,14 +397,14 @@ export function AppShell({
                           strokeWidth={1.65}
                           aria-hidden="true"
                         />
-                        <span>{label}</span>
+                        <span className={mini ? "sr-only" : "truncate"}>{label}</span>
                       </a>
                     );
                   })}
                 </nav>
 
                 <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
-                  <div className="flex items-center justify-between px-2 pb-1">
+                  <div className={mini ? "hidden" : "flex items-center justify-between px-2 pb-1"}>
                     <Button variant="ghost" size="sm" className="gap-1 px-0" aria-expanded={projectsOpen}
                       aria-controls="shell-projects" onClick={() => setProjectsOpen(open => !open)}>
                       <ChevronRight className={cn("h-3.5 w-3.5", projectsOpen && "rotate-90")} aria-hidden="true" />
@@ -408,14 +423,15 @@ export function AppShell({
                       <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
-                  <nav id="shell-projects" hidden={!projectsOpen}>
+                  <nav id="shell-projects" hidden={!projectsOpen && !mini}>
                   {projects.length > 0 ? (
                     projects.map((project) => {
                       const isCurrent = activeNavKey === `project:${project.id}`;
                       return (
                         <a
                           key={project.id}
-                          href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}`)}
+                          href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}${library ? "&view=library" : ""}`)}
+                          title={project.name}
                           aria-current={isCurrent ? "page" : undefined}
                           className={cn(
                             "flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] no-underline transition-colors",
@@ -428,12 +444,12 @@ export function AppShell({
                             badgeLabel={project.badgeLabel}
                             size={16}
                           />
-                          <span className="truncate">{project.name}</span>
+                          <span className={mini ? "sr-only" : "truncate"}>{project.name}</span>
                         </a>
                       );
                     })
                   ) : (
-                    <div className="px-2.5 py-1 text-[12px] text-ink-muted">
+                    <div hidden={mini} className="px-2.5 py-1 text-[12px] text-ink-muted">
                       {isEn ? "No projects yet" : "暂无项目"}
                     </div>
                   )}
@@ -443,6 +459,15 @@ export function AppShell({
             )}
           </div>
 
+          {library && <>
+            {!mini && <PaneDivider label={isEn ? "Resize tag area" : "调整标签区高度"} controls="library-tags"
+              horizontal reverse min={108} max={panes.maxTags} value={panes.tags} initial={246} onResize={panes.setTagHeight} />}
+            <div id="library-tags" ref={panes.setSlot} className="min-h-0 shrink-0 overflow-hidden"
+              style={{ height: mini ? 44 : panes.tags }} />
+            {!mini && <PaneDivider label={isEn ? "Resize navigation" : "调整导航栏宽度"} controls="workspace-navigation"
+              className="absolute top-0 -right-1" min={172} max={panes.maxNav} value={panes.navWidth}
+              initial={192} onResize={panes.setNav} />}
+          </>}
           {mode !== "settings" && (
             <div className="border-t border-line px-2.5 py-2.5">
               <a
@@ -451,7 +476,7 @@ export function AppShell({
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
               >
                 <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Settings" : "设置"}</span>
+                <span className={mini ? "sr-only" : undefined}>{isEn ? "Settings" : "设置"}</span>
               </a>
             </div>
           )}
@@ -459,7 +484,7 @@ export function AppShell({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col bg-canvas">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
+        {!library && <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {!sidebarOpen && sidebarToggle}
             <div className="inline-flex shrink-0 items-center">
@@ -505,9 +530,13 @@ export function AppShell({
             </Button>
             {topbarEndActions}
           </div>
-        </header>
+        </header>}
 
-        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main id="main-content" tabIndex={-1} className={cn("min-h-0 flex-1", library ? "overflow-hidden" : "overflow-y-auto")}>
+          <LibraryLayout.Provider value={library ? { ...panes.frame, searchWorkspace: () => setCmdkOpen(true) } : null}>
+            {children}
+          </LibraryLayout.Provider>
+        </main>
       </div>
 
       <CommandPalette

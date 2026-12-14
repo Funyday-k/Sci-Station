@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
-  Compass,
   ChevronRight,
   FileText,
   FileUp,
@@ -21,6 +20,8 @@ import {
 import {
   createProjectTask,
   updateProjectTask,
+  updatePaperReading,
+  normalizePaper,
   addPaperToProject,
   previewPaperRemoval,
   removePaper,
@@ -42,7 +43,7 @@ import {
 } from "@/bridge/studio-api";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ApiError, requestJSON } from "@/bridge/api-client";
-import { LibraryTable } from "@/components/research/LibraryTable";
+import { LibraryTable, type PaperAction } from "@/components/research/LibraryTable";
 import { ClaimHealthBadge, LibraryGraphPanel } from "@/components/research/LibraryGraphPanel";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
@@ -110,7 +111,7 @@ export function ResearchPage() {
   const graphProject = params.get("graphProject") || "";
   const reminderStatus = useReminderStatus();
   const [created, setCreated] = useState<ResearchProject | null>(null);
-  const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
+  const { theme, textSize, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
 
@@ -180,11 +181,17 @@ export function ResearchPage() {
   const [busy, setBusy] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const loadGenerationRef = useRef(0);
+  // Keep acknowledgements only while a concurrent GET can still overwrite them.
+  const pendingPapers = useRef<Map<string, ResearchPaper | null> | null>(null);
+  const routeGeneration = useRef(0);
+  useLayoutEffect(() => () => { ++routeGeneration.current; }, [search]);
   const currentScope = useRef<string | null>(selectedProjectId);
 
   const loadWorkspaceData = useCallback(async (id: string) => {
     if (id !== currentScope.current) return;
     const generation = ++loadGenerationRef.current;
+    const confirmed = new Map<string, ResearchPaper | null>();
+    pendingPapers.current = confirmed;
     setBusy(true);
     setLoadError(false);
     const previous = projectCache.get(id) ?? emptyData;
@@ -197,13 +204,19 @@ export function ResearchPage() {
       failed = true;
       return cached;
     }
-    const [papers, tasks, notes, claims] = await Promise.all([
+    const [fetched, tasks, notes, claims] = await Promise.all([
       fetchPapers(id || undefined).catch(error => recover(error, previous.papers)),
       id ? fetchProjectTasks(id).catch(error => recover(error, previous.tasks)) : [],
       id ? fetchProjectNotes(id).catch(error => recover(error, previous.notes)) : [],
       id ? fetchKnowledgeRecords(id).catch(error => recover(error, previous.claims)) : [],
     ]);
     if (loadGenerationRef.current !== generation) return;
+    pendingPapers.current = null;
+    const papers = confirmed.size ? fetched.flatMap(paper => {
+      const latest = confirmed.get(paper.id);
+      if (latest === null) return [];
+      return [latest && (latest.revision ?? 0) >= (paper.revision ?? 0) ? latest : paper];
+    }) : fetched;
     // A task write acknowledged during this read owns the newer task list.
     const latestTasks = projectCache.get(id)?.tasks;
     const data = { papers, tasks: latestTasks && latestTasks !== previous.tasks ? latestTasks : tasks, notes, claims };
@@ -230,7 +243,17 @@ export function ResearchPage() {
     if (!switching) lastView.current = { activeTab, graph, graphProject };
   }, [activeTab, graph, graphProject, switching]);
 
+  function forgetPaper(paperId: string) {
+    pendingPapers.current?.set(paperId, null);
+    const without = (data: ProjectData) => ({ ...data, papers: data.papers.filter(row => row.id !== paperId) });
+    for (const [id, cached] of projectCache) {
+      if (cached.papers.some(row => row.id === paperId)) projectCache.set(id, without(cached));
+    }
+    setLastLoaded(previous => previous && { ...previous, data: without(previous.data) });
+  }
+
   function updatePaper(updated: ResearchPaper) {
+    pendingPapers.current?.set(updated.id, updated);
     function replace(data: ProjectData) {
       return { ...data, papers: data.papers.map(paper => paper.id === updated.id &&
         (paper.revision ?? 0) <= (updated.revision ?? 0) ? updated : paper) };
@@ -301,6 +324,7 @@ export function ResearchPage() {
 
   const displayedProject = projects.find(p => p.id === displayedId);
   const displayedView = switching ? lastView.current : { activeTab, graph, graphProject };
+  const showingLibrary = displayedView.activeTab === "library" && !displayedView.graph;
   const summary = {
     locale, projects, papers: data.papers, tasksByProject: allProjectTasks, projectsReady,
     papersReady: lastLoaded?.id === "" && !loadError, failedTaskProjects, loadError: projectsFailed || loadError,
@@ -313,6 +337,7 @@ export function ResearchPage() {
       breadcrumbParent={activeProject ? (isEn ? "Projects" : "项目") : "Sci-Station"}
       locale={locale}
       mode="workspace"
+      libraryTextSize={showingLibrary ? textSize : undefined}
       projects={projects}
       theme={theme}
       readingFont={readingFont}
@@ -347,23 +372,6 @@ export function ResearchPage() {
               </button>
             ))}
           </div>
-        ) : activeTab === "library" ? (
-          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-            <a
-              href="/lab?skill=discover"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
-            >
-              <Compass className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Discover papers" : "发现论文"}</span>
-            </a>
-            <a
-              href={withModernQuery("/settings?section=storage#mineru")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Storage & conversion" : "存储与转换设置"}</span>
-            </a>
-          </div>
         ) : activeTab === "projects" ? (
           <a
             href="/settings?section=projects"
@@ -386,7 +394,7 @@ export function ResearchPage() {
         }}
       />
 
-      <div aria-busy={busy || switching} inert={switching} className={switching ? "opacity-70" : undefined}>
+      <div aria-busy={busy || switching} inert={switching} className={cn(showingLibrary && "h-full", switching && "opacity-70")}>
         {!displayedId && displayedView.activeTab === "overview" ? (
           <HomeDashboard {...summary} reminderStatus={reminderStatus} />
         ) : !displayedId && displayedView.activeTab === "projects" ? (
@@ -396,8 +404,9 @@ export function ResearchPage() {
           }} />
         ) : <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
-          locale={locale} data={data} busy={busy} loadError={loadError}
+          locale={locale} data={data} busy={busy || switching} loadError={loadError}
           created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
+          routeGeneration={routeGeneration} forgetPaper={forgetPaper}
           loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} updatePaper={updatePaper} />}
       </div>
     </AppShell>
@@ -421,14 +430,15 @@ interface WorkspaceContentProps {
   loadWorkspaceData: (id: string) => Promise<void>;
   updateTasks: (id: string, task: ResearchTask) => void;
   updatePaper: (paper: ResearchPaper) => void;
+  forgetPaper: (id: string) => void;
+  routeGeneration: { readonly current: number };
 }
 
 function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
-  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper }: WorkspaceContentProps) {
+  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, routeGeneration }: WorkspaceContentProps) {
   const isEn = locale === "en";
   const { papers, tasks, notes, claims } = data;
   const [importPaperOpen, setImportPaperOpen] = useState(false);
-  const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
 
   // Quick Task Creation
@@ -437,7 +447,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     ? (locale === "en" ? `Project created: ${created.name}` : `已新建项目：${created.name}`) : "");
   const [actionError, setActionError] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [targetProject, setTargetProject] = useState("");
   const [pendingTask, setPendingTask] = useState("");
 
   async function handleAddTask(event: React.FormEvent) {
@@ -474,15 +483,16 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     }
   }
 
-  async function bulkAction(action: "assign" | "remove", single?: ResearchPaper) {
-    const selected = single ? [single] : papers.filter((paper) => selectedPaperIds.has(paper.id));
-    if (bulkBusy || !selected.length || (action === "assign" && !targetProject)) return;
+  async function bulkAction(action: PaperAction, selected: ResearchPaper[], targetProject?: string) {
+    if (busy || bulkBusy || !selected.length || (action === "assign" && !targetProject)) return;
+    const started = routeGeneration.current;
     setBulkBusy(true);
     setActionError("");
     setStatusMessage("");
     try {
       const impacts = action === "remove"
         ? await Promise.all(selected.map((paper) => previewPaperRemoval(paper.id))) : [];
+      if (started !== routeGeneration.current) return;
       if (action === "remove") {
         const lines = impacts.map((impact) => {
           const pages = impact.projects.reduce((sum, project) => sum + project.wikiPages + project.archivedWikiPages, 0);
@@ -497,26 +507,32 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
       const remaining = new Set<string>();
       const errors: string[] = [];
       for (const [index, paper] of selected.entries()) {
+        // A new route cancels unsent writes, even if it switches back to the same project.
+        if (started !== routeGeneration.current) return;
         try {
-          if (action === "assign") await addPaperToProject(paper, targetProject);
-          else await removePaper(paper.id, impacts[index]);
+          if (action === "remove") {
+            await removePaper(paper.id, impacts[index]);
+            forgetPaper(paper.id);
+          } else if (action === "assign" && targetProject) {
+            const updated = await addPaperToProject(paper, targetProject);
+            updatePaper(normalizePaper(updated));
+            if (targetProject !== selectedProjectId) projectCache.delete(targetProject);
+          } else if (action === "read" && paper.status !== "read") {
+            updatePaper(await updatePaperReading(paper, { status: "read" }));
+          }
         } catch (err) {
           remaining.add(paper.id);
           errors.push(`${paper.title || paper.id}: ${err instanceof Error ? err.message : (isEn ? "Failed" : "操作失败")}`);
         }
       }
-      if (single) {
-        if (!remaining.size) setSelectedPaperIds(previous => {
-          const next = new Set(previous);
-          next.delete(single.id);
-          return next;
-        });
-      } else setSelectedPaperIds(remaining);
+      if (started !== routeGeneration.current) return;
       const count = selected.length - remaining.size;
       setStatusMessage(isEn ? `${count} papers updated` : `已处理 ${count} 篇文献`);
       setActionError(errors.join(" · "));
       await loadWorkspaceData(selectedProjectId);
+      return remaining;
     } catch (err) {
+      if (started !== routeGeneration.current) return;
       setActionError(err instanceof Error ? err.message : isEn ? "Could not review removal" : "无法获取移除影响");
     } finally {
       setBulkBusy(false);
@@ -609,9 +625,37 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     </Card>
   );
 
+  const importDialog = <ImportPaperDialog
+          open={importPaperOpen}
+          onOpenChange={setImportPaperOpen}
+          projectId={selectedProjectId || undefined}
+          locale={locale}
+          onImported={(summary) => {
+            setStatusMessage(summary);
+            void loadWorkspaceData(selectedProjectId);
+          }}
+        />;
+  if (activeTab === "library" && !showGraph) {
+    return <div className="relative h-full min-w-0">
+      {importDialog}
+      <LibraryTable en={isEn} projectId={selectedProjectId} papers={papers} projects={projects}
+        onImport={() => setImportPaperOpen(true)} onGraph={() => openTab(selectedProjectId, "library", "graph")}
+        busy={busy || bulkBusy} onBusy={setBulkBusy} onChange={updatePaper} onAction={bulkAction} readerHref={readerHref} />
+      {(statusMessage || actionError || loadError) && <div className="absolute inset-x-3 bottom-3 z-20 mx-auto flex max-w-fit items-center gap-3 rounded-lg border border-line bg-elevated px-3 py-2 text-sm shadow-md">
+        <div className="max-h-32 overflow-y-auto break-words">
+          {statusMessage && <p role="status">{statusMessage}</p>}
+          {actionError && <p role="alert" className="text-danger">{actionError}</p>}
+          {loadError && <p role="alert">{isEn ? "Could not refresh all data." : "部分数据未能刷新。"}</p>}
+        </div>
+        {loadError ? <Button onClick={() => void loadWorkspaceData(selectedProjectId)} disabled={busy}>{isEn ? "Retry" : "重试"}</Button>
+          : <Button size="sm" variant="ghost" onClick={() => {setStatusMessage("");setActionError("")}}>{isEn ? "Dismiss" : "知道了"}</Button>}
+      </div>}
+    </div>;
+  }
+
   return (
-      <div className={activeTab === "library" ? "min-w-0 space-y-4 px-5 py-4" : "mx-auto max-w-[980px] space-y-6 px-8 py-7"}>
-        <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className={showGraph ? "min-w-0 space-y-4 px-5 py-4" : "mx-auto max-w-[980px] space-y-6 px-8 py-7"}>
+        {!showGraph && <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             {activeProject && <ProjectBadge size={36} colorHex={activeProject.colorHex || activeProject.color}
               badgeLabel={activeProject.badgeLabel} badgeShape={activeProject.badgeShape} />}
@@ -628,7 +672,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             {activeProject && overview && <Button variant="primary" onClick={() => navigate(`/lab?project=${encodeURIComponent(selectedProjectId)}`)}>
               <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
             </Button>}
-            <Button variant={activeTab === "library" ? "primary" : "secondary"} onClick={() => setImportPaperOpen(true)}>
+            <Button variant="secondary" onClick={() => setImportPaperOpen(true)}>
               <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Import Paper" : "导入文献"}</span>
             </Button>
@@ -636,23 +680,14 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             {selectedProjectId && <Button variant="ghost" onClick={() => openTab("", "projects")}>
               {isEn ? "All Projects" : "返回项目列表"}
             </Button>}
-            {!selectedProjectId && <Button variant={activeTab === "library" ? "secondary" : "primary"} onClick={onCreate}>
+            {!selectedProjectId && <Button variant="primary" onClick={onCreate}>
               <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "New Project" : "新建项目"}</span>
             </Button>}
           </div>
-        </header>
+        </header>}
 
-        <ImportPaperDialog
-          open={importPaperOpen}
-          onOpenChange={setImportPaperOpen}
-          projectId={selectedProjectId || undefined}
-          locale={locale}
-          onImported={(summary) => {
-            setStatusMessage(summary);
-            void loadWorkspaceData(selectedProjectId);
-          }}
-        />
+        {importDialog}
 
         {statusMessage && (
           <p className="m-0 text-[12.5px] text-success" role="status" aria-live="polite">
@@ -714,9 +749,9 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           </div>
         </section>}
 
-        {activeTab === "library" && (
+        {showGraph && (
           <section className="space-y-3">
-            {activeTab === "library" && <div role="tablist" aria-label={isEn ? "Library views" : "文献库视图"} className="flex gap-1 border-b border-line pb-2">
+            <div role="tablist" aria-label={isEn ? "Library views" : "文献库视图"} className="flex gap-1 border-b border-line pb-2">
               {([["papers", isEn ? "Papers" : "文献列表"], ["graph", isEn ? "Knowledge Graph" : "知识图谱"]] as const).map(([sub, label]) =>
                 <Button key={sub} size="sm" role="tab" id={`library-tab-${sub}`} aria-controls="library-panel"
                   aria-selected={showGraph === (sub === "graph")} tabIndex={showGraph === (sub === "graph") ? 0 : -1}
@@ -728,33 +763,12 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
                     document.getElementById(`library-tab-${nextGraph ? "graph" : "papers"}`)?.focus();
                   }} variant={showGraph === (sub === "graph") ? "secondary" : "ghost"}
                   onClick={() => openTab(selectedProjectId, "library", sub === "graph" ? sub : undefined)}>{label}</Button>)}
-            </div>}
+            </div>
             <div className="space-y-3" id="library-panel" role={overview ? undefined : "tabpanel"}
               aria-labelledby={overview ? undefined : `library-tab-${showGraph ? "graph" : "papers"}`}>
-            {showGraph ? <LibraryGraphPanel en={isEn} projects={projects} papers={papers} projectId={graphScope}
+            <LibraryGraphPanel en={isEn} projects={projects} papers={papers} projectId={graphScope}
               projectRecords={selectedProjectId === graphScope ? claims : undefined}
-              onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} /> :
-            <LibraryTable en={isEn} projectId={selectedProjectId} papers={papers} projects={projects} selected={selectedPaperIds} onSelect={setSelectedPaperIds}
-              busy={busy || bulkBusy} onBusy={setBulkBusy} onChange={updatePaper}
-              onRemove={paper => void bulkAction("remove", paper)} readerHref={readerHref}>
-              {selectedPaperIds.size > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-subtle p-2">
-                  <strong aria-live="polite">{isEn ? `${selectedPaperIds.size} ${selectedPaperIds.size === 1 ? "paper" : "papers"} selected` : `已选 ${selectedPaperIds.size} 篇文献`}</strong>
-                  <select aria-label={isEn ? "Target project" : "目标项目"} value={targetProject}
-                    disabled={bulkBusy} onChange={(e) => setTargetProject(e.target.value)} className="rounded border border-line bg-surface p-1">
-                    <option value="">{isEn ? "Choose project" : "选择项目"}</option>
-                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <Button size="sm" disabled={bulkBusy || !targetProject} onClick={() => void bulkAction("assign")}>{isEn ? "Add to project" : "添加到项目"}</Button>
-                  <a className="text-accent hover:underline" download="selected.bib"
-                    href={`/api/research/papers/bibtex?${new URLSearchParams(Array.from(selectedPaperIds, id => ["paper", id]))}`}>
-                    {isEn ? "Export selected BibTeX" : "导出所选 BibTeX"}
-                  </a>
-                  <Button size="sm" disabled={bulkBusy} onClick={() => void bulkAction("remove")}>{isEn ? "Remove from library…" : "从文献库移除…"}</Button>
-                  <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelectedPaperIds(new Set())}>{isEn ? "Clear selection" : "清除选择"}</Button>
-                </div>
-              )}
-            </LibraryTable>}
+              onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} />
             </div>
           </section>
         )}

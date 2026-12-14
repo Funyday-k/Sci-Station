@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { navigate } from "@/bridge/router";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultDisplay, displayKey, readDisplay } from "@/components/research/libraryDisplay";
@@ -11,6 +12,7 @@ describe("Library list and paper details", () => {
   let conflict = false;
 
   beforeEach(() => {
+    vi.stubGlobal("innerWidth", 1380);
     window.history.replaceState({}, "", "/research?view=library");
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
@@ -29,6 +31,7 @@ describe("Library list and paper details", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (url === "/api/research/projects") return Response.json([{ id: "atlas", name: "Atlas" }]);
       if (url === "/api/research/papers") return Response.json(papers);
+      if (url === "/api/research/papers?project=atlas") return Response.json(papers.filter(p => p.project_ids?.includes("atlas")));
       if (url === "/api/research/papers/p1/bibtex") return new Response("@article{Lin2025}");
       if (url === "/api/research/papers/p1/removal") return Response.json({
         ...papers[0], confirmation: "reviewed", projects: [], relatedTasks: 0, annotations: 1,
@@ -59,12 +62,12 @@ describe("Library list and paper details", () => {
   it("uses one line per paper, opens details separately from bulk selection and double-clicks into the reader", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
-    const title = await screen.findByText("A very long title");
+    const title = await screen.findByRole("cell", { name: "A very long title" });
     const row = title.closest("tr")!;
-    expect(title).toHaveClass("truncate");
+    expect(title.firstElementChild).toHaveClass("truncate");
     expect(row.querySelector("svg,img,a,button")).toBeNull();
     await user.click(title);
-    expect(screen.getByRole("checkbox", { name: "A very long title" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     const pane = within(await screen.findByRole("complementary", { name: "文献信息" }));
     for (const value of ["Lin, Wu", "PRD", "2025", "10.1111/foo", "2601.00123", "Atlas", "Lin2025", "A test abstract", "Check sample size"]) {
       expect(pane.getByText(value)).toBeVisible();
@@ -77,44 +80,87 @@ describe("Library list and paper details", () => {
     expect(new URLSearchParams(window.location.search).get("paper")).toBe("p1");
   });
 
-  it("keeps a right-hand cell under the pointer until double-click, and inspects immediately by keyboard", async () => {
+  it("keeps the inspector stable, responds immediately, and respects explicitly collapsed details", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     const rightCell = await screen.findByRole("cell", { name: "Solar" });
+    const pane = screen.getByRole("complementary", { name: "文献信息" });
     const row = rightCell.closest("tr")!;
+    await user.click(screen.getByRole("cell", { name: "Second paper" }));
+    expect(within(pane).getByRole("heading", { name: "Second paper" })).toBeVisible();
     await user.click(rightCell);
     expect(row).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+    expect(within(pane).getByRole("heading", { name: "A very long title" })).toBeVisible();
     for (const modifiers of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }]) {
       expect(fireEvent.keyDown(row, { key: "Enter", ...modifiers })).toBe(true);
-      expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+      expect(window.location.pathname).toBe("/research");
     }
-    fireEvent.keyDown(row, { key: "Enter" });
-    expect(screen.getByRole("complementary", { name: "文献信息" })).toBeVisible();
     fireEvent.keyDown(row, { key: "Escape" });
+    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
     await user.dblClick(rightCell);
     expect(window.location.pathname).toBe("/reader");
     expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
   });
 
+  it("supports pane resizing, keyboard restore, compact navigation and a separate drawer", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await screen.findByRole("cell", { name: "Solar" });
+    const sep = (name: string) => screen.getByRole("separator", {name});
+    const nav = sep("调整导航栏宽度");
+    fireEvent.pointerDown(nav, {button:0, clientX:190});
+    fireEvent.pointerMove(nav, {clientX:220});
+    fireEvent.pointerUp(nav);
+    expect(nav).toHaveAttribute("aria-valuenow", "222");
+    fireEvent.doubleClick(nav);
+    expect(nav).toHaveAttribute("aria-valuenow", "192");
+    fireEvent.keyDown(sep("调整标签区高度"), {key:"ArrowUp"});
+    expect(sep("调整标签区高度")).toHaveAttribute("aria-valuenow", "254");
+    fireEvent.keyDown(sep("调整文献信息栏宽度"), {key:"ArrowLeft"});
+    expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow", "328");
+    vi.stubGlobal("innerWidth",900);
+    fireEvent(window, new Event("resize"));
+    expect(screen.getByRole("button",{name:"标签与筛选"})).toBeVisible();
+    expect(screen.queryByRole("complementary",{name:"文献信息"})).toBeNull();
+    await user.click(screen.getByRole("cell",{name:"Solar"}));
+    expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow","356");
+    await user.click(screen.getByRole("button",{name:"收起文献信息"}));
+    vi.stubGlobal("innerWidth",1380);
+    fireEvent(window,new Event("resize"));
+    expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow","328");
+  });
+
   it("exports the generated bibliography for the active scope", async () => {
+    const user = userEvent.setup();
     const view = render(<ResearchPage />);
+    const menu = async () => user.click(await screen.findByRole("button", { name: "更多文献操作" }));
+    await screen.findByRole("cell", {name:"Solar"});
+    await menu();
     expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button",{name:"Solar，1 篇"}));
+    await menu();
+    expect(await screen.findByRole("link", {name:"当前结果 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?paper=p1");
     view.unmount();
     window.history.replaceState({}, "", "/research?view=library&project=atlas");
     render(<ResearchPage />);
+    await screen.findByRole("cell", {name:"Solar"});
+    await menu();
     expect(await screen.findByRole("link", { name: "项目 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?project=atlas");
   });
 
   it("edits tags and reading status at the latest revision, then filters and sorts the updated tags", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
-    await user.click(await screen.findByText("A very long title"));
+    await user.click(await screen.findByRole("cell", { name: "A very long title" }));
+    await user.click(screen.getByRole("button", {name:"添加标签"}));
     const input = await screen.findByRole("combobox", { name: "标签名" });
     await user.type(input, "Dark matter{Enter}");
     await user.click(await screen.findByRole("button", { name: "编辑标签 Dark matter" }));
-    await user.clear(input);
-    await user.type(input, "DM{Enter}");
+    const editing = screen.getByRole("combobox", {name:"标签名"});
+    await user.clear(editing);
+    await user.type(editing, "DM{Enter}");
+    await user.click(screen.getByRole("button",{name:"编辑标签 Solar"}));
     await user.click(await screen.findByRole("button", { name: "移除标签 Solar" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "阅读状态" }), "reading");
     await waitFor(() => expect(patches).toEqual([
@@ -125,7 +171,7 @@ describe("Library list and paper details", () => {
     ]));
     await user.click(screen.getByRole("button", { name: "标签" }));
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
-    await user.selectOptions(screen.getByRole("combobox", { name: "按标签筛选" }), "DM");
+    await user.click(screen.getByRole("button", { name: "DM，1 篇" }));
     expect(screen.queryByText("Second paper")).toBeNull();
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("DM");
     expect(localStorage.getItem(displayKey)).not.toContain("DM");
@@ -134,42 +180,48 @@ describe("Library list and paper details", () => {
   it("preserves a draft on a conflicting write and refreshes the current paper before an explicit retry", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
-    await user.click(await screen.findByText("A very long title"));
+    await user.click(await screen.findByRole("cell", { name: "A very long title" }));
     conflict = true;
     papers[0] = { ...papers[0], tags: ["Remote"], revision: 9 };
+    await user.click(screen.getByRole("button", {name:"添加标签"}));
     const input = await screen.findByRole("combobox", { name: "标签名" });
     await user.type(input, "Local{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("核对");
     expect(input).toHaveValue("Local");
     expect(patches).toHaveLength(1);
     conflict = false;
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.click(screen.getByRole("button", { name: "保存标签" }));
     expect(patches[1]).toEqual({ revision: 9, tags: ["Remote", "Local"] });
   });
 
-  it("removes only the inspected paper after impact review, keeping other selections intact", async () => {
+  it("removes only the inspected paper after impact review and exits batch before a single action", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<ResearchPage />);
+    await screen.findByRole("cell",{name:"Second paper"});
+    await user.click(screen.getByRole("button",{name:"多选"}));
     await user.click(await screen.findByRole("checkbox", { name: "Second paper" }));
-    await user.click(screen.getByText("A very long title"));
+    expect(screen.getByRole("link",{name:"导出所选 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?paper=p2");
+    await user.click(screen.getByRole("button",{name:"退出多选"}));
+    await user.click(screen.getByRole("cell",{name:"A very long title"}));
     const remove = await screen.findByRole("button", { name: "移除文献…" });
     await user.click(remove);
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("A very long title"));
     expect(papers).toHaveLength(2);
     await user.click(remove);
     await waitFor(() => expect(screen.queryByText("A very long title")).toBeNull());
-    expect(screen.getByRole("checkbox", { name: "Second paper" })).toBeChecked();
+    expect(screen.getByRole("cell", { name: "Second paper" })).toBeVisible();
   });
 
   it("persists visible columns, custom labels, order, width, density and sorting, and restores the default list", async () => {
     const user = userEvent.setup();
+    localStorage.setItem(displayKey, JSON.stringify({...defaultDisplay(),density:"standard"}));
     const view = render(<ResearchPage />);
-    await screen.findByText("A very long title");
+    await screen.findByRole("cell", { name: "A very long title" });
     await user.click(screen.getByRole("button", { name: "年份" }));
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
-    await user.click(screen.getByRole("button", { name: "列表显示" }));
-    await user.click(await screen.findByRole("button", { name: "标准" }));
+    await user.click(screen.getByRole("button", { name: "选择列" }));
+    expect(screen.queryByRole("button", { name: "标准" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "格式" }));
     await user.click(screen.getByRole("switch", { name: "期刊 / 会议" }));
     await user.click(screen.getByRole("button", { name: "上移作者" }));
@@ -186,18 +238,76 @@ describe("Library list and paper details", () => {
     await user.keyboard("{Escape}");
     view.unmount();
     render(<ResearchPage />);
-    await screen.findByText("A very long title");
-    expect(screen.getAllByRole("columnheader").slice(1).map(node => node.textContent)).toEqual(["撰稿人", "标题", "年份", "标签", "格式"]);
+    await screen.findByRole("cell", { name: "A very long title" });
+    expect(screen.getAllByRole("columnheader").map(node => node.textContent)).toEqual(["撰稿人", "标题", "年份", "标签", "格式"]);
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
-    expect(screen.getAllByRole("row")[1]).toHaveClass("h-10");
+    expect(readDisplay().density).toBe("standard");
     expect(readDisplay().columns[0].width).toBe(192);
     const cols = screen.getByRole("table").querySelectorAll("col");
     expect(readDisplay().columns[1].width).toBe(222);
-    expect(cols[2].style.width).toBe("222px");
+    expect(cols[1].style.width).toBe("222px");
     expect([...cols].filter(col => !col.style.width)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "列表显示" }));
+    await user.click(screen.getByRole("button", { name: "选择列" }));
     await user.click(await screen.findByRole("button", { name: "恢复默认" }));
-    expect(readDisplay()).toEqual(defaultDisplay());
+    expect(readDisplay()).toEqual({...defaultDisplay(),density:"standard"});
+  });
+
+  it("discards an old removal review after switching projects", async () => {
+    const user = userEvent.setup();
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const fetcher = vi.mocked(globalThis.fetch);
+    render(<ResearchPage />);
+    await screen.findByRole("cell", {name:"Solar"});
+    fetcher.mockImplementationOnce(async url => {
+      expect(url).toBe("/api/research/papers/p1/removal");
+      return pending;
+    });
+    await user.click(screen.getByRole("button", {name:"移除文献…"}));
+    await act(async () => navigate("/research?view=library&project=atlas"));
+    await screen.findByRole("heading", {name:"Atlas / 文献"});
+    await act(async () => release(Response.json({title:"A very long title",projects:[],annotations:1,relatedTasks:0,revision:2,confirmation:"reviewed"})));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.some(([,init]) => init?.method === "DELETE")).toBe(false);
+  });
+
+  it("retains a newer paper receipt when another project's pending read completes", async () => {
+    const user = userEvent.setup();
+    const fetcher = vi.mocked(globalThis.fetch);
+    let finishPatch!: (response: Response) => void;
+    let finishFetch!: (response: Response) => void;
+    const patch = new Promise<Response>(resolve => {finishPatch=resolve});
+    const stale = new Promise<Response>(resolve => {finishFetch=resolve});
+    render(<ResearchPage />);
+    await screen.findByRole("cell", {name:"Solar"});
+    const normal = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (url === "/api/research/papers?project=atlas") return stale;
+      if (url === "/api/research/papers/p1" && init?.method === "PATCH") return patch;
+      return normal(url, init);
+    });
+    await user.selectOptions(screen.getByRole("combobox", {name:"阅读状态"}), "read");
+    await act(async () => navigate("/research?view=library&project=atlas"));
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url === "/api/research/papers?project=atlas")).toBe(true));
+    await act(async () => finishPatch(Response.json({...papers[0],status:"read",revision:3})));
+    await act(async () => finishFetch(Response.json([papers[0]])));
+    await screen.findByRole("heading", {name:"Atlas / 文献"});
+    expect(screen.getByRole("combobox", {name:"阅读状态"})).toHaveValue("read");
+  });
+
+  it("marks only the filtered set as read and re-enables filters on success", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await user.click(await screen.findByRole("button",{name:"Solar，1 篇"}));
+    await user.click(screen.getByRole("button", {name:"多选"}));
+    expect(screen.getByRole("button",{name:"筛选文献"})).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
+    await user.click(screen.getByRole("button", {name:"标为已读"}));
+    await waitFor(() => expect(screen.getByRole("button",{name:"筛选文献"})).toBeEnabled());
+    expect(patches).toEqual([{revision:2, status:"read"}]);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("combobox",{name:"阅读状态"})).toHaveValue("read");
   });
 
   it("rejects malformed display preferences and ignores stale fields", () => {
