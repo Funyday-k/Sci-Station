@@ -319,6 +319,7 @@ describe("SettingsPage", () => {
       }
       await waitFor(() => expect(location.search).toBe("?section=about"));
       window.history.forward();
+      await waitFor(() => expect(location.search).toBe("?section=cli"));
       expect(await screen.findByLabelText("单次超时（秒）")).toHaveValue(180);
       expect(screen.queryByRole("dialog")).toBeNull();
     } finally { stop(); }
@@ -344,8 +345,12 @@ describe("SettingsPage", () => {
       }
       act(() => window.SciStationNav?.command?.("calendar"));
       expect(location.search).toBe("?section=cli&project=proj%2F1");
+      await user.click(screen.getByRole("button", { name: "继续编辑" }));
+      expect(timeout).toHaveValue(210);
+      act(() => window.SciStationNav?.command?.("plugins"));
+      expect(location.search).toBe("?section=cli&project=proj%2F1");
       await user.click(screen.getByRole("button", { name: /放弃.*离开/ }));
-      expect(location.search + location.hash).toBe("?section=storage&project=proj%2F1#calendar");
+      expect(location.search).toBe("?section=extensions&project=proj%2F1");
     } finally { stopMenu(); stop(); }
   });
 

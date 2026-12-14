@@ -83,11 +83,12 @@ describe("SPA client-side router", () => {
   });
 
   it("routes the native calendar command to the task calendar even from a modern document", () => {
-    window.history.replaceState({}, "", "/research?ui=modern");
+    window.history.replaceState({}, "", "/research?ui=modern&project=p1");
     const url = new URL(calendarPath(), location.origin);
     expect(url.pathname).toBe("/research");
     expect(url.searchParams.get("view")).toBe("tasks");
     expect(url.searchParams.get("tab")).toBe("calendar");
+    expect(url.searchParams.get("project")).toBe("p1");
     expect(canHandleSpaUrl(url)).toBe(false);
   });
 

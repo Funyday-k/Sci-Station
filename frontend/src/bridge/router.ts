@@ -217,7 +217,8 @@ export function invokeRoundtable() {
 // Calendar and task editing still live in the existing research calendar.
 // Open its document explicitly, keeping the access settings link separate.
 export function calendarPath() {
-  return withModernQuery("/research?view=tasks&tab=calendar&ui=classic");
+  const project = new URLSearchParams(window.location.search).get("project");
+  return "/research?view=tasks&tab=calendar&ui=classic" + (project ? "&project=" + encodeURIComponent(project) : "");
 }
 
 // Native menu accelerators are delivered through the WebView command bridge.
