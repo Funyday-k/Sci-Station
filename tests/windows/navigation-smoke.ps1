@@ -1362,7 +1362,7 @@ try {
     # query. No models or topic exist in this disposable workspace.
     Invoke-WorkspaceMenu $window $workspaceName @('AI', $roundtableName) '/lab' $modernDataDir
     [void](Wait-NamedElement $window @('New conversation', '新建对话') 'Modern Chat' -ControlType 'ControlType.Button')
-    $launch = Wait-NamedElement $window @('Launch Group Chat', '启动圆桌群聊') 'Roundtable setup' -ControlType 'ControlType.Button' -IncludeOffscreen
+    $launch = Wait-NamedElement $window @('Confirm and start', '确认并开始') 'Roundtable setup' -ControlType 'ControlType.Button' -IncludeOffscreen
     if ($launch.Current.IsEnabled -ne $false) {
         Write-SmokeFailure 'An unconfigured Roundtable could be launched.'
     }

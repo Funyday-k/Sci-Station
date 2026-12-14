@@ -1,3 +1,4 @@
+import { installWebViewDocument } from "./webview-document";
 import type { SciStationNavGlobal } from "./native-nav";
 import { startTransition, useEffect, useState } from "react";
 
@@ -216,6 +217,7 @@ export function installShellMenuCommands(): () => void {
 
 export function installSpaLinkInterceptor(): () => void {
   rememberHistoryEntry(historyPosition(window.history.state) ?? 0, currentRoute());
+  const webview = installWebViewDocument(NAVIGATE_EVENT);
   const onPopState = (event: PopStateEvent) => {
     const previous = historyEntry;
     if (!previous) return;
@@ -224,6 +226,7 @@ export function installSpaLinkInterceptor(): () => void {
     if (restoringHistory) {
       // The rejected traversal left application state on the previous page.
       restoringHistory = false;
+      webview?.refresh();
       event.stopImmediatePropagation();
       return;
     }
@@ -236,12 +239,14 @@ export function installSpaLinkInterceptor(): () => void {
       event.stopImmediatePropagation();
       if (delta) {
         restoringHistory = true;
+        webview?.refresh(restoringHistory);
         window.history.go(-delta);
       } else {
         rememberHistoryEntry(previous.position, previous.route);
       }
       return;
     }
+    webview?.refresh();
     if (position === undefined) {
       // Native fragment links create same-document entries without router state.
       rememberHistoryEntry(previous.position + 1, route);
@@ -294,6 +299,7 @@ export function installSpaLinkInterceptor(): () => void {
   window.addEventListener("popstate", onPopState, true);
   document.addEventListener("click", onClick);
   return () => {
+    webview?.dispose();
     window.removeEventListener("popstate", onPopState, true);
     document.removeEventListener("click", onClick);
     historyEntry = undefined;
