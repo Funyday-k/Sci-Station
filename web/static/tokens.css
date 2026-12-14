@@ -468,7 +468,7 @@
   --palette-accent-hover: #1d4ed8;
   --palette-soft: #eff6ff;
   --palette-accent-ink: #ffffff;
-  --palette-reader-selection: var(--palette-accent);
+  --palette-reader-selection: #3b7ec0;
 }
 :root[data-theme="dark"]:is([data-color-theme="codex-gray"], [data-color-theme="clean"]) {
   --palette-canvas: #141416;

@@ -16,7 +16,7 @@ describe("legacy tools routes", () => {
     ["/tools?tab=calendar", "/settings?section=storage#calendar", "日程与提醒"],
     ["/app/tools?tab=calendar&ui=modern", "/settings?section=storage&ui=modern#calendar", "日程与提醒"],
   ])("replaces %s with %s", async (from, to, label) => {
-    if (from.startsWith("/app/tools")) vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    if (to.startsWith("/settings")) vi.stubGlobal("sciStationCredentialSession", "fixture-session");
     window.history.replaceState({}, "", from);
     const replace = vi.spyOn(window.history, "replaceState");
     const push = vi.spyOn(window.history, "pushState");
