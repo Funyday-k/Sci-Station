@@ -8,7 +8,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-[10px] border border-line bg-elevated p-5 shadow-sm",
+        "rounded-[12px] border border-line bg-elevated p-5 shadow-xs",
         className
       )}
       {...props}

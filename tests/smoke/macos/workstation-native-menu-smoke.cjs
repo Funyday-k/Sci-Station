@@ -33,7 +33,8 @@ async function main() {
     const port = available.address().port;
     await closeServer(available);
     app = await launch(executable, port, path.join(base, "first"), {
-      ...environment, SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: second
+      // The classic Studio and Settings documents have distinct capability lifetimes.
+      ...environment, SCI_STATION_MODERN_UI: "0", SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: second
     }, "app", browser.quit);
 
     const ui = browser.ui;

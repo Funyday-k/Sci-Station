@@ -163,6 +163,9 @@ func (e *Engine) parent(ctx context.Context, id string, index int, importedGuida
 	}
 	ctx = context.WithValue(ctx, sessionKey{}, requestSession)
 	instructions := protocol(false) + "\n" + positionInstructions + "\n" + plan.Instructions() + "\n" + agendaInstructions + "\n" + agendaUpdateInstructions + "\n" + boardInstructions + "\n" + publicBoardContextInstructions
+	if snapshot.RoundtablePlan != nil {
+		instructions += "\nThe host approved roundtable_plan. Follow its method and the task in roles at your position in members. Address the latest host question directly. During synthesis, answer the original question first, cite the decisive public statements and materials, then explain unresolved disagreements, limits and missing evidence. Explicitly say when the answer is undetermined. Never present a proposed calculation as executed."
+	}
 	if e.researchReads != nil && snapshot.ProjectID != "" {
 		connections := e.researchReads.ResearchConnections(ProjectScope{ID: snapshot.ProjectID, Directory: snapshot.Project})
 		if len(connections) > 0 {

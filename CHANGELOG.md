@@ -6,6 +6,27 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Use /roundtable or /圆桌 in Chat to review an AI-generated question, discussion method and expected result. Choose models, attach materials, suggest changes and approve the discussion before it starts.
+- Reopen linked conversations from the sidebar. Follow progress privately in the original chat, direct questions to participants, withdraw queued messages, pause or finish with a summary. Set the default sharing scope in Settings.
+- Protect unsaved settings during navigation, keep the selected project when reopening chats or converting papers, and restore keyboard focus after using the command palette.
+
+- The library now shares the home and project navigation. Paper details show metadata, abstract, projects with their own badges, tags and attachments before annotations and notes.
+- Drag column headings and tags to reorder them. The list fits as many tags as the column allows. Right-click a heading to arrange fields and sort by up to three columns. Only sorted headings show a direction arrow.
+
+- Review removals and unsaved annotations in the desktop window. Keep a pending note when the details pane reopens and use the last page you jumped to when adding a note in continuous PDF view.
+- Double-click papers in compact windows without the details drawer intercepting the second click. Save BibTeX exports through the system file picker on desktop.
+
+- Double-click a paper to read the original PDF. View and edit annotations from the same resizable details pane in the library and reader. Jump to annotated pages with PDFKit on macOS.
+- Right-click a paper for actions, including reviewed removal. Right-click a column heading to customize the list or the details pane to show, hide and reorder its sections. Choose a preset tag color or use the system color picker.
+- Browse papers in a single-row toolbar layout with a resizable sidebar, tag area, columns and fixed details pane. Drag a divider or use the arrow keys to resize it. Double-click to restore its default size.
+- Filter by any, all or none of the selected tags, find untagged papers, or combine tags with title, author, DOI, reading status, year and journal. Edit each paper’s tags, assign local colors and export only the visible or selected papers.
+- Enter selection mode for bulk reading status, project assignment, BibTeX export and reviewed removal. Changing projects cancels pending confirmations and unsent requests.
+- Adjust interface fonts and size in Appearance and set library row spacing in Settings. Keep existing per-column names, visibility, widths, ordering and sorting.
+- Review and complete pending tasks on project cards, with edit and archive actions in the project menu.
+- Customize keyboard shortcuts in Settings, review extension permissions, and manage public MCP resources for each project.
+- Recognize Magpie models identified by the gateway, refresh the catalog after registration, and show connection errors. Settings now checks the full CLI inventory, including standalone Antigravity CLI.
+- Keep API documentation and read-only conversation archives in the shared desktop interface. Search published operations by path, method, parameter or response status and download the OpenAPI specification.
+
 - Introduce five lighter, fully harmonized Warm Editorial paper themes (`terracotta` Warm Clay default, plus `iris` Mist Iris, `teal` Celadon, `amber` Parchment, and `blue` Nordic Blue) coordinating canvas, reading surface, elevated surfaces, inks, and translucent hairline borders across light and dark modes, alongside an instant-apply serif/sans reading font preference (`reading_font`) for AI transcripts, paper bodies, and scientific notes.
 - Deliver the complete Phase 1–5 modern frontend architecture under `frontend/` (`pnpm`, Vite 6, React 19, TypeScript, Tailwind CSS v4, Base UI / shadcn primitives, `cmdk` command palette, offline Latin variable woff2 fonts, and offline `marked` + `katex` + `DOMPurify` scientific Markdown) embedded via `web/app/` with route-level code splitting across all six desktop surfaces (`/research`, `/reader`, `/lab`, `/studio`, `/tools`, `/settings`) plus `/dev/ui-kit-modern`, controlled via `?ui=modern`, `SCI_STATION_MODERN_UI=1`, and instant `?ui=classic` fallback (`RFC-0007`, `ADR-0010`).
 

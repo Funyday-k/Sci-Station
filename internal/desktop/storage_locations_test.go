@@ -127,14 +127,14 @@ func TestDataLocationSettingsRenderAndNativeActions(t *testing.T) {
 	api := openNavigationFixture(t, custom)
 	api.workspaceDir = custom
 	api.desktop = true
-	page := navigationRequest(t, api, "GET", "/settings?section=storage", "", 200).Body.String()
+	page := navigationRequest(t, api, "GET", "/settings?section=storage&ui=classic", "", 200).Body.String()
 	for _, text := range []string{custom, filepath.Join(custom, "research", "library"), roots.defaultDataDir(), `id="storage-choose"`, `id="storage-reveal"`} {
 		if !strings.Contains(page, text) {
 			t.Fatal("storage page missing", text)
 		}
 	}
 	api.desktop = false
-	page = navigationRequest(t, api, "GET", "/settings?section=storage", "", 200).Body.String()
+	page = navigationRequest(t, api, "GET", "/settings?section=storage&ui=classic", "", 200).Body.String()
 	if strings.Contains(page, `id="storage-choose"`) || !strings.Contains(page, custom) {
 		t.Fatal("headless settings did not distinguish paths and desktop actions")
 	}

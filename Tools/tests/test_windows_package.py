@@ -421,6 +421,26 @@ class WindowsPackageContractTests(unittest.TestCase):
         self.assertIn("$createdSyso", script)
         self.assertIn("finally", script)
 
+    def test_windows_package_builds_and_exercises_both_interfaces(self) -> None:
+        package = (ROOT / "Tools/scripts/package-windows-release.ps1").read_text(encoding="utf-8")
+        manager = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))["packageManager"]
+        self.assertIn(manager, package)
+        self.assertIn("--dir frontend install --frozen-lockfile", package)
+        self.assertIn("--dir frontend run build", package)
+        locked = package.index("$lockStream = Open-SciStationExclusiveLock -Path $lockPath")
+        frontend = package.index("Build-SciStationFrontend -Repository $Root")
+        self.assertLess(locked, frontend)
+        self.assertLess(frontend, package.index("Build-SciStationWindowsExe $primary"))
+
+        smoke = (ROOT / "tests/windows/navigation-smoke.ps1").read_text(encoding="utf-8")
+        self.assertIn("Environment.Remove('SCI_STATION_MODERN_UI')", smoke)
+        self.assertIn("Environment['SCI_STATION_MODERN_UI'] = '0'", smoke)
+        self.assertIn("Start-PackagedWindow -WindowDataDir $modernDataDir -WindowRegistry $modernRegistry\n", smoke)
+        self.assertIn("Start-PackagedWindow -WindowDataDir $dataDir -WindowRegistry $registry -Classic", smoke)
+        self.assertIn("Start-PackagedWindow -WindowDataDir $evidenceDataDir -WindowRegistry $evidenceRegistry -Classic", smoke)
+        for route in ("/research?view=library", "/research?view=papers"):
+            self.assertIn(f"'{route}'", smoke)
+
     def test_opt_in_windows_build_meets_the_gui_contract(self) -> None:
         if os.environ.get("SCI_STATION_WINDOWS_STUB_CHECK") != "1":
             self.skipTest("set SCI_STATION_WINDOWS_STUB_CHECK=1 to cross-compile the Windows GUI")
@@ -440,7 +460,15 @@ class WindowsPackageContractTests(unittest.TestCase):
                 env=dict(os.environ, GOWORK="off", GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            verifier.assert_desktop_executable(executable.read_bytes())
+            payload = executable.read_bytes()
+            verifier.assert_desktop_executable(payload)
+            # A source-only Go checkout is supported. When Vite has run, the
+            # Windows binary must include its actual entry page and script.
+            app = ROOT / "web/app"
+            if (app / "index.html").is_file():
+                entry = json.loads((app / "manifest.json").read_text(encoding="utf-8"))["index.html"]["file"]
+                for asset in (app / "index.html", app / entry):
+                    self.assertTrue(asset.read_bytes() in payload, f"Windows binary omitted {asset.name}")
             archive = verifier.assemble(ROOT, executable, Path(directory) / "package")
             extracted = verifier.extract(archive, ROOT, Path(directory) / "extracted")
             self.assertEqual(extracted.read_bytes(), executable.read_bytes())

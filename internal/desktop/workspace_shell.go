@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -51,24 +52,33 @@ var workspaceSurfaces = func() map[string]workspaceSurface {
 var transcriptPage = template.Must(template.ParseFS(web.Assets, "static/workspace-shell.html", "static/session-transcript.html"))
 
 func wantsModernSurface(path string, r *http.Request) bool {
-	if r.URL.Query().Get("ui") == "classic" {
+	if r.URL.Query().Get("ui") == "classic" || os.Getenv("SCI_STATION_MODERN_UI") == "0" {
 		return false
 	}
-	envByPath := map[string]string{
-		"/research": "SCI_STATION_MODERN_RESEARCH",
-		"/reader":   "SCI_STATION_MODERN_READER",
-		"/lab":      "SCI_STATION_MODERN_LAB",
-		"/studio":   "SCI_STATION_MODERN_STUDIO",
-		"/tools":    "SCI_STATION_MODERN_TOOLS",
-		"/settings": "SCI_STATION_MODERN_SETTINGS",
+	_, registered := workspaceSurfaces[path]
+	return registered
+}
+
+// Supply workspace-specific appearance and runtime details without baking them
+// into the shared frontend bundle or exposing the rest of studio settings.
+var modernShellMeta = template.Must(template.New("meta").Parse(`<meta name="sci-station-runtime" content="{{.About.Platform}}" data-version="{{.About.Version}}" data-build="{{.About.Build}}" data-apple="{{.About.AppleIntegrations}}" data-suite="{{.Suite}}"{{with .ArchiveID}} data-archive-id="{{.}}"{{end}}>`))
+
+func (a *apiServer) writeModernShell(w http.ResponseWriter, body []byte, archiveID string) {
+	var suite string
+	if a.prefs != nil {
+		// A fresh settings store also returns terracotta through the legacy API.
+		if file, err := os.Lstat(a.prefs.file); err == nil && file.Mode().IsRegular() {
+			suite = a.prefs.get().ColorTheme
+		}
 	}
-	envKey, supported := envByPath[path]
-	if !supported {
-		return false
-	}
-	return r.URL.Query().Get("ui") == "modern" ||
-		os.Getenv("SCI_STATION_MODERN_UI") == "1" ||
-		os.Getenv(envKey) == "1"
+	var head bytes.Buffer
+	head.WriteString("<head>")
+	_ = modernShellMeta.Execute(&head, struct {
+		About     settingsAbout
+		Suite     string
+		ArchiveID string
+	}{a.settingsAbout(), suite, archiveID})
+	_, _ = w.Write(bytes.Replace(body, []byte("<head>"), head.Bytes(), 1))
 }
 
 func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request) bool {
@@ -78,6 +88,15 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		path = "/research"
 	case "/api.html":
 		path = "/api-docs"
+	default:
+		if canonical, found := strings.CutPrefix(path, "/app"); found {
+			if _, registered := workspaceSurfaces[canonical]; registered {
+				link := *r.URL
+				link.Path = canonical
+				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
+				return true
+			}
+		}
 	}
 	if path == "/dev/ui-kit" || path == "/dev/ui-kit-modern" {
 		if os.Getenv("SCI_STATION_DEV_UI_KIT") != "1" {
@@ -115,12 +134,22 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, resolved, http.StatusTemporaryRedirect)
 		return true
 	}
-	if archive == nil && wantsModernSurface(path, r) {
+	if wantsModernSurface(path, r) {
 		if body, err := web.ReadAsset("app/index.html"); err == nil {
+			if r.URL.Path == "/api.html" {
+				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
+				return true
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
-				_, _ = w.Write(body)
+				// Route historical records to the read-only viewer. Do not embed
+				// the saved project path or session contents in the shell.
+				var archiveID string
+				if archive != nil {
+					archiveID = archive.ID
+				}
+				a.writeModernShell(w, body, archiveID)
 			}
 			return true
 		}
@@ -267,7 +296,7 @@ func routeModule(path, view, tab string) string {
 		if view == "tasks" && tab == "calendar" {
 			return "calendar"
 		}
-		return map[string]string{"projects": "projects", "papers": "paper-library", "tasks": "tasks", "notes": "wiki", "graph": "citation-graph", "materials": "materials", "code": "code", "data": "datasets", "experiments": "experiments", "writing": "writing", "theory": "theory-notes"}[view]
+		return map[string]string{"projects": "projects", "papers": "paper-library", "library": "paper-library", "tasks": "tasks", "notes": "wiki", "graph": "citation-graph", "materials": "materials", "code": "code", "data": "datasets", "experiments": "experiments", "writing": "writing", "theory": "theory-notes"}[view]
 	default:
 		return ""
 	}
@@ -280,8 +309,15 @@ func workspaceLocation(raw string) (*url.URL, error) {
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.RawPath != "" || len(raw) > 49152 {
 		return nil, errors.New("invalid workspace route")
 	}
-	if u.Path == "/" {
+	switch u.Path {
+	case "/":
 		u.Path = "/research"
+	case "/api.html":
+		u.Path = "/api-docs"
+	default:
+		if strings.HasPrefix(u.Path, "/app/") {
+			u.Path = strings.TrimPrefix(u.Path, "/app")
+		}
 	}
 	if _, ok := workspaceSurfaces[u.Path]; !ok {
 		return nil, errors.New("unknown workspace route")
@@ -301,7 +337,7 @@ func workspaceLocation(raw string) (*url.URL, error) {
 				err != nil || date.Year() < 1 || date.Format(time.DateOnly) != value {
 				q.Del(key)
 			}
-		case "project", "view", "section", "session", "paper", "page", "annotation", "fingerprint", "quote",
+		case "project", "view", "section", "session", "roundtable", "paper", "page", "annotation", "fingerprint", "quote",
 			"start", "end", "offset", "ocr", "note", "material", "task", "tab",
 			"citation", "ordinal", "line", "column", "endLine", "revision", "run", "review", "scope":
 		default:
@@ -318,9 +354,10 @@ type workspaceNavigation struct {
 
 	// Native menu scope follows the WebView tab. Browser tabs share the saved
 	// resume route, but their navigation should not change the window menu.
-	nativeEvent       float64
-	nativeProject     string
-	nativeMenuChanged func()
+	nativeEvent            float64
+	nativeProject          string
+	customSettingsShortcut bool // Transient. The WebView owns the actual key binding.
+	nativeMenuChanged      func()
 }
 
 func (n *workspaceNavigation) onNativeMenuChanged(listener func()) {
@@ -329,10 +366,10 @@ func (n *workspaceNavigation) onNativeMenuChanged(listener func()) {
 	n.nativeMenuChanged = listener
 }
 
-func (n *workspaceNavigation) currentNativeProject() string {
+func (n *workspaceNavigation) currentNativeScope() (project string, customSettingsShortcut bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.nativeProject
+	return n.nativeProject, n.customSettingsShortcut
 }
 
 func (a *apiServer) navigationPath() string {
@@ -416,8 +453,9 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Route string  `json:"route"`
-		Event float64 `json:"event"`
+		Route                  string  `json:"route"`
+		Event                  float64 `json:"event"`
+		CustomSettingsShortcut bool    `json:"customSettingsShortcut"`
 	}
 	if !jsonBody(w, r, &in) {
 		return
@@ -442,7 +480,8 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 	if a.desktop && strings.Contains(r.UserAgent(), desktopUserAgent) && in.Event > a.navigation.nativeEvent {
 		a.navigation.nativeEvent = in.Event
 		project := link.Query().Get("project")
-		if a.navigation.nativeProject != project {
+		if a.navigation.nativeProject != project || a.navigation.customSettingsShortcut != in.CustomSettingsShortcut {
+			a.navigation.customSettingsShortcut = in.CustomSettingsShortcut
 			a.navigation.nativeProject = project
 			nativeMenuChanged = a.navigation.nativeMenuChanged
 		}

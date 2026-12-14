@@ -211,14 +211,15 @@ async function webkitDriver(dir) {
   const navigate = async url => {
     const navigation = await evaluate(url => {
       const href = new URL(url, location.href).href;
+      window.__navigationDocument = document;
       setTimeout(() => location.assign(href), 0);
-      return {href, timeOrigin: performance.timeOrigin};
+      return href;
     }, url);
     // A reload or redirect replaces the document. A fragment jump can keep it.
-    await eventually(() => evaluate(({href, timeOrigin}) => {
+    await eventually(() => evaluate(href => {
       const reachedFragment = href.includes("#") && location.href === href;
-      return document.readyState === "complete" && (performance.timeOrigin !== timeOrigin || reachedFragment);
-    }, navigation), "WKWebView navigation to " + navigation.href);
+      return document.readyState === "complete" && (window.__navigationDocument !== document || reachedFragment);
+    }, navigation), "WKWebView navigation to " + navigation);
   };
   const screenshot = async file => writeFile(file, Buffer.from(await send({capture: true}), "base64"));
   return {ui: domDriver(evaluate, navigate, screenshot),native:send, close: () => {}, quit: () => send({quit: true})};
@@ -681,7 +682,8 @@ async function main() {
     gateway = await localGateway();
     await mkdir(path.dirname(spec), {recursive: true});
     await writeFile(spec, "// Registration fixture; the smoke gateway never runs a real plugin.\n");
-    const environment = await fixtureHome(base, gateway.port, spec);
+    // This fixture tests the classic Reader and Studio document transitions.
+    const environment = {...await fixtureHome(base, gateway.port, spec), SCI_STATION_MODERN_UI: "0"};
     await enableExternalMagpieFixture(dataDir, gateway.port);
     const probe = await listen();
     const serverPort = probe.address().port;

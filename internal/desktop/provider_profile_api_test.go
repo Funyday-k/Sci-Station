@@ -141,6 +141,13 @@ func TestProviderConfigAPIVersionAndCredentialStatus(t *testing.T) {
 	clear := map[string]any{"action": "clear_slot", "id": profile.ID, "slot_id": "second", "expected_base_url": "https://stale.test/v1"}
 	request(versionedProviderAPI, clear, true, http.StatusConflict)
 	clear["expected_base_url"] = profile.BaseURL
+	clear["expected_revision"] = initial.Revision
+	request(versionedProviderAPI, clear, true, http.StatusConflict)
+	unchanged := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
+	if !unchanged.KeyStatus[1].Configured {
+		t.Fatal("stale configuration revision cleared a credential")
+	}
+	clear["expected_revision"] = after.Revision
 	request(versionedProviderAPI, clear, true, http.StatusOK)
 	final := scienceWorkflowDecode[providerConfigView](t, request(versionedProviderAPI, nil, true, http.StatusOK))
 	if len(final.KeyStatus) < 2 || final.KeyStatus[1].Configured || final.Revision != after.Revision {

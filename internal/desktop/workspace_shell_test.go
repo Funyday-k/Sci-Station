@@ -64,6 +64,7 @@ func assertWorkspaceScriptOrder(t *testing.T, route, page, surface string) {
 }
 
 func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "0")
 	api := openNavigationFixture(t, t.TempDir())
 	for route, surface := range workspaceSurfaces {
 		page := navigationRequest(t, api, "GET", route, "", 200).Body.String()
@@ -168,6 +169,7 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 }
 
 func TestWorkspaceShellRetiresStudioSettingsAndStaticHTMLRoutes(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "0")
 	api := openNavigationFixture(t, t.TempDir())
 	for _, view := range []string{"settings", "plugins"} {
 		page := navigationRequest(t, api, "GET", "/studio?view="+view, "", http.StatusOK).Body.String()
@@ -396,7 +398,38 @@ func TestWorkspaceAIScopesFollowModuleSettings(t *testing.T) {
 	check("/lab?run="+room.ID, "/lab?project="+p.ID+"&run="+room.ID)
 }
 
+func TestArchivedTranscriptOpensReadOnlyInModernShell(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
+	api := openNavigationFixture(t, t.TempDir())
+	const id = "00000000000000000000000000000abc"
+	record := meeting.Session{ID: id, Topic: "Private archive topic", Seats: []string{"member-1"}}
+	api.meetings = reviewFixture(t, record).meetings
+	link := "/studio?session=" + id
+	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	if _, err := web.ReadAsset("app/index.html"); err == nil {
+		if !strings.Contains(page, `id="root"`) || !strings.Contains(page, `data-archive-id="`+id+`"`) {
+			t.Fatal("historical record must open in the modern read-only view")
+		}
+		for _, forbidden := range []string{"project-does-not-exist", record.Topic, "session-transcript.css"} {
+			if strings.Contains(page, forbidden) {
+				t.Errorf("unexpected archive data in shell: %q", forbidden)
+			}
+		}
+		if strings.Contains(navigationRequest(t, api, "GET", "/studio", "", 200).Body.String(), "data-archive-id") {
+			t.Fatal("read-only marker leaked into a normal studio navigation")
+		}
+		page = navigationRequest(t, api, "GET", link+"&ui=classic", "", 200).Body.String()
+	}
+	if !strings.Contains(page, `data-workspace-surface="session-transcript"`) || !strings.Contains(page, record.Topic) {
+		t.Fatal("explicit classic view or unbundled fallback must retain the read-only transcript")
+	}
+	if dest := navigationRequest(t, api, "GET", link+"&scope=global", "", 307).Header().Get("Location"); dest != "/research" {
+		t.Fatal(dest)
+	}
+}
+
 func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
 	root := t.TempDir()
 	instance, err := startWorkspace(root, 0, false, true)
 	if err != nil {
@@ -430,7 +463,11 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 	if total.ReadableSessions != 0 || total.UnreadableSessions != 0 {
 		t.Fatalf("folder-only archive appeared in workspace usage: %+v", total)
 	}
-	page := navigationRequest(t, api, "GET", link, "", 200).Body.String()
+	page := navigationRequest(t, api, "GET", link+"&ui=classic", "", 200).Body.String()
+	snapshot := scienceWorkflowDecode[meeting.Session](t, navigationRequest(t, api, "GET", "/api/studio/sessions/"+id, "", 200).Body.Bytes())
+	if !snapshot.PathOnly() || snapshot.ID != id || len(snapshot.Rounds) != 1 || len(snapshot.Rounds[0].Turns) != 1 || snapshot.Rounds[0].Turns[0].Text != message {
+		t.Fatal("read-only snapshot does not match the saved speech")
+	}
 	assertWorkspaceScriptOrder(t, link, page, "session-transcript")
 	for _, want := range []string{`data-workspace-surface="session-transcript"`, "只读会话记录", "保存的发言 &lt;sample&gt;", "主持人原文", "sample-model",
 		`id="round-1-member-1"`, `href="/api/studio/sessions/` + id + `/export.md"`} {
@@ -460,6 +497,7 @@ func TestPathOnlyTranscriptUsesSavedSpeechWithoutChangingTheArchive(t *testing.T
 		}
 	}
 	navigationRequest(t, api, "GET", export, "", 409)
+	navigationRequest(t, api, "GET", "/api/studio/sessions/"+id, "", 409)
 	if strings.Contains(navigationRequest(t, api, "GET", "/api/studio/sessions", "", 200).Body.String(), id) {
 		t.Fatal("disabled workspace listed an unscoped historical record")
 	}
@@ -502,6 +540,45 @@ func TestNavigationRestoresEvidenceLocatorsWithoutReplayingCommands(t *testing.T
 		restored, err := url.Parse(navigationRequest(t, api, "GET", "/resume", "", 303).Header().Get("Location"))
 		if err != nil || restored.Path != original.Path || restored.Query().Encode() != original.Query().Encode() {
 			t.Fatalf("restored %v, want %v", restored, original)
+		}
+	}
+}
+
+func TestWorkspaceShellDefaultsToEmbeddedFrontend(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
+	api := openNavigationFixture(t, t.TempDir())
+	_, err := web.ReadAsset("app/index.html")
+	for _, route := range []string{"/", "/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
+		page := navigationRequest(t, api, "GET", route, "", http.StatusOK).Body.String()
+		if err == nil && !strings.Contains(page, `id="root"`) {
+			t.Errorf("%s did not serve embedded React app", route)
+		}
+		if err != nil && !strings.Contains(page, `id="workspace-sidebar"`) {
+			t.Errorf("%s did not fall back to the classic shell", route)
+		}
+	}
+}
+
+func TestModernShellUsesOnlyPersistedLegacySuite(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	page := func() string {
+		result := httptest.NewRecorder()
+		api.writeModernShell(result, []byte("<html><head></head></html>"), "")
+		return result.Body.String()
+	}
+	if fresh := page(); !strings.Contains(fresh, `data-suite=""`) {
+		t.Fatal("fresh workspace should use the frontend default")
+	}
+	for _, suite := range []string{"terracotta", "iris"} {
+		encoded, err := json.Marshal(suite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.prefs.update(map[string]json.RawMessage{"color_theme": encoded}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(page(), `data-suite="`+suite+`"`) {
+			t.Errorf("missing saved suite %s", suite)
 		}
 	}
 }
@@ -552,11 +629,9 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 		if !strings.Contains(modern, `id="root"`) {
 			t.Errorf("/dev/ui-kit-modern missing React root mount")
 		}
-		for _, route := range []string{"/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
-			page := navigationRequest(t, api, "GET", route+"?ui=modern", "", http.StatusOK).Body.String()
-			if !strings.Contains(page, `id="root"`) {
-				t.Errorf("%s?ui=modern missing React root mount", route)
-			}
+		t.Setenv("SCI_STATION_MODERN_UI", "0")
+		if page := navigationRequest(t, api, "GET", "/research?ui=modern", "", 200).Body.String(); !strings.Contains(page, `data-workspace-surface="research"`) {
+			t.Error("global classic override must serve the classic page")
 		}
 		t.Setenv("SCI_STATION_MODERN_UI", "1")
 		globalModern := navigationRequest(t, api, "GET", "/research", "", http.StatusOK).Body.String()
@@ -596,9 +671,42 @@ func TestWorkspaceNativeMenuScopeFollowsNativeNavigation(t *testing.T) {
 		if response.Code != http.StatusNoContent {
 			t.Fatalf("save %s from %s: %d %s", test.route, test.agent, response.Code, response.Body.String())
 		}
-		if project := api.navigation.currentNativeProject(); project != test.wantProject || changes != test.wantChanges {
+		if project, _ := api.navigation.currentNativeScope(); project != test.wantProject || changes != test.wantChanges {
 			t.Errorf("save %s from %s updated menu to %q (%d times), want %q (%d times)",
 				test.route, test.agent, project, changes, test.wantProject, test.wantChanges)
+		}
+	}
+}
+
+func TestWorkspaceNativeSettingsAcceleratorFollowsWebView(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	api.desktop = true
+	changes := 0
+	api.navigation.onNativeMenuChanged(func() { changes++ })
+	for _, test := range []struct {
+		agent, body string
+		custom      bool
+		changes     int
+	}{
+		{desktopUserAgent, `{"route":"/settings","event":10,"customSettingsShortcut":true}`, true, 1},
+		{"Browser", `{"route":"/research","event":20}`, true, 1},
+		{desktopUserAgent, `{"route":"/settings","event":5}`, true, 1},
+		{desktopUserAgent, `{"route":"/lab","event":25,"customSettingsShortcut":true}`, true, 1},
+		{desktopUserAgent, `{"route":"/settings","event":30,"customSettingsShortcut":false}`, false, 2},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/workspace/navigation", strings.NewReader(test.body))
+		req.Header.Set(localRequestHeader, "1")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", test.agent)
+		res := httptest.NewRecorder()
+		api.serve(8765).ServeHTTP(res, req)
+		_, custom := api.navigation.currentNativeScope()
+		if res.Code != 204 || custom != test.custom || changes != test.changes {
+			t.Fatalf("%s: got %d / custom=%v / %d menu changes", test.body, res.Code, custom, changes)
+		}
+		record, err := api.savedNavigation()
+		if err != nil || record["customSettingsShortcut"] != nil {
+			t.Fatalf("expected transient menu preference, got %v, %v", record, err)
 		}
 	}
 }

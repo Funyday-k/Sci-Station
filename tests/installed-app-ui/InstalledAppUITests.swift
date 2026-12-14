@@ -6,6 +6,7 @@ final class InstalledAppUITests: XCTestCase {
     func testLibraryNavigation() throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
+        let phase = try XCTUnwrap(environment["SCI_STATION_INSTALLED_UI_PHASE"])
         let appPath = try XCTUnwrap(environment["SCI_STATION_INSTALLED_UI_APP"])
         let profile = try XCTUnwrap(environment["SCI_STATION_INSTALLED_UI_PROFILE"])
         let root = try XCTUnwrap(environment["SCI_STATION_INSTALLED_UI_ROOT"])
@@ -40,12 +41,25 @@ final class InstalledAppUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.frame.width, 680)
         XCTAssertGreaterThanOrEqual(window.frame.height, 460)
 
-        let home = matching(["Edit Layout", "编辑布局", "自定义组件"], in: window.buttons).firstMatch
-        let libraryImport = matching(["Import papers", "导入文献"], in: window.buttons).firstMatch
-        let libraryView = matching(["Table columns", "表格列"], in: window.buttons).firstMatch
+        // A previous release can still use the classic shell. The upgraded
+        // installation must show the bundled modern frontend by default.
+        let modernHome = ["Upcoming", "即将到来"]
+        let classicHome = ["Edit Layout", "编辑布局", "自定义组件"]
+        let allowedHome = phase == "initial" ? modernHome + classicHome : modernHome
+        // WebKit can expose aria-pressed as a toggle and aria-haspopup as a popup button.
+        let ranges = controls([.button, .checkBox, .toggle], in: window)
+        let menus = controls([.button, .popUpButton, .menuButton], in: window)
+        waitUntilVisible(matching(allowedHome, in: ranges).firstMatch, in: window, step: "Home after launch")
+
+        // Require a consistent shell throughout the round trip.
+        let modern = phase != "initial" || matching(modernHome, in: ranges).firstMatch.exists
+        let home = matching(modern ? modernHome : classicHome, in: modern ? ranges : window.buttons).firstMatch
+        let libraryImport = matching(modern ? ["Import files", "导入文件"] : ["Import papers", "导入文献"],
+                                     in: window.buttons).firstMatch
+        let libraryView = matching(modern ? ["More paper actions", "更多文献操作"] : ["Table columns", "表格列"],
+                                   in: modern ? menus : window.buttons).firstMatch
         let libraryLinks = matching(["Library", "论文库", "文献库"], in: window.links)
         let homeLinks = matching(["Home", "首页"], in: window.links)
-        waitUntilVisible(home, in: window, step: "Home after launch")
         XCTAssertFalse(libraryView.exists)
 
         click(libraryLinks, name: "Library", in: window, process: process)
@@ -58,6 +72,10 @@ final class InstalledAppUITests: XCTestCase {
 
         app.typeKey("q", modifierFlags: .command)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15), "The installed app must quit after Command-Q.")
+    }
+
+    private func controls(_ types: [XCUIElement.ElementType], in window: XCUIElement) -> XCUIElementQuery {
+        window.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", types.map(\.rawValue)))
     }
 
     private func matching(_ names: [String], in query: XCUIElementQuery) -> XCUIElementQuery {

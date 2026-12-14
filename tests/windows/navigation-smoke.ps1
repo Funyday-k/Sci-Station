@@ -667,9 +667,12 @@ try {
     $tempDir = Join-Path $profileRoot 'Temp'
     $registry = Join-Path $profileRoot 'registry'
     $dataDir = Join-Path $profileRoot 'workspace'
+    $modernRegistry = Join-Path $profileRoot 'modern-registry'
+    $modernDataDir = Join-Path $profileRoot 'modern-workspace'
     $evidenceRegistry = Join-Path $profileRoot 'evidence-registry'
     $evidenceDataDir = Join-Path $profileRoot 'evidence-workspace'
-    foreach ($dir in @($roaming, $localAppData, $webviewUserData, $tempDir, $registry, $dataDir, $evidenceRegistry, $evidenceDataDir)) {
+    foreach ($dir in @($roaming, $localAppData, $webviewUserData, $tempDir, $registry, $dataDir,
+                       $modernRegistry, $modernDataDir, $evidenceRegistry, $evidenceDataDir)) {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
     }
 
@@ -679,7 +682,8 @@ try {
     function Start-PackagedWindow {
         param(
             [string]$WindowDataDir,
-            [string]$WindowRegistry
+            [string]$WindowRegistry,
+            [switch]$Classic
         )
         $psi = [System.Diagnostics.ProcessStartInfo]::new()
         $psi.FileName = $resolvedExe
@@ -698,6 +702,11 @@ try {
         $psi.Environment['TEMP'] = $tempDir
         $psi.Environment['TMP'] = $tempDir
         $psi.Environment['SCI_STATION_WORKSPACE_REGISTRY'] = $WindowRegistry
+        if ($Classic) {
+            $psi.Environment['SCI_STATION_MODERN_UI'] = '0'
+        } else {
+            [void]$psi.Environment.Remove('SCI_STATION_MODERN_UI')
+        }
         # Pin WebView2 user data inside the disposable profile so a host-level
         # WEBVIEW2_USER_DATA_FOLDER cannot redirect the smoke outside isolation.
         $psi.Environment['WEBVIEW2_USER_DATA_FOLDER'] = $webviewUserData
@@ -1332,9 +1341,47 @@ try {
         Write-WindowFailure $Window "Verified #bodyLocatorText > mark ($lastDetail)"
     }
 
+    # Require the default frontend in the extracted package. Its controls and
+    # saved routes differ from the classic PDF and evidence checks below.
+    $modern = Start-PackagedWindow -WindowDataDir $modernDataDir -WindowRegistry $modernRegistry
+    $window = $modern.Window
+    $upcoming = Wait-NamedElement $window @('Upcoming', '即将到来') 'Modern Home' -ControlType 'ControlType.Button'
+    $zh = $upcoming.Current.Name -eq '即将到来'
+    $workspaceName = if ($zh) { '工作区' } else { 'Workspace' }
+    $libraryName = if ($zh) { '文献库' } else { 'Library' }
+    $roundtableName = if ($zh) { '圆桌' } else { 'Roundtable' }
+    $settingsName = if ($zh) { '设置…' } else { 'Settings…' }
+    Invoke-WorkspaceMenu $window $workspaceName @($libraryName) '/research?view=library' $modernDataDir
+    [void](Wait-NamedElement $window @('Import files', '导入文件') 'Modern Library import' -ControlType 'ControlType.Button')
+    [void](Wait-NamedElement $window @('More paper actions', '更多文献操作') 'Modern paper menu' -ControlType 'ControlType.Button')
+    if (@(Get-NamedElements $window @('Upcoming', '即将到来')).Count -gt 0) {
+        Write-SmokeFailure 'The Home schedule remained visible on the modern Library.'
+    }
+
+    # The Roundtable shortcut opens the setup card in Chat, consuming the tool
+    # query. No models or topic exist in this disposable workspace.
+    Invoke-WorkspaceMenu $window $workspaceName @('AI', $roundtableName) '/lab' $modernDataDir
+    [void](Wait-NamedElement $window @('New conversation', '新建对话') 'Modern Chat' -ControlType 'ControlType.Button')
+    $launch = Wait-NamedElement $window @('Confirm and start', '确认并开始') 'Roundtable setup' -ControlType 'ControlType.Button' -IncludeOffscreen
+    if ($launch.Current.IsEnabled -ne $false) {
+        Write-SmokeFailure 'An unconfigured Roundtable could be launched.'
+    }
+    Invoke-WorkspaceMenu $window $workspaceName @($settingsName) '/settings' $modernDataDir
+    Invoke-Element (Wait-NamedElement $window @('Models & Providers', '模型与服务商') 'Modern Settings' -ControlType 'ControlType.Button')
+    [void](Wait-NamedElement $window @('Add model provider*', '单独添加模型*') 'Modern model setup' -ControlType 'ControlType.Button' -IncludeOffscreen)
+    Invoke-Element (Wait-NamedElement $window @('Workspace & Storage', '工作区与存储') 'Modern storage' -ControlType 'ControlType.Button')
+    # Only an authenticated read of credential status can produce these labels.
+    [void](Wait-NamedElement $window @('No token configured', '尚未配置令牌', 'Token configured', '已配置令牌') 'Modern credential access' -IncludeOffscreen)
+    $calendar = Wait-NamedElement $window @('Check calendar access', '检查日历与提醒权限') 'Modern Windows calendar' -ControlType 'ControlType.Button' -IncludeOffscreen
+    if ($calendar.Current.IsEnabled -ne $false) {
+        Write-SmokeFailure 'The modern interface enabled Apple Calendar on Windows.'
+    }
+    Close-PackagedWindow $modern.Process 'default modern window'
+    Write-Output 'PASS default WebView2 Home, Library, Chat, Roundtable setup, Settings and clean shutdown.'
+
     $process = $null
     try {
-        $session1 = Start-PackagedWindow -WindowDataDir $dataDir -WindowRegistry $registry
+        $session1 = Start-PackagedWindow -WindowDataDir $dataDir -WindowRegistry $registry -Classic
         $process = $session1.Process
         $windowElement = $session1.Window
         Write-Output ("native_window={0} {1}x{2}" -f $session1.Title, $session1.Width, $session1.Height)
@@ -1441,7 +1488,7 @@ try {
 
     $evidenceProcess = $null
     try {
-        $session2 = Start-PackagedWindow -WindowDataDir $evidenceDataDir -WindowRegistry $evidenceRegistry
+        $session2 = Start-PackagedWindow -WindowDataDir $evidenceDataDir -WindowRegistry $evidenceRegistry -Classic
         $evidenceProcess = $session2.Process
         $evidenceWindow = $session2.Window
         Write-Output ("native_window={0} {1}x{2}" -f $session2.Title, $session2.Width, $session2.Height)

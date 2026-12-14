@@ -715,12 +715,179 @@ async function assertRenderedControlContracts(session, rootSelector, expected, c
   assert.deepEqual(issues, [], `Rendered controls in ${rootSelector}:\n${issues.join("\n")}`);
 }
 
+async function checkDesktopContrast(session, step) {
+  const audit = await session.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    const rgb = color => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    };
+    const lum = ([r, g, b]) => {
+      const lin = [r, g, b].map(v => {
+        const s = v / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    };
+    const ratio = (fg, bg) => {
+      const l1 = lum(rgb(fg)), l2 = lum(rgb(bg));
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const styles = getComputedStyle(document.documentElement);
+    const token = name => styles.getPropertyValue(name).trim();
+    const canvasBg = token("--bg-canvas");
+    const surfaceBg = token("--bg-surface");
+    const subtleBg = token("--bg-subtle");
+    const ink = token("--ink-primary");
+    const muted = token("--ink-muted");
+    const accent = token("--accent");
+    const accentInk = token("--accent-ink");
+    const focusRing = token("--focus-ring");
+    const danger = token("--danger");
+    const warning = token("--warning");
+    const success = token("--success");
+    const actionLink = document.querySelector("#dashboard-view .action-link");
+    const checks = [
+      ["ink on canvas", ratio(ink, canvasBg), 4.5],
+      ["ink on surface", ratio(ink, surfaceBg), 4.5],
+      ["ink on subtle", ratio(ink, subtleBg), 4.5],
+      ["muted on surface", ratio(muted, surfaceBg), 4.5],
+      ["muted on canvas", ratio(muted, canvasBg), 4.5],
+      ["accent on surface", ratio(accent, surfaceBg), 4.5],
+      ["accent-ink on accent", ratio(accentInk, accent), 4.5],
+      ["focus-ring on surface", ratio(focusRing, surfaceBg), 3.0],
+      ["focus-ring on canvas", ratio(focusRing, canvasBg), 3.0],
+      ["danger on surface", ratio(danger, surfaceBg), 4.5],
+      ["warning on surface", ratio(warning, surfaceBg), 4.5],
+      ["success on surface", ratio(success, surfaceBg), 4.5],
+      ["diff addition gutter", ratio(token("--diff-add-gutter"), token("--diff-add-bg")), 4.5],
+      ["diff removal gutter", ratio(token("--diff-remove-gutter"), token("--diff-remove-bg")), 4.5],
+    ];
+    if (document.querySelector("#root")) {
+      for (const seat of ["blue", "green", "amber", "rose"]) {
+        const background = token("--seat-" + seat);
+        checks.push(["Roundtable avatar " + seat, background ? ratio(canvasBg, background) : 0, 4.5]);
+      }
+    }
+    if (actionLink) {
+      checks.push(["rendered .action-link", ratio(getComputedStyle(actionLink).color, surfaceBg), 4.5]);
+    }
+    return checks.map(([label, value, min]) => ({label, value: Number(value.toFixed(2)), min, ok: value >= min}));
+  });
+  const failed = audit.filter(item => !item.ok);
+  assert.deepEqual(
+    failed,
+    [],
+    `WCAG AA contrast failed for ${step.locale}/${step.theme}/${step.colorTheme}: ${JSON.stringify(failed)}`
+  );
+}
+
+// The packaged application defaults to React. Keep the classic matrix below
+// on its own explicit route, so neither shell can silently stand in for the other.
+function classicUrl(origin, route) {
+  const url = new URL(route, origin);
+  url.searchParams.set("ui", "classic");
+  return url.href;
+}
+
+function modernCapturePlan() {
+  const plan = [];
+  for (const {width, height, name} of VIEWPORTS) {
+    for (const {name: locale, apiValue} of LOCALES) {
+      for (const theme of THEMES) {
+        for (const colorTheme of ["codex-gray", "clean", ...COLOR_THEMES]) {
+          const screens = colorTheme === "codex-gray" ? ["library", "commands", "roundtable", "settings"] : ["library"];
+          for (const screen of screens) {
+            plan.push({screen, width, height, locale, apiValue, theme, colorTheme,
+              file: `${screen}__${name}__${locale}__${theme}__${colorTheme}.png`});
+          }
+        }
+      }
+    }
+  }
+  return plan;
+}
+
+async function captureModernScreens(host, session, fixtures, outputDir) {
+  const plan = modernCapturePlan();
+  await mkdir(outputDir, {recursive: true});
+  const routes = {
+    library: "/research?view=library",
+    roundtable: "/lab?tool=roundtable&project=" + encodeURIComponent(fixtures.project.id),
+    settings: "/settings?section=cli",
+  };
+  let language;
+  for (const step of plan) {
+    const {file, screen, width, height, locale, apiValue, theme, colorTheme} = step;
+    if (language !== apiValue) {
+      await session.setViewport(width, height);
+      await host.request("/api/research/interface", "PATCH", {language: apiValue}, 200);
+      language = apiValue;
+    }
+    if (screen === "commands") {
+      // Use the live toolbar in the preceding Library capture.
+      await session.evaluate(en => {
+        const label = en ? "Search workspace" : "搜索工作区";
+        document.querySelector(`#root button[aria-label="${label}"]`).click();
+      }, locale === "en");
+    } else {
+      await session.emulateMedia(theme, "reduce");
+      await session.evaluate(({theme, colorTheme, apiValue}) => {
+        localStorage.setItem("studio.interface-language", apiValue);
+        localStorage.setItem("studio.appearance", theme);
+        localStorage.setItem("studio.color-theme", colorTheme);
+      }, step);
+      await session.goto(host.origin + routes[screen]);
+    }
+    await eventually(() => session.evaluate(({screen, locale, theme, colorTheme}) => {
+      const root = document.documentElement;
+      const en = locale === "en";
+      if (!document.querySelector("#root") || root.lang !== (en ? "en" : "zh-CN") ||
+          root.dataset.theme !== theme || root.dataset.colorTheme !== colorTheme) return false;
+      if (screen === "commands") return document.activeElement?.matches("[cmdk-input]") &&
+        document.querySelector("[cmdk-item] kbd")?.textContent === (en ? "Navigate" : "导航");
+      if (screen === "library") return !!document.querySelector("#root tr[data-paper-id]") &&
+        !!document.querySelector("#root [data-library-details]");
+      if (screen === "roundtable") {
+        const label = en ? "Roundtable tool configuration" : "圆桌讨论工具配置卡片";
+        const card = document.querySelector(`#root section[aria-label="${label}"]`);
+        return !!card?.querySelector("button[type=submit]") &&
+          !!card.querySelector('select option[value="external-magpie/fixture/first"]');
+      }
+      return !!document.querySelector('#root input[type="number"][min="10"]:enabled');
+    }, step), "modern desktop " + file);
+    if (screen === "library") await checkDesktopContrast(session, step);
+    const layout = await session.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const header = document.getElementById("main-content").previousElementSibling;
+      const bounds = header.getBoundingClientRect();
+      const clipped = Array.from(header.querySelectorAll("button, a")).filter(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width && rect.height && (rect.left < Math.max(0, bounds.left) - 1 ||
+          rect.right > Math.min(innerWidth, bounds.right) + 1 || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1);
+      }).map(button => button.getAttribute("aria-label") || button.textContent);
+      return {overflow: document.documentElement.scrollWidth - innerWidth, clipped};
+    });
+    assert.ok(layout.overflow <= 1, `${file}: page overflows horizontally by ${layout.overflow}px`);
+    assert.deepEqual(layout.clipped, [], `${file}: clipped toolbar controls`);
+    await session.screenshot(path.join(outputDir, file));
+  }
+  assert.deepEqual(session.errors, [], "Unexpected page errors in the modern desktop");
+  await writeFile(path.join(outputDir, "manifest.json"), JSON.stringify(plan, null, 2) + "\n");
+  console.log(`Captured ${plan.length} modern desktop screenshots in ${outputDir}.`);
+}
+
 async function checkGeneratedControlContracts(session, origin, fixtures) {
   const waitFor = selector => eventually(() => session.evaluate(selector => Boolean(document.querySelector(selector)), selector),
     `rendered control ${selector}`, 15000);
   const click = selector => session.evaluate(selector => document.querySelector(selector).click(), selector);
 
-  await session.goto(origin + "/research");
+  await session.goto(classicUrl(origin, "/research"));
   const editHome = '#dashboard-view [data-dashboard-control="edit"]';
   await waitFor(editHome);
   await click(editHome);
@@ -728,7 +895,7 @@ async function checkGeneratedControlContracts(session, origin, fixtures) {
   await assertRenderedControlContracts(session, "#dashboard-layout", ['input[type="checkbox"][data-dashboard-control="visible"]',
     'button[data-dashboard-control="up"]'], "switch");
 
-  await session.goto(origin + "/research?view=papers");
+  await session.goto(classicUrl(origin, "/research?view=papers"));
   const selectPaper = `[data-library-selection="${fixtures.paper.id}"]`;
   const importPaper = '#main [data-action="new-paper"]';
   await waitFor(selectPaper);
@@ -739,7 +906,7 @@ async function checkGeneratedControlContracts(session, origin, fixtures) {
   await assertRenderedControlContracts(session, "#modal[open]", ["button[data-import-preview-button]",
     'input[type="checkbox"][name="lookup_metadata"][role="switch"]']);
 
-  await session.goto(origin + screenRoute("roundtable-room", fixtures));
+  await session.goto(classicUrl(origin, screenRoute("roundtable-room", fixtures)));
   await waitFor("#run-materials dialog");
   await assertRenderedControlContracts(session, "#run-materials", ["dialog"]);
 }
@@ -792,6 +959,12 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
     // Bootstrap origin so localStorage can be configured before navigating through the matrix.
     await session.goto(host.origin + "/research");
 
+    if (readerComparison !== "historical") {
+      await captureModernScreens(host, session, fixtures, path.join(outputDir, "modern"));
+      await session.emulateMedia("light");
+      await session.evaluate(() => localStorage.removeItem("studio.interface-language"));
+    }
+
     let readerGeometry;
     let currentViewport = "";
     let currentLocale = "";
@@ -816,7 +989,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       }
 
       const route = step.content ? contentRoute(step.screen, fixtures) : screenRoute(step.screen, fixtures);
-      await session.goto(host.origin + route);
+      await session.goto(readerComparison === "historical" ? host.origin + route : classicUrl(host.origin, route));
       await waitForScreenReady(session, step, fixtures);
       if (step.content) {
         await waitForContent(session, step);
@@ -828,68 +1001,7 @@ async function captureVisualBaselines(binary, outputDir, plan, readerComparison)
       }
 
       if (step.screen === "home" && step.viewport === "1380x900") {
-        const audit = await session.evaluate(() => {
-          const canvas = document.createElement("canvas");
-          canvas.width = canvas.height = 1;
-          const ctx = canvas.getContext("2d");
-          const rgb = color => {
-            ctx.clearRect(0, 0, 1, 1);
-            ctx.fillStyle = color;
-            ctx.fillRect(0, 0, 1, 1);
-            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
-          };
-          const lum = ([r, g, b]) => {
-            const lin = [r, g, b].map(v => {
-              const s = v / 255;
-              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-            });
-            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-          };
-          const ratio = (fg, bg) => {
-            const l1 = lum(rgb(fg)), l2 = lum(rgb(bg));
-            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-          };
-          const styles = getComputedStyle(document.documentElement);
-          const token = name => styles.getPropertyValue(name).trim();
-          const canvasBg = token("--bg-canvas");
-          const surfaceBg = token("--bg-surface");
-          const subtleBg = token("--bg-subtle");
-          const ink = token("--ink-primary");
-          const muted = token("--ink-muted");
-          const accent = token("--accent");
-          const accentInk = token("--accent-ink");
-          const focusRing = token("--focus-ring");
-          const danger = token("--danger");
-          const warning = token("--warning");
-          const success = token("--success");
-          const actionLink = document.querySelector("#dashboard-view .action-link");
-          const checks = [
-            ["ink on canvas", ratio(ink, canvasBg), 4.5],
-            ["ink on surface", ratio(ink, surfaceBg), 4.5],
-            ["ink on subtle", ratio(ink, subtleBg), 4.5],
-            ["muted on surface", ratio(muted, surfaceBg), 4.5],
-            ["muted on canvas", ratio(muted, canvasBg), 4.5],
-            ["accent on surface", ratio(accent, surfaceBg), 4.5],
-            ["accent-ink on accent", ratio(accentInk, accent), 4.5],
-            ["focus-ring on surface", ratio(focusRing, surfaceBg), 3.0],
-            ["focus-ring on canvas", ratio(focusRing, canvasBg), 3.0],
-            ["danger on surface", ratio(danger, surfaceBg), 4.5],
-            ["warning on surface", ratio(warning, surfaceBg), 4.5],
-            ["success on surface", ratio(success, surfaceBg), 4.5],
-            ["diff addition gutter", ratio(token("--diff-add-gutter"), token("--diff-add-bg")), 4.5],
-            ["diff removal gutter", ratio(token("--diff-remove-gutter"), token("--diff-remove-bg")), 4.5],
-          ];
-          if (actionLink) {
-            checks.push(["rendered .action-link", ratio(getComputedStyle(actionLink).color, surfaceBg), 4.5]);
-          }
-          return checks.map(([label, value, min]) => ({label, value: Number(value.toFixed(2)), min, ok: value >= min}));
-        });
-        const failed = audit.filter(item => !item.ok);
-        assert.deepEqual(
-          failed,
-          [],
-          `WCAG AA contrast failed for ${step.locale}/${step.theme}/${step.colorTheme}: ${JSON.stringify(failed)}`
-        );
+        await checkDesktopContrast(session, step);
       }
       if (readerComparison && isReaderComparisonView(step)) readerGeometry = await measureReader(session);
 
@@ -1124,6 +1236,8 @@ module.exports = {
   SCREENS,
   CONTENT_SCREENS,
   buildCapturePlan,
+  modernCapturePlan,
+  classicUrl,
   resolveOutputDir,
   resolveChromeBinary,
   readerRequestHeader,

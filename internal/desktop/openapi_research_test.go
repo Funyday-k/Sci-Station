@@ -131,11 +131,11 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 		}
 		return get.Body.Bytes()
 	}
-	guide := readDocument("/api-docs", "text/html; charset=utf-8")
+	guide := readDocument("/api-docs?ui=classic", "text/html; charset=utf-8")
 	if !bytes.Contains(guide, []byte(`href="/openapi.json" download="sci-station-openapi.json"`)) {
 		t.Fatal("local API guide is missing the contract download")
 	}
-	if alias := readDocument("/api.html", "text/html; charset=utf-8"); !bytes.Equal(alias, guide) {
+	if alias := readDocument("/api.html?ui=classic", "text/html; charset=utf-8"); !bytes.Equal(alias, guide) {
 		t.Fatal("API guide alias differs from the canonical guide")
 	}
 	const entry = "/static/modules/api/entry.js"

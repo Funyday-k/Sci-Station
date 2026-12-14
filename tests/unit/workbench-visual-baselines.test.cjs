@@ -172,3 +172,25 @@ test("the full capture seeds both external seats and reads the published board",
     {route: "/api/studio/sessions/meeting", method: "GET"},
   ]);
 });
+
+test("the packaged default UI covers Library, localized commands, Roundtable and Settings", () => {
+  const plan = baselines.modernCapturePlan();
+  assert.equal(new Set(plan.map(step => step.file)).size, plan.length);
+  for (const viewport of baselines.VIEWPORTS) {
+    for (const locale of ["zh", "en"]) {
+      for (const theme of ["light", "dark"]) {
+        const steps = plan.filter(step => step.width === viewport.width && step.height === viewport.height &&
+          step.locale === locale && step.theme === theme);
+        assert.deepEqual(steps.filter(step => step.colorTheme === "codex-gray").map(step => step.screen),
+          ["library", "commands", "roundtable", "settings"]);
+        assert.deepEqual(steps.filter(step => step.screen === "library").map(step => step.colorTheme),
+          ["codex-gray", "clean", ...baselines.COLOR_THEMES]);
+      }
+    }
+  }
+});
+
+test("classic captures keep route scope, parameters and fragment", () => {
+  const url = baselines.classicUrl("http://localhost:8010", "/reader?project=p&paper=one%2Btwo#notes");
+  assert.equal(url, "http://localhost:8010/reader?project=p&paper=one%2Btwo&ui=classic#notes");
+});

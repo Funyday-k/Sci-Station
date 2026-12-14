@@ -1,57 +1,29 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToolsPage } from "@/pages/tools/ToolsPage";
 
-describe("ToolsPage", () => {
+describe("legacy tools routes", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
   });
 
-  it("runs literature discovery and switches cleanly across Discover, Convert, and Calendar tabs", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === "/api/research/projects") {
-        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      if (url === "/api/research/papers") {
-        return new Response(
-          JSON.stringify([{ id: "pdf-1", title: "Local Converted Paper", has_pdf: true, markdown_source: { available: true } }]),
-          { status: 200, headers: { "content-type": "application/json" } }
-        );
-      }
-      if (url === "/api/research/tools/discover" && init?.method === "POST") {
-        return new Response(
-          JSON.stringify({
-            id: "run-1",
-            papers: [{ id: "d1", title: "Straight-Line Flow Sampling", arxiv: "2405.00001", authors: ["Alice"] }],
-          }),
-          { status: 200, headers: { "content-type": "application/json" } }
-        );
-      }
-      if (url === "/api/research/tools/discover") {
-        return new Response(JSON.stringify({ papers: [] }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      if (url === "/api/research/tools/reminder-settings") {
-        return new Response(JSON.stringify({ available: false }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-    });
-
-    const user = userEvent.setup();
+  it.each([
+    ["/tools", "/lab?skill=discover", "发现论文"],
+    ["/tools?tab=discover", "/lab?skill=discover", "发现论文"],
+    ["/tools?tab=convert", "/settings?section=storage#mineru", "存储与转换设置"],
+    ["/tools?tab=calendar", "/settings?section=storage#calendar", "日程与提醒"],
+    ["/app/tools?tab=calendar&ui=modern", "/settings?section=storage&ui=modern#calendar", "日程与提醒"],
+  ])("replaces %s with %s", async (from, to, label) => {
+    if (to.startsWith("/settings")) vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    window.history.replaceState({}, "", from);
+    const replace = vi.spyOn(window.history, "replaceState");
+    const push = vi.spyOn(window.history, "pushState");
     render(<ToolsPage />);
-
-    await user.type(screen.getByLabelText("检索主题或关键词"), "flow matching");
-    await user.click(screen.getByRole("button", { name: "开始发现" }));
-
-    await waitFor(() =>
-      expect(screen.getByText("Straight-Line Flow Sampling")).toBeInTheDocument()
-    );
-
-    await user.click(screen.getByRole("button", { name: "PDF 转换" }));
-    expect(screen.getByText("Local Converted Paper")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "日历与提醒" }));
-    expect(screen.getByText(/EventKit/)).toBeInTheDocument();
+    await waitFor(() => expect(window.location.href).toBe(new URL(to, window.location.origin).href));
+    expect(replace).toHaveBeenCalledWith({}, "", to);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", to);
   });
 });

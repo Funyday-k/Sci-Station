@@ -582,15 +582,27 @@ test("Windows typography, scrollbar contrast, selection/mark cues, and token con
     }
   }
 
-  // Verify active (non-commented) --palette-reader-selection declarations in :root and all 5 color themes,
-  // achieving >= 3.0:1 vs white paper and >= 4.5:1 vs black PDF ink at BOTH 100% opacity and WebKit's 80% dark-mode opacity.
+  const neutralSelections = new Map([
+    [':root[data-color-theme="codex-gray"]', "#2563eb"],
+    [':root[data-theme="dark"][data-color-theme="codex-gray"]', "#93c5fd"],
+    [':root[data-color-theme="clean"]', "#1d4ed8"],
+    [':root[data-theme="dark"][data-color-theme="clean"]', "#96b9ff"],
+  ]);
+  const paperSelectors = [":root", ...["terracotta", "iris", "teal", "amber", "blue"].map(suite => `[data-color-theme="${suite}"]`)];
   const activeReaderSelectionRules = tokenRules.filter(r => r.declarations.has("--palette-reader-selection"));
-  assert.equal(activeReaderSelectionRules.length, 6, "expected exact 6 active --palette-reader-selection rules (:root + 5 accents)");
-  for (const selector of [":root", '[data-color-theme="terracotta"]', '[data-color-theme="iris"]', '[data-color-theme="teal"]', '[data-color-theme="amber"]', '[data-color-theme="blue"]']) {
+  assert.equal(activeReaderSelectionRules.length, paperSelectors.length + neutralSelections.size);
+  for (const [selector, expected] of neutralSelections) {
+    assert.equal(declarationsForExactSelector(tokenRules, selector)?.get("--palette-reader-selection"), expected);
+  }
+
+  // PDF paper stays white in every theme. Check its effective selection against paper
+  // and black ink at both full opacity and WebKit's 80% dark-mode opacity.
+  const neutralPdf = ':root:is([data-color-theme="codex-gray"], [data-color-theme="clean"]):not([data-custom-preset]) .page-surface';
+  for (const selector of [...paperSelectors, neutralPdf]) {
     const decls = declarationsForExactSelector(tokenRules, selector);
     assert.ok(decls, `missing top-level rule for ${selector}`);
-    const rawValue = decls.get("--palette-reader-selection");
-    assert.match(rawValue || "", /^#[0-9a-fA-F]{6}$/, `${selector} --palette-reader-selection must be opaque 6-digit hex, got ${rawValue}`);
+    const rawValue = decls.get(selector === neutralPdf ? "--reader-selection" : "--palette-reader-selection");
+    assert.match(rawValue || "", /^#[0-9a-fA-F]{6}$/, `${selector} reader selection must be opaque 6-digit hex, got ${rawValue}`);
     const rgb = hexToRgb(rawValue);
     const white = [255, 255, 255];
     const black = [0, 0, 0];
@@ -684,5 +696,20 @@ test("Windows typography, scrollbar contrast, selection/mark cues, and token con
     assert.doesNotMatch(css, /\bui-monospace\b/, `${name} must use var(--workspace-mono)`);
     assert.doesNotMatch(css, /-apple-system\b/, `${name} must use var(--workspace-font)`);
     assert.doesNotMatch(css, /\bsystem-ui\b/, `${name} must use var(--workspace-font)`);
+  }
+});
+
+test("pre-paint colors preserve the modern shell and prefer a saved suite", () => {
+  for (const [local, server, expected] of [
+    [null, undefined, "codex-gray"], ["clean", "teal", "clean"],
+    ["codex-gray", "terracotta", "codex-gray"], ["invalid", "blue", "blue"],
+  ]) {
+    const root = {dataset: {colorTheme: "codex-gray"}, style: {}};
+    vm.runInNewContext(readStatic("theme-bootstrap.js"), {
+      document: {documentElement: root, querySelector: () => ({dataset: {suite: server}})},
+      localStorage: {getItem: key => key === "studio.color-theme" ? local : null},
+      matchMedia: () => ({matches: false}),
+    });
+    assert.equal(root.dataset.colorTheme, expected);
   }
 });

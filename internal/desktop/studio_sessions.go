@@ -27,6 +27,7 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 		}
 		if r.Method == "POST" {
 			var b struct {
+				meeting.RoundtableLink
 				Topic, Project         string
 				ProjectID              string `json:"projectId"`
 				ConversationGeneration uint64 `json:"conversationGeneration"`
@@ -83,12 +84,12 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 				}
 				items = append(items, item)
 			}
-			s, e := a.meetings.CreateConversation(b.Topic, scope, mode, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
+			s, e := a.meetings.CreateLinkedConversation(b.RoundtableLink, b.Topic, scope, mode, members, b.Preset, b.Continuous, b.MaterialIDs, items...)
 			if e != nil {
 				fail(w, e)
 				return
 			}
-			if b.StartAgenda == nil || *b.StartAgenda {
+			if s.ParentSessionID == "" && (b.StartAgenda == nil || *b.StartAgenda) {
 				// The session already exists even if the service is closing before a
 				// draft can start. Returning its ID allows the host to reopen/retry.
 				if started, err := a.meetings.StartAgendaDraft(s.ID, &s.AgendaVersion); err == nil {
@@ -286,6 +287,7 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 		var b struct {
 			Note, Target, Preset, Phase string
 			Expected                    *int                      `json:"expected_round"`
+			ExpectedModel               string                    `json:"expected_model,omitempty"`
 			AgendaVersion               *int                      `json:"agenda_version"`
 			RequireSubagent             bool                      `json:"require_subagent"`
 			Continuous                  *meeting.ContinuousConfig `json:"continuous"`
@@ -299,13 +301,43 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 			return
 		}
 		next, e := a.meetings.StartRound(id, b.Note, b.Target, *b.Expected, meeting.RoundOptions{
-			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
+			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion,
+			ExpectedModel: b.ExpectedModel, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
 		})
 		if e != nil {
 			fail(w, e)
 			return
 		}
 		reply(w, 202, next)
+	case "POST questions":
+		var b meeting.QuestionAction
+		if !jsonBody(w, r, &b) {
+			return
+		}
+		next, err := a.meetings.ChangeQuestion(id, b)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, http.StatusOK, next)
+	case "POST control":
+		var b struct {
+			Action   string `json:"action"`
+			Expected *int   `json:"expected_round"`
+		}
+		if !jsonBody(w, r, &b) {
+			return
+		}
+		if b.Expected == nil {
+			reject(w, http.StatusBadRequest, "需要当前轮号")
+			return
+		}
+		next, err := a.meetings.ControlRoundtable(id, b.Action, *b.Expected)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, http.StatusAccepted, next)
 	case "POST cancel":
 		next, e := a.meetings.Cancel(id)
 		if e != nil {

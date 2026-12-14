@@ -1,0 +1,40 @@
+/* The same text, outline and background swatches are used in every library surface. */
+[data-tag-tone="0"] { --tag-ink: #245da4; --tag-edge: #91b9e6; --tag-fill: #f0f6ff; }
+[data-tag-tone="1"] { --tag-ink: #136450; --tag-edge: #7cbba9; --tag-fill: #ecf8f3; }
+[data-tag-tone="2"] { --tag-ink: #78449b; --tag-edge: #c1a3db; --tag-fill: #f7f1fd; }
+[data-tag-tone="3"] { --tag-ink: #91451e; --tag-edge: #dba784; --tag-fill: #fff3ea; }
+[data-tag-tone="4"] { --tag-ink: #92425d; --tag-edge: #d999ad; --tag-fill: #fff0f5; }
+[data-tag-tone="5"] { --tag-ink: #41549c; --tag-edge: #9da9de; --tag-fill: #eef1fe; }
+[data-theme="dark"] [data-tag-tone="0"] { --tag-ink: #b4d6ff; --tag-edge: #497bac; --tag-fill: #172c46; }
+[data-theme="dark"] [data-tag-tone="1"] { --tag-ink: #9ce5ce; --tag-edge: #488d79; --tag-fill: #16342e; }
+[data-theme="dark"] [data-tag-tone="2"] { --tag-ink: #e3bcff; --tag-edge: #986bb7; --tag-fill: #382548; }
+[data-theme="dark"] [data-tag-tone="3"] { --tag-ink: #ffd29f; --tag-edge: #af774c; --tag-fill: #3c2b20; }
+[data-theme="dark"] [data-tag-tone="4"] { --tag-ink: #ffc0d2; --tag-edge: #ac627d; --tag-fill: #432433; }
+[data-theme="dark"] [data-tag-tone="5"] { --tag-ink: #c9d2ff; --tag-edge: #717fc3; --tag-fill: #242d51; }
+
+/* Even a pure white or black pick keeps the label readable on both surfaces. */
+.paper-tag-chip[data-tag-tone^="#"] {
+  --tag-ink: color-mix(in srgb, var(--tag-custom) 36%, black);
+  --tag-edge: color-mix(in srgb, var(--tag-custom) 66%, #666);
+  --tag-fill: color-mix(in srgb, var(--tag-custom) 12%, white);
+}
+[data-theme="dark"] .paper-tag-chip[data-tag-tone^="#"] {
+  --tag-ink: color-mix(in srgb, var(--tag-custom) 28%, white);
+  --tag-edge: color-mix(in srgb, var(--tag-custom) 66%, #aaa);
+  --tag-fill: color-mix(in srgb, var(--tag-custom) 16%, black);
+}
+
+.paper-tag-chip, .paper-tag-swatch {
+  color: var(--tag-ink);
+  border-color: var(--tag-edge);
+  background-color: var(--tag-fill);
+}
+.paper-tag-chip {
+  font-size: max(12px, calc(var(--library-font, 16px) - 3px));
+  line-height: 1.38;
+}
+button .paper-tag-chip, .paper-tag-swatch { min-height: 24px; }
+button:is(:hover, [aria-pressed="true"]) .paper-tag-chip, .paper-tag-swatch:hover { border-color: var(--tag-ink); }
+.paper-tag-swatch, .paper-tag-picker { width: 24px; height: 24px; }
+.paper-tag-picker:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.paper-tag-swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--tag-ink); }

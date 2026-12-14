@@ -118,7 +118,7 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 	}
 	p := store.ProviderConfig().Profiles[0]
 	for _, slot := range p.KeySlots {
-		if err := store.updateSlot(p.ID, slot, "fixture-"+slot, &p.BaseURL); err != nil {
+		if err := store.updateSlot(p.ID, slot, "fixture-"+slot, &p.BaseURL, ""); err != nil {
 			t.Fatal(err)
 		}
 		if key, err := store.ResolveSlot(p, slot); err != nil || key != "fixture-"+slot {
@@ -157,7 +157,7 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 		if key, err := store.ResolveSlot(p, slot); err != nil || key != "fixture-"+slot {
 			t.Fatal("reordering slots switched vault accounts", err)
 		}
-		if err := store.updateSlot(p.ID, slot, "", &p.BaseURL); err != nil {
+		if err := store.updateSlot(p.ID, slot, "", &p.BaseURL, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,7 +171,7 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 	if ok, err := unavailable.slotStatus(p, "a"); ok || !errors.Is(err, errProviderKeychain) {
 		t.Fatal("missing vault marked configured")
 	}
-	if err := unavailable.updateSlot(p.ID, "a", "fixture", &p.BaseURL); !errors.Is(err, errProviderKeychain) {
+	if err := unavailable.updateSlot(p.ID, "a", "fixture", &p.BaseURL, ""); !errors.Is(err, errProviderKeychain) {
 		t.Fatal("write without vault")
 	}
 	c, rev = unavailable.snapshot()
@@ -182,7 +182,7 @@ func TestProviderSlotsIsolationAndFailClosed(t *testing.T) {
 	if err := store.saveConfig(c, rev); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.updateSlot(p.ID, "a", "fixture", &p.BaseURL); !errors.Is(err, errProviderEndpointChanged) {
+	if err := store.updateSlot(p.ID, "a", "fixture", &p.BaseURL, ""); !errors.Is(err, errProviderEndpointChanged) {
 		t.Fatal("stale endpoint changed current account")
 	}
 	if key, err := store.ResolveSlot(p, "a"); err == nil || key != "" {
@@ -267,7 +267,7 @@ func TestProviderIndependentHandlesConflictAndAnonymousLocal(t *testing.T) {
 	if key, err := s.ResolveSlot(p, ""); err != nil || key != "" {
 		t.Fatal("local, no-slot configuration required an OS credential", err)
 	}
-	if err := s.updateSlot(p.ID, "unknown", "fixture", &p.BaseURL); !errors.Is(err, errProviderProfileMissing) {
+	if err := s.updateSlot(p.ID, "unknown", "fixture", &p.BaseURL, ""); !errors.Is(err, errProviderProfileMissing) {
 		t.Fatal("created an unconfigured slot")
 	}
 	writeProviderFixture(t, s.file, `{"version":2,"profiles":[]}`)

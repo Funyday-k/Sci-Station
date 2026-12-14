@@ -45,7 +45,7 @@ func TestInventoryDoesNotRunOrConfuseClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := detectClients(root, []string{bin}, nil, inventoryNoDiscover)
-	if len(list) != 12 {
+	if len(list) != 13 {
 		t.Fatalf("got %d clients", len(list))
 	}
 	for _, id := range []string{"codex", "claude", "copilot", "opencode", "qwen", "aider", "kimi", "droid"} {
@@ -115,13 +115,14 @@ func TestInventoryRejectsGUIAndGhAndNonExecutable(t *testing.T) {
 	inventoryFixtureExecutable(t, filepath.Join(gui, "gemini"))
 	inventoryFixtureExecutable(t, filepath.Join(gui, "agent"))
 	inventoryFixtureExecutable(t, filepath.Join(gui, "antigravity"))
+	inventoryFixtureExecutable(t, filepath.Join(gui, "agy"))
 	bin := filepath.Join(root, "bin")
 	inventoryFixtureExecutable(t, filepath.Join(bin, "gh"))
 	if err := os.WriteFile(filepath.Join(bin, "aider"), []byte("not executable"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	list := detectClients(root, []string{gui, bin}, nil, inventoryNoDiscover)
-	for _, id := range []string{"gemini", "cursor", "copilot", "aider"} {
+	for _, id := range []string{"antigravity", "gemini", "cursor", "copilot", "aider"} {
 		if inventoryByID(list, id).Installed {
 			t.Errorf("false CLI match %s", id)
 		}
@@ -178,7 +179,7 @@ func TestInventorySearchIsBoundedAndIgnoresRelativePATH(t *testing.T) {
 }
 
 func TestInventoryOfficialLinksAndHTTP(t *testing.T) {
-	official := map[string]bool{"developers.openai.com": true, "cursor.com": true, "code.claude.com": true, "geminicli.com": true, "docs.github.com": true, "opencode.ai": true, "qwenlm.github.io": true, "aider.chat": true, "github.com": true, "ampcode.com": true, "docs.factory.com": true}
+	official := map[string]bool{"antigravity.google": true, "developers.openai.com": true, "cursor.com": true, "code.claude.com": true, "geminicli.com": true, "docs.github.com": true, "opencode.ai": true, "qwenlm.github.io": true, "aider.chat": true, "github.com": true, "ampcode.com": true, "docs.factory.com": true}
 	for _, def := range mainstreamClients {
 		u, err := url.Parse(def.installURL)
 		if err != nil || u.Scheme != "https" || !official[u.Host] {
@@ -203,7 +204,7 @@ func TestInventoryOfficialLinksAndHTTP(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
 		t.Fatal(err)
 	}
-	if len(data.Clients) != 12 || data.Checked == "" {
+	if len(data.Clients) != len(mainstreamClients) || data.Checked == "" {
 		t.Fatal("inventory response incomplete")
 	}
 	for _, c := range data.Clients {

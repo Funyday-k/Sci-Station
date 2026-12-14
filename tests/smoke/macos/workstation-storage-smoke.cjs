@@ -31,7 +31,8 @@ async function main() {
       const child = spawn(binary, [], {stdio: ["ignore", "ignore", "inherit"], env: {
         HOME: home, CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"),
         TMPDIR: base + "/", PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8",
-        SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: custom
+        // This scenario verifies the classic storage page after workspace recovery.
+        SCI_STATION_MODERN_UI: "0", SCI_STATION_WORKFLOW_DRIVER_DIR: mailbox, SCI_STATION_WORKFLOW_SECOND_ROOT: custom
       }});
       const exited = once(child, "exit");
       try {
@@ -67,14 +68,15 @@ async function main() {
         !!document.querySelector('[data-setup="default-storage"]')?.textContent), "workspace recovery");
       const borderColors = [];
       for (const mode of ["light", "dark"]) {
-        const timeOrigin = await driver.ui.evaluate(theme => {
+        await driver.ui.evaluate(theme => {
+          window.__welcomeDocument = document;
           localStorage.setItem("studio.appearance", theme);
           setTimeout(() => location.reload(), 0);
-          return performance.timeOrigin;
+          return true;
         }, mode);
-        await eventually(() => driver.ui.evaluate(([origin, theme]) =>
-          performance.timeOrigin !== origin && document.readyState === "complete" &&
-          document.documentElement.dataset.theme === theme, [timeOrigin, mode]), "saved welcome theme on reload");
+        await eventually(() => driver.ui.evaluate(theme =>
+          window.__welcomeDocument !== document && document.readyState === "complete" &&
+          document.documentElement.dataset.theme === theme, mode), "saved welcome theme on reload");
         const styles = await driver.ui.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
           const button = getComputedStyle(document.querySelector('[data-setup="default-storage"]'));

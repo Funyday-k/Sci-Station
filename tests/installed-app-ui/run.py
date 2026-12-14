@@ -67,6 +67,7 @@ def main():
     (profile / "tmp").mkdir(parents=True, exist_ok=True)
     specification = build_runner(fixture / "installed-ui-build")
     configured = configure(specification, {
+        "SCI_STATION_INSTALLED_UI_PHASE": args.phase,
         "SCI_STATION_INSTALLED_UI_APP": str(args.app.resolve(strict=True)),
         "SCI_STATION_INSTALLED_UI_PROFILE": str(profile),
         "SCI_STATION_INSTALLED_UI_ROOT": str(fixture / "research-root"),

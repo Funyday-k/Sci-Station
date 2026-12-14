@@ -37,6 +37,7 @@ var mainstreamClients = []clientDefinition{
 	{"codex", "Codex", []string{"codex"}, "https://developers.openai.com/codex/cli", []string{"@openai/codex"}},
 	{"cursor", "Cursor Agent", []string{"agent", "cursor-agent"}, "https://cursor.com/docs/cli/overview", nil},
 	{"claude", "Claude Code", []string{"claude"}, "https://code.claude.com/docs/en/setup", []string{"@anthropic-ai/claude-code"}},
+	{"antigravity", "Antigravity CLI", []string{"agy"}, "https://antigravity.google/docs/cli-getting-started", nil},
 	{"gemini", "Gemini CLI", []string{"gemini"}, "https://geminicli.com/docs/get-started/installation/", []string{"@google/gemini-cli"}},
 	{"copilot", "GitHub Copilot CLI", []string{"copilot"}, "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", []string{"@github/copilot"}},
 	{"opencode", "OpenCode", []string{"opencode"}, "https://opencode.ai/docs/", []string{"@opencode/cli", "opencode-ai"}},
@@ -110,6 +111,7 @@ func inventoryDirectories(home, inherited string, getenv func(string) string) []
 		if local := getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
 			add(filepath.Join(local, "Microsoft", "WinGet", "Links"))
 			add(filepath.Join(local, "pnpm"))
+			add(filepath.Join(local, "agy", "bin"))
 			codexBins, _ := filepath.Glob(filepath.Join(local, "OpenAI", "Codex", "bin", "*"))
 			if len(codexBins) > 64 {
 				codexBins = codexBins[len(codexBins)-64:]
@@ -268,6 +270,10 @@ func isExecutableFile(path string, info os.FileInfo) bool {
 func clientIdentity(def clientDefinition, home, path, resolved string) bool {
 	if canonicalHome, err := filepath.EvalSymlinks(home); err == nil {
 		home = canonicalHome
+	}
+	if def.id == "antigravity" {
+		// Only the standalone agy CLI counts, never the editor launcher.
+		return installedCLIIdentity(def, home, path, resolved)
 	}
 	base := commandBase(path)
 	// agent, pi and amp are shared by unrelated software. A name alone is not

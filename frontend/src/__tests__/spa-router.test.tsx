@@ -1,12 +1,26 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "@/components/layout/AppShell";
 import {
+  calendarPath,
   canHandleSpaUrl,
+  installShellMenuCommands,
   installSpaLinkInterceptor,
   navigate,
   useAppLocation,
   withModernQuery,
 } from "@/bridge/router";
+
+function renderProjectShell(locale: "zh-CN" | "en" = "zh-CN") {
+  render(
+    <AppShell title="扩散模型" locale={locale} theme="light" readingFont="serif"
+      projects={[{ id: "p1", name: "扩散模型" }, { id: "p2", name: "光谱" }]}
+      onToggleTheme={vi.fn()} onToggleReadingFont={vi.fn()} onSelectColorSuite={vi.fn()}>
+      项目概览
+    </AppShell>
+  );
+}
 
 function LocationProbe() {
   const { pathname, search } = useAppLocation();
@@ -27,15 +41,194 @@ function LocationProbe() {
 describe("SPA client-side router", () => {
   afterEach(() => {
     window.history.replaceState({}, "", "/");
+    delete (window as unknown as { sciStationCredentialSession?: string })
+      .sciStationCredentialSession;
   });
 
-  it("classifies modern SPA routes and excludes classic/API/external URLs", () => {
+  it("classifies modern SPA routes and respects desktop credential boundaries", () => {
     expect(canHandleSpaUrl(new URL("/research", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/lab?project=p1", window.location.origin))).toBe(true);
+    for (const path of ["/tools", "/studio"]) {
+      expect(canHandleSpaUrl(new URL(path, window.location.origin))).toBe(true);
+    }
+    // Without a credential session, entering /settings from / allows a real document load so Wails injects the proof.
+    expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(false);
+    (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession =
+      "proof-1";
     expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/settings?ui=classic", window.location.origin))).toBe(false);
-    expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(false);
+    expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(true);
+    expect(canHandleSpaUrl(new URL("/api-docs?ui=classic", window.location.origin))).toBe(false);
+    expect(canHandleSpaUrl(new URL("/openapi.json", window.location.origin))).toBe(false);
     expect(canHandleSpaUrl(new URL("https://example.com/lab"))).toBe(false);
+  });
+
+  it.each(["menu", "palette"])("plans a roundtable inside the active conversation via %s", async entry => {
+    window.history.replaceState({}, "", "/app/lab?project=p1&session=host&paper=source&ui=modern#last");
+    const dispose = installShellMenuCommands();
+    try {
+      renderProjectShell();
+      if (entry === "menu") act(() => { window.SciStationNav?.command?.("roundtable"); });
+      else {
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: "搜索工作区" }));
+        await user.click(await screen.findByText("调用 · 圆桌讨论工具"));
+      }
+      expect(window.location.pathname).toBe("/app/lab");
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+        project: "p1", session: "host", paper: "source", ui: "modern", tool: "roundtable",
+      });
+      expect(window.location.hash).toBe("#last");
+    } finally { dispose(); }
+  });
+
+  it("routes the native calendar command to the task calendar even from a modern document", () => {
+    window.history.replaceState({}, "", "/research?ui=modern&project=p1");
+    const url = new URL(calendarPath(), location.origin);
+    expect(url.pathname).toBe("/research");
+    expect(url.searchParams.get("view")).toBe("tasks");
+    expect(url.searchParams.get("tab")).toBe("calendar");
+    expect(url.searchParams.get("project")).toBe("p1");
+    expect(canHandleSpaUrl(url)).toBe(false);
+  });
+
+  it("marks only the selected project and exposes the main content landmark", async () => {
+    window.history.replaceState({}, "", "/research?project=p1");
+    renderProjectShell();
+    const sidebar = screen.getByLabelText("工作区导航");
+    expect(within(sidebar).getByRole("link", { name: "扩散模型" })).toHaveAttribute("aria-current", "page");
+    expect(within(sidebar).getAllByRole("link", { current: "page" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /跳.*主/ })).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+
+  it("keeps search in the top bar and pairs the navigation toggle with the brand or history controls", async () => {
+    const user = userEvent.setup();
+    renderProjectShell();
+    const sidebar = screen.getByLabelText("工作区导航");
+    const brand = within(sidebar).getByRole("link", { name: "Sci-Station" });
+    expect(brand.querySelector("img")).toHaveAttribute("src", "/static/roundtable-mark.png");
+    const toggle = within(brand.parentElement!).getByRole("button", { name: "切换导航" });
+    expect(screen.getAllByText("⌘K")).toHaveLength(1);
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "搜索工作区" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("主导航")).getAllByRole("link").map(a => a.textContent))
+      .toEqual(["首页", "项目管理", "文献库", "AI 助手"]);
+    await user.click(within(sidebar).getByRole("button", { name: "我的项目" }));
+    expect(within(sidebar).queryByRole("link", { name: "扩散模型" })).toBeNull();
+    expect(within(sidebar).getByRole("button", { name: "新建项目" })).toBeVisible();
+    await user.click(toggle);
+    try {
+      expect(within(screen.getByRole("banner")).getByRole("button", { name: "切换导航" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getAllByText("⌘K")).toHaveLength(1);
+    } finally {
+      await user.keyboard("{Control>}b{/Control}");
+    }
+  });
+
+  it.each([
+    [192, undefined, 236],
+    [222, undefined, 222],
+    [192, 192, 192],
+  ] as const)("uses the shared sidebar width while preserving custom sizes (legacy %d, current %s)", (old, saved, expected) => {
+    const storage = new Map([["studio.library-sidebar-width", String(old)]]);
+    if (saved) storage.set("studio.library-navigation-width", String(saved));
+    vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: vi.fn() });
+    vi.stubGlobal("innerWidth", 1380);
+    try {
+      window.history.replaceState({}, "", "/research?view=library");
+      render(<AppShell title="Library" locale="en" theme="light" readingFont="serif" libraryTextSize="standard"
+        onToggleTheme={vi.fn()} onToggleReadingFont={vi.fn()} onSelectColorSuite={vi.fn()}>
+        Papers
+      </AppShell>);
+      const sidebar = screen.getByLabelText("Workspace navigation");
+      expect(sidebar).toHaveClass("bg-surface");
+      expect(sidebar).toHaveStyle({ width: expected + "px" });
+      expect(within(sidebar).getByText("Workspace")).toBeVisible();
+      expect(within(sidebar).getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+      const bar = within(screen.getByRole("banner"));
+      for (const name of ["Back", "Forward", "Search workspace"]) {
+        expect(bar.getByRole("button", { name })).toBeVisible();
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each([
+    ["zh-CN", "前往 · 主页", "未找到匹配的命令"],
+    ["en", "Go to Home", "No matching commands."],
+  ] as const)("shows localized commands and empty results in %s", async (locale, home, empty) => {
+    const user = userEvent.setup();
+    renderProjectShell(locale);
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "zzzzzz");
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    await user.clear(screen.getByRole("combobox"));
+    expect(screen.getByText(home)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["zh-CN", "命令面板", "导航", "工具", "主题", "字体"],
+    ["en", "Command palette", "Navigate", "Tool", "Theme", "Font"],
+  ] as const)("labels command search and category hints in %s and restores keyboard focus", async (locale, title, ...hints) => {
+    const user = userEvent.setup();
+    renderProjectShell(locale);
+    const trigger = screen.getByRole("button", { name: locale === "en" ? "Search workspace" : "搜索工作区" });
+    await user.click(trigger);
+    const input = screen.getByRole("combobox", { name: title });
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveClass("outline-none");
+    const categories = Array.from(document.querySelectorAll("[cmdk-item] kbd"), e => e.textContent);
+    expect(categories).toEqual(expect.arrayContaining(hints));
+    expect(categories).not.toContain("iris");
+    if (locale === "zh-CN") {
+      expect(categories).not.toContain("Project");
+      expect(categories).not.toContain("Home");
+    }
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: title })).toBeNull();
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it.each(["sidebar", "shortcut", "palette", "settings", "plugins"])(
+    "retains the second project's MCP scope when opening settings from %s", async entry => {
+      const user = userEvent.setup();
+      window.history.replaceState({}, "", "/research?project=p2&view=overview");
+      vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+      const uninstall = installShellMenuCommands();
+      const stopIntercepting = installSpaLinkInterceptor();
+      try {
+        renderProjectShell();
+        if (entry === "sidebar") await user.click(screen.getByRole("link", { name: "设置" }));
+        else if (entry === "shortcut") await user.keyboard("{Control>},{/Control}");
+        else if (entry === "palette") {
+          await user.keyboard("{Control>}k{/Control}");
+          await user.click(screen.getByText("打开 · 设置"));
+        } else act(() => window.SciStationNav?.command?.(entry));
+        expect(window.location.pathname).toBe("/settings");
+        const query = new URLSearchParams(window.location.search);
+        expect(query.get("project")).toBe("p2");
+        expect(query.has("view")).toBe(false);
+        if (entry === "plugins") expect(query.get("section")).toBe("extensions");
+      } finally {
+        stopIntercepting();
+        uninstall();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it("handles the desktop Settings accelerator and preserves the current settings category", () => {
+    window.history.replaceState({}, "", "/research");
+    vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+    const uninstall = installShellMenuCommands();
+    try {
+      window.SciStationNav?.command?.("plugins");
+      expect(window.location.pathname + window.location.search).toBe("/settings?section=extensions");
+      window.SciStationNav?.command?.("settings");
+      expect(window.location.search).toBe("?section=extensions");
+    } finally {
+      uninstall();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("preserves ?ui=modern on internal routes without overriding ?ui=classic", () => {
@@ -47,6 +240,8 @@ describe("SPA client-side router", () => {
 
   it("intercepts internal link clicks without full reload and supports popstate", () => {
     window.history.replaceState({}, "", "/research");
+    (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession =
+      "proof-1";
     const uninstall = installSpaLinkInterceptor();
     try {
       render(<LocationProbe />);
@@ -71,7 +266,7 @@ describe("SPA client-side router", () => {
       });
       expect(screen.getByTestId("loc").textContent).toBe("/studio");
 
-      // Classic & API links must not be intercepted as SPA transitions.
+      // Classic opts out. API documentation stays inside the shell.
       // Attach a bubble-phase guard after our interceptor to keep jsdom silent.
       const observed: boolean[] = [];
       const stopJsdomNavigation = (e: MouseEvent) => {
@@ -84,11 +279,12 @@ describe("SPA client-side router", () => {
         classicLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 
         const apiDocsLink = screen.getByRole("link", { name: "API Docs" });
-        apiDocsLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        act(() => { apiDocsLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
       } finally {
         document.removeEventListener("click", stopJsdomNavigation);
       }
-      expect(observed).toEqual([false, false]);
+      expect(observed).toEqual([false, true]);
+      expect(screen.getByTestId("loc").textContent).toBe("/api-docs");
 
       // Browser Back / popstate syncs location reactively.
       act(() => {
