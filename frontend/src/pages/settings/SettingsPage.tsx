@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Cpu, FolderKanban, Info, Keyboard, Monitor, Moon, Palette, Puzzle, Settings, Sun, Terminal,
+  ArrowRight, Cpu, FolderKanban, Info, Keyboard, Monitor, Moon, Palette, Puzzle, Settings, Sun, Terminal,
 } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
 import {
@@ -26,11 +26,12 @@ import {
   type WorkspaceModule,
 } from "@/bridge/studio-api";
 import { getCredentialSession } from "@/bridge/provider-api";
-import { navigate, useAppLocation } from "@/bridge/router";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
-import { AppShell, type SidebarItem } from "@/components/layout/AppShell";
+import { AppShell, type AppShellProps, type SidebarItem } from "@/components/layout/AppShell";
+import { CliLogo } from "@/components/shared/CliLogo";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -42,19 +43,61 @@ const sections = [
   ["appearance", "外观与主题", "Appearance & Themes", Palette, "显示 模式 对比度 自定义 预设 阅读 字体 font contrast dark color"],
   ["shortcuts", "快捷键", "Shortcuts", Keyboard, "键盘 keyboard commands"],
   ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
-  ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 approval execution"],
+  ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 approval execution templates"],
   ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 项目 模块 转换 日历 提醒 library projects modules mineru pdf calendar reminders"],
   ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "技能 tools skills roundtable discover"],
   ["about", "关于", "About", Info, "api 文档 runtime"],
 ] as const;
-type SectionId = typeof sections[number][0];
+export type SettingsSectionId = typeof sections[number][0];
 
-function parseSectionParam(raw: string | null, hash: string): SectionId {
+function parseSectionParam(raw: string | null, hash: string): SettingsSectionId {
   if (raw === "projects" || raw === "library" || (!raw && ["#mineru", "#calendar"].includes(hash))) return "storage";
   if (raw === "ai") return "cli";
   if (raw === "plugins") return "extensions";
   if (raw === "calendar") return "storage";
   return sections.find(([id]) => id === raw)?.[0] ?? "general";
+}
+
+export function useSettingsSidebar(
+  locale: AppShellProps["locale"],
+  section: SettingsSectionId,
+  onSelectSection?: (id: SettingsSectionId, href: string) => void
+): Pick<AppShellProps, "mode" | "backHref" | "settingsNavItems" | "settingsSearch"> {
+  const [filter, setFilter] = useState("");
+  const { search } = useAppLocation();
+  const projectQuery = settingsProjectQuery(search);
+  const isEn = locale === "en";
+  const query = filter.trim().toLowerCase();
+  const items: SidebarItem[] = sections.filter(([id, zh, en, , keywords]) =>
+    [id, zh, en, keywords].join(" ").toLowerCase().includes(query)
+  ).map(([id, zh, en, Icon]) => ({
+    id,
+    label: isEn ? en : zh,
+    active: section === id,
+    onClick: () => {
+      const href = `/settings?section=${id}${projectQuery ? `&${projectQuery}` : ""}`;
+      if (onSelectSection) onSelectSection(id, href);
+      else navigate(href);
+    },
+    icon: <Icon className="h-4 w-4" aria-hidden="true" />,
+  }));
+
+  return {
+    mode: "settings",
+    backHref: projectQuery ? `/research?${projectQuery}` : "/research",
+    settingsNavItems: items,
+    settingsSearch: <div className="mb-3">
+      <input type="search" value={filter} onChange={event => setFilter(event.target.value)}
+        className="settings-input w-full" aria-label={isEn ? "Search settings" : "搜索设置"}
+        placeholder={isEn ? "Search settings…" : "搜索设置…"} />
+      {!items.length && <p className="mt-2 text-xs text-ink-muted">{isEn ? "No matching settings" : "未找到匹配设置"}</p>}
+    </div>,
+  };
+}
+
+function settingsProjectQuery(search: string): string {
+  const project = new URLSearchParams(search).get("project");
+  return project ? new URLSearchParams({ project }).toString() : "";
 }
 
 export function SettingsPage() {
@@ -63,8 +106,9 @@ export function SettingsPage() {
   const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
   const { search, hash } = useAppLocation();
   const section = parseSectionParam(new URLSearchParams(search).get("section"), hash);
-  const [filter, setFilter] = useState("");
-  const [pendingSection, setPendingSection] = useState<SectionId | null>(null);
+  const projectQuery = settingsProjectQuery(search);
+  const promptsHref = projectQuery ? `/prompts?${projectQuery}` : "/prompts";
+  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   useEffect(() => {
     if (section === "storage" && (hash === "#calendar" || hash === "#mineru")) {
       document.getElementById(hash.slice(1))?.scrollIntoView();
@@ -163,14 +207,11 @@ export function SettingsPage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [collabDirty]);
 
-  function selectSection(id: SectionId) {
+  const settingsSidebar = useSettingsSidebar(locale, section, (id, href) => {
     if (id === section) return;
-    if (collabDirty && section === "cli") {
-      setPendingSection(id);
-      return;
-    }
-    navigate(`/settings?section=${id}`);
-  }
+    if (collabDirty && section === "cli") setPendingNavigation(href);
+    else navigate(href);
+  });
 
   async function saveInstantAppearance(
     patch: Partial<Pick<StudioSettings, "appearance" | "color_theme" | "text_size" | "reading_font">>,
@@ -318,12 +359,6 @@ export function SettingsPage() {
     } finally { setSavingReminder(false); }
   }
 
-  const navItems: SidebarItem[] = sections.filter(parts =>
-    [parts[0], parts[1], parts[2], parts[4]].join(" ").toLowerCase().includes(filter.trim().toLowerCase())
-  ).map(([id, zh, en, Icon]) => ({
-    id, label: isEn ? en : zh, active: section === id, onClick: () => selectSection(id),
-    icon: <Icon className="h-4 w-4" aria-hidden="true" />,
-  }));
   const current = sections.find(([id]) => id === section)!;
   const activeCategoryTitle = isEn ? current[2] : current[1];
 
@@ -332,14 +367,7 @@ export function SettingsPage() {
       title={activeCategoryTitle}
       breadcrumbParent={isEn ? "Settings" : "设置"}
       locale={locale}
-      mode="settings"
-      settingsNavItems={navItems}
-      settingsSearch={<div className="mb-3">
-        <input type="search" value={filter} onChange={event => setFilter(event.target.value)}
-          className="settings-input w-full" aria-label={isEn ? "Search settings" : "搜索设置"}
-          placeholder={isEn ? "Search settings…" : "搜索设置…"} />
-        {!navItems.length && <p className="mt-2 text-xs text-ink-muted">{isEn ? "No matching settings" : "未找到匹配设置"}</p>}
-      </div>}
+      {...settingsSidebar}
       projects={projects}
       theme={theme}
       readingFont={readingFont}
@@ -583,9 +611,12 @@ export function SettingsPage() {
                 </CardDescription>
                 <div className="mt-4 divide-y divide-line">
                   {Object.entries(settings.cli_status).map(([name, info]) => (
-                    <div key={name} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-ink-strong">{name}</div>
+                    <div key={name} className="flex min-w-0 items-center gap-3 py-2.5">
+                      <CliLogo name={name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13.5px] font-medium text-ink-strong">{
+                          name === "codex" ? "Codex" : name === "cursor" ? "Cursor Agent" : name
+                        }</div>
                         {(info.version || info.path) && (
                           <div className="truncate font-mono text-[11.5px] text-ink-muted">
                             {[info.version, info.path].filter(Boolean).join(" · ")}
@@ -712,10 +743,17 @@ export function SettingsPage() {
                   </CardDescription>
                 </div>
                 <a
-                  href="/prompts"
-                  className="inline-flex h-8 items-center rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                  href={withModernQuery(promptsHref)}
+                  className={cn(buttonVariants(), "no-underline")}
+                  onClick={(event) => {
+                    if (!collabDirty || event.defaultPrevented || event.button !== 0 ||
+                        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    setPendingNavigation(promptsHref);
+                  }}
                 >
-                  {isEn ? "Open Prompt Management →" : "打开提示词管理 →"}
+                  {isEn ? "Open Prompt Management" : "打开提示词管理"}
+                  <ArrowRight size={14} aria-hidden="true" />
                 </a>
               </div>
             </Card>
@@ -760,20 +798,20 @@ export function SettingsPage() {
           </Card>
         )}
       </div>
-      <Dialog open={pendingSection !== null} onOpenChange={(open) => { if (!open) setPendingSection(null); }}>
+      <Dialog open={pendingNavigation !== null} onOpenChange={(open) => { if (!open) setPendingNavigation(null); }}>
         <DialogContent
           title={isEn ? "Discard unsaved changes?" : "放弃未保存的修改？"}
           closeLabel={isEn ? "Close" : "关闭"}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setPendingSection(null)}>
+              <Button variant="secondary" onClick={() => setPendingNavigation(null)}>
                 {isEn ? "Keep editing" : "继续编辑"}
               </Button>
               <Button variant="danger" onClick={() => {
-                if (!pendingSection) return;
+                if (!pendingNavigation) return;
                 resetCollaborationDraft();
-                navigate(`/settings?section=${pendingSection}`);
-                setPendingSection(null);
+                navigate(pendingNavigation);
+                setPendingNavigation(null);
               }}>
                 {isEn ? "Discard and leave" : "放弃修改并离开"}
               </Button>

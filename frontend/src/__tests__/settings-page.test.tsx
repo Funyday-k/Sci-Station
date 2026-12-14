@@ -23,6 +23,10 @@ function mockSettingsFetch() {
     timeout: 180,
     max_steps: 10,
     max_children: 1,
+    cli_status: {
+      codex: { available: true, version: "1.2.3", path: "/test/bin/codex" },
+      cursor: { available: false },
+    },
     tool_budget: {
       max_calls: 240,
       context_chars: 5_000_000,
@@ -173,12 +177,49 @@ describe("SettingsPage", () => {
     const write = fetchSpy.mock.calls.find(([url, init]) =>
       url === "/api/settings/provider-profiles?version=2" && init?.method === "POST"
     );
+    expect(write?.[1]).toMatchObject({
+      credentials: "same-origin",
+      referrerPolicy: "same-origin",
+      cache: "no-store",
+    });
+    const headers = new Headers(write?.[1]?.headers);
+    expect(headers.get("X-Sci-Station")).toBe("1");
+    expect(headers.get("X-Sci-Station-Credential-Session")).toBe("fixture-session");
+    expect(headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({
       action: "save_config",
       expected_revision: "fixture-revision",
       config: { external_magpie: { enabled: false, port: 4321 } },
     });
     await waitFor(() => expect(screen.queryByText("未保存")).not.toBeInTheDocument());
+  });
+
+  it("shows the CLI mark and version and path in a single detected tool row", async () => {
+    mockSettingsFetch();
+    window.history.replaceState({}, "", "/settings?section=cli");
+    render(<SettingsPage />);
+
+    const row = (await screen.findByText("Codex")).parentElement!.parentElement!;
+    expect(within(row).getByText("1.2.3 · /test/bin/codex")).toBeInTheDocument();
+    expect(within(row).getByText("可用")).toBeInTheDocument();
+    const logo = row.querySelector("img")!;
+    expect(logo).toHaveAttribute("src", "/static/codex-avatar.svg");
+    fireEvent.error(logo);
+    expect(row.querySelector("svg")).toHaveClass("lucide-terminal");
+  });
+
+  it("keeps the project scope in the prompt entry and settings navigation", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli&project=p%2F1&ui=modern");
+    render(<SettingsPage />);
+
+    expect(screen.getByRole("link", { name: "打开提示词管理" }))
+      .toHaveAttribute("href", "/prompts?project=p%2F1&ui=modern");
+    expect(screen.getByRole("link", { name: "返回" }))
+      .toHaveAttribute("href", "/research?project=p%2F1&ui=modern");
+    await user.click(screen.getByRole("button", { name: "工作区与存储" }));
+    expect(window.location.search).toBe("?section=storage&project=p%2F1&ui=modern");
   });
 
   it("keeps unsaved collaboration edits when the user cancels a section switch", async () => {

@@ -8,6 +8,7 @@ const loadLabPage = () => import("@/pages/lab/LabPage");
 const loadStudioPage = () => import("@/pages/studio/StudioPage");
 const loadToolsPage = () => import("@/pages/tools/ToolsPage");
 const loadSettingsPage = () => import("@/pages/settings/SettingsPage");
+const loadPromptsPage = () => import("@/pages/prompts/PromptsPage");
 const loadModernUiKitPage = () => import("@/pages/ui-kit/ModernUiKitPage");
 
 const ResearchPage = lazy(() => loadResearchPage().then((m) => ({ default: m.ResearchPage })));
@@ -16,6 +17,7 @@ const LabPage = lazy(() => loadLabPage().then((m) => ({ default: m.LabPage })));
 const StudioPage = lazy(() => loadStudioPage().then((m) => ({ default: m.StudioPage })));
 const ToolsPage = lazy(() => loadToolsPage().then((m) => ({ default: m.ToolsPage })));
 const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
+const PromptsPage = lazy(() => loadPromptsPage().then((m) => ({ default: m.PromptsPage })));
 const ModernUiKitPage = lazy(() =>
   loadModernUiKitPage().then((m) => ({ default: m.ModernUiKitPage }))
 );
@@ -32,6 +34,7 @@ function preloadAllRouteChunks() {
     loadReaderPage(),
     loadToolsPage(),
     loadSettingsPage(),
+    loadPromptsPage(),
   ]);
 }
 
@@ -82,6 +85,10 @@ export function App() {
     case "/settings":
     case "/app/settings":
       page = <SettingsPage />;
+      break;
+    case "/prompts":
+    case "/app/prompts":
+      page = <PromptsPage />;
       break;
     default:
       page = <ModernUiKitPage />;

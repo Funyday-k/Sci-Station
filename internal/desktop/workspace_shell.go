@@ -56,7 +56,7 @@ func wantsModernSurface(path string, r *http.Request) bool {
 		return false
 	}
 	switch path {
-	case "/research", "/reader", "/lab", "/studio", "/tools", "/settings":
+	case "/research", "/reader", "/lab", "/studio", "/tools", "/settings", "/prompts":
 		return true
 	default:
 		return false
@@ -89,6 +89,11 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	switch path {
 	case "/":
 		path = "/research"
+	case "/app/prompts":
+		link := *r.URL
+		link.Path = "/prompts"
+		http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
+		return true
 	case "/api.html":
 		path = "/api-docs"
 	}
@@ -293,8 +298,11 @@ func workspaceLocation(raw string) (*url.URL, error) {
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.RawPath != "" || len(raw) > 49152 {
 		return nil, errors.New("invalid workspace route")
 	}
-	if u.Path == "/" {
+	switch u.Path {
+	case "/":
 		u.Path = "/research"
+	case "/app/prompts":
+		u.Path = "/prompts"
 	}
 	if _, ok := workspaceSurfaces[u.Path]; !ok {
 		return nil, errors.New("unknown workspace route")

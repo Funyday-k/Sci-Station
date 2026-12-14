@@ -2,6 +2,11 @@ import type { SciStationNavGlobal } from "./native-nav";
 import { startTransition, useEffect, useState } from "react";
 
 const NAVIGATE_EVENT = "scistation:navigate";
+const SPA_POSITION = "sciStationSpaPosition";
+
+const leaveGuards = new Set<() => boolean>();
+let historyEntry: { position: number; route: string } | undefined;
+let restoringHistory = false;
 
 const SPA_PATHS = new Set<string>([
   "/",
@@ -17,6 +22,8 @@ const SPA_PATHS = new Set<string>([
   "/app/tools",
   "/settings",
   "/app/settings",
+  "/prompts",
+  "/app/prompts",
   "/dev/ui-kit-modern",
 ]);
 
@@ -35,6 +42,34 @@ export function readAppLocation(): AppLocation {
     search: window.location.search,
     hash: window.location.hash,
   };
+}
+
+function currentRoute(): string {
+  const { pathname, search, hash } = window.location;
+  return pathname + search + hash;
+}
+
+function historyPosition(state: { [SPA_POSITION]?: number } | null): number | undefined {
+  const position = state?.[SPA_POSITION];
+  return typeof position === "number" && Number.isSafeInteger(position) ? position : undefined;
+}
+
+function rememberHistoryEntry(position: number, route: string): void {
+  window.history.replaceState({ ...window.history.state, [SPA_POSITION]: position }, "", route);
+  historyEntry = { position, route };
+}
+
+function mayLeaveRoute(from: string, to: string): boolean {
+  return from.split("#", 1)[0] === to.split("#", 1)[0] || [...leaveGuards].every(guard => guard());
+}
+
+// Document exits still use beforeunload. This only guards route changes within the SPA.
+export function useSpaLeaveGuard(guard: (() => boolean) | null): void {
+  useEffect(() => {
+    if (!guard) return;
+    leaveGuards.add(guard);
+    return () => { leaveGuards.delete(guard); };
+  }, [guard]);
 }
 
 export function withModernQuery(path: string): string {
@@ -95,12 +130,16 @@ export function navigate(to: string, options: { replace?: boolean } = {}): boole
   }
 
   const next = url.pathname + url.search + url.hash;
-  const current = window.location.pathname + window.location.search + window.location.hash;
+  const current = currentRoute();
   if (next !== current) {
+    if (restoringHistory || !mayLeaveRoute(current, next)) return false;
     if (options.replace) {
-      window.history.replaceState({}, "", next);
+      if (historyEntry) rememberHistoryEntry(historyEntry.position, next);
+      else window.history.replaceState({}, "", next);
     } else {
-      window.history.pushState({}, "", next);
+      const position = historyEntry ? historyEntry.position + 1 : undefined;
+      window.history.pushState(position === undefined ? {} : { [SPA_POSITION]: position }, "", next);
+      if (position !== undefined) historyEntry = { position, route: next };
     }
   }
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
@@ -112,6 +151,7 @@ export function useAppLocation(): AppLocation {
 
   useEffect(() => {
     const sync = () => {
+      if (restoringHistory) return;
       const next = readAppLocation();
       startTransition(() => {
         setLoc((prev) =>
@@ -165,6 +205,36 @@ export function installShellMenuCommands(): () => void {
 }
 
 export function installSpaLinkInterceptor(): () => void {
+  rememberHistoryEntry(historyPosition(window.history.state) ?? 0, currentRoute());
+  const onPopState = (event: PopStateEvent) => {
+    const previous = historyEntry;
+    if (!previous) return;
+    const route = currentRoute();
+    const position = historyPosition(event.state);
+    if (restoringHistory) {
+      // The rejected traversal left application state on the previous page.
+      restoringHistory = false;
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (!mayLeaveRoute(previous.route, route)) {
+      event.stopImmediatePropagation();
+      if (position !== undefined && position !== previous.position) {
+        restoringHistory = true;
+        window.history.go(previous.position - position);
+      } else {
+        rememberHistoryEntry(previous.position, previous.route);
+      }
+      return;
+    }
+    if (position === undefined) {
+      // Native fragment links create same-document entries without router state.
+      rememberHistoryEntry(previous.position + 1, route);
+    } else {
+      historyEntry = { position, route };
+    }
+  };
+
   const onClick = (event: MouseEvent) => {
     if (
       event.defaultPrevented ||
@@ -200,8 +270,12 @@ export function installSpaLinkInterceptor(): () => void {
     navigate(url.pathname + url.search + url.hash);
   };
 
+  window.addEventListener("popstate", onPopState, true);
   document.addEventListener("click", onClick);
   return () => {
+    window.removeEventListener("popstate", onPopState, true);
     document.removeEventListener("click", onClick);
+    historyEntry = undefined;
+    restoringHistory = false;
   };
 }
