@@ -39,9 +39,9 @@ This file's immediate provenance is Magpie's bundled asset. It is not represente
 
 The reading UI selects Codex and Cursor avatars from the model catalog's exact `source` field. Historical records without a live catalog entry use the explicit source prefix in their saved full model ID. It never infers a vendor from an ambiguous model-name substring. Other sources retain their actual advertised name and a neutral avatar. The human author uses a generic person icon and the label “你”.
 
-## Local CLI inventory — twelve product identities
+## Local CLI inventory — thirteen product identities
 
-The inventory maps the exact `/api/studio/clients` identifier to a local asset. It does not infer a brand from a binary path or a model-name substring. All twelve currently supported clients have their own corresponding mark. The client badges load **only same-origin `/static/*.svg` files**; it never contacts a vendor site for an image, font, style or script. No initials, generic AI marks or another product’s logo are substituted. The existing Codex and Cursor assets above are reused unchanged.
+The inventory maps the exact `/api/studio/clients` identifier to a local asset. It does not infer a brand from a binary path or a model-name substring. All thirteen currently supported clients have their own corresponding mark. The client badges load **only same-origin `/static/*.svg` files**; it never contacts a vendor site for an image, font, style or script. No initials, generic AI marks or another product’s logo are substituted. The existing Codex and Cursor assets above are reused unchanged.
 
 The immediate provenance of the four Magpie-distributed marks is the pinned Magpie source, not a claim that the files were downloaded directly from those vendors. The official product references confirm which CLI each identity belongs to. Pi specifically refers to the coding harness at `pi.dev` / `earendil-works/pi`; Kimi uses the dedicated Kimi Code product logo. Source and local SHA-256 values below pin the retrieved artwork even when a first-party website URL is mutable.
 
@@ -52,6 +52,7 @@ Retrieved and checked: **2026-11-23**.
 | `codex` | Codex | `web/static/codex-avatar.svg` | Pinned Magpie product asset, documented above | OpenAI Codex |
 | `cursor` | Cursor Agent | `web/static/cursor-avatar.svg` | Official Cursor brand archive, documented above | Cursor CLI |
 | `claude` | Claude Code | `web/static/cli-claude.svg` | [Source asset](https://github.com/yetone/magpie/blob/4716a77ff9f8e6bd7ff64780f81674de0fee805e/internal/gui/assets/icons/claudecode-color.svg) | [Official context](https://code.claude.com/docs/en/setup) |
+| `antigravity` | Antigravity CLI | `web/static/cli-antigravity.svg` | Existing Sci-Station mark from commit `155f375` | Standalone `agy` client |
 | `gemini` | Gemini CLI | `web/static/cli-gemini.svg` | [Source asset](https://github.com/yetone/magpie/blob/4716a77ff9f8e6bd7ff64780f81674de0fee805e/internal/gui/assets/icons/geminicli-color.svg) | [Official context](https://geminicli.com/docs/get-started/installation/) |
 | `copilot` | GitHub Copilot CLI | `web/static/cli-copilot.svg` | [Source asset](https://github.com/yetone/magpie/blob/4716a77ff9f8e6bd7ff64780f81674de0fee805e/internal/gui/assets/icons/githubcopilot.svg) | [Official context](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
 | `opencode` | OpenCode | `web/static/cli-opencode.svg` | [Source asset](https://github.com/yetone/magpie/blob/4716a77ff9f8e6bd7ff64780f81674de0fee805e/internal/gui/assets/icons/opencode.svg) | [Official context](https://opencode.ai/docs/) |
@@ -67,6 +68,8 @@ Retrieved and checked: **2026-11-23**.
 - **Claude Code** (`web/static/cli-claude.svg`): Byte-for-byte copy of the product asset bundled by the pinned Magpie release. Monochrome SVG currentColor resolves to black on the inventory’s fixed white icon tile; no logo geometry or color has been rewritten.
   - Retrieved-source SHA-256: `670b3d8d749d0815ad8f7e62a59d51cb5e2053cb19403f3541a8aed7036a877f`.
   - Local SHA-256: `670b3d8d749d0815ad8f7e62a59d51cb5e2053cb19403f3541a8aed7036a877f`.
+- **Antigravity CLI** (`web/static/cli-antigravity.svg`) reuses the existing local seat artwork.
+  - Local SHA-256: `835fbab4de9f96cefef03b98da739ea50888f7500bc86a15898bb8245c49f749`.
 - **Gemini CLI** (`web/static/cli-gemini.svg`): Byte-for-byte copy of the product asset bundled by the pinned Magpie release. Monochrome SVG currentColor resolves to black on the inventory’s fixed white icon tile; no logo geometry or color has been rewritten.
   - Retrieved-source SHA-256: `c2f54ebaa4c3b9191c6a07f7b0c66bc78e4abe486003dc564469cf650672663e`.
   - Local SHA-256: `c2f54ebaa4c3b9191c6a07f7b0c66bc78e4abe486003dc564469cf650672663e`.
@@ -101,7 +104,7 @@ Retrieved and checked: **2026-11-23**.
 - The name and installation status remain text next to the mark; the image is decorative for assistive technology so the same product name is not spoken twice. Long names truncate rather than overlap the status or disclosure affordance. Expanding a row keeps the icon/name/status aligned and exposes the existing command, path and installation link.
 - The established installed-first ordering is retained, and expanded rows remain expanded when the local inventory is refreshed. This inventory does not add clients to the roundtable’s participant seats.
 - All ten newly bundled files are SVG, require the existing `image/svg+xml` response type, contain no scripts/foreignObject, and reference no external resource. The application mark and favicon use the separate PNG response type.
-- Asset integrity checks compare the pinned copies and recorded hashes. UI validation should cover all twelve rows, both themes, a narrow viewport, installed-first sorting and row disclosure; no CLI is invoked for these asset checks.
+- Asset integrity checks compare the pinned copies and recorded hashes. UI validation should cover all thirteen rows, both themes, a narrow viewport, installed-first sorting and row disclosure; no CLI is invoked for these asset checks.
 
 ## Roundtable interface icons
 

@@ -6,6 +6,12 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Browse and sort papers in compact single-line rows. Customize column labels, visibility, widths, order and row spacing. Select a paper to review metadata, edit tags and reading status, or copy its BibTeX in the right sidebar. Double-click to open the reader.
+- Review and complete pending tasks on project cards, with edit and archive actions in the project menu.
+- Customize keyboard shortcuts in Settings, review extension permissions, and manage public MCP resources for each project.
+- Recognize Magpie models identified by the gateway, refresh the catalog after registration, and show connection errors. Settings now checks the full CLI inventory, including standalone Antigravity CLI.
+- Keep API documentation and read-only conversation archives in the shared desktop interface. Search published operations by path, method, parameter or response status and download the OpenAPI specification.
+
 - Introduce five lighter, fully harmonized Warm Editorial paper themes (`terracotta` Warm Clay default, plus `iris` Mist Iris, `teal` Celadon, `amber` Parchment, and `blue` Nordic Blue) coordinating canvas, reading surface, elevated surfaces, inks, and translucent hairline borders across light and dark modes, alongside an instant-apply serif/sans reading font preference (`reading_font`) for AI transcripts, paper bodies, and scientific notes.
 - Deliver the complete Phase 1–5 modern frontend architecture under `frontend/` (`pnpm`, Vite 6, React 19, TypeScript, Tailwind CSS v4, Base UI / shadcn primitives, `cmdk` command palette, offline Latin variable woff2 fonts, and offline `marked` + `katex` + `DOMPurify` scientific Markdown) embedded via `web/app/` with route-level code splitting across all six desktop surfaces (`/research`, `/reader`, `/lab`, `/studio`, `/tools`, `/settings`) plus `/dev/ui-kit-modern`, controlled via `?ui=modern`, `SCI_STATION_MODERN_UI=1`, and instant `?ui=classic` fallback (`RFC-0007`, `ADR-0010`).
 
