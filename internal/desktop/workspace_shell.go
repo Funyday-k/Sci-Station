@@ -55,12 +55,8 @@ func wantsModernSurface(path string, r *http.Request) bool {
 	if r.URL.Query().Get("ui") == "classic" || os.Getenv("SCI_STATION_MODERN_UI") == "0" {
 		return false
 	}
-	switch path {
-	case "/research", "/reader", "/lab", "/studio", "/tools", "/settings", "/prompts":
-		return true
-	default:
-		return false
-	}
+	_, registered := workspaceSurfaces[path]
+	return registered
 }
 
 // Supply workspace-specific appearance and runtime details without baking them
@@ -89,13 +85,17 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	switch path {
 	case "/":
 		path = "/research"
-	case "/app/prompts":
-		link := *r.URL
-		link.Path = "/prompts"
-		http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
-		return true
 	case "/api.html":
 		path = "/api-docs"
+	default:
+		if canonical, found := strings.CutPrefix(path, "/app"); found {
+			if _, registered := workspaceSurfaces[canonical]; registered {
+				link := *r.URL
+				link.Path = canonical
+				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
+				return true
+			}
+		}
 	}
 	if path == "/dev/ui-kit" || path == "/dev/ui-kit-modern" {
 		if os.Getenv("SCI_STATION_DEV_UI_KIT") != "1" {
@@ -135,6 +135,10 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 	}
 	if archive == nil && wantsModernSurface(path, r) {
 		if body, err := web.ReadAsset("app/index.html"); err == nil {
+			if r.URL.Path == "/api.html" {
+				http.Redirect(w, r, link.RequestURI(), http.StatusTemporaryRedirect)
+				return true
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
@@ -301,8 +305,12 @@ func workspaceLocation(raw string) (*url.URL, error) {
 	switch u.Path {
 	case "/":
 		u.Path = "/research"
-	case "/app/prompts":
-		u.Path = "/prompts"
+	case "/api.html":
+		u.Path = "/api-docs"
+	default:
+		if strings.HasPrefix(u.Path, "/app/") {
+			u.Path = strings.TrimPrefix(u.Path, "/app")
+		}
 	}
 	if _, ok := workspaceSurfaces[u.Path]; !ok {
 		return nil, errors.New("unknown workspace route")

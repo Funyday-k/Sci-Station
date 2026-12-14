@@ -22,6 +22,8 @@ const SPA_PATHS = new Set<string>([
   "/app/tools",
   "/settings",
   "/app/settings",
+  "/api-docs",
+  "/app/api-docs",
   "/prompts",
   "/app/prompts",
   "/dev/ui-kit-modern",
@@ -88,7 +90,7 @@ export function withModernQuery(path: string): string {
   }
 }
 
-const CREDENTIAL_PATHS = new Set(["/settings"]);
+const CREDENTIAL_PATHS = new Set(["/settings", "/app/settings"]);
 
 export function canHandleSpaUrl(url: URL): boolean {
   if (typeof window === "undefined") return false;

@@ -4,7 +4,7 @@ const modeKey = "studio.appearance";
 const colorKey = "studio.color-theme";
 const textSizeKey = "studio.text-size";
 const readingFontKey = "studio.reading-font";
-const COLOR_THEMES = ["terracotta", "iris", "teal", "amber", "blue"];
+const COLOR_THEMES = ["codex-gray", "clean", "terracotta", "iris", "teal", "amber", "blue"];
 let mode = "system";
 let systemMode;
 
@@ -55,7 +55,7 @@ function setReadingFont(value, persist = false) {
 
 function restore() {
   setMode(read(modeKey));
-  setColorTheme(read(colorKey));
+  setColorTheme(read(colorKey) ?? (document.body?.classList?.contains("root-welcome") ? "codex-gray" : "terracotta"));
   setTextSize(read(textSizeKey));
   setReadingFont(read(readingFontKey));
 }

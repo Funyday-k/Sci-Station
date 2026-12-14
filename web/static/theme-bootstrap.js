@@ -24,7 +24,9 @@
   root.dataset.platform = platform;
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
-  root.dataset.colorTheme = ["terracotta", "iris", "teal", "amber", "blue"].includes(accent) ? accent : "terracotta";
+  const suites = ["codex-gray", "clean", "terracotta", "iris", "teal", "amber", "blue"];
+  const savedSuite = document.querySelector?.('meta[name="sci-station-runtime"]')?.dataset.suite;
+  root.dataset.colorTheme = [accent, savedSuite, root.dataset.colorTheme].find(value => suites.includes(value)) ?? "terracotta";
   root.dataset.textSize = size === "large" || size === "extra-large" ? size : "standard";
   root.dataset.readingFont = readingFont === "sans" ? "sans" : "serif";
 })();

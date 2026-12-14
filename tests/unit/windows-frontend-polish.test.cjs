@@ -698,3 +698,18 @@ test("Windows typography, scrollbar contrast, selection/mark cues, and token con
     assert.doesNotMatch(css, /\bsystem-ui\b/, `${name} must use var(--workspace-font)`);
   }
 });
+
+test("pre-paint colors preserve the modern shell and prefer a saved suite", () => {
+  for (const [local, server, expected] of [
+    [null, undefined, "codex-gray"], ["clean", "teal", "clean"],
+    ["codex-gray", "terracotta", "codex-gray"], ["invalid", "blue", "blue"],
+  ]) {
+    const root = {dataset: {colorTheme: "codex-gray"}, style: {}};
+    vm.runInNewContext(readStatic("theme-bootstrap.js"), {
+      document: {documentElement: root, querySelector: () => ({dataset: {suite: server}})},
+      localStorage: {getItem: key => key === "studio.color-theme" ? local : null},
+      matchMedia: () => ({matches: false}),
+    });
+    assert.equal(root.dataset.colorTheme, expected);
+  }
+});

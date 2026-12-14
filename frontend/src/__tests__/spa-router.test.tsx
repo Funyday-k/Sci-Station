@@ -56,7 +56,9 @@ describe("SPA client-side router", () => {
       "proof-1";
     expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/settings?ui=classic", window.location.origin))).toBe(false);
-    expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(false);
+    expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(true);
+    expect(canHandleSpaUrl(new URL("/api-docs?ui=classic", window.location.origin))).toBe(false);
+    expect(canHandleSpaUrl(new URL("/openapi.json", window.location.origin))).toBe(false);
     expect(canHandleSpaUrl(new URL("https://example.com/lab"))).toBe(false);
   });
 
@@ -156,7 +158,7 @@ describe("SPA client-side router", () => {
       });
       expect(screen.getByTestId("loc").textContent).toBe("/studio");
 
-      // Classic & API links must not be intercepted as SPA transitions.
+      // Classic opts out. API documentation stays inside the shell.
       // Attach a bubble-phase guard after our interceptor to keep jsdom silent.
       const observed: boolean[] = [];
       const stopJsdomNavigation = (e: MouseEvent) => {
@@ -169,11 +171,12 @@ describe("SPA client-side router", () => {
         classicLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 
         const apiDocsLink = screen.getByRole("link", { name: "API Docs" });
-        apiDocsLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        act(() => { apiDocsLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
       } finally {
         document.removeEventListener("click", stopJsdomNavigation);
       }
-      expect(observed).toEqual([false, false]);
+      expect(observed).toEqual([false, true]);
+      expect(screen.getByTestId("loc").textContent).toBe("/api-docs");
 
       // Browser Back / popstate syncs location reactively.
       act(() => {

@@ -8,6 +8,7 @@ const loadLabPage = () => import("@/pages/lab/LabPage");
 const loadStudioPage = () => import("@/pages/studio/StudioPage");
 const loadToolsPage = () => import("@/pages/tools/ToolsPage");
 const loadSettingsPage = () => import("@/pages/settings/SettingsPage");
+const loadApiDocsPage = () => import("@/pages/api-docs/ApiDocsPage");
 const loadPromptsPage = () => import("@/pages/prompts/PromptsPage");
 const loadModernUiKitPage = () => import("@/pages/ui-kit/ModernUiKitPage");
 
@@ -17,6 +18,7 @@ const LabPage = lazy(() => loadLabPage().then((m) => ({ default: m.LabPage })));
 const StudioPage = lazy(() => loadStudioPage().then((m) => ({ default: m.StudioPage })));
 const ToolsPage = lazy(() => loadToolsPage().then((m) => ({ default: m.ToolsPage })));
 const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
+const ApiDocsPage = lazy(() => loadApiDocsPage().then((m) => ({ default: m.ApiDocsPage })));
 const PromptsPage = lazy(() => loadPromptsPage().then((m) => ({ default: m.PromptsPage })));
 const ModernUiKitPage = lazy(() =>
   loadModernUiKitPage().then((m) => ({ default: m.ModernUiKitPage }))
@@ -85,6 +87,10 @@ export function App() {
     case "/settings":
     case "/app/settings":
       page = <SettingsPage />;
+      break;
+    case "/api-docs":
+    case "/app/api-docs":
+      page = <ApiDocsPage />;
       break;
     case "/prompts":
     case "/app/prompts":

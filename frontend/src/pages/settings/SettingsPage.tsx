@@ -108,6 +108,7 @@ export function SettingsPage() {
   const section = parseSectionParam(new URLSearchParams(search).get("section"), hash);
   const projectQuery = settingsProjectQuery(search);
   const promptsHref = projectQuery ? `/prompts?${projectQuery}` : "/prompts";
+  const apiDocsHref = projectQuery ? `/api-docs?${projectQuery}` : "/api-docs";
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   useEffect(() => {
     if (section === "storage" && (hash === "#calendar" || hash === "#mineru")) {
@@ -789,7 +790,7 @@ export function SettingsPage() {
                 </Badge>
               )}
               <a
-                href="/api-docs"
+                href={withModernQuery(apiDocsHref)}
                 className="ml-auto text-[13px] font-medium text-accent no-underline hover:underline"
               >
                 {isEn ? "Local API Guide →" : "本机 API 文档 →"}
