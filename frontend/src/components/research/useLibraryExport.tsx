@@ -2,6 +2,25 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { requestJSON } from "@/bridge/api-client";
 
+export function bibQuery(projectId: string, ids?: string[]) {
+  const params = new URLSearchParams();
+  if (projectId) params.set("project", projectId);
+  ids?.forEach(id => params.append("paper", id));
+  return params.size ? "?" + params : "";
+}
+
+// Start the clipboard write during the user gesture, even if WebKit must
+// wait for a bibliography request to produce the actual plain text.
+export async function copyPaperText(value: string | Promise<string>) {
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    const text = Promise.resolve(value).then(content => new Blob([content], { type: "text/plain" }));
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+  } else {
+    const text = await value;
+    await navigator.clipboard.writeText(text);
+  }
+}
+
 interface SaveResult {
   saved?: boolean;
   browser_download?: boolean;
@@ -17,13 +36,17 @@ export function useLibraryExport(en: boolean) {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  async function exportBibTeX(event: MouseEvent<HTMLAnchorElement>) {
+  function exportBibTeX(event: MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
     const link = event.currentTarget;
-    if (pending.current || !link.hasAttribute("href") || link.getAttribute("aria-disabled") === "true") return;
+    if (!link.hasAttribute("href") || link.getAttribute("aria-disabled") === "true") return;
     // Snapshot before the menu closes. Desktop and browser resolve the same
     // project and repeated paper parameters, even if selection later changes.
-    const { search, download } = link;
+    return saveBibTeX(link.search, link.download);
+  }
+
+  async function saveBibTeX(search: string, download: string) {
+    if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setNotice("");
@@ -53,5 +76,5 @@ export function useLibraryExport(en: boolean) {
     <div role="status" className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-md bg-ink-strong px-3 py-2 text-sm text-surface shadow-md">
       {notice}
     </div>, document.body);
-  return { exportBibTeX, status, setNotice };
+  return { exportBibTeX, saveBibTeX, status, setNotice };
 }

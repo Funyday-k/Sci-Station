@@ -7,7 +7,7 @@ import { withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { useLibraryExport } from "./useLibraryExport";
+import { bibQuery, useLibraryExport } from "./useLibraryExport";
 
 export type PaperAction = "assign" | "read" | "remove";
 
@@ -35,10 +35,7 @@ const menuItem = cn(buttonVariants({variant: "ghost"}), "w-full justify-start ga
 const popup = "rounded-lg border border-line bg-elevated p-2 text-ink shadow-lg";
 
 function bibHref(projectId: string, ids?: string[]) {
-  const params = new URLSearchParams();
-  if (projectId) params.set("project", projectId);
-  ids?.forEach(id => params.append("paper", id));
-  return "/api/research/papers/bibtex" + (params.size ? "?" + params : "");
+  return "/api/research/papers/bibtex" + bibQuery(projectId, ids);
 }
 
 export function LibraryToolbar({ en, projectId, projects, count, total, busy, batch, selected, infoOpen,

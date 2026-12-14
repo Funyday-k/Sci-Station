@@ -11,6 +11,7 @@ import { PaperAnnotations } from "./PaperAnnotations";
 import { defaults, sectionNames, type Section, type PanelLayout } from "./paperSections";
 import { PaperTag, saveTagColor, TagColors, useTagColor } from "./PaperTag";
 import { ProjectBadge } from "./ProjectBadge";
+import { copyPaperText } from "./useLibraryExport";
 import { useReorder } from "./useReorder";
 
 export interface InspectorProps {
@@ -127,13 +128,7 @@ export function PaperInspector({ en, row, allTags, projects = [], reader, busy, 
     setError("");
     setNotice(null);
     try {
-      // WebKit requires the clipboard write to begin during the user gesture.
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        const text = fetchPaperBibTeX(paper.id).then(value => new Blob([value], { type: "text/plain" }));
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
-      } else {
-        await navigator.clipboard.writeText(await fetchPaperBibTeX(paper.id));
-      }
+      await copyPaperText(fetchPaperBibTeX(paper.id));
       setNotice("copied");
     } catch {
       setError(en ? "Could not copy BibTeX. Check clipboard access." : "无法复制 BibTeX，请检查剪贴板权限。");

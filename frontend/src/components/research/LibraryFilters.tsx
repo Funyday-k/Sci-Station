@@ -1,5 +1,5 @@
 import { useReorder } from "./useReorder";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Check, Funnel, Search, Tags, X } from "lucide-react";
 import type { ResearchPaper } from "@/bridge/research-api";
@@ -62,6 +62,7 @@ export function filterPapers(rows: PaperRow[], { mode, tags, status, year, venue
 }
 
 interface FilterProps {
+  focusSearch?: Ref<() => void>;
   en: boolean;
   papers: ResearchPaper[];
   value: LibraryFilter;
@@ -71,9 +72,15 @@ interface FilterProps {
   count: number;
 }
 
-export function LibraryFilters({ en, papers, value, onChange, disabled, compact, count }: FilterProps) {
+export function LibraryFilters({ en, papers, value, onChange, disabled, compact, count, focusSearch }: FilterProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  useImperativeHandle(focusSearch, () => () => {
+    setOpen(true);
+    search.current?.focus();
+    search.current?.select();
+  }, []);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 
   const { tags, years, venues } = useMemo(() => {
@@ -200,7 +207,7 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
     </div>
     {open && !disabled && <Popover.Portal>
       <Popover.Positioner side="right" align="end" sideOffset={8} collisionAvoidance={{ side: "shift", align: "shift" }} className="z-40">
-        <Popover.Popup className="flex max-h-[min(calc(100vh-24px),var(--available-height))] w-[min(340px,calc(100vw-24px))] flex-col rounded-[10px] border border-line bg-elevated text-ink shadow-lg"
+        <Popover.Popup data-library-search initialFocus={search} className="flex max-h-[min(calc(100vh-24px),var(--available-height))] w-[min(340px,calc(100vw-24px))] flex-col rounded-[10px] border border-line bg-elevated text-ink shadow-lg"
           style={{ fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
           <div className="flex shrink-0 items-center justify-between px-4 pt-3">
             <Popover.Title className="font-semibold text-ink-strong">{label}</Popover.Title>
@@ -209,7 +216,7 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
           <div className="min-h-0 space-y-2.5 overflow-y-auto overscroll-contain px-4 pt-2 pb-3">
             <label className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted" size={14} />
-              <input type="search" className="settings-input h-8 w-full pl-8 [font-size:inherit]" value={value.query}
+              <input ref={search} type="search" className="settings-input h-8 w-full pl-8 [font-size:inherit]" value={value.query}
                 aria-label={en ? "Search papers" : "搜索文献"} placeholder={en ? "Title, authors, tags, DOI…" : "标题、作者、标签、DOI…"}
                 onChange={event => onChange({ ...value, query: event.target.value })} />
             </label>

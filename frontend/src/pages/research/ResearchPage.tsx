@@ -48,7 +48,7 @@ import { ClaimHealthBadge, LibraryGraphPanel } from "@/components/research/Libra
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { HomeDashboard } from "@/components/research/HomeDashboard";
-import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
+import { ImportPaperDialog, type PaperImportMode } from "@/components/research/ImportPaperDialog";
 import { ProjectManager } from "@/components/research/ProjectManager";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
@@ -485,7 +485,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, confirmRemoval, routeGeneration }: WorkspaceContentProps) {
   const isEn = locale === "en";
   const { papers, tasks, notes, claims } = data;
-  const [importPaperOpen, setImportPaperOpen] = useState(false);
+  const [importPaper, setImportPaper] = useState<{ mode?: PaperImportMode } | null>(null);
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
 
   // Quick Task Creation
@@ -671,8 +671,9 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   );
 
   const importDialog = <ImportPaperDialog
-          open={importPaperOpen}
-          onOpenChange={setImportPaperOpen}
+          open={importPaper !== null}
+          preferredMode={importPaper?.mode}
+          onOpenChange={open => { if (!open) setImportPaper(null); }}
           projectId={selectedProjectId || undefined}
           locale={locale}
           onImported={(summary) => {
@@ -684,7 +685,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     return <div className="relative h-full min-w-0">
       {importDialog}
       <LibraryTable en={isEn} projectId={selectedProjectId} papers={papers} projects={projects}
-        onImport={() => setImportPaperOpen(true)} onGraph={() => openTab(selectedProjectId, "library", "graph")}
+        onImport={mode => setImportPaper({ mode })} onGraph={() => openTab(selectedProjectId, "library", "graph")}
         busy={busy || bulkBusy} onBusy={setBulkBusy} onChange={updatePaper} onAction={bulkAction} readerHref={readerHref} />
       {(statusMessage || actionError || loadError) && <div className="absolute inset-x-3 bottom-3 z-20 mx-auto flex max-w-fit items-center gap-3 rounded-lg border border-line bg-elevated px-3 py-2 text-sm shadow-md">
         <div className="max-h-32 overflow-y-auto break-words">
@@ -717,7 +718,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             {activeProject && overview && <Button variant="primary" onClick={() => navigate(`/lab?project=${encodeURIComponent(selectedProjectId)}`)}>
               <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
             </Button>}
-            <Button variant="secondary" onClick={() => setImportPaperOpen(true)}>
+            <Button variant="secondary" onClick={() => setImportPaper({})}>
               <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Import Paper" : "导入文献"}</span>
             </Button>

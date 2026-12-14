@@ -1,4 +1,4 @@
-import { installSpaLinkInterceptor, navigate } from "@/bridge/router";
+import { installShellMenuCommands, installSpaLinkInterceptor, navigate } from "@/bridge/router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,8 @@ describe("Library list and paper details", () => {
       if (url === "/api/research/projects") return Response.json([{ id: "atlas", name: "Atlas" }]);
       if (url === "/api/research/papers") return Response.json(papers);
       if (url === "/api/research/papers?project=atlas") return Response.json(papers.filter(p => p.project_ids?.includes("atlas")));
+      if (url === "/api/research/papers/bibtex?paper=p1&paper=p2") return new Response("@article{Lin2025}\n@article{Second}");
+      if (url === "/api/research/papers/bibtex/save?paper=p1&paper=p2") return Response.json({ saved: true });
       if (url === "/api/research/papers/p1/bibtex") return new Response("@article{Lin2025}");
       if (url === "/api/research/papers/p1/removal") return Response.json({
         ...papers[0], confirmation: "reviewed", projects: [], relatedTasks: 0, annotations: 1,
@@ -57,6 +59,118 @@ describe("Library list and paper details", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.history.replaceState({}, "", "/");
+  });
+
+  describe("native library commands", () => {
+    beforeEach(() => installShellMenuCommands());
+    const command = (id: string) => act(async () => { window.SciStationNav?.command?.(id); });
+
+    it("opens each import mode in the current project and consumes entry commands only once", async () => {
+      const user = userEvent.setup();
+      window.history.replaceState({}, "", "/research?view=papers&project=atlas&command=importPDF&ui=modern");
+      render(<ResearchPage />);
+      const sheet = await screen.findByRole("dialog", { name: "导入文献" });
+      expect(within(sheet).getByRole("button", {name:"本地 PDF"})).toHaveAttribute("aria-pressed", "true");
+      expect(location.search).toBe("?view=papers&project=atlas&ui=modern");
+      await command("deletePaper");
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/removal"))).toBe(false);
+      await user.click(within(sheet).getByRole("button", { name: "取消" }));
+      await command("importIdentifier");
+      const editor = await screen.findByRole("dialog", { name: "导入文献" });
+      await user.type(within(editor).getByRole("textbox"), "2404.10066");
+      await user.click(within(editor).getByRole("button", { name: "开始导入" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const write = vi.mocked(fetch).mock.calls.find(([url, init]) => url === "/api/research/papers" && init?.method === "POST");
+      expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({identifier:"2404.10066", project_ids:["atlas"]});
+      expect(location.search).toBe("?view=papers&project=atlas&ui=modern");
+    });
+
+    it.each([1380, 780])("focuses the real search box and advances within visible results at %dpx", async width => {
+      vi.stubGlobal("innerWidth", width);
+      const user = userEvent.setup();
+      window.history.replaceState({}, "", "/research?view=library&command=find");
+      render(<ResearchPage />);
+      const search = await screen.findByRole<HTMLInputElement>("searchbox", {name:"搜索文献"});
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(location.search).toBe("?view=library");
+      const selected = () => document.querySelector("tr[aria-selected=true]")?.getAttribute("data-paper-id");
+      expect(selected()).toBe("p1");
+      await command("findNext");
+      expect(selected()).toBe("p2");
+      await command("findPrevious");
+      expect(selected()).toBe("p1");
+      await user.type(search, "second");
+      expect(selected()).toBe("p2");
+      await command("findPrevious");
+      expect(selected()).toBe("p2");
+      await command("find");
+      expect(search.selectionEnd).toBe(6);
+      expect(search.selectionStart).toBe(0);
+      await user.keyboard("{Escape}");
+      await command("reader");
+      expect(location.pathname).toBe("/reader");
+      expect(new URLSearchParams(location.search).get("paper")).toBe("p2");
+    });
+
+    it("uses the current paper, native PDF actions, clipboard and inspector without crossing projects", async () => {
+      userEvent.setup();
+      window.history.replaceState({}, "", "/research?view=library&project=atlas");
+      render(<ResearchPage />);
+      await screen.findByRole("cell", {name:"Solar"});
+      await waitFor(() => expect(screen.getByRole("button", { name: "导入文件" })).toBeEnabled());
+      await command("inspector");
+      expect(screen.queryByRole("complementary", {name:"文献信息"})).toBeNull();
+      await command("inspector");
+      expect(screen.getByRole("complementary", {name:"文献信息"})).toBeVisible();
+      await command("copyCitation");
+      await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Lin, Wu (2025). A very long title. PRD."));
+      for (const id of ["externalPDF", "preview", "reveal"]) await command(id);
+      const calls = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("native-file"));
+      expect(calls.map(([url, init]) => [url, init?.method, JSON.parse(String(init?.body)).action])).toEqual(
+        ["open","open","reveal"].map(action => ["/api/research/papers/p1/native-file","POST",action]));
+      await command("reader");
+      expect(new URLSearchParams(location.search).get("project")).toBe("atlas");
+      expect(new URLSearchParams(location.search).get("paper")).toBe("p1");
+    });
+
+    it("uses exactly the checked rows for copying and saving, without opening an unrelated paper", async () => {
+      const user = userEvent.setup();
+      render(<ResearchPage />);
+      await user.click(await screen.findByRole("cell", {name:"Second paper"}));
+      await command("externalPDF");
+      expect(await screen.findByText("所选文献没有本地 PDF。")).toBeVisible();
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("native-file"))).toBe(false);
+      await user.click(screen.getByRole("button", {name:"多选"}));
+      await command("reader");
+      expect(location.pathname).toBe("/research");
+      await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
+      await command("copyBibtex");
+      await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("@article{Lin2025}\n@article{Second}"));
+      await command("bibtex");
+      expect(await screen.findByText("已保存 BibTeX")).toBeVisible();
+      await command("reader");
+      expect(location.pathname).toBe("/research");
+    });
+
+    it("never deletes from a link, text editor or cancelled event, and uses the existing review dialog", async () => {
+      const user = userEvent.setup();
+      window.history.replaceState({}, "", "/research?view=library&command=deletePaper");
+      render(<ResearchPage />);
+      const first = await screen.findByRole("cell", { name: "Solar" });
+      await user.click(screen.getByRole("button", {name:"添加批注"}));
+      await user.click(screen.getByLabelText("批注内容"));
+      await command("deletePaper");
+      const vetoed = new CustomEvent("scistation:command", {detail:"deletePaper", cancelable:true});
+      vetoed.preventDefault();
+      await user.click(first);
+      fireEvent(window, vetoed);
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/removal"))).toBe(false);
+      await command("deletePaper");
+      const review = await screen.findByRole("dialog", { name: "从文献库移除文献" });
+      expect(review).toHaveTextContent("A very long title");
+      await user.click(within(review).getByRole("button", {name:"取消"}));
+      expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    });
   });
 
   it("uses one line per paper, opens details separately from bulk selection and double-clicks into the reader", async () => {

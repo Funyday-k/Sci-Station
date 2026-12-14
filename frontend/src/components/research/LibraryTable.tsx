@@ -9,6 +9,8 @@ import { LibraryLayout, usePaneSize } from "@/components/layout/libraryLayout";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
+import type { PaperImportMode } from "./ImportPaperDialog";
+import { useLibraryCommands } from "./useLibraryCommands";
 import { LibraryColumns } from "./LibraryColumns";
 import { LibraryFilters, emptyLibraryFilter, filterPapers, hasLibraryFilter, normalizeLibraryFilter, type LibraryFilter } from "./LibraryFilters";
 import { LibraryToolbar, type PaperAction } from "./LibraryToolbar";
@@ -28,7 +30,7 @@ interface TableProps {
   onBusy: (busy: boolean) => void;
   onChange: (paper: ResearchPaper) => void;
   readerHref: (id: string) => string;
-  onImport: () => void;
+  onImport: (mode?: PaperImportMode) => void;
   onGraph: () => void;
   onAction: (action: PaperAction, records: ResearchPaper[], project?: string) => Promise<Set<string> | undefined>;
 }
@@ -166,7 +168,23 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       setBatch(remaining.size > 0);
     }
   }
-  const filters = <LibraryFilters en={en} papers={papers} value={filter} onChange={applyFilter}
+  function openReader(id: string) {
+    cancelDrawer();
+    navigate(readerHref(id));
+  }
+
+  const { focusSearch, status } = useLibraryCommands({
+    en, busy, batch, projectId, papers: batch ? picked : current ? [current.paper] : [],
+    onImport, onInspect: toggleInfo, onOpen: openReader,
+    onRemove: () => {
+      if (batch) void apply("remove");
+      else if (current) void runAction("remove", [current.paper]);
+    },
+    onFindStep: step => {
+      if (visible.length) inspect(visible[(index + step + visible.length) % visible.length].paper.id, false);
+    },
+  });
+  const filters = <LibraryFilters en={en} papers={papers} focusSearch={focusSearch} value={filter} onChange={applyFilter}
     count={visible.length} disabled={batch || busy} compact={frame.compact} />;
   const split = <PaneDivider reverse controls="library-inspector" label={en ? "Resize paper details" : "调整文献信息栏宽度"}
     value={width} min={minWidth} max={maxWidth} initial={drawer ? 356 : 320} onResize={drawer ? setOverlayWidth : setWide} />;
@@ -185,6 +203,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     }}>
     {anchor && frame.toolbarSlot && !batch && <LibraryColumns en={en} display={display} onChange={changeDisplay}
       anchor={anchor} open onOpenChange={open => { if (!open) setAnchor(null); }} />}
+    {status}
     {leaveDialog}
     {blocked && <Dialog open onOpenChange={open => { if (!open) setBlocked(null); }}>
       <DialogContent title={en ? "Unsaved annotation" : "有未保存的批注"} closeLabel={en ? "Close" : "关闭"}
@@ -205,7 +224,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     {frame.slot && createPortal(filters, frame.slot)}
     <LibraryToolbar en={en} projectId={projectId} projects={projects} count={visible.length} total={papers.length}
       busy={busy} batch={batch} selected={picked.map(row => row.id)} infoOpen={open} toggleInfo={toggleInfo}
-      onGraph={onGraph} onImport={onImport} onBatch={changeBatch} onApply={apply}
+      onGraph={onGraph} onImport={() => onImport()} onBatch={changeBatch} onApply={apply}
       exportIds={filtered ? visible.map(row => row.paper.id) : undefined}
       compactFilter={!frame.slot ? filters : undefined}
       clearFilter={filtered && frame.compact ? () => applyFilter(emptyLibraryFilter()) : undefined} />
@@ -229,7 +248,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
             showInfo();
             setAnnotationRequest(prev => action === "annotate" ? prev + 1 : 0);
           }}
-          onOpen={id => { cancelDrawer(); navigate(readerHref(id)); }} batch={batch} selected={selected} onSelect={setSelected}
+          onOpen={openReader} batch={batch} selected={selected} onSelect={setSelected}
           onStartBatch={id => changeBatch(true,id)} busy={busy} /> :
           <div className="grid justify-items-center gap-3 p-8 text-center text-sm text-ink-muted">
             {busy ? (en ? "Loading…" : "正在加载…") : filtered

@@ -1,25 +1,29 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileUp, Plus } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 
+export type PaperImportMode = "identifier" | "pdf";
+
 export function ImportPaperDialog({
   open,
+  preferredMode,
   onOpenChange,
   projectId,
   locale,
   onImported,
 }: {
   open: boolean;
+  preferredMode?: PaperImportMode;
   onOpenChange: (next: boolean) => void;
   projectId?: string;
   locale: "zh-CN" | "en";
   onImported: (summary: string) => void;
 }) {
   const isEn = locale === "en";
-  const [mode, setMode] = useState<"identifier" | "pdf">("identifier");
+  const [mode, setMode] = useState<PaperImportMode>(preferredMode ?? "identifier");
   const [pdfIdentifier, setPdfIdentifier] = useState("");
   const [identifierText, setIdentifierText] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -28,6 +32,13 @@ export function ImportPaperDialog({
   const [lookupMetadata, setLookupMetadata] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState("");
+
+  useEffect(() => {
+    if (open && preferredMode) {
+      setMode(preferredMode);
+      setErrorText("");
+    }
+  }, [open, preferredMode]);
 
   async function handleImport(event?: React.FormEvent) {
     event?.preventDefault();
