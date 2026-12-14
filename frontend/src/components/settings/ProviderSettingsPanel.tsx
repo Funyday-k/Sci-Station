@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Cpu,
@@ -53,6 +53,7 @@ export function ProviderSettingsPanel({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 
   // External Magpie Bridge state
+  const bridgeHeader = useRef<HTMLDivElement>(null);
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [bridgeEnabled, setBridgeEnabled] = useState(false);
   const [bridgePort, setBridgePort] = useState("3425");
@@ -61,6 +62,7 @@ export function ProviderSettingsPanel({
   const [magpieAgent, setMagpieAgent] = useState<MagpieAgentStatus | null>(null);
 
   // Provider Editor Dialog state
+  const [confirmation, setConfirmation] = useState<{ kind: "remove" } | { kind: "clear"; slot: string } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingExisting, setEditingExisting] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState("openai");
@@ -128,7 +130,14 @@ export function ProviderSettingsPanel({
     [catalog]
   );
 
-  const hasAnyProvider = directProfiles.length > 0 || magpieModels.length > 0 || bridgeEnabled;
+  const savedBridge = snapshot?.config.external_magpie;
+  const bridgeDirty = bridgeEnabled !== (savedBridge?.enabled ?? false)
+    || Number(bridgePort) !== (savedBridge?.port ?? 3425);
+  const hasAnyProvider = directProfiles.length > 0 || magpieModels.length > 0 || savedBridge?.enabled;
+  const removingProvider = confirmation?.kind === "remove";
+  const confirmLabel = removingProvider
+    ? (isEn ? "Remove provider" : "移除服务商")
+    : (isEn ? "Clear key" : "清除密钥");
 
   function openNewProvider(vendor = "openai") {
     setEditingExisting(false);
@@ -376,7 +385,7 @@ export function ProviderSettingsPanel({
       const updated = await saveProviderConfig(credSession, nextConfig, snapshot.revision);
       setSnapshot(updated);
       setBridgeStatus(isEn ? "Magpie bridge settings saved." : "Magpie 桥接设置已生效。");
-      void loadAll(credSession);
+      void fetchModelCatalog().then(onCatalogChange).catch(() => {});
     } catch (err) {
       setBridgeStatus(err instanceof Error ? err.message : isEn ? "Save failed." : "保存失败。");
     } finally {
@@ -419,10 +428,12 @@ export function ProviderSettingsPanel({
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Refresh" : "刷新"}</span>
             </Button>
-            <Button variant="primary" size="sm" onClick={() => openNewProvider("openai")}>
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>{isEn ? "Add provider" : "添加服务商"}</span>
-            </Button>
+            {hasAnyProvider && (
+              <Button variant="primary" size="sm" onClick={() => openNewProvider("openai")}>
+                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>{isEn ? "Add provider" : "添加服务商"}</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -446,51 +457,60 @@ export function ProviderSettingsPanel({
           </div>
         )}
 
-        {/* Two Primary Import Entry Cards (matching classic settings two-entry layout) */}
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => openNewProvider("openai")}
-            className="flex cursor-pointer flex-col items-start gap-2.5 rounded-[12px] border border-line bg-surface p-4 text-left transition-all hover:-translate-y-[1px] hover:border-accent/50 hover:bg-elevated"
-          >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
-              <Cpu className="h-5 w-5" strokeWidth={1.65} aria-hidden="true" />
-            </span>
-            <div>
-              <div className="text-[14.5px] font-semibold text-ink-strong">
-                {isEn ? "Add model provider" : "单独添加模型"}
+        {!loading && !hasAnyProvider && (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => openNewProvider("openai")}
+              className="flex cursor-pointer flex-col items-start gap-2.5 rounded-[12px] border border-line bg-surface p-4 text-left transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-accent/50 hover:bg-elevated"
+            >
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
+                <Cpu className="h-5 w-5" strokeWidth={1.65} aria-hidden="true" />
+              </span>
+              <div>
+                <div className="text-[14.5px] font-semibold text-ink-strong">
+                  {isEn ? "Add model provider" : "单独添加模型"}
+                </div>
+                <p className="mt-0.5 mb-0 text-[12px] leading-relaxed text-ink-muted">
+                  {isEn
+                    ? "Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, or any compatible API."
+                    : "直连 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 或自定义兼容接口。"}
+                </p>
               </div>
-              <p className="mt-0.5 mb-0 text-[12px] leading-relaxed text-ink-muted">
-                {isEn
-                  ? "Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, or any compatible API."
-                  : "直连 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 或自定义兼容接口。"}
-              </p>
-            </div>
-          </button>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setBridgeOpen(true);
-              setBridgeEnabled(true);
-            }}
-            className="flex cursor-pointer flex-col items-start gap-2.5 rounded-[12px] border border-line bg-surface p-4 text-left transition-all hover:-translate-y-[1px] hover:border-accent/50 hover:bg-elevated"
-          >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-elevated">
-              <img src="/static/magpie-avatar.svg" alt="" width={24} height={24} />
-            </span>
-            <div>
-              <div className="text-[14.5px] font-semibold text-ink-strong">
-                {isEn ? "Connect Magpie" : "链接 Magpie"}
+            <button
+              type="button"
+              onClick={() => {
+                setBridgeOpen(true);
+                setBridgeEnabled(true);
+                setBridgeStatus("");
+                requestAnimationFrame(() => {
+                  bridgeHeader.current?.focus({ preventScroll: true });
+                  bridgeHeader.current?.scrollIntoView({
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+                    block: "start",
+                  });
+                });
+              }}
+              className="flex cursor-pointer flex-col items-start gap-2.5 rounded-[12px] border border-line bg-surface p-4 text-left transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-accent/50 hover:bg-elevated"
+            >
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-elevated">
+                <img src="/static/magpie-avatar.svg" alt="" width={24} height={24} />
+              </span>
+              <div>
+                <div className="text-[14.5px] font-semibold text-ink-strong">
+                  {isEn ? "Connect Magpie" : "链接 Magpie"}
+                </div>
+                <p className="mt-0.5 mb-0 text-[12px] leading-relaxed text-ink-muted">
+                  {isEn
+                    ? "Use local loopback bridge to reuse Magpie's configured models and Agent."
+                    : "通过本机回环地址桥接 Magpie，直接复用已配置模型目录与圆桌 Agent。"}
+                </p>
               </div>
-              <p className="mt-0.5 mb-0 text-[12px] leading-relaxed text-ink-muted">
-                {isEn
-                  ? "Use local loopback bridge to reuse Magpie's configured models and Agent."
-                  : "通过本机回环地址桥接 Magpie，直接复用已配置模型目录与圆桌 Agent。"}
-              </p>
-            </div>
-          </button>
-        </div>
+            </button>
+          </div>
+        )}
 
         {/* Source filter & configured provider lists */}
         {hasAnyProvider && (
@@ -611,7 +631,7 @@ export function ProviderSettingsPanel({
 
       {/* External Magpie Bridge Card */}
       <Card>
-        <div className="flex items-center justify-between gap-3">
+        <div ref={bridgeHeader} tabIndex={-1} className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <img src="/static/magpie-avatar.svg" alt="" width={22} height={22} />
             <div>
@@ -623,7 +643,7 @@ export function ProviderSettingsPanel({
               </CardDescription>
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setBridgeOpen((open) => !open)}>
+          <Button variant="ghost" size="sm" aria-expanded={bridgeOpen} onClick={() => setBridgeOpen((open) => !open)}>
             {bridgeOpen ? (isEn ? "Collapse" : "收起") : isEn ? "Configure" : "展开配置"}
           </Button>
         </div>
@@ -643,51 +663,56 @@ export function ProviderSettingsPanel({
               </div>
               <Switch
                 checked={bridgeEnabled}
-                onCheckedChange={setBridgeEnabled}
+                disabled={bridgeBusy || loading}
+                onCheckedChange={(enabled) => {
+                  setBridgeStatus("");
+                  setBridgeEnabled(enabled);
+                }}
                 aria-label={isEn ? "Enable local bridge" : "启用本机桥接"}
               />
             </div>
 
-            {bridgeEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-[13px] text-ink-muted">
-                  <span>{isEn ? "Loopback address" : "本机回环地址"}</span>
-                  <span className="inline-flex items-center rounded-[6px] border border-control-line bg-surface px-2.5 py-1 font-mono text-[12.5px] text-ink-strong">
-                    http://127.0.0.1:
-                    <input
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={bridgePort}
-                      onChange={(e) => setBridgePort(e.target.value)}
-                      aria-label={isEn ? "Magpie port" : "Magpie 端口"}
-                      className="w-16 border-0 bg-transparent pl-0.5 font-mono text-[12.5px] text-ink-strong outline-none tabular-nums"
-                    />
-                  </span>
-                </label>
+            <label className="flex items-center gap-2 text-[13px] text-ink-muted">
+              <span>{isEn ? "Loopback address" : "本机回环地址"}</span>
+              <span className="inline-flex items-center rounded-[6px] border border-control-line bg-surface px-2.5 py-1 font-mono text-[12.5px] text-ink-strong">
+                http://127.0.0.1:
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={bridgePort}
+                  disabled={bridgeBusy || loading}
+                  onChange={(e) => {
+                    setBridgeStatus("");
+                    setBridgePort(e.target.value);
+                  }}
+                  aria-label={isEn ? "Magpie port" : "Magpie 端口"}
+                  className="w-16 border-0 bg-transparent pl-0.5 font-mono text-[12.5px] text-ink-strong outline-none tabular-nums"
+                />
+              </span>
+            </label>
 
-                <div className="flex items-center gap-2">
-                  {magpieAgent && !magpieAgent.registered && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={bridgeBusy}
-                      onClick={() => void handleRegisterMagpieAgent()}
-                    >
-                      {isEn ? "Register Agent" : "注册圆桌 Agent"}
-                    </Button>
-                  )}
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={bridgeBusy}
-                    onClick={() => void handleApplyBridge()}
-                  >
-                    {isEn ? "Apply" : "应用"}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {bridgeDirty && <Badge role="status" variant="warning">{isEn ? "Unsaved" : "未保存"}</Badge>}
+              {savedBridge?.enabled && bridgeEnabled && magpieAgent && !magpieAgent.registered && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={bridgeBusy}
+                  onClick={() => void handleRegisterMagpieAgent()}
+                >
+                  {isEn ? "Register Agent" : "注册圆桌 Agent"}
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={bridgeBusy || !bridgeDirty}
+                onClick={() => void handleApplyBridge()}
+              >
+                {isEn ? "Apply" : "应用"}
+              </Button>
+            </div>
 
             {bridgeStatus && (
               <p className="m-0 text-[12px] text-ink-muted" role="status" aria-live="polite">
@@ -701,6 +726,7 @@ export function ProviderSettingsPanel({
       {/* Provider Editor Dialog */}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent
+          className="w-[min(560px,calc(100vw-32px))]"
           title={
             editingExisting
               ? isEn
@@ -719,7 +745,7 @@ export function ProviderSettingsPanel({
                     variant="danger"
                     size="sm"
                     disabled={editorBusy}
-                    onClick={() => void handleRemoveProvider()}
+                    onClick={() => setConfirmation({ kind: "remove" })}
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
                     <span>{isEn ? "Remove" : "移除服务商"}</span>
@@ -751,7 +777,7 @@ export function ProviderSettingsPanel({
             </>
           }
         >
-          <form onSubmit={(e) => void handleSaveProvider(e)} className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+          <form onSubmit={(e) => void handleSaveProvider(e)} className="space-y-4">
             {!editingExisting && (
               <div className="space-y-3">
                 {PRESET_CATEGORIES.map((cat) => (
@@ -926,7 +952,7 @@ export function ProviderSettingsPanel({
                                 size="sm"
                                 className="ml-auto"
                                 disabled={editorBusy}
-                                onClick={() => void handleClearSlotKey(slot)}
+                                onClick={() => setConfirmation({ kind: "clear", slot })}
                               >
                                 {isEn ? "Clear" : "清除"}
                               </Button>
@@ -973,6 +999,34 @@ export function ProviderSettingsPanel({
             )}
           </form>
         </DialogContent>
+        <Dialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }}>
+          <DialogContent
+            title={confirmLabel}
+            closeLabel={isEn ? "Close" : "关闭"}
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setConfirmation(null)}>
+                  {isEn ? "Cancel" : "取消"}
+                </Button>
+                <Button variant="danger" disabled={editorBusy} onClick={() => {
+                  if (confirmation?.kind === "remove") void handleRemoveProvider();
+                  if (confirmation?.kind === "clear") void handleClearSlotKey(confirmation.slot);
+                  setConfirmation(null);
+                }}>
+                  {confirmLabel}
+                </Button>
+              </>
+            }
+          >
+            {removingProvider
+              ? (isEn
+                  ? `Remove ${draft.name} and delete all its saved API keys from the system credential store?`
+                  : `移除 ${draft.name}，并从系统凭据库删除其所有已保存的 API 密钥？`)
+              : (isEn
+                  ? `Delete the saved API key for ${draft.name} (${confirmation?.kind === "clear" ? confirmation.slot : ""})?`
+                  : `删除 ${draft.name} 的已保存 API 密钥（${confirmation?.kind === "clear" ? confirmation.slot : ""}）？`)}
+          </DialogContent>
+        </Dialog>
       </Dialog>
     </div>
   );

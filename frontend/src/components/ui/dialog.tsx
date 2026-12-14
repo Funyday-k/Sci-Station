@@ -41,7 +41,7 @@ export function DialogContent({
             <X className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
           </BaseDialog.Close>
         </header>
-        <div className="max-h-[65vh] overflow-y-auto px-5 py-4">{children}</div>
+        <div className="max-h-[65vh] overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
         <footer className="flex items-center justify-between gap-2 border-t border-line bg-canvas px-5 py-3">
           {footer}
         </footer>

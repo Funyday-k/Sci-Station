@@ -1,9 +1,18 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createProfileFromPreset, type ProviderConfigV2 } from "@/bridge/provider-api";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 
 function mockSettingsFetch() {
+  const profile = createProfileFromPreset("openai");
+  let keyConfigured = true;
+  let config: ProviderConfigV2 = {
+    version: 2,
+    profiles: [profile],
+    routes: [],
+    external_magpie: { enabled: true, port: 4321 },
+  };
   const saved = {
     appearance: "light" as const,
     color_theme: "terracotta" as const,
@@ -23,6 +32,18 @@ function mockSettingsFetch() {
 
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
+    if (url === "/api/settings/provider-profiles?version=2") {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        if (body.action === "save_config") config = body.config;
+        if (body.action === "clear_slot") keyConfigured = false;
+      }
+      return Response.json({
+        ...config,
+        revision: "fixture-revision",
+        key_status: [{ profile_id: profile.id, slot_id: "default", configured: keyConfigured }],
+      });
+    }
     if (url === "/api/studio/settings" && (!init?.method || init.method === "GET")) {
       return new Response(JSON.stringify(saved), {
         status: 200,
@@ -44,7 +65,7 @@ function mockSettingsFetch() {
       });
     }
     if (url === "/api/workspace") {
-      return new Response(JSON.stringify({ root: "/tmp/ws", active: true }), {
+      return new Response(JSON.stringify({ id: "ws-1", name: "测试工作区", folder: "fixture-workspace", desktop: true }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -84,8 +105,103 @@ function mockSettingsFetch() {
 }
 
 describe("SettingsPage", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/settings");
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("links the current category to its URL and follows browser history", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    const view = render(<SettingsPage />);
+    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    expect(window.location.search).toBe("?section=library");
+    view.unmount();
+    render(<SettingsPage />);
+    expect(screen.getByRole("button", { name: "文献库设置" })).toHaveAttribute("aria-current", "page");
+    await act(async () => window.history.back());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "通用与外观" })).toHaveAttribute("aria-current", "page")
+    );
+    await act(async () => window.history.forward());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "文献库设置" })).toHaveAttribute("aria-current", "page")
+    );
+  });
+
+  it("saves disabling a previously enabled bridge with its existing port", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const fetchSpy = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    const toggle = await screen.findByRole("switch", { name: "启用本机桥接" });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    const apply = screen.getByRole("button", { name: "应用" });
+    expect(apply).toBeEnabled();
+    expect(screen.getByText("未保存")).toBeInTheDocument();
+    await user.click(apply);
+    const write = fetchSpy.mock.calls.find(([url, init]) =>
+      url === "/api/settings/provider-profiles?version=2" && init?.method === "POST"
+    );
+    expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({
+      action: "save_config",
+      expected_revision: "fixture-revision",
+      config: { external_magpie: { enabled: false, port: 4321 } },
+    });
+    await waitFor(() => expect(screen.queryByText("未保存")).not.toBeInTheDocument());
+  });
+
+  it("keeps unsaved collaboration edits when the user cancels a section switch", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli");
+    render(<SettingsPage />);
+    const timeout = screen.getByLabelText("单次超时（秒）");
+    await waitFor(() => expect(timeout).toBeEnabled());
+    await user.clear(timeout);
+    await user.type(timeout, "240");
+    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    const warning = screen.getByRole("dialog");
+    expect(window.location.search).toBe("?section=cli");
+    await user.click(within(warning).getByRole("button", { name: /继续编辑|取消/ }));
+    expect(timeout).toHaveValue(240);
+    expect(screen.getByRole("button", { name: "保存设置" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "放弃修改并离开" }));
+    expect(window.location.search).toBe("?section=library");
+    await user.click(screen.getByRole("button", { name: "AI、CLI 与提示词" }));
+    expect(screen.getByLabelText("单次超时（秒）")).toHaveValue(180);
+  });
+
+  it.each([
+    ["清除", ["clear_slot"]],
+    ["移除服务商", ["clear_slot", "save_config"]],
+  ] as const)("requires confirmation before %s can change stored credentials", async (action, writes) => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const fetchSpy = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
+    const actions = () => fetchSpy.mock.calls
+      .filter(([url, init]) => url === "/api/settings/provider-profiles?version=2" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)).action);
+    await user.click(screen.getByRole("button", { name: action }));
+    const confirmation = await screen.findByRole("dialog", { name: new RegExp(action) });
+    expect(actions()).toEqual([]);
+    await user.click(within(confirmation).getByRole("button", { name: "取消" }));
+    expect(actions()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: action }));
+    const reopened = await screen.findByRole("dialog", { name: new RegExp(action) });
+    await user.click(within(reopened).getByRole("button", { name: new RegExp(action) }));
+    await waitFor(() => expect(actions()).toEqual(writes));
   });
 
   it("applies color suite and reading font immediately and posts to /api/studio/settings", async () => {
@@ -109,9 +225,14 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "文献库设置" }));
     expect(screen.getByText("文献库存储与解析")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "项目管理设置" }));
+    await user.click(screen.getByRole("button", { name: "更改工作区数据文件夹 →" }));
+    expect(window.location.search).toBe("?section=projects");
     expect(screen.getByText("工作区目录与项目模块")).toBeInTheDocument();
     expect(screen.getByText("项目任务与日程同步")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "关于" }));
+    expect(screen.getByText(/测试工作区/)).toBeInTheDocument();
+    expect(screen.getByText("桌面应用")).toBeInTheDocument();
 
     // Verify two-entry Models & Providers layout opens Add Provider dialog.
     await user.click(screen.getByRole("button", { name: "模型与服务商" }));

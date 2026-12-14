@@ -168,7 +168,7 @@ export function ProjectEditorDialog({
       >
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="max-h-[66vh] space-y-4 overflow-y-auto pr-1"
+          className="space-y-4"
         >
           <label className="block space-y-1.5 text-[12.5px] font-medium text-ink-muted">
             <span>{isEn ? "Project name" : "项目名称"}</span>
@@ -189,11 +189,11 @@ export function ProjectEditorDialog({
             <legend className="px-1 text-[12px] font-semibold text-ink-muted">
               {isEn ? "Project folders" : "项目文件夹"}
             </legend>
-            <p className="m-0 text-[11.5px] text-ink-muted">
+            {attachedFolders.length > 0 && <p className="m-0 text-[11.5px] text-ink-muted">
               {isEn
                 ? "Select one primary folder. Other folders are attached as additional folders."
                 : "请选择一个主文件夹。其余文件夹将作为附加目录。"}
-            </p>
+            </p>}
 
             <div className="space-y-1.5">
               {folderOptions.map((path) => {

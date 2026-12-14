@@ -98,7 +98,8 @@ export function AppShell({
     ) {
       const view = currentParams.get("view");
       const project = currentParams.get("project");
-      if (project || view === "projects") return "projects";
+      if (project) return `project:${project}`;
+      if (view === "projects") return "projects";
       if (view === "library" || view === "papers") return "library";
       return "home";
     }
@@ -116,7 +117,7 @@ export function AppShell({
     const navActions: CommandAction[] = [
       {
         id: "go-home",
-        label: isEn ? "Go to Home" : "前往 · 主页 (/research)",
+        label: isEn ? "Go to Home" : "前往 · 主页",
         hint: "Home",
         keywords: ["home", "research", "主页", "首页", "工作台"],
         onSelect: () => {
@@ -143,7 +144,7 @@ export function AppShell({
       },
       {
         id: "go-lab",
-        label: isEn ? "Go to AI Assistant" : "前往 · AI 助手 (/lab)",
+        label: isEn ? "Go to AI Assistant" : "前往 · AI 助手",
         hint: "AI",
         keywords: ["ai", "chat", "lab", "助手", "对话"],
         onSelect: () => {
@@ -161,7 +162,7 @@ export function AppShell({
       },
       {
         id: "go-reader",
-        label: isEn ? "Go to Paper Reader" : "打开 · 论文阅读 (/reader)",
+        label: isEn ? "Go to Paper Reader" : "打开 · 论文阅读",
         hint: "PDF",
         keywords: ["reader", "pdf", "paper", "阅读"],
         onSelect: () => {
@@ -170,7 +171,7 @@ export function AppShell({
       },
       {
         id: "go-settings",
-        label: isEn ? "Open Settings" : "打开 · 设置 (/settings)",
+        label: isEn ? "Open Settings" : "打开 · 设置",
         hint: "⌘,",
         keywords: ["settings", "preferences", "设置", "外观", "文献库设置", "项目管理设置"],
         onSelect: () => {
@@ -232,6 +233,12 @@ export function AppShell({
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-canvas text-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30 focus:rounded-md focus:bg-elevated focus:px-3 focus:py-2 focus:text-ink-strong focus:shadow-sm"
+      >
+        {isEn ? "Skip to main content" : "跳至主要内容"}
+      </a>
       {sidebarOpen && (
         <aside
           aria-label={isEn ? "Workspace navigation" : "工作区导航"}
@@ -377,21 +384,28 @@ export function AppShell({
                     </button>
                   </div>
                   {projects.length > 0 ? (
-                    projects.map((project) => (
-                      <a
-                        key={project.id}
-                        href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}`)}
-                        className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
-                      >
-                        <ProjectBadge
-                          colorHex={project.colorHex || project.color}
-                          badgeShape={project.badgeShape}
-                          badgeLabel={project.badgeLabel}
-                          size={16}
-                        />
-                        <span className="truncate">{project.name}</span>
-                      </a>
-                    ))
+                    projects.map((project) => {
+                      const isCurrent = activeNavKey === `project:${project.id}`;
+                      return (
+                        <a
+                          key={project.id}
+                          href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}`)}
+                          aria-current={isCurrent ? "page" : undefined}
+                          className={cn(
+                            "flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] no-underline transition-colors",
+                            isCurrent ? "bg-elevated font-semibold text-ink-strong shadow-xs" : "text-ink hover:bg-hover"
+                          )}
+                        >
+                          <ProjectBadge
+                            colorHex={project.colorHex || project.color}
+                            badgeShape={project.badgeShape}
+                            badgeLabel={project.badgeLabel}
+                            size={16}
+                          />
+                          <span className="truncate">{project.name}</span>
+                        </a>
+                      );
+                    })
                   ) : (
                     <div className="px-2.5 py-1 text-[12px] text-ink-muted">
                       {isEn ? "No projects yet" : "暂无项目"}
@@ -455,29 +469,32 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             {topbarActions}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setCmdkOpen(true)}
-              aria-label={isEn ? "Command palette" : "命令面板"}
-            >
-              <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                ⌘K
-              </kbd>
-            </Button>
+            {!sidebarOpen && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setCmdkOpen(true)}
+                aria-label={isEn ? "Command palette" : "命令面板"}
+              >
+                <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+                <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                  ⌘K
+                </kbd>
+              </Button>
+            )}
             {topbarEndActions}
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto">{children}</main>
       </div>
 
       <CommandPalette
         open={cmdkOpen}
         onOpenChange={setCmdkOpen}
         actions={commands}
+        emptyText={isEn ? "No matching commands." : "未找到匹配的命令"}
         placeholder={isEn ? "Jump to a screen, project, or theme…" : "搜索页面、项目或切换纸感主题…"}
       />
     </div>
