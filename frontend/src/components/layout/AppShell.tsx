@@ -49,6 +49,8 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
+const activeSidebarItem = "relative bg-subtle font-semibold text-ink-strong before:absolute before:left-0 before:top-1/2 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent";
+
 let rememberedSidebarOpen: boolean | undefined;
 
 function initiallyOpen() {
@@ -277,7 +279,7 @@ export function AppShell({
       {sidebarOpen && (
         <aside
           aria-label={isEn ? "Workspace navigation" : "工作区导航"}
-          className="flex w-[clamp(185px,23vw,236px)] shrink-0 flex-col border-r border-line bg-canvas select-none"
+          className="flex w-[clamp(185px,23vw,236px)] shrink-0 flex-col border-r border-line bg-surface select-none"
         >
           <div className="flex h-12 items-center justify-between px-3.5">
             {mode === "settings" ? (
@@ -316,7 +318,7 @@ export function AppShell({
                     className={cn(
                       "flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-left text-[13px] transition-colors",
                       item.active
-                        ? "bg-elevated font-semibold text-ink-strong shadow-xs"
+                        ? activeSidebarItem
                         : "text-ink hover:bg-hover"
                     )}
                   >
@@ -336,13 +338,7 @@ export function AppShell({
                     {isEn ? "Workspace" : "工作台"}
                   </div>
                   {[
-                    {
-                      key: "lab",
-                      href: "/lab",
-                      label: isEn ? "AI Assistant" : "AI 助手",
-                      icon: MessageSquare,
-                    },
-                    { key: "home", href: "/research", label: isEn ? "Home" : "主页", icon: Home },
+                    { key: "home", href: "/research", label: isEn ? "Home" : "首页", icon: Home },
                     {
                       key: "projects",
                       href: "/research?view=projects",
@@ -355,6 +351,12 @@ export function AppShell({
                       label: isEn ? "Library" : "文献库",
                       icon: BookOpen,
                     },
+                    {
+                      key: "lab",
+                      href: "/lab",
+                      label: isEn ? "AI Assistant" : "AI 助手",
+                      icon: MessageSquare,
+                    },
                   ].map(({ key, href, label, icon: Icon }) => {
                     const isCurrent = activeNavKey === key;
                     return (
@@ -365,7 +367,7 @@ export function AppShell({
                         className={cn(
                           "flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-[13px] no-underline transition-colors",
                           isCurrent
-                            ? "bg-elevated font-semibold text-ink-strong shadow-xs"
+                            ? activeSidebarItem
                             : "text-ink hover:bg-hover"
                         )}
                       >
@@ -411,7 +413,7 @@ export function AppShell({
                           aria-current={isCurrent ? "page" : undefined}
                           className={cn(
                             "flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] no-underline transition-colors",
-                            isCurrent ? "bg-elevated font-semibold text-ink-strong shadow-xs" : "text-ink hover:bg-hover"
+                            isCurrent ? activeSidebarItem : "text-ink hover:bg-hover"
                           )}
                         >
                           <ProjectBadge
@@ -449,7 +451,7 @@ export function AppShell({
         </aside>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col bg-surface">
+      <div className="flex min-w-0 flex-1 flex-col bg-canvas">
         <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {!sidebarOpen && sidebarToggle}

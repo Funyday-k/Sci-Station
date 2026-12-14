@@ -582,15 +582,27 @@ test("Windows typography, scrollbar contrast, selection/mark cues, and token con
     }
   }
 
-  // Verify active (non-commented) --palette-reader-selection declarations in :root and all 5 color themes,
-  // achieving >= 3.0:1 vs white paper and >= 4.5:1 vs black PDF ink at BOTH 100% opacity and WebKit's 80% dark-mode opacity.
+  const neutralSelections = new Map([
+    [':root[data-color-theme="codex-gray"]', "#2563eb"],
+    [':root[data-theme="dark"][data-color-theme="codex-gray"]', "#93c5fd"],
+    [':root[data-color-theme="clean"]', "#1d4ed8"],
+    [':root[data-theme="dark"][data-color-theme="clean"]', "#96b9ff"],
+  ]);
+  const paperSelectors = [":root", ...["terracotta", "iris", "teal", "amber", "blue"].map(suite => `[data-color-theme="${suite}"]`)];
   const activeReaderSelectionRules = tokenRules.filter(r => r.declarations.has("--palette-reader-selection"));
-  assert.equal(activeReaderSelectionRules.length, 7, "expected exact 7 active --palette-reader-selection rules (:root + 5 paper themes + codex-gray/clean)");
-  for (const selector of [":root", '[data-color-theme="terracotta"]', '[data-color-theme="iris"]', '[data-color-theme="teal"]', '[data-color-theme="amber"]', '[data-color-theme="blue"]', ':root[data-color-theme="codex-gray"]']) {
+  assert.equal(activeReaderSelectionRules.length, paperSelectors.length + neutralSelections.size);
+  for (const [selector, expected] of neutralSelections) {
+    assert.equal(declarationsForExactSelector(tokenRules, selector)?.get("--palette-reader-selection"), expected);
+  }
+
+  // PDF paper stays white in every theme. Check its effective selection against paper
+  // and black ink at both full opacity and WebKit's 80% dark-mode opacity.
+  const neutralPdf = ':root:is([data-color-theme="codex-gray"], [data-color-theme="clean"]):not([data-custom-preset]) .page-surface';
+  for (const selector of [...paperSelectors, neutralPdf]) {
     const decls = declarationsForExactSelector(tokenRules, selector);
     assert.ok(decls, `missing top-level rule for ${selector}`);
-    const rawValue = decls.get("--palette-reader-selection");
-    assert.match(rawValue || "", /^#[0-9a-fA-F]{6}$/, `${selector} --palette-reader-selection must be opaque 6-digit hex, got ${rawValue}`);
+    const rawValue = decls.get(selector === neutralPdf ? "--reader-selection" : "--palette-reader-selection");
+    assert.match(rawValue || "", /^#[0-9a-fA-F]{6}$/, `${selector} reader selection must be opaque 6-digit hex, got ${rawValue}`);
     const rgb = hexToRgb(rawValue);
     const white = [255, 255, 255];
     const black = [0, 0, 0];
