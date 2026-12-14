@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoundtableToolCard, buildPrefilledRoundtableProposal } from "@/components/ai/RoundtableToolCard";
@@ -121,9 +121,9 @@ describe("LabPage", () => {
     render(<LabPage />);
     await user.click(await screen.findByRole("button", { name: /群聊测试.*就绪/ }));
     expect(await screen.findByText(/失败/, { selector: "span" })).toBeVisible();
-    expect(screen.getByText(/2\s*AI\s*席位参与回复/)).toBeVisible();
-    expect(screen.queryByRole("combobox", { name: "选择模型" })).not.toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "向 AI 提问" }), "继续讨论{Enter}");
+    expect(screen.getByText("席位 1 · model-a")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "选择模型" })).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "圆桌追问" }), "继续讨论{Enter}");
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(
       "/api/studio/sessions/group/run",
       expect.objectContaining({ body: JSON.stringify({ expected_round: 1, note: "继续讨论" }) })
@@ -196,12 +196,12 @@ describe("LabPage", () => {
     render(<LabPage />);
 
     // History drawer starts collapsed by default per UI-DESIGN-SYSTEM.md.
-    expect(screen.queryByRole("complementary", { name: "对话历史" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "会话与讨论" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新建对话" })).toBeVisible();
     expect(screen.queryByRole("switch", { name: "自动检索原文" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "对话管理" }));
-    expect(screen.getByRole("complementary", { name: "对话历史" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "会话与讨论" }));
+    expect(screen.getByRole("complementary", { name: "会话与讨论" })).toBeInTheDocument();
 
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "选择模型" })).toHaveValue("claude-sonnet")
@@ -221,5 +221,180 @@ describe("LabPage", () => {
     expect(screen.queryByText("AI 已预填")).not.toBeInTheDocument();
     expect(screen.getByLabelText("讨论议题")).toHaveValue("推导 OT-CFM 损失函数");
     expect(screen.getByRole("button", { name: "启动圆桌群聊" })).toBeInTheDocument();
+  });
+  it("opens the slash menu, launches a roundtable and keeps the receipt separate from the live discussion", async () => {
+    const group = { id: "rt", topic: "讨论证据", seats: ["a", "b", "c"], status: "ready", rounds: [] };
+    const running = { ...group, status: "running", rounds: [{ number: 1, turns: [
+      { seat: "a", model_label: "Solar", status: "running" },
+    ] }] };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/studio/models") return Response.json({ models: [{ id: "a", label: "Solar" }] });
+      if (path === "/api/studio/sessions" && init?.method === "POST") return Response.json(group);
+      if (path === "/api/studio/sessions/rt/run") return Response.json(running);
+      if (path === "/api/studio/sessions/rt") return Response.json({ ...running, status: "ready", rounds: [
+        { number: 1, turns: [{ seat: "a", model_label: "Solar", status: "done", text: "已检查观测结果" }] },
+      ] });
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<LabPage />);
+    const composer = screen.getByRole("textbox", { name: "向 AI 提问" });
+    await user.type(composer, "/");
+    expect(screen.getByRole("option", { name: /\/discover/ })).toBeVisible();
+    await user.click(screen.getByRole("option", { name: /\/roundtable/ }));
+    await user.type(screen.getByLabelText("讨论议题"), "讨论证据");
+    await user.click(screen.getByRole("button", { name: "启动圆桌群聊" }));
+    const panel = await screen.findByRole("complementary", { name: "会话与讨论" });
+    expect(await within(panel).findByText("第 1 轮")).toBeVisible();
+    expect(within(panel).getByText("席位 1 · Solar")).toBeVisible();
+    expect(within(panel).getByRole("button", { name: "停止" })).toBeVisible();
+    expect(await within(panel).findByText("已检查观测结果", {}, { timeout: 3000 })).toBeVisible();
+    const receipt = screen.getByRole("button", { name: "查看右侧圆桌讨论 →" });
+    expect(panel).not.toContainElement(receipt);
+    expect(composer).toHaveValue("");
+    expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/rt/run",
+      expect.objectContaining({ body: expect.stringContaining('"expected_round":0') }));
+    await user.click(within(panel).getByRole("button", { name: "关闭侧栏" }));
+    await user.click(receipt);
+    expect(await screen.findByRole("textbox", { name: "圆桌追问" })).toBeVisible();
+  });
+
+  it.each(["slash", "deeplink", "toolbar"])("discovers papers from %s and imports a result to the selected project", async entry => {
+    const paper = { title: "Solar transport", arxiv: "2401.12345", authors: ["A. Sun"], abstract: "A solar wind model." };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (input === "/api/research/projects") return Response.json([{ id: "p", name: "Solar" }]);
+      if (input === "/api/research/tools/discover") return Response.json(init?.method === "POST"
+        ? { id: "run", items: [paper] } : { defaults: { categories: ["astro-ph.HE"] } });
+      if (input === "/api/research/papers" && init?.method === "POST") return Response.json({ ...paper, id: "paper" });
+      return Response.json([]);
+    });
+    window.history.replaceState({}, "", entry === "deeplink" ? "/lab?skill=discover&query=solar" : "/lab");
+    const user = userEvent.setup();
+    render(<LabPage />);
+    if (entry === "slash") await user.type(screen.getByLabelText("向 AI 提问"), "/discover solar{Enter}");
+    if (entry === "toolbar") {
+      await user.type(screen.getByLabelText("向 AI 提问"), "solar");
+      await user.click(screen.getByRole("button", { name: "发现论文" }));
+    }
+    expect(await screen.findByText("Solar transport")).toBeVisible();
+    expect(screen.getByLabelText("检索主题")).toHaveValue("solar");
+    expect(screen.getByLabelText("arXiv 分类")).toHaveValue("astro-ph.HE");
+    await user.selectOptions(screen.getByLabelText("目标项目"), "p");
+    await user.click(screen.getByRole("button", { name: "加入文献库" }));
+    expect(await screen.findByRole("link", { name: "在阅读器打开" })).toHaveAttribute("href", "/reader?paper=paper&project=p");
+    expect(screen.getByRole("button", { name: "已加入" })).toBeDisabled();
+    expect(fetchSpy).toHaveBeenCalledWith("/api/research/papers", expect.objectContaining({
+      method: "POST", body: expect.stringContaining('"project_ids":["p"]'),
+    }));
+  });
+
+  it("selects scoped notes and another project's document, removes a chip and sends the selected evidence", async () => {
+    const calls = new Map<string, Record<string, unknown>>();
+    const room = { id: "chat", project_id: "p", topic: "问题", seats: ["a"], status: "ready" };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.body) calls.set(url, JSON.parse(String(init.body)));
+      if (url === "/api/research/projects") return Response.json([{ id: "p", name: "太阳" }, { id: "q", name: "地球" }]);
+      if (url === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (url === "/api/research/papers?project=p") return Response.json([{ id: "paper", title: "移除测试" }]);
+      if (url === "/api/research/projects/p/notes") return Response.json([{ id: "n1", title: "观测笔记" }]);
+      if (url === "/api/research/projects/q/files") return Response.json(["analysis.md"]);
+      if (url === "/api/research/projects/q/files?path=analysis.md") return Response.json({ text: "Energy scale 50 GeV" });
+      if (url.endsWith("/sources/preview")) return Response.json({ text: "观测数据", hash: "hash", offset: 0 });
+      if (url.endsWith("/sources/prepare")) return Response.json([{ id: "material1" }]);
+      if (url.startsWith("/api/studio/sessions") && init?.method === "POST") return Response.json(room);
+      return Response.json([]);
+    });
+    window.history.replaceState({}, "", "/lab?project=p");
+    const user = userEvent.setup();
+    render(<LabPage />);
+    await user.click(screen.getByRole("button", { name: "引用资料" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByLabelText("移除测试"));
+    await user.click(dialog.getByRole("button", { name: "笔记" }));
+    await user.click(await dialog.findByLabelText("观测笔记"));
+    await user.selectOptions(dialog.getByLabelText("项目"), "q");
+    await user.click(dialog.getByRole("button", { name: "项目文档" }));
+    await user.click(await dialog.findByLabelText("analysis.md"));
+    await user.click(dialog.getByRole("button", { name: "确认引用" }));
+    await user.click(screen.getByRole("button", { name: "移除 移除测试" }));
+    expect(screen.getByRole("button", { name: "移除 观测笔记" })).toBeVisible();
+    await user.type(screen.getByLabelText("向 AI 提问"), "问题{Enter}");
+    await waitFor(() => expect(calls.get("/api/studio/sessions/chat/run")).toMatchObject({
+      expected_round: 0, note: expect.stringContaining("Energy scale 50 GeV"), material_ids: ["material1"],
+    }));
+    expect(calls.get("/api/research/lab/sources/prepare")).toMatchObject({
+      projectId: "p", citations: [{ id: "n1", kind: "note", hash: "hash", quote: "观测数据", offset: 0 }],
+    });
+    expect(screen.queryByRole("button", { name: "移除 观测笔记" })).not.toBeInTheDocument();
+  });
+  it("searches mixed history and opens groups beside the selected single-chat transcript", async () => {
+    const single = { id: "direct", topic: "单人会话", status: "ready", seats: ["a"], rounds: [
+      { number: 1, turns: [{ seat: "a", status: "done", text: "原对话消息" }] },
+    ] };
+    const multi = { id: "multi", topic: "联合分析", status: "running", seats: ["a", "b"], rounds: [
+      { number: 1, turns: [{ seat: "a", status: "running", model_label: "Solar" }] },
+    ], events: [{ type: "read", seat: "a", round: 1, detail: "读取观测笔记" }] };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      if (input === "/api/studio/sessions") return Response.json({ sessions: [single, multi] });
+      if (input === "/api/studio/sessions/direct") return Response.json(single);
+      if (input === "/api/studio/sessions/multi") return Response.json(multi);
+      if (input === "/api/studio/sessions/multi/cancel") return Response.json({ ...multi, status: "stopped" });
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<LabPage />);
+    const history = () => screen.getByRole("complementary", { name: "会话与讨论" });
+    const showPanel = () => user.click(screen.getByRole("button", { name: "会话与讨论" }));
+    await showPanel();
+    await user.click(await within(history()).findByRole("button", { name: /单人会话/ }));
+    expect(await screen.findByText("原对话消息")).toBeVisible();
+    await showPanel();
+    await user.type(within(history()).getByLabelText("搜索会话"), "联合");
+    expect(within(history()).queryByRole("button", { name: /单人会话/ })).not.toBeInTheDocument();
+    await user.click(within(history()).getByRole("button", { name: /联合分析/ }));
+    expect(await within(history()).findByText("席位 1 · Solar")).toBeVisible();
+    await user.click(within(history()).getByText("思考与检索过程"));
+    expect(within(history()).getByText("读取观测笔记")).toBeVisible();
+    await user.click(within(history()).getByRole("button", { name: "停止" }));
+    expect(await within(history()).findByText("已停止")).toBeVisible();
+    expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/multi/cancel", expect.objectContaining({ method: "POST" }));
+    expect(screen.getByText("原对话消息")).toBeVisible();
+  });
+
+  it("keeps a global chat's draft and selected project paper after a failed send, then retries with its abstract", async () => {
+    const paper = { id: "p1", title: "Paper from a project", abstract: "Measured neutrino spectrum", project_ids: ["p"] };
+    const room = { id: "s", topic: "解释结果", seats: ["a"], status: "ready" };
+    let fail = true;
+    const calls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (input === "/api/research/projects") return Response.json([{ id: "p", name: "Solar" }]);
+      if (input === "/api/research/papers?project=p") return Response.json([paper]);
+      if (input === "/api/research/papers/p1") return Response.json(paper);
+      if (input === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (input === "/api/studio/sessions" && init?.method === "POST") return Response.json(room);
+      if (input === "/api/studio/sessions/s/run") {
+        calls.push(String(init?.body));
+        if (fail) { fail = false; return Response.json({ error: "服务暂不可用" }, { status: 503 }); }
+        return Response.json(room);
+      }
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<LabPage />);
+    await user.click(screen.getByRole("button", { name: "引用资料" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByLabelText(paper.title));
+    await user.click(dialog.getByRole("button", { name: "确认引用" }));
+    const composer = screen.getByLabelText("向 AI 提问");
+    await user.type(composer, "解释结果{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("服务暂不可用");
+    expect(composer).toHaveValue("解释结果");
+    expect(screen.getByRole("button", { name: "移除 " + paper.title })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(JSON.parse(calls[1]).note).toContain(paper.abstract);
+    expect(screen.queryByRole("button", { name: "移除 " + paper.title })).not.toBeInTheDocument();
   });
 });

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Sparkles, Trash2, Users, X } from "lucide-react";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
-import type { ResearchProject } from "@/bridge/studio-api";
 import type { ModelOption } from "@/components/ai/FloatingComposer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,7 +73,6 @@ export function buildPrefilledRoundtableProposal({
 export function RoundtableToolCard({
   proposal,
   models,
-  projects,
   locale,
   launching = false,
   disabled = false,
@@ -83,7 +81,6 @@ export function RoundtableToolCard({
 }: {
   proposal: RoundtableToolProposal;
   models: readonly ModelOption[];
-  projects: readonly ResearchProject[];
   locale: "zh-CN" | "en";
   launching?: boolean;
   disabled?: boolean;
@@ -93,7 +90,6 @@ export function RoundtableToolCard({
   const isEn = locale === "en";
   const [topic, setTopic] = useState(proposal.topic);
   const [preset, setPreset] = useState<RoundtableToolProposal["preset"]>(proposal.preset);
-  const [projectId, setProjectId] = useState(proposal.projectId);
   const [continuous, setContinuous] = useState(proposal.continuous);
   const [seats, setSeats] = useState<RoundtableMemberDraft[]>(() =>
     proposal.seats.map((s) => ({ ...s, model: s.model || models[0]?.id || "" }))
@@ -102,7 +98,6 @@ export function RoundtableToolCard({
   useEffect(() => {
     setTopic(proposal.topic);
     setPreset(proposal.preset);
-    setProjectId(proposal.projectId);
     setContinuous(proposal.continuous);
     setSeats(proposal.seats);
   }, [proposal]);
@@ -139,7 +134,7 @@ export function RoundtableToolCard({
     onLaunch({
       topic: topic.trim(),
       preset,
-      projectId,
+      projectId: proposal.projectId,
       continuous,
       seats: seats.map((s, i) => ({
         ...s,
@@ -182,7 +177,7 @@ export function RoundtableToolCard({
       </header>
 
       <form onSubmit={handleSubmit} className="space-y-4 p-4">
-        <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
+        <div>
           <label className="block space-y-1 text-[12px] font-medium text-ink-muted">
             <span>{isEn ? "Discussion topic" : "讨论议题"}</span>
             <input
@@ -197,22 +192,6 @@ export function RoundtableToolCard({
               }
               className="h-9 w-full rounded-[7px] border border-control-line bg-surface px-3 text-[13px] text-ink-strong outline-none focus:border-accent"
             />
-          </label>
-
-          <label className="block space-y-1 text-[12px] font-medium text-ink-muted">
-            <span>{isEn ? "Project scope" : "关联项目"}</span>
-            <select
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="h-9 w-full rounded-[7px] border border-control-line bg-surface px-2.5 text-[12.5px] text-ink-strong"
-            >
-              <option value="">{isEn ? "Global workspace" : "全局工作区"}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
           </label>
         </div>
 
@@ -332,8 +311,8 @@ export function RoundtableToolCard({
                 ? "Configure at least one model in Settings → Models & Providers first."
                 : "请先在「设置 → 模型与服务商」添加至少一个模型后再启动群聊。"
               : isEn
-                ? "Creates a dedicated multi-AI group chat in Conversation Manager."
-                : "启动后将在右侧对话管理中创建独立的多 AI 群聊会话。"}
+                ? "Round 1 opens in the right sidebar."
+                : "第 1 轮讨论将在右侧栏展开。"}
           </span>
           <Button
             type="submit"

@@ -16,10 +16,13 @@ export function createRoundtableSession(input: {
   topic: string;
   preset: string;
   projectId?: string;
+  conversationGeneration?: number;
   members: RoundtableMemberDraft[];
   continuous?: boolean;
 }): Promise<LabSession> {
-  const scope = input.projectId ? { projectId: input.projectId } : { scope: "global" };
+  const scope = input.projectId
+    ? { projectId: input.projectId, conversationGeneration: input.conversationGeneration }
+    : { scope: "global" };
   return requestSession("/api/studio/sessions", {
     method: "POST",
     body: {

@@ -1,4 +1,5 @@
 import { requestJSON } from "@/bridge/api-client";
+import { fetchPaperDetail, fetchPapers, fetchProjectNotes, type ResearchPaper } from "@/bridge/research-api";
 
 export interface LabSeat {
   seat: string;
@@ -35,8 +36,10 @@ export interface LabMaterial {
 
 export interface LabSessionSummary {
   id: string;
+  title?: string;
   topic: string;
   project_id?: string;
+  conversation_mode?: string;
   project?: string;
   status: string;
   seats?: LabSeat[];
@@ -44,8 +47,13 @@ export interface LabSessionSummary {
   updated_at?: string;
 }
 
+export function isGroupSession(session: LabSessionSummary): boolean {
+  return session.conversation_mode ? session.conversation_mode === "roundtable" : (session.seats?.length ?? 0) > 1;
+}
+
 export interface LabSession extends LabSessionSummary {
   rounds?: LabRound[];
+  events?: Array<{ type: string; seat: string; round?: number; detail?: string }>;
   materials?: LabMaterial[];
 }
 
@@ -128,6 +136,7 @@ const statusLabels: Record<string, [string, string]> = {
   idle: ["Idle", "空闲"], ready: ["Ready", "就绪"], running: ["Running", "进行中"],
   pending: ["Pending", "等待中"], done: ["Completed", "已完成"], failed: ["Failed", "失败"],
   error: ["Error", "出错"], cancelled: ["Cancelled", "已取消"], canceled: ["Cancelled", "已取消"],
+  partial: ["Partially completed", "部分完成"],
   skipped: ["Skipped", "已跳过"], closed: ["Closed", "已关闭"], stopped: ["Stopped", "已停止"],
   interrupted: ["Interrupted", "已中断"], blocked: ["Blocked", "受阻"],
 };
@@ -169,8 +178,11 @@ export function createLabSession(input: {
   topic: string;
   model: string;
   projectId?: string;
+  conversationGeneration?: number;
 }): Promise<LabSession> {
-  const scope = input.projectId ? { projectId: input.projectId } : { scope: "global" };
+  const scope = input.projectId
+    ? { projectId: input.projectId, conversationGeneration: input.conversationGeneration }
+    : { scope: "global" };
   return requestSession("/api/studio/sessions", {
     method: "POST",
     body: {
@@ -189,17 +201,110 @@ export function runLabRound(
   sessionId: string,
   expectedRound: number,
   note?: string,
-  continuous?: { max_rounds: number }
+  continuous?: { max_rounds: number },
+  materialIds?: string[]
 ): Promise<LabSession> {
   return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/run`, {
     method: "POST",
-    body: { expected_round: expectedRound, note, continuous },
+    body: { expected_round: expectedRound, note, continuous, material_ids: materialIds },
   });
 }
 
-export function cancelLabSession(sessionId: string): Promise<unknown> {
-  return requestJSON(`/api/studio/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+export function cancelLabSession(sessionId: string): Promise<LabSession> {
+  return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/cancel`, {
     method: "POST",
     body: {},
+  });
+}
+
+export interface ChatAttachment {
+  projectId: string;
+  kind: "paper" | "note" | "file";
+  id: string;
+  title: string;
+}
+
+export function attachmentKey(item: ChatAttachment): string {
+  return JSON.stringify([item.projectId, item.kind, item.id]);
+}
+
+export async function listChatAttachments(projectId: string, kind: ChatAttachment["kind"]): Promise<ChatAttachment[]> {
+  if (kind === "paper") {
+    const papers = await fetchPapers(projectId);
+    return papers.map(p => ({ projectId, kind, id: p.id, title: p.title || p.id }));
+  }
+  if (kind === "note") {
+    const notes = await fetchProjectNotes(projectId);
+    return notes.map(n => ({ projectId, kind, id: n.id, title: n.title }));
+  }
+  const paths = await requestJSON<string[] | null>(`/api/research/projects/${encodeURIComponent(projectId)}/files`);
+  return (paths ?? []).map(path => ({ projectId, kind, id: path, title: path }));
+}
+
+export async function prepareChatAttachment(item: ChatAttachment, chatProject: string) {
+  const project = encodeURIComponent(item.projectId);
+  if (item.kind === "file") {
+    const file = await requestJSON<{ text: string }>(
+      `/api/research/projects/${project}/files?path=${encodeURIComponent(item.id)}`
+    );
+    return { context: `${item.title} [${item.projectId}]\n${file.text.slice(0, 4000)}`, materialId: "" };
+  }
+  let kind: string = item.kind;
+  if (item.kind === "paper") {
+    const paper = await fetchPaperDetail(item.id);
+    if (!paper.project_ids?.includes(item.projectId)) throw new Error("Paper is no longer in the selected project");
+    if (paper.markdown_source?.available) kind = "paper-markdown";
+    else if (!paper.has_pdf) {
+      return { context: [`${paper.title || item.title} [${item.projectId}]`, paper.doi, paper.abstract].filter(Boolean).join("\n"), materialId: "" };
+    }
+  }
+  const location = { kind, id: item.id, page: kind === "paper" ? 1 : undefined };
+  const preview = await requestJSON<{ text: string; hash: string; offset?: number }>(
+    "/api/research/lab/sources/preview", { body: { projectId: item.projectId, location } }
+  );
+  const quote = Array.from(preview.text).slice(0, 1000).join("");
+  // Citation material IDs are bound to their owning project. A source explicitly
+  // selected in another project is shared as a labelled quotation in the message.
+  if (item.projectId !== chatProject) {
+    return { context: `${item.title} [${item.projectId}]\n${quote}`, materialId: "" };
+  }
+  const [material] = await requestJSON<LabMaterial[]>("/api/research/lab/sources/prepare", {
+    body: { projectId: item.projectId, citations: [{ ...location, offset: preview.offset, hash: preview.hash, quote }] },
+  });
+  if (!material?.id) throw new Error("Missing prepared material");
+  return { context: "", materialId: material.id };
+}
+
+export interface DiscoveryCandidate {
+  title: string;
+  authors?: string[];
+  abstract?: string;
+  arxiv?: string;
+  doi?: string;
+  url?: string;
+  year?: number;
+  paper_id?: string;
+}
+
+export interface DiscoveryResult {
+  id?: string;
+  query?: string;
+  categories?: string[];
+  defaults?: { categories?: string[] };
+  items?: DiscoveryCandidate[];
+}
+
+export function discoverPapers(projectId: string, search?: { query: string; categories: string[] }, signal?: AbortSignal) {
+  const scope = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
+  return requestJSON<DiscoveryResult>(`/api/research/tools/discover${scope}`, {
+    signal, body: search && { ...search, source: "arxiv", cross_list: true, trigger: "lab" },
+  });
+}
+
+export async function importDiscoveryPaper(paper: DiscoveryCandidate, projectId: string) {
+  const { title, authors, abstract, arxiv, doi, url, year } = paper;
+  return requestJSON<ResearchPaper>("/api/research/papers", {
+    body: { title, authors, abstract, arxiv, doi, url, year, project_ids: projectId ? [projectId] : [],
+      skip_metadata_lookup: true, fetch_pdf: !!arxiv, allow_link_only: true },
   });
 }
