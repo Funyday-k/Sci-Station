@@ -46,7 +46,7 @@ export function ModernUiKitPage() {
       {
         id: "toggle-theme",
         label: isEn ? "Toggle Light / Soft Dark mode" : "切换浅色纸感 / 柔和暗色",
-        hint: "Theme",
+        hint: isEn ? "Theme" : "主题",
         keywords: ["dark", "light", "theme", "暗色", "浅色"],
         onSelect: () => {
           const next = theme === "dark" ? "light" : "dark";
@@ -63,7 +63,7 @@ export function ModernUiKitPage() {
       {
         id: "toggle-font",
         label: isEn ? "Toggle Serif / Sans reading font" : "切换衬线 / 无衬线阅读字体",
-        hint: "Font",
+        hint: isEn ? "Font" : "字体",
         keywords: ["serif", "sans", "font", "衬线", "字体"],
         onSelect: () => {
           const next = readingFont === "serif" ? "sans" : "serif";
@@ -80,7 +80,7 @@ export function ModernUiKitPage() {
       ...COLOR_SUITES.map((suite) => ({
         id: `suite-${suite.id}`,
         label: isEn ? `Theme Suite · ${suite.enLabel}` : `切换主题 · ${suite.zhLabel} (${suite.subLabel})`,
-        hint: suite.id,
+        hint: isEn ? "Theme" : "主题",
         keywords: [suite.id, suite.enLabel, suite.zhLabel],
         onSelect: () => {
           setColorTheme(suite.id);
@@ -339,6 +339,8 @@ export function ModernUiKitPage() {
         open={cmdkOpen}
         onOpenChange={setCmdkOpen}
         actions={commands}
+        label={isEn ? "Command palette" : "命令面板"}
+        emptyText={isEn ? "No matching commands." : "未找到匹配的命令"}
         placeholder={isEn ? "Type a command or theme suite…" : "输入命令或切换纸感主题…"}
       />
     </div>
