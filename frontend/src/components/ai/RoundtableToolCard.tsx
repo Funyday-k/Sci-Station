@@ -1,11 +1,20 @@
-import { useEffect, useState } from "react";
-import { Plus, Sparkles, Trash2, Users, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, Users, X } from "lucide-react";
+import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
+import type { ResearchProject } from "@/bridge/studio-api";
 import type { ModelOption } from "@/components/ai/FloatingComposer";
-import { Badge } from "@/components/ui/badge";
+import { ModelLogo } from "@/components/ai/ModelLogo";
+import { fileKey, ProjectAttachmentDialog } from "@/components/ai/ProjectAttachmentDialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/cn";
+
+export type RoundtablePlan = {
+  question: string;
+  method: string;
+  expected_result: string;
+  roles: string[];
+};
 
 export interface RoundtableToolProposal {
   topic: string;
@@ -14,325 +23,303 @@ export interface RoundtableToolProposal {
   continuous: boolean;
   seats: RoundtableMemberDraft[];
   prefilledByAI?: boolean;
+  plan?: RoundtablePlan;
+  attachments?: ChatAttachment[];
+  files?: File[];
 }
 
-export const ROUNDTABLE_PRESETS = [
-  { id: "seminar", zh: "学术研讨", en: "Seminar", descZh: "多视角拆解假设与证据链", descEn: "Explore hypotheses from complementary angles" },
-  { id: "debate", zh: "批判辩论", en: "Debate", descZh: "正反交锋检验论证薄弱点", descEn: "Stress-test claims with structured opposition" },
-  { id: "review", zh: "模拟审稿", en: "Mock Review", descZh: "对标高水平期刊审稿维度", descEn: "Rigorous peer-review critique before submission" },
-  { id: "work", zh: "协作攻关", en: "Synthesis", descZh: "收敛方案并形成可执行计划", descEn: "Converge on concrete action plans" },
-] as const;
-
 export const SEAT_COLORS = [
-  "var(--seat-blue)",
-  "var(--seat-green)",
-  "var(--seat-amber)",
-  "var(--seat-rose)",
+  "var(--seat-blue)", "var(--seat-green)", "var(--seat-amber)", "var(--seat-rose)",
 ];
 
-export function buildPrefilledRoundtableProposal({
-  contextTopic,
-  prefilledByAI = false,
-  projectId,
-  models,
-  locale,
-}: {
+interface CardProps {
+  proposal: RoundtableToolProposal;
+  models: readonly ModelOption[];
+  locale: "zh-CN" | "en";
+  projects?: ResearchProject[];
+  initialAttachments?: ChatAttachment[];
+  launching?: boolean;
+  disabled?: boolean;
+  onDismiss: () => void;
+  onLaunch: (config: RoundtableToolProposal) => void;
+  onPlan?: (topic: string, modelIds: string[], suggestion: string, previous?: RoundtablePlan,
+    materials?: { attachments: ChatAttachment[]; files: File[] }, signal?: AbortSignal) => Promise<RoundtablePlan>;
+}
+
+const MIN_MODELS = 2;
+const MAX_MODELS = 6;
+
+function selectCount(ids: string[], count: number, models: readonly ModelOption[]) {
+  const next = ids.slice(0, count);
+  while (next.length < count) {
+    const model = models.find(m => !next.includes(m.id)) ?? models[next.length % models.length];
+    next.push(model?.id ?? "");
+  }
+  return next;
+}
+
+export function buildPrefilledRoundtableProposal({ contextTopic, prefilledByAI = false, projectId, models, locale }: {
   contextTopic?: string;
   prefilledByAI?: boolean;
   projectId?: string;
   models: readonly ModelOption[];
   locale: "zh-CN" | "en";
 }): RoundtableToolProposal {
-  const isEn = locale === "en";
-  const m0 = models[0]?.id ?? "";
-  const m1 = models[1]?.id ?? m0;
-  const m2 = models[2]?.id ?? m0;
-  const topic = (contextTopic || "").trim();
-  const preset: RoundtableToolProposal["preset"] = /审稿|review|rebuttal|critique/i.test(topic)
-    ? "review"
-    : /辩论|反驳|对比|debate|compare|vs/i.test(topic)
-      ? "debate"
-      : /方案|计划|实现|plan|design/i.test(topic)
-        ? "work"
-        : "seminar";
-
   return {
-    topic,
-    preset,
-    projectId: projectId || "",
-    continuous: false,
-    prefilledByAI,
-    seats: [
-      { seat: "seat-1", label: isEn ? "Lead Analyst" : "主讲分析", model: m0 },
-      { seat: "seat-2", label: isEn ? "Method Reviewer" : "方法评审", model: m1 },
-      { seat: "seat-3", label: isEn ? "Critical Skeptic" : "反方质疑", model: m2 },
-    ],
+    topic: (contextTopic || "").trim(), preset: "seminar", projectId: projectId || "",
+    continuous: false, prefilledByAI,
+    seats: selectCount([], 3, models).map((model, index) => ({
+      seat: `seat-${index + 1}`, label: `${locale === "en" ? "Model" : "模型"} ${index + 1}`, model,
+    })),
   };
 }
 
-export function RoundtableToolCard({
-  proposal,
-  models,
-  locale,
-  launching = false,
-  disabled = false,
-  onDismiss,
-  onLaunch,
-}: {
-  proposal: RoundtableToolProposal;
-  models: readonly ModelOption[];
-  locale: "zh-CN" | "en";
-  launching?: boolean;
-  disabled?: boolean;
-  onDismiss: () => void;
-  onLaunch: (config: RoundtableToolProposal) => void;
-}) {
-  const isEn = locale === "en";
-  const [topic, setTopic] = useState(proposal.topic);
-  const [preset, setPreset] = useState<RoundtableToolProposal["preset"]>(proposal.preset);
-  const [continuous, setContinuous] = useState(proposal.continuous);
-  const [seats, setSeats] = useState<RoundtableMemberDraft[]>(() =>
-    proposal.seats.map((s) => ({ ...s, model: s.model || models[0]?.id || "" }))
-  );
+function initialDraft({ proposal, initialAttachments, models, onPlan }: CardProps) {
+  const ids = proposal.seats.map((seat, i) => seat.model || models[i % models.length]?.id || "");
+  return {
+    proposal, topic: proposal.topic, continuous: proposal.continuous, modelIds: ids,
+    attachments: proposal.attachments ?? initialAttachments ?? [], files: proposal.files ?? [],
+    plan: proposal.plan, feedback: "", error: "", choosingMaterials: false,
+    editing: !proposal.plan && (!proposal.topic || !onPlan),
+    request: proposal.plan || !proposal.topic || !onPlan ? undefined : { suggestion: "", delay: 0 },
+  };
+}
 
-  useEffect(() => {
-    setTopic(proposal.topic);
-    setPreset(proposal.preset);
-    setContinuous(proposal.continuous);
-    setSeats(proposal.seats);
-  }, [proposal]);
+type Draft = ReturnType<typeof initialDraft>;
 
+function planChanges(draft: Draft, models: readonly ModelOption[]) {
+  const suggestion = draft.feedback.trim();
+  const count = /(?:^|[，,。;；]\s*|改为|改成|只用|使用|调用|增加到|减少到|use |switch to )\s*([二两三四五六2-6])\s*(?:[个种款]?模型|models?\b)/i.exec(suggestion)?.[1];
+  const number = count && (Number(count) || "零一二三四五六".indexOf(count.replace("两", "二")));
+  const modelIds = number ? selectCount(draft.modelIds, number, models) : draft.modelIds;
+  let continuous = draft.continuous;
+  if (/(?:关闭|取消|不要(?:开启|打开)?)持续讨论|(?:disable|turn off) continuous discussion/i.test(suggestion)) continuous = false;
+  else if (/(?:开启|打开)持续讨论|(?:enable|turn on) continuous discussion/i.test(suggestion)) continuous = true;
+  return { modelIds, continuous, request: { suggestion, delay: 0 }, error: "" };
+}
+
+export function RoundtableToolCard(props: CardProps) {
+  const { proposal, models, projects = [], locale, disabled, launching, onLaunch, onDismiss, onPlan } = props;
+  const en = locale === "en";
+  const [draft, setDraft] = useState(() => initialDraft(props));
+  // A new proposal starts a new draft. A refreshed catalog must preserve all prior edits.
+  if (draft.proposal !== proposal) setDraft(initialDraft(props));
+  const { plan, modelIds, topic, attachments, files, continuous, feedback, request, error, editing } = draft;
+  const invalid = modelIds.some(id => !id || !models.some(model => model.id === id));
+  const locked = disabled || launching;
+  const planning = !!request && !!onPlan && !invalid && !locked;
+  const planner = useRef(onPlan);
+  const launched = useRef(false);
+  const revision = useRef<HTMLTextAreaElement>(null);
+  const canGenerate = !!topic.trim() && !invalid && !locked && !planning;
+  const canStart = canGenerate && (!onPlan || (!!plan && !error && !request));
+
+  useEffect(() => { planner.current = onPlan; }, [onPlan]);
+  useEffect(() => { if (!launching) launched.current = false; }, [launching, proposal]);
   useEffect(() => {
-    if (models.length) {
-      setSeats((current) => current.map((seat, i) =>
-        seat.model ? seat : { ...seat, model: models[i % models.length].id }
-      ));
+    if (models.length && modelIds.includes("")) {
+      const filled = modelIds.map((id, i) => id || models[i % models.length].id);
+      if (filled.some((id, i) => id !== modelIds[i])) {
+        setDraft(current => ({ ...current, modelIds: filled }));
+      }
     }
-  }, [models, proposal]);
+  }, [models, modelIds]);
 
-  function addSeat() {
-    if (seats.length >= 6) return;
-    const n = seats.length + 1;
-    setSeats((prev) => [
-      ...prev,
-      {
-        seat: `seat-${n}`,
-        label: isEn ? `Member ${n}` : `讨论席位 ${n}`,
-        model: models[(n - 1) % Math.max(1, models.length)]?.id ?? "",
-      },
-    ]);
+  useEffect(() => {
+    if (!planning || !request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function generate(suggestion: string) {
+      try {
+        const next = await planner.current!(topic.trim(), modelIds, suggestion, plan, { attachments, files }, signal);
+        if (signal.aborted) return;
+        if (!next?.question?.trim() || !next.method?.trim() || !next.expected_result?.trim() ||
+          next.roles?.length !== modelIds.length || !next.roles.every(role => role?.trim())) {
+          throw new Error(en ? "The organizer returned an incomplete plan." : "组织人返回的方案不完整。");
+        }
+        setDraft(current => ({ ...current, plan: next, request: undefined, error: "",
+          feedback: suggestion ? "" : current.feedback }));
+      } catch (err) {
+        if (signal.aborted) return;
+        setDraft(current => ({ ...current, request: undefined, editing: !current.plan,
+          error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+    // Coalesce rapid +/- edits and avoid duplicate work on development-mode remounts.
+    const timer = window.setTimeout(() => void generate(request.suggestion), request.delay);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [planning, request, topic, modelIds, plan, attachments, files, en]);
+
+  function changeSelection(changes: Partial<Pick<Draft, "modelIds" | "attachments" | "files">>) {
+    setDraft(current => ({
+      ...current, ...changes, choosingMaterials: false, error: "",
+      request: onPlan && !current.editing ? { suggestion: current.request?.suggestion ?? "", delay: 220 } : undefined,
+    }));
   }
 
-  function removeSeat(index: number) {
-    if (seats.length <= 2) return;
-    setSeats((prev) => prev.filter((_, i) => i !== index));
+  function revise() {
+    if (!onPlan || !plan || !feedback.trim() || !canGenerate) return;
+    setDraft({ ...draft, ...planChanges(draft, models) });
+    revision.current?.focus();
   }
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!topic.trim() || disabled || launching || !models.length) return;
+  function generate() {
+    if (!canGenerate || !onPlan) return;
+    setDraft({ ...draft, error: "", editing: false, request: { suggestion: "", delay: 0 } });
+  }
+
+  function start(e: FormEvent) {
+    e.preventDefault();
+    if (!canStart || launched.current) return;
+    launched.current = true;
     onLaunch({
-      topic: topic.trim(),
-      preset,
-      projectId: proposal.projectId,
-      continuous,
-      seats: seats.map((s, i) => ({
-        ...s,
-        seat: `seat-${i + 1}`,
-        label: s.label.trim() || (isEn ? `Member ${i + 1}` : `席位 ${i + 1}`),
-        model: s.model || models[0]?.id || "",
+      ...proposal, topic: (plan?.question || topic).trim(), plan, continuous, attachments, files,
+      seats: modelIds.map((model, i) => ({
+        seat: `seat-${i + 1}`, model,
+        label: plan?.roles[i]?.trim() || proposal.seats[i]?.label || `${en ? "Model" : "模型"} ${i + 1}`,
       })),
-      prefilledByAI: proposal.prefilledByAI,
     });
   }
 
-  return (
-    <section
-      aria-label={isEn ? "Roundtable tool configuration" : "圆桌讨论工具配置卡片"}
-      className="my-4 overflow-hidden rounded-[14px] border border-accent/35 bg-elevated shadow-sm"
-    >
-      <header className="flex items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
-            <Users className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
-          </span>
-          <strong className="text-[13px] font-semibold text-ink-strong">
-            {isEn ? "Roundtable Tool · Group Chat Setup" : "AI 工具 · 圆桌群聊配置"}
-          </strong>
-          {proposal.prefilledByAI && (
-            <Badge variant="accent">
-              <Sparkles className="h-3 w-3" strokeWidth={1.7} aria-hidden="true" />
-              <span>{isEn ? "AI Pre-filled" : "AI 已预填"}</span>
-            </Badge>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={isEn ? "Dismiss roundtable card" : "收起圆桌配置卡片"}
-          onClick={onDismiss}
-        >
-          <X className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+  return <section aria-label={en ? "Roundtable tool configuration" : "圆桌讨论工具配置卡片"}
+    className="my-4 min-w-0 rounded-[14px] border border-line bg-elevated p-4 text-[13px] text-ink shadow-sm">
+    <header className="mb-3 flex items-center justify-between gap-2">
+      <h2 className="flex items-center gap-2 font-semibold text-ink-strong">
+        <Users size={18} aria-hidden="true" className="text-accent" />
+        {en ? "Roundtable plan" : "圆桌方案"}
+      </h2>
+      <Button variant="ghost" size="icon" disabled={launching} onClick={onDismiss}
+        title={en ? "Cancel plan" : "取消方案"}
+        aria-label={en ? "Dismiss roundtable card" : "收起圆桌配置卡片"}><X size={15} aria-hidden="true" /></Button>
+    </header>
+    {editing && <div className="mb-3 flex flex-wrap items-center gap-2">
+      <input autoFocus aria-label={en ? "Discussion topic" : "讨论议题"} value={topic} disabled={locked}
+        className="h-9 min-w-0 flex-[1_1_180px] rounded-md border border-control-line bg-surface px-2.5"
+        placeholder={en ? "What should the models discuss?" : "这次想讨论什么问题？"}
+        onChange={e => setDraft({ ...draft, topic: e.target.value, error: "" })}
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+            e.preventDefault();
+            if (!e.repeat) generate();
+          }
+        }} />
+      {onPlan && !error && <Button disabled={!canGenerate} onClick={generate}>{en ? "Generate plan" : "生成方案"}</Button>}
+    </div>}
+    <div aria-live="polite" className="space-y-2 break-words leading-relaxed">
+      {plan && <dl className="space-y-2">
+        {([
+          [en ? "Discussion question" : "讨论问题", plan.question],
+          [en ? "Discussion method" : "讨论方法", plan.method],
+          [en ? "Expected result" : "预期结果", plan.expected_result],
+        ] as const).map(([title, text]) => <div key={title}>
+          <dt className="font-semibold text-ink-strong">{title}</dt>
+          <dd className="whitespace-pre-wrap">{text}</dd>
+        </div>)}
+      </dl>}
+      {!plan && !editing && <p>{topic}</p>}
+      {planning && <p role="status" className="text-ink-muted">{en ? "Preparing the plan…" : "正在拟定方案…"}</p>}
+      {error && <div className="flex flex-wrap items-center gap-2">
+        <span role="alert" className="min-w-0 break-words text-danger">{error}</span>
+        <Button size="sm" disabled={!canGenerate} onClick={plan && feedback.trim() ? revise : generate}>
+          {en ? "Retry" : "重试"}
         </Button>
-      </header>
-
-      <form onSubmit={handleSubmit} className="space-y-4 p-4">
-        <div>
-          <label className="block space-y-1 text-[12px] font-medium text-ink-muted">
-            <span>{isEn ? "Discussion topic" : "讨论议题"}</span>
-            <input
-              type="text"
-              required
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder={
-                isEn
-                  ? "Enter the research question for multi-AI group discussion…"
-                  : "输入要由多位 AI 共同讨论的科研议题…"
-              }
-              className="h-9 w-full rounded-[7px] border border-control-line bg-surface px-3 text-[13px] text-ink-strong outline-none focus:border-accent"
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap gap-1.5" role="group" aria-label={isEn ? "Discussion mode" : "讨论模式"}>
-            {ROUNDTABLE_PRESETS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={preset === item.id}
-                onClick={() => setPreset(item.id)}
-                className={cn(
-                  "cursor-pointer rounded-[7px] border px-2.5 py-1 text-[12px] font-medium transition-colors",
-                  preset === item.id
-                    ? "border-accent bg-accent-soft text-accent"
-                    : "border-line bg-surface text-ink-muted hover:text-ink-strong"
-                )}
-              >
-                {isEn ? item.en : item.zh}
-                <span className="block text-[12px] text-ink-muted">{isEn ? item.descEn : item.descZh}</span>
-              </button>
-            ))}
-          </div>
-
-          <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-ink-muted">
-            <Switch
-              checked={continuous}
-              onCheckedChange={setContinuous}
-              aria-label={isEn ? "Continuous multi-round discussion" : "持续多轮推进"}
-            />
-            <span>{isEn ? "Continuous · runs up to 8 rounds, or until stopped" : "持续推进 · 自动讨论最多 8 轮，可随时停止"}</span>
-          </label>
-        </div>
-
-        <div className="space-y-2 border-t border-line pt-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-ink-muted">
-              {isEn ? `AI Group Members (${seats.length})` : `即将加入群聊的 AI 成员（${seats.length} 席）`}
-            </span>
-            {seats.length < 6 && (
-              <Button variant="ghost" size="sm" onClick={addSeat}>
-                <Plus className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Add AI member" : "添加成员"}</span>
-              </Button>
-            )}
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-3">
-            {seats.map((seat, idx) => (
-              <div
-                key={seat.seat + idx}
-                className="space-y-1.5 rounded-[9px] border border-line bg-surface p-2.5"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: SEAT_COLORS[idx % SEAT_COLORS.length] }}
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      value={seat.label}
-                      onChange={(e) =>
-                        setSeats((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, label: e.target.value } : item
-                          )
-                        )
-                      }
-                      aria-label={isEn ? `Role ${idx + 1}` : `席位 ${idx + 1} 角色`}
-                      className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] font-semibold text-ink-strong focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
-                    />
-                  </div>
-                  {seats.length > 2 && (
-                    <button
-                      type="button"
-                      onClick={() => removeSeat(idx)}
-                      aria-label={isEn ? "Remove member" : "移除成员"}
-                      className="cursor-pointer border-0 bg-transparent p-0.5 text-ink-muted hover:text-danger"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <select
-                  value={seat.model}
-                  onChange={(e) =>
-                    setSeats((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, model: e.target.value } : item
-                      )
-                    )
-                  }
-                  aria-label={isEn ? `Model for ${seat.label}` : `${seat.label} 使用的模型`}
-                  className="h-7 w-full rounded-[6px] border border-line bg-canvas px-2 text-[11.5px] text-ink"
-                >
-                  {models.length === 0 ? (
-                    <option value="">{isEn ? "Configure model in Settings" : "请先配置模型"}</option>
-                  ) : (
-                    models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-            ))}
+      </div>}
+    </div>
+    <form onSubmit={start} className="mt-3 space-y-3 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {en ? "Models" : "参与模型"}
+          <div role="group" aria-label={en ? "Model count" : "模型数量"}
+            className="flex items-center gap-1 rounded-md border border-line">
+            <Button variant="ghost" size="icon" className="size-7" aria-label={en ? "Remove model" : "减少模型"}
+              disabled={locked || modelIds.length <= MIN_MODELS}
+              onClick={() => changeSelection({ modelIds: modelIds.slice(0, -1) })}>
+              <Minus size={14} aria-hidden="true" />
+            </Button>
+            <span aria-live="polite" className="tabular-nums">{modelIds.length}</span>
+            <Button variant="ghost" size="icon" className="size-7" aria-label={en ? "Add model" : "增加模型"}
+              disabled={locked || modelIds.length >= MAX_MODELS}
+              onClick={() => changeSelection({ modelIds: selectCount(modelIds, modelIds.length + 1, models) })}>
+              <Plus size={14} aria-hidden="true" />
+            </Button>
           </div>
         </div>
-
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-          <span className="text-[12px] text-ink-muted">
-            {models.length === 0
-              ? isEn
-                ? "Configure at least one model in Settings → Models & Providers first."
-                : "请先在「设置 → 模型与服务商」添加至少一个模型后再启动群聊。"
-              : isEn
-                ? "Round 1 opens in the right sidebar."
-                : "第 1 轮讨论将在右侧栏展开。"}
-          </span>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={disabled || launching || !topic.trim() || models.length === 0}
-          >
-            <Users className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
-            <span>
-              {launching
-                ? isEn
-                  ? "Creating Group Chat…"
-                  : "正在拉起群聊…"
-                : isEn
-                  ? "Launch Group Chat"
-                  : "启动圆桌群聊"}
-            </span>
-          </Button>
-        </footer>
-      </form>
-    </section>
-  );
+        <label className="inline-flex cursor-pointer items-center gap-2"
+          title={en ? "When off, AI decides when to summarize." : "关闭时由 AI 判断何时汇总。"}>
+          {en ? "Continuous discussion" : "持续讨论"}
+          <Switch checked={continuous} disabled={locked} aria-label={en ? "Continuous discussion" : "持续讨论"}
+            onCheckedChange={checked => setDraft({ ...draft, continuous: checked })} />
+        </label>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,145px),1fr))] gap-2">
+        {modelIds.map((id, i) => {
+          const model = models.find(m => m.id === id);
+          return <label key={i} className="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface px-2">
+            <ModelLogo model={id} label={model?.label} provider={model?.provider} source={model?.source} />
+            <select disabled={locked || !models.length} value={model?.id ?? ""} aria-invalid={!model}
+              aria-label={`${en ? "Model" : "模型"} ${i + 1}`} title={model?.label ?? id}
+              className="h-8 min-w-0 flex-1 truncate bg-surface text-xs text-ink-strong"
+              onChange={e => changeSelection({ modelIds: modelIds.map((old, n) => n === i ? e.target.value : old) })}>
+              {!model && <option value="" disabled>{en ? "Select a model" : "选择模型"}</option>}
+              {models.map(m => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
+            </select>
+          </label>;
+        })}
+      </div>
+      {invalid && <p role="alert" className="text-xs text-danger">
+        {!models.length ? (en ? "Configure a model in Settings first." : "请先在设置中配置模型。")
+          : (en ? "Some models are unavailable. Select a replacement for each." : "部分模型已失效，请逐一重新选择。")}
+      </p>}
+      {continuous && <p className="text-xs text-ink-muted">{en
+        ? "The models will explore open questions until you end the discussion."
+        : "将继续探索未解问题，直到你手动结束讨论。"}</p>}
+      {(attachments.length > 0 || files.length > 0) && <ul aria-label={en ? "Discussion materials" : "已选讨论材料"}
+        className="flex flex-wrap gap-1.5">
+        {[
+          ...attachments.map(item => ({ key: attachmentKey(item), title: item.title, Icon: item.kind === "paper" ? BookOpen : FileText,
+            remove: () => changeSelection({ attachments: attachments.filter(a => a !== item) }) })),
+          ...files.map(file => ({ key: fileKey(file), title: file.name, Icon: FileText,
+            remove: () => changeSelection({ files: files.filter(f => f !== file) }) })),
+        ].map(({ key, title, Icon, remove }) => <li key={key}
+          className="flex max-w-full items-center gap-1 rounded-md bg-subtle pl-2 text-xs">
+          <Icon size={14} className="shrink-0" aria-hidden="true" />
+          <span className="truncate" title={title}>{title}</span>
+          <Button variant="ghost" size="icon" className="size-7 shrink-0" disabled={locked}
+            aria-label={`${en ? "Remove" : "移除"} ${title}`} onClick={remove}><X size={14} aria-hidden="true" /></Button>
+        </li>)}
+      </ul>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" size="sm" className="px-1" disabled={locked}
+          onClick={() => setDraft({ ...draft, choosingMaterials: true })}>
+          <Paperclip size={16} aria-hidden="true" />{en ? "Add discussion materials" : "添加讨论材料"}
+        </Button>
+        <Button type="submit" variant="primary" disabled={!canStart}>
+          {launching ? (en ? "Starting…" : "正在开始…") : (en ? "Confirm and start" : "确认并开始")}
+          <ArrowRight size={15} aria-hidden="true" />
+        </Button>
+      </div>
+    </form>
+    {onPlan && <div className="mt-3 flex items-end gap-2 rounded-lg border border-control-line bg-surface px-2 py-1.5 focus-within:border-accent">
+      <textarea ref={revision} aria-label={en ? "Suggest changes" : "提出修改建议"} rows={1} maxLength={300}
+        className="max-h-28 min-w-0 flex-1 resize-y bg-transparent px-1 py-1 leading-relaxed"
+        placeholder={en ? "Suggest changes, e.g. check for sampling bias first" : "提出修改建议，例如“先排查采样偏差”"}
+        disabled={!plan || locked} readOnly={!!request?.suggestion}
+        value={feedback} onChange={e => setDraft({ ...draft, feedback: e.target.value })}
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+            e.preventDefault();
+            if (!e.repeat) revise();
+          }
+        }} />
+      <Button variant="primary" size="icon" className="size-7 rounded-full"
+        aria-label={en ? "Submit changes" : "提交修改建议"} disabled={!canGenerate || !plan || !feedback.trim()}
+        onClick={revise}><ArrowUp size={16} aria-hidden="true" /></Button>
+    </div>}
+    {draft.choosingMaterials && <ProjectAttachmentDialog projects={projects} scope={proposal.projectId} locale={locale}
+      selected={attachments} localFiles={files} onClose={() => setDraft({ ...draft, choosingMaterials: false })}
+      onApply={(items, local) => {
+        if (items === attachments && files === local) setDraft({ ...draft, choosingMaterials: false });
+        else changeSelection({ attachments: items, files: local });
+      }} />}
+  </section>;
 }
