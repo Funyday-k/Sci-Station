@@ -198,7 +198,7 @@ export function installShellMenuCommands(): () => void {
       }
       const url = new URL(routes[id], window.location.origin);
       const project = new URLSearchParams(window.location.search).get("project");
-      if (project && (id === "lab" || id === "roundtable")) url.searchParams.set("project", project);
+      if (project && (url.pathname === "/settings" || url.pathname === "/lab")) url.searchParams.set("project", project);
       navigate(url.pathname + url.search + url.hash);
     },
   };

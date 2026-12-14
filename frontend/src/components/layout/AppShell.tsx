@@ -88,8 +88,9 @@ export function AppShell({
 
   const { pathname: currentPathname, search: currentSearch } = useAppLocation();
   const currentParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
+  const project = currentParams.get("project");
+  const settingsHref = project ? `/settings?project=${encodeURIComponent(project)}` : "/settings";
   const activeNavKey = useMemo(() => {
-    const project = currentParams.get("project");
     if (project) return `project:${project}`;
     if (
       currentPathname === "/lab" ||
@@ -118,7 +119,7 @@ export function AppShell({
       return "home";
     }
     return "";
-  }, [currentParams, currentPathname]);
+  }, [currentParams, currentPathname, project]);
 
   const toggleSidebar = React.useCallback(() => {
     setSidebarOpen((open) => {
@@ -136,12 +137,12 @@ export function AppShell({
         toggleSidebar();
       } else if (key === shortcuts.settings) {
         event.preventDefault();
-        if (currentPathname !== "/settings" && currentPathname !== "/app/settings") navigate("/settings");
+        if (currentPathname !== "/settings" && currentPathname !== "/app/settings") navigate(settingsHref);
       }
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [currentPathname, cmdkOpen, shortcuts, toggleSidebar]);
+  }, [currentPathname, cmdkOpen, settingsHref, shortcuts, toggleSidebar]);
 
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
@@ -205,7 +206,7 @@ export function AppShell({
         hint: shortcutLabel(shortcuts.settings),
         keywords: ["settings", "preferences", "设置", "外观", "文献库设置", "项目管理设置"],
         onSelect: () => {
-          navigate("/settings");
+          navigate(settingsHref);
         },
       },
     ];
@@ -259,6 +260,7 @@ export function AppShell({
     onToggleTheme,
     projects,
     readingFont,
+    settingsHref,
     shortcuts.settings,
     theme,
   ]);
@@ -444,7 +446,7 @@ export function AppShell({
           {mode !== "settings" && (
             <div className="border-t border-line px-2.5 py-2.5">
               <a
-                href={withModernQuery("/settings")}
+                href={withModernQuery(settingsHref)}
                 aria-keyshortcuts={ariaShortcut(shortcuts.settings)} title={shortcutLabel(shortcuts.settings)}
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
               >

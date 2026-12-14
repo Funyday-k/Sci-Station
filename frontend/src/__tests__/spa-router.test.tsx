@@ -108,6 +108,34 @@ describe("SPA client-side router", () => {
     expect(screen.getByText(home)).toBeInTheDocument();
   });
 
+  it.each(["sidebar", "shortcut", "palette", "settings", "plugins"])(
+    "retains the second project's MCP scope when opening settings from %s", async entry => {
+      const user = userEvent.setup();
+      window.history.replaceState({}, "", "/research?project=p2&view=overview");
+      vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+      const uninstall = installShellMenuCommands();
+      const stopIntercepting = installSpaLinkInterceptor();
+      try {
+        renderProjectShell();
+        if (entry === "sidebar") await user.click(screen.getByRole("link", { name: "设置" }));
+        else if (entry === "shortcut") await user.keyboard("{Control>},{/Control}");
+        else if (entry === "palette") {
+          await user.keyboard("{Control>}k{/Control}");
+          await user.click(screen.getByText("打开 · 设置"));
+        } else act(() => window.SciStationNav?.command?.(entry));
+        expect(window.location.pathname).toBe("/settings");
+        const query = new URLSearchParams(window.location.search);
+        expect(query.get("project")).toBe("p2");
+        expect(query.has("view")).toBe(false);
+        if (entry === "plugins") expect(query.get("section")).toBe("extensions");
+      } finally {
+        stopIntercepting();
+        uninstall();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
   it("handles the desktop Settings accelerator and preserves the current settings category", () => {
     window.history.replaceState({}, "", "/research");
     vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
