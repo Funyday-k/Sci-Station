@@ -29,24 +29,16 @@ export function LibraryColumns({ en, display, onChange }: ColumnProps) {
   }
 
   return <Popover.Root>
-    <Popover.Trigger render={<Button />}>
-      <SlidersHorizontal size={14} aria-hidden="true" />{en ? "Display" : "列表显示"}
+    <Popover.Trigger render={<Button variant="ghost" />}>
+      <SlidersHorizontal size={14} aria-hidden="true" />{en ? "Choose columns" : "选择列"}
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-30">
+      <Popover.Positioner side="top" align="end" sideOffset={6} className="z-30">
         <Popover.Popup className="flex max-h-[min(70vh,var(--available-height))] w-[min(420px,calc(100vw-24px))] flex-col rounded-[10px] border border-line bg-elevated text-[13px] text-ink shadow-lg">
           <div className="space-y-2 border-b border-line p-3">
             <div className="flex items-center justify-between">
-              <Popover.Title className="font-semibold text-ink-strong">{en ? "Table settings" : "列表设置"}</Popover.Title>
+              <Popover.Title className="font-semibold text-ink-strong">{en ? "Choose columns" : "选择列"}</Popover.Title>
               <Popover.Close render={<Button variant="ghost" size="icon" />} aria-label={en ? "Close" : "关闭"}><X size={15} /></Popover.Close>
-            </div>
-            <div className="settings-row">
-              <span>{en ? "Row density" : "行距"}</span>
-              <div className="settings-segments">
-                {([["compact", "紧凑", "Compact"], ["standard", "标准", "Standard"], ["relaxed", "宽松", "Relaxed"]] as const)
-                  .map(([key, zh, english]) => <Button key={key} size="sm" variant="ghost" aria-pressed={density === key}
-                    onClick={() => onChange({ ...display, density: key })}>{en ? english : zh}</Button>)}
-              </div>
             </div>
             <p className="text-xs text-ink-muted">{en ? "Visibility, column label, width (px) and order" : "显示、列名、宽度（像素）与顺序"}</p>
           </div>
@@ -72,7 +64,7 @@ export function LibraryColumns({ en, display, onChange }: ColumnProps) {
             })}
           </div>
           <div className="flex justify-between gap-2 border-t border-line p-2">
-            <Button size="sm" variant="ghost" onClick={() => onChange(defaultDisplay())}>{en ? "Restore defaults" : "恢复默认"}</Button>
+            <Button size="sm" variant="ghost" onClick={() => onChange({ ...defaultDisplay(), density })}>{en ? "Restore defaults" : "恢复默认"}</Button>
             <Button size="sm" variant="ghost" disabled={!display.sort} onClick={() => onChange({ ...display, sort: null })}>
               {en ? "Clear sorting" : "清除排序"}
             </Button>
