@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   canHandleSpaUrl,
+  installShellMenuCommands,
   installSpaLinkInterceptor,
   navigate,
   useAppLocation,
@@ -46,6 +47,9 @@ describe("SPA client-side router", () => {
   it("classifies modern SPA routes and respects desktop credential boundaries", () => {
     expect(canHandleSpaUrl(new URL("/research", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/lab?project=p1", window.location.origin))).toBe(true);
+    for (const path of ["/tools", "/studio"]) {
+      expect(canHandleSpaUrl(new URL(path, window.location.origin))).toBe(true);
+    }
     // Without a credential session, entering /settings from / allows a real document load so Wails injects the proof.
     expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(false);
     (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession =
@@ -66,17 +70,26 @@ describe("SPA client-side router", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
   });
 
-  it("moves the single command trigger between the sidebar and top bar", async () => {
+  it("keeps search in the top bar and pairs the navigation toggle with the brand or history controls", async () => {
     const user = userEvent.setup();
     renderProjectShell();
+    const sidebar = screen.getByLabelText("工作区导航");
+    const brand = within(sidebar).getByRole("link", { name: "Sci-Station" });
+    expect(brand.querySelector("img")).toHaveAttribute("src", "/static/roundtable-mark.png");
+    const toggle = within(brand.parentElement!).getByRole("button", { name: "切换导航" });
     expect(screen.getAllByText("⌘K")).toHaveLength(1);
-    expect(within(screen.getByLabelText("工作区导航")).getByRole("button", { name: "打开命令面板" })).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "切换导航" });
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "搜索工作区" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("主导航")).getAllByRole("link").map(a => a.textContent))
+      .toEqual(["AI 助手", "主页", "项目管理", "文献库"]);
+    await user.click(within(sidebar).getByRole("button", { name: "我的项目" }));
+    expect(within(sidebar).queryByRole("link", { name: "扩散模型" })).toBeNull();
+    expect(within(sidebar).getByRole("button", { name: "新建项目" })).toBeVisible();
     await user.click(toggle);
     try {
-      expect(within(screen.getByRole("banner")).getByRole("button", { name: "命令面板" })).toBeInTheDocument();
+      expect(within(screen.getByRole("banner")).getByRole("button", { name: "切换导航" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getAllByText("⌘K")).toHaveLength(1);
     } finally {
-      await user.click(toggle);
+      await user.keyboard("{Control>}b{/Control}");
     }
   });
 
@@ -91,6 +104,21 @@ describe("SPA client-side router", () => {
     expect(await screen.findByText(empty)).toBeInTheDocument();
     await user.clear(screen.getByRole("combobox"));
     expect(screen.getByText(home)).toBeInTheDocument();
+  });
+
+  it("handles the desktop Settings accelerator and preserves the current settings category", () => {
+    window.history.replaceState({}, "", "/research");
+    vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+    const uninstall = installShellMenuCommands();
+    try {
+      window.SciStationNav?.command?.("plugins");
+      expect(window.location.pathname + window.location.search).toBe("/settings?section=extensions");
+      window.SciStationNav?.command?.("settings");
+      expect(window.location.search).toBe("?section=extensions");
+    } finally {
+      uninstall();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("preserves ?ui=modern on internal routes without overriding ?ui=classic", () => {

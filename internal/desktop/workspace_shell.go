@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -51,24 +52,36 @@ var workspaceSurfaces = func() map[string]workspaceSurface {
 var transcriptPage = template.Must(template.ParseFS(web.Assets, "static/workspace-shell.html", "static/session-transcript.html"))
 
 func wantsModernSurface(path string, r *http.Request) bool {
-	if r.URL.Query().Get("ui") == "classic" {
+	if r.URL.Query().Get("ui") == "classic" || os.Getenv("SCI_STATION_MODERN_UI") == "0" {
 		return false
 	}
-	envByPath := map[string]string{
-		"/research": "SCI_STATION_MODERN_RESEARCH",
-		"/reader":   "SCI_STATION_MODERN_READER",
-		"/lab":      "SCI_STATION_MODERN_LAB",
-		"/studio":   "SCI_STATION_MODERN_STUDIO",
-		"/tools":    "SCI_STATION_MODERN_TOOLS",
-		"/settings": "SCI_STATION_MODERN_SETTINGS",
-	}
-	envKey, supported := envByPath[path]
-	if !supported {
+	switch path {
+	case "/research", "/reader", "/lab", "/studio", "/tools", "/settings":
+		return true
+	default:
 		return false
 	}
-	return r.URL.Query().Get("ui") == "modern" ||
-		os.Getenv("SCI_STATION_MODERN_UI") == "1" ||
-		os.Getenv(envKey) == "1"
+}
+
+// Supply workspace-specific appearance and runtime details without baking them
+// into the shared frontend bundle or exposing the rest of studio settings.
+var modernShellMeta = template.Must(template.New("meta").Parse(`<meta name="sci-station-runtime" content="{{.About.Platform}}" data-version="{{.About.Version}}" data-build="{{.About.Build}}" data-apple="{{.About.AppleIntegrations}}" data-suite="{{.Suite}}">`))
+
+func (a *apiServer) writeModernShell(w http.ResponseWriter, body []byte) {
+	var suite string
+	if a.prefs != nil {
+		// A fresh settings store also returns terracotta through the legacy API.
+		if file, err := os.Lstat(a.prefs.file); err == nil && file.Mode().IsRegular() {
+			suite = a.prefs.get().ColorTheme
+		}
+	}
+	var head bytes.Buffer
+	head.WriteString("<head>")
+	_ = modernShellMeta.Execute(&head, struct {
+		About settingsAbout
+		Suite string
+	}{a.settingsAbout(), suite})
+	_, _ = w.Write(bytes.Replace(body, []byte("<head>"), head.Bytes(), 1))
 }
 
 func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request) bool {
@@ -120,7 +133,7 @@ func (a *apiServer) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
-				_, _ = w.Write(body)
+				a.writeModernShell(w, body)
 			}
 			return true
 		}
@@ -267,7 +280,7 @@ func routeModule(path, view, tab string) string {
 		if view == "tasks" && tab == "calendar" {
 			return "calendar"
 		}
-		return map[string]string{"projects": "projects", "papers": "paper-library", "tasks": "tasks", "notes": "wiki", "graph": "citation-graph", "materials": "materials", "code": "code", "data": "datasets", "experiments": "experiments", "writing": "writing", "theory": "theory-notes"}[view]
+		return map[string]string{"projects": "projects", "papers": "paper-library", "library": "paper-library", "tasks": "tasks", "notes": "wiki", "graph": "citation-graph", "materials": "materials", "code": "code", "data": "datasets", "experiments": "experiments", "writing": "writing", "theory": "theory-notes"}[view]
 	default:
 		return ""
 	}

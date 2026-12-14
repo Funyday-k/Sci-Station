@@ -1,12 +1,14 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProfileFromPreset, type ProviderConfigV2 } from "@/bridge/provider-api";
+import { contrastRatio } from "@/bridge/appearance";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 
 function mockSettingsFetch() {
   const profile = createProfileFromPreset("openai");
   let keyConfigured = true;
+  let minerConfigured = false;
   let config: ProviderConfigV2 = {
     version: 2,
     profiles: [profile],
@@ -58,6 +60,13 @@ function mockSettingsFetch() {
         headers: { "content-type": "application/json" },
       });
     }
+    if (url === "/api/research/tools/mineru/credential") {
+      if (init?.method === "POST") minerConfigured = JSON.parse(String(init.body)).action === "save";
+      return Response.json({ configured: minerConfigured });
+    }
+    if (url === "/api/research/tools/reminder-settings") {
+      return Response.json(init?.method === "PATCH" ? JSON.parse(String(init.body)) : { syncNewAppleReminders: false });
+    }
     if (url === "/api/research/projects") {
       return new Response(JSON.stringify([{ id: "p1", name: "扩散模型" }]), {
         status: 200,
@@ -73,7 +82,7 @@ function mockSettingsFetch() {
     if (url === "/api/research/modules") {
       return new Response(
         JSON.stringify({
-          revision: 1,
+          revision: "fixture-revision",
           modules: [
             { id: "ai-lab", title: "AI Lab", chineseTitle: "AI 实验室", effective: true, configurable: true },
           ],
@@ -106,6 +115,11 @@ function mockSettingsFetch() {
 
 describe("SettingsPage", () => {
   beforeEach(() => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    });
     window.history.replaceState({}, "", "/settings");
   });
 
@@ -119,19 +133,28 @@ describe("SettingsPage", () => {
     mockSettingsFetch();
     const user = userEvent.setup();
     const view = render(<SettingsPage />);
-    await user.click(screen.getByRole("button", { name: "文献库设置" }));
-    expect(window.location.search).toBe("?section=library");
+    await user.click(screen.getByRole("button", { name: "工作区与存储" }));
+    expect(window.location.search).toBe("?section=storage");
     view.unmount();
     render(<SettingsPage />);
-    expect(screen.getByRole("button", { name: "文献库设置" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "工作区与存储" })).toHaveAttribute("aria-current", "page");
     await act(async () => window.history.back());
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "通用与外观" })).toHaveAttribute("aria-current", "page")
+      expect(screen.getByRole("button", { name: "通用" })).toHaveAttribute("aria-current", "page")
     );
     await act(async () => window.history.forward());
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "文献库设置" })).toHaveAttribute("aria-current", "page")
+      expect(screen.getByRole("button", { name: "工作区与存储" })).toHaveAttribute("aria-current", "page")
     );
+  });
+
+  it("places the back link and collapse button in the same settings header", async () => {
+    mockSettingsFetch();
+    render(<SettingsPage />);
+    const back = screen.getByRole("link", { name: "返回" });
+    expect(within(back.parentElement!).getByRole("button", { name: "切换导航" })).toHaveAttribute("aria-expanded", "true");
+    expect(back).toHaveAttribute("href", "/research");
+    await screen.findByRole("button", { name: "English" });
   });
 
   it("saves disabling a previously enabled bridge with its existing port", async () => {
@@ -167,15 +190,15 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(timeout).toBeEnabled());
     await user.clear(timeout);
     await user.type(timeout, "240");
-    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    await user.click(screen.getByRole("button", { name: "工作区与存储" }));
     const warning = screen.getByRole("dialog");
     expect(window.location.search).toBe("?section=cli");
     await user.click(within(warning).getByRole("button", { name: /继续编辑|取消/ }));
     expect(timeout).toHaveValue(240);
     expect(screen.getByRole("button", { name: "保存设置" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    await user.click(screen.getByRole("button", { name: "工作区与存储" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "放弃修改并离开" }));
-    expect(window.location.search).toBe("?section=library");
+    expect(window.location.search).toBe("?section=storage");
     await user.click(screen.getByRole("button", { name: "AI、CLI 与提示词" }));
     expect(screen.getByLabelText("单次超时（秒）")).toHaveValue(180);
   });
@@ -211,30 +234,26 @@ describe("SettingsPage", () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/studio/settings", expect.anything()));
 
+    await user.click(screen.getByRole("button", { name: "外观与主题" }));
+    expect(document.documentElement.dataset.colorTheme).toBe("codex-gray");
     await user.click(screen.getByRole("button", { name: /晴蓝纸/ }));
     expect(document.documentElement.dataset.colorTheme).toBe("blue");
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("晴蓝纸")
     );
 
-    const serifSwitch = screen.getByRole("switch", { name: "启用衬线阅读字体" });
-    await user.click(serifSwitch);
+    await user.selectOptions(screen.getByLabelText("阅读字体"), "sans");
     expect(document.documentElement.dataset.readingFont).toBe("sans");
+    expect(fetchSpy.mock.calls.filter(([url, init]) => url === "/api/studio/settings" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ color_theme: "blue" }, { reading_font: "sans" }]);
 
-    // Verify new Library & Project settings categories exist and render without Warm Editorial copy.
-    await user.click(screen.getByRole("button", { name: "文献库设置" }));
-    expect(screen.getByText("文献库存储与解析")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "更改工作区数据文件夹 →" }));
-    expect(window.location.search).toBe("?section=projects");
-    expect(screen.getByText("工作区目录与项目模块")).toBeInTheDocument();
-    expect(screen.getByText("项目任务与日程同步")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "工作区与存储" }));
+    expect(screen.getByRole("heading", { name: "系统日历与提醒" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "关于" }));
     expect(screen.getByText(/测试工作区/)).toBeInTheDocument();
     expect(screen.getByText("桌面应用")).toBeInTheDocument();
 
-    // Verify two-entry Models & Providers layout opens Add Provider dialog.
     await user.click(screen.getByRole("button", { name: "模型与服务商" }));
     expect(screen.getByRole("button", { name: /单独添加模型/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /链接 Magpie/ })).toBeInTheDocument();
@@ -242,15 +261,92 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("heading", { name: "单独添加模型服务商" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "关闭" })[0]);
 
-    await user.click(screen.getByRole("button", { name: "通用与外观" }));
+    await user.click(screen.getByRole("button", { name: "通用" }));
 
-    // Interface language switcher lives inside Settings -> General & Appearance (not the topbar).
     await user.click(screen.getByRole("button", { name: "English" }));
     await waitFor(() => expect(document.documentElement.lang).toBe("en"));
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/research/interface",
       expect.objectContaining({ method: "PATCH" })
     );
+  });
+
+  it.each(["library", "projects"])("resolves old %s settings links and filters categories live", async alias => {
+    mockSettingsFetch();
+    window.history.replaceState({}, "", "/settings?section=" + alias);
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const nav = screen.getByLabelText("设置分类");
+    expect(within(nav).getAllByRole("button")).toHaveLength(8);
+    expect(within(nav).getByRole("button", { current: "page" })).toHaveTextContent("工作区与存储");
+    expect(within(screen.getByRole("banner")).getByText("工作区与存储")).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox"), "MinerU");
+    expect(within(nav).getAllByRole("button")).toHaveLength(1);
+    await user.clear(screen.getByRole("searchbox"));
+    await user.click(within(nav).getByRole("button", { name: "快捷键" }));
+    expect(within(screen.getByRole("table")).getByText("Shift+Enter")).toBeInTheDocument();
+  });
+
+  it("preserves a saved paper suite and restores a custom preset, contrast and fonts after remount", async () => {
+    mockSettingsFetch();
+    localStorage.setItem("studio.color-theme", "terracotta");
+    window.history.replaceState({}, "", "/settings?section=appearance");
+    const user = userEvent.setup();
+    const page = render(<SettingsPage />);
+    const root = document.documentElement;
+    expect(root.dataset.colorTheme).toBe("terracotta");
+    expect(contrastRatio("#ffffff", "#000000")).toBe(21);
+    expect(contrastRatio("#2563eb", "#f4f4f5")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#60a5fa", "#1c1c1f")).toBeGreaterThanOrEqual(4.5);
+    await user.click(screen.getByRole("button", { name: "增强" }));
+    await user.selectOptions(screen.getByLabelText("界面字体"), "system");
+    await user.selectOptions(screen.getByLabelText("代码字体"), "system");
+    await user.click(screen.getByRole("button", { name: "+ 新建自定义主题" }));
+    await user.type(screen.getByLabelText("预设名称"), "Slate");
+    fireEvent.change(screen.getByLabelText("文字", { exact: true }), { target: { value: "#ffffff" } });
+    expect(screen.getByRole("button", { name: "保存预设" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("文字", { exact: true }), { target: { value: "#111111" } });
+    await user.click(screen.getByRole("button", { name: "保存预设" }));
+    expect(root.style.getPropertyValue("--custom-ink")).toBe("#111111");
+    page.unmount();
+    render(<SettingsPage />);
+    expect(root.dataset).toMatchObject({ contrast: "strong", uiFont: "system", codeFont: "system", customPreset: "Slate" });
+    await user.click(screen.getByRole("button", { name: "清爽白" }));
+    expect(root.dataset.colorTheme).toBe("clean");
+    expect(root.style.getPropertyValue("--custom-ink")).toBe("");
+    await user.click(screen.getByRole("button", { name: "删除 Slate" }));
+    expect(JSON.parse(localStorage.getItem("studio.custom-presets")!)).toEqual([]);
+  });
+
+  it("uses a late desktop proof for MinerU and persists calendar and module choices via the backend contracts", async () => {
+    const fetchSpy = mockSettingsFetch();
+    window.history.replaceState({}, "", "/settings#mineru");
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const token = screen.getByLabelText("MinerU Token");
+    expect(token).toBeDisabled();
+    act(() => {
+      vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+      window.dispatchEvent(new Event("scistation:credential-session"));
+    });
+    await screen.findByText("尚未配置令牌");
+    await user.type(token, "fixture-token");
+    await user.click(screen.getByRole("button", { name: "保存令牌" }));
+    await screen.findByText("已配置令牌");
+    expect(token).toHaveValue("");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "清除令牌" }));
+    await screen.findByText("尚未配置令牌");
+    const credentialCalls = fetchSpy.mock.calls.filter(([url]) => url === "/api/research/tools/mineru/credential");
+    expect(credentialCalls.map(([,init]) => init?.method)).toEqual(["GET", "POST", "POST"]);
+    for (const [, init] of credentialCalls) expect(new Headers(init?.headers).get("X-Sci-Station-Credential-Session")).toBe("fixture-proof");
+    await user.click(screen.getByRole("switch", { name: "将新任务自动同步到 Apple 提醒事项" }));
+    expect(fetchSpy).toHaveBeenCalledWith("/api/research/tools/reminder-settings",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ syncNewAppleReminders: true }) }));
+    await user.click(screen.getByRole("switch", { name: "AI 实验室" }));
+    expect(fetchSpy).toHaveBeenCalledWith("/api/research/modules", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ revision: "fixture-revision", action: "set", id: "ai-lab", enabled: false }),
+    }));
   });
 
   it("keeps collaboration settings explicit-save until Save Changes is clicked", async () => {

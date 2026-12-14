@@ -1,3 +1,4 @@
+import type { SciStationNavGlobal } from "./native-nav";
 import { startTransition, useEffect, useState } from "react";
 
 const NAVIGATE_EVENT = "scistation:navigate";
@@ -22,15 +23,17 @@ const SPA_PATHS = new Set<string>([
 export interface AppLocation {
   pathname: string;
   search: string;
+  hash: string;
 }
 
 export function readAppLocation(): AppLocation {
   if (typeof window === "undefined") {
-    return { pathname: "", search: "" };
+    return { pathname: "", search: "", hash: "" };
   }
   return {
     pathname: window.location.pathname,
     search: window.location.search,
+    hash: window.location.hash,
   };
 }
 
@@ -50,7 +53,7 @@ export function withModernQuery(path: string): string {
   }
 }
 
-const CREDENTIAL_PATHS = new Set<string>(["/settings", "/tools", "/studio"]);
+const CREDENTIAL_PATHS = new Set(["/settings"]);
 
 export function canHandleSpaUrl(url: URL): boolean {
   if (typeof window === "undefined") return false;
@@ -58,10 +61,7 @@ export function canHandleSpaUrl(url: URL): boolean {
   if (url.searchParams.get("ui") === "classic") return false;
   if (!SPA_PATHS.has(url.pathname)) return false;
 
-  // Wails injects window.sciStationCredentialSession only when a credential-bearing
-  // route (/settings, /tools, /studio) performs a real document load. When navigating
-  // into one of those routes from another path without an active session proof, allow
-  // a single real load so desktop Keychain actions work immediately.
+  // Enter Settings with a document load when Wails still needs to inject its credential proof.
   const hasCredSession =
     typeof (window as unknown as { sciStationCredentialSession?: unknown })
       .sciStationCredentialSession === "string" &&
@@ -115,19 +115,53 @@ export function useAppLocation(): AppLocation {
       const next = readAppLocation();
       startTransition(() => {
         setLoc((prev) =>
-          prev.pathname === next.pathname && prev.search === next.search ? prev : next
+          prev.pathname === next.pathname && prev.search === next.search && prev.hash === next.hash ? prev : next
         );
       });
     };
     window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
     window.addEventListener(NAVIGATE_EVENT, sync);
     return () => {
       window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
       window.removeEventListener(NAVIGATE_EVENT, sync);
     };
   }, []);
 
   return loc;
+}
+
+// Native menu accelerators are delivered through the WebView command bridge.
+export function installShellMenuCommands(): () => void {
+  const previous = window.SciStationNav;
+  const bridge: SciStationNavGlobal = {
+    ...previous,
+    command(id, payload) {
+      if (!window.dispatchEvent(new CustomEvent("scistation:command", { detail: id, cancelable: true }))) return;
+      if (id === "back" || id === "forward") {
+        window.history[id]();
+        return;
+      }
+      if (id === "settings" && window.location.pathname === "/settings") return;
+      const routes: Record<string, string> = {
+        home: "/research", projects: "/research?view=projects", library: "/research?view=library",
+        lab: "/lab", roundtable: "/lab?tool=roundtable", settings: "/settings",
+        plugins: "/settings?section=extensions", calendar: "/settings?section=storage#calendar",
+        newProject: "/research?view=projects&new=1",
+      };
+      if (!Object.hasOwn(routes, id)) {
+        previous?.command?.(id, payload);
+        return;
+      }
+      const url = new URL(routes[id], window.location.origin);
+      const project = new URLSearchParams(window.location.search).get("project");
+      if (project && (id === "lab" || id === "roundtable")) url.searchParams.set("project", project);
+      navigate(url.pathname + url.search + url.hash);
+    },
+  };
+  window.SciStationNav = bridge;
+  return () => { if (window.SciStationNav === bridge) window.SciStationNav = previous; };
 }
 
 export function installSpaLinkInterceptor(): () => void {

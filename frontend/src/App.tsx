@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
-import { installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
+import { requestJSON } from "@/bridge/api-client";
+import { installShellMenuCommands, installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
 
 const loadResearchPage = () => import("@/pages/research/ResearchPage");
 const loadReaderPage = () => import("@/pages/reader/ReaderPage");
@@ -35,13 +36,22 @@ function preloadAllRouteChunks() {
 }
 
 export function App() {
-  const { pathname } = useAppLocation();
+  const { pathname, search, hash } = useAppLocation();
+
+  useEffect(() => {
+    if (pathname.startsWith("/dev/")) return;
+    void requestJSON("/api/workspace/navigation", {
+      body: { route: pathname + search + hash, event: performance.timeOrigin + performance.now() },
+    }).catch(() => {});
+  }, [pathname, search, hash]);
 
   useEffect(() => {
     const uninstall = installSpaLinkInterceptor();
+    const uninstallMenu = installShellMenuCommands();
     const timer = window.setTimeout(preloadAllRouteChunks, 120);
     return () => {
       window.clearTimeout(timer);
+      uninstallMenu();
       uninstall();
     };
   }, []);

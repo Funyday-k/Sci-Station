@@ -1,55 +1,38 @@
 import { COLOR_SUITES, type ColorSuite } from "@/bridge/appearance";
 import { cn } from "@/lib/cn";
 
-export function ThemeSuitePicker({
-  value,
-  onChange,
-  locale = "zh-CN",
-}: {
-  value: ColorSuite;
+export function ThemeSuitePicker({ value, onChange, locale = "zh-CN" }: {
+  value?: ColorSuite;
   onChange: (suite: ColorSuite) => void;
   locale?: "zh-CN" | "en";
 }) {
-  return (
-    <div
-      className="grid grid-cols-2 gap-2.5 sm:grid-cols-5"
-      role="group"
-      aria-label={locale === "en" ? "Color theme suites" : "全套纸感色彩主题"}
-    >
-      {COLOR_SUITES.map((suite) => {
-        const selected = suite.id === value;
-        return (
-          <button
-            key={suite.id}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onChange(suite.id)}
-            className={cn(
-              "cursor-pointer rounded-[8px] border p-2 text-left transition-[transform,border-color,box-shadow] duration-150",
-              selected
-                ? "border-accent bg-surface ring-2 ring-accent/20"
-                : "border-line bg-surface hover:border-button-line hover:-translate-y-[1px]"
-            )}
-          >
-            <span className="mb-1.5 flex h-7 overflow-hidden rounded-[5px] border border-line">
-              <span className="w-1/3" style={{ backgroundColor: suite.canvasPreview }} />
-              <span
-                className="flex flex-1 items-end justify-end p-1"
-                style={{ backgroundColor: suite.surfacePreview }}
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: suite.accentPreview }}
-                />
+  const isEn = locale === "en";
+  return <div className="space-y-4">
+    {[true, false].map(neutral => {
+      const title = neutral ? (isEn ? "Neutral" : "中性主题") : (isEn ? "Paper Suites" : "纸感套系");
+      return <fieldset key={title} className="min-w-0">
+        <legend className="mb-2 text-sm font-medium">{title}</legend>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(105px,100%),1fr))] gap-2">
+          {COLOR_SUITES.filter(s => (s.id === "codex-gray" || s.id === "clean") === neutral).map(suite =>
+            <button key={suite.id} type="button" aria-pressed={value === suite.id} onClick={() => onChange(suite.id)}
+              className={cn("cursor-pointer rounded-md border p-2 text-left text-xs font-medium",
+                value === suite.id ? "border-accent ring-1 ring-accent" : "border-line hover:border-control-line")}>
+              <span aria-hidden="true" className="mb-2 flex h-10 overflow-hidden rounded border border-line"
+                style={{ backgroundColor: suite.surfacePreview }}>
+                <span className="w-1/3 border-r border-black/10 p-1" style={{ backgroundColor: suite.canvasPreview }}>
+                  <span className="block h-1 w-2/3 rounded" style={{ backgroundColor: suite.accentPreview }} />
+                </span>
+                <span className="flex-1 space-y-1 p-1.5">
+                  <span className="block h-1 w-1/2 rounded" style={{ backgroundColor: suite.accentPreview }} />
+                  <span className="block h-1 rounded bg-black/15" />
+                  <span className="block h-1 w-3/4 rounded bg-black/15" />
+                </span>
               </span>
-            </span>
-            <span className="block text-[12px] font-semibold text-ink-strong">
-              {locale === "en" ? suite.enLabel : suite.zhLabel}
-            </span>
-            <span className="block text-[10.5px] text-ink-muted">{suite.subLabel}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
+              {isEn ? suite.enLabel : suite.zhLabel}
+            </button>
+          )}
+        </div>
+      </fieldset>;
+    })}
+  </div>;
 }

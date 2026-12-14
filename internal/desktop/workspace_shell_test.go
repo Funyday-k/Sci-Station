@@ -64,6 +64,7 @@ func assertWorkspaceScriptOrder(t *testing.T, route, page, surface string) {
 }
 
 func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "0")
 	api := openNavigationFixture(t, t.TempDir())
 	for route, surface := range workspaceSurfaces {
 		page := navigationRequest(t, api, "GET", route, "", 200).Body.String()
@@ -168,6 +169,7 @@ func TestWorkspaceShellServesEachDomainInOneLayout(t *testing.T) {
 }
 
 func TestWorkspaceShellRetiresStudioSettingsAndStaticHTMLRoutes(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "0")
 	api := openNavigationFixture(t, t.TempDir())
 	for _, view := range []string{"settings", "plugins"} {
 		page := navigationRequest(t, api, "GET", "/studio?view="+view, "", http.StatusOK).Body.String()
@@ -506,6 +508,45 @@ func TestNavigationRestoresEvidenceLocatorsWithoutReplayingCommands(t *testing.T
 	}
 }
 
+func TestWorkspaceShellDefaultsToEmbeddedFrontend(t *testing.T) {
+	t.Setenv("SCI_STATION_MODERN_UI", "")
+	api := openNavigationFixture(t, t.TempDir())
+	_, err := web.ReadAsset("app/index.html")
+	for _, route := range []string{"/", "/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
+		page := navigationRequest(t, api, "GET", route, "", http.StatusOK).Body.String()
+		if err == nil && !strings.Contains(page, `id="root"`) {
+			t.Errorf("%s did not serve embedded React app", route)
+		}
+		if err != nil && !strings.Contains(page, `id="workspace-sidebar"`) {
+			t.Errorf("%s did not fall back to the classic shell", route)
+		}
+	}
+}
+
+func TestModernShellUsesOnlyPersistedLegacySuite(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	page := func() string {
+		result := httptest.NewRecorder()
+		api.writeModernShell(result, []byte("<html><head></head></html>"))
+		return result.Body.String()
+	}
+	if fresh := page(); !strings.Contains(fresh, `data-suite=""`) {
+		t.Fatal("fresh workspace should use the frontend default")
+	}
+	for _, suite := range []string{"terracotta", "iris"} {
+		encoded, err := json.Marshal(suite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.prefs.update(map[string]json.RawMessage{"color_theme": encoded}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(page(), `data-suite="`+suite+`"`) {
+			t.Errorf("missing saved suite %s", suite)
+		}
+	}
+}
+
 func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	t.Setenv("SCI_STATION_DEV_UI_KIT", "")
@@ -552,11 +593,9 @@ func TestDevUIKitRouteRequiresOptInAndStaysOutsideWorkspaceNavigation(t *testing
 		if !strings.Contains(modern, `id="root"`) {
 			t.Errorf("/dev/ui-kit-modern missing React root mount")
 		}
-		for _, route := range []string{"/research", "/reader", "/lab", "/studio", "/tools", "/settings"} {
-			page := navigationRequest(t, api, "GET", route+"?ui=modern", "", http.StatusOK).Body.String()
-			if !strings.Contains(page, `id="root"`) {
-				t.Errorf("%s?ui=modern missing React root mount", route)
-			}
+		t.Setenv("SCI_STATION_MODERN_UI", "0")
+		if page := navigationRequest(t, api, "GET", "/research?ui=modern", "", 200).Body.String(); !strings.Contains(page, `data-workspace-surface="research"`) {
+			t.Error("global classic override must serve the classic page")
 		}
 		t.Setenv("SCI_STATION_MODERN_UI", "1")
 		globalModern := navigationRequest(t, api, "GET", "/research", "", http.StatusOK).Body.String()

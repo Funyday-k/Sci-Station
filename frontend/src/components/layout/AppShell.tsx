@@ -35,6 +35,7 @@ export interface AppShellProps {
   locale: "zh-CN" | "en";
   mode?: "workspace" | "settings";
   backHref?: string;
+  settingsSearch?: React.ReactNode;
   settingsNavItems?: readonly SidebarItem[];
   projects?: readonly ResearchProject[];
   theme: ThemeMode;
@@ -48,7 +49,14 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
-let rememberedSidebarOpen = true;
+let rememberedSidebarOpen: boolean | undefined;
+
+function initiallyOpen() {
+  if (rememberedSidebarOpen !== undefined) return rememberedSidebarOpen;
+  try { rememberedSidebarOpen = localStorage.getItem("studio.sidebar-on-start") !== "collapsed"; }
+  catch { rememberedSidebarOpen = true; }
+  return rememberedSidebarOpen;
+}
 
 export function AppShell({
   title,
@@ -57,6 +65,7 @@ export function AppShell({
   mode = "workspace",
   backHref = "/research",
   settingsNavItems = [],
+  settingsSearch,
   projects = [],
   theme,
   readingFont,
@@ -68,13 +77,16 @@ export function AppShell({
   onCreateProject,
   children,
 }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(rememberedSidebarOpen);
+  const [sidebarOpen, setSidebarOpen] = useState(initiallyOpen);
+  const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const isEn = locale === "en";
 
   const { pathname: currentPathname, search: currentSearch } = useAppLocation();
   const currentParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
   const activeNavKey = useMemo(() => {
+    const project = currentParams.get("project");
+    if (project) return `project:${project}`;
     if (
       currentPathname === "/lab" ||
       currentPathname === "/app/lab" ||
@@ -97,8 +109,6 @@ export function AppShell({
       currentPathname === "/app/research"
     ) {
       const view = currentParams.get("view");
-      const project = currentParams.get("project");
-      if (project) return `project:${project}`;
       if (view === "projects") return "projects";
       if (view === "library" || view === "papers") return "library";
       return "home";
@@ -106,12 +116,28 @@ export function AppShell({
     return "";
   }, [currentParams, currentPathname]);
 
-  const toggleSidebar = () => {
+  const toggleSidebar = React.useCallback(() => {
     setSidebarOpen((open) => {
       rememberedSidebarOpen = !open;
       return !open;
     });
-  };
+  }, []);
+
+  React.useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (key === "," && mode !== "settings") {
+        event.preventDefault();
+        navigate("/settings");
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [mode, toggleSidebar]);
 
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
@@ -209,7 +235,7 @@ export function AppShell({
         keywords: ["font", "serif", "sans", "衬线", "字体"],
         onSelect: onToggleReadingFont,
       },
-      ...COLOR_SUITES.map((suite) => ({
+      ...COLOR_SUITES.filter(suite => mode === "settings" || (suite.id !== "codex-gray" && suite.id !== "clean")).map((suite) => ({
         id: `suite-${suite.id}`,
         label: isEn
           ? `Color Suite · ${suite.enLabel}`
@@ -223,6 +249,7 @@ export function AppShell({
     return [...navActions, ...projectActions, ...appearanceActions];
   }, [
     isEn,
+    mode,
     onSelectColorSuite,
     onToggleReadingFont,
     onToggleTheme,
@@ -230,6 +257,14 @@ export function AppShell({
     readingFont,
     theme,
   ]);
+
+  const sidebarToggle = (
+    <Button variant="ghost" size="icon" aria-expanded={sidebarOpen}
+      aria-label={isEn ? "Toggle navigation" : "切换导航"} aria-keyshortcuts="Meta+B Control+B"
+      onClick={toggleSidebar}>
+      <PanelLeft className="h-4 w-4" aria-hidden="true" />
+    </Button>
+  );
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-canvas text-ink">
@@ -242,7 +277,7 @@ export function AppShell({
       {sidebarOpen && (
         <aside
           aria-label={isEn ? "Workspace navigation" : "工作区导航"}
-          className="flex w-[244px] shrink-0 flex-col border-r border-line bg-canvas select-none"
+          className="flex w-[clamp(185px,23vw,236px)] shrink-0 flex-col border-r border-line bg-canvas select-none"
         >
           <div className="flex h-12 items-center justify-between px-3.5">
             {mode === "settings" ? (
@@ -251,36 +286,18 @@ export function AppShell({
                 className="inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[13px] font-medium text-ink-muted no-underline transition-colors hover:bg-hover hover:text-ink-strong"
               >
                 <ChevronLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Back to Workspace" : "返回工作台"}</span>
+                <span>{isEn ? "Back" : "返回"}</span>
               </a>
             ) : (
               <a
                 href={withModernQuery("/research")}
                 className="inline-flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-strong no-underline"
               >
-                <span className="grid h-6 w-6 place-items-center rounded-[6px] bg-accent font-reading text-[13px] font-bold text-accent-ink shadow-xs">
-                  S
-                </span>
+                <img src="/static/roundtable-mark.png" width={24} height={24} alt="" />
                 <span>Sci-Station</span>
               </a>
             )}
-          </div>
-
-          <div className="px-3 pb-2.5">
-            <button
-              type="button"
-              onClick={() => setCmdkOpen(true)}
-              aria-label={isEn ? "Open command palette" : "打开命令面板"}
-              className="flex h-8 w-full cursor-pointer items-center justify-between rounded-[7px] border border-line bg-surface px-2.5 text-[12px] text-ink-muted transition-colors hover:border-button-line hover:bg-elevated hover:text-ink-strong"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Quick jump…" : "快速跳转…"}</span>
-              </span>
-              <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                ⌘K
-              </kbd>
-            </button>
+            {sidebarToggle}
           </div>
 
           <div className="flex-1 overflow-y-auto px-2.5 pb-4">
@@ -289,9 +306,7 @@ export function AppShell({
                 aria-label={isEn ? "Settings categories" : "设置分类"}
                 className="space-y-0.5"
               >
-                <div className="px-2 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-muted uppercase">
-                  {isEn ? "Settings" : "设置"}
-                </div>
+                {settingsSearch}
                 {settingsNavItems.map((item) => (
                   <button
                     key={item.id}
@@ -321,6 +336,12 @@ export function AppShell({
                     {isEn ? "Workspace" : "工作台"}
                   </div>
                   {[
+                    {
+                      key: "lab",
+                      href: "/lab",
+                      label: isEn ? "AI Assistant" : "AI 助手",
+                      icon: MessageSquare,
+                    },
                     { key: "home", href: "/research", label: isEn ? "Home" : "主页", icon: Home },
                     {
                       key: "projects",
@@ -333,12 +354,6 @@ export function AppShell({
                       href: "/research?view=library",
                       label: isEn ? "Library" : "文献库",
                       icon: BookOpen,
-                    },
-                    {
-                      key: "lab",
-                      href: "/lab",
-                      label: isEn ? "AI Assistant" : "AI 助手",
-                      icon: MessageSquare,
                     },
                   ].map(({ key, href, label, icon: Icon }) => {
                     const isCurrent = activeNavKey === key;
@@ -367,9 +382,11 @@ export function AppShell({
 
                 <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
                   <div className="flex items-center justify-between px-2 pb-1">
-                    <span className="text-[11px] font-semibold text-ink-muted">
+                    <Button variant="ghost" size="sm" className="gap-1 px-0" aria-expanded={projectsOpen}
+                      aria-controls="shell-projects" onClick={() => setProjectsOpen(open => !open)}>
+                      <ChevronRight className={cn("h-3.5 w-3.5", projectsOpen && "rotate-90")} aria-hidden="true" />
                       {isEn ? "My Projects" : "我的项目"}
-                    </span>
+                    </Button>
                     <button
                       type="button"
                       onClick={() => {
@@ -383,6 +400,7 @@ export function AppShell({
                       <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
+                  <nav id="shell-projects" hidden={!projectsOpen}>
                   {projects.length > 0 ? (
                     projects.map((project) => {
                       const isCurrent = activeNavKey === `project:${project.id}`;
@@ -411,6 +429,7 @@ export function AppShell({
                       {isEn ? "No projects yet" : "暂无项目"}
                     </div>
                   )}
+                  </nav>
                 </section>
               </div>
             )}
@@ -433,15 +452,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col bg-surface">
         <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={isEn ? "Toggle navigation" : "切换导航"}
-              aria-expanded={sidebarOpen}
-              onClick={toggleSidebar}
-            >
-              <PanelLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-            </Button>
+            {!sidebarOpen && sidebarToggle}
             <div className="inline-flex shrink-0 items-center">
               <Button
                 variant="ghost"
@@ -469,20 +480,19 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             {topbarActions}
-            {!sidebarOpen && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="shrink-0"
-                onClick={() => setCmdkOpen(true)}
-                aria-label={isEn ? "Command palette" : "命令面板"}
-              >
-                <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                  ⌘K
-                </kbd>
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setCmdkOpen(true)}
+              aria-label={isEn ? "Search workspace" : "搜索工作区"}
+            >
+              <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+              <span className="max-[760px]:sr-only">{isEn ? "Search workspace" : "搜索工作区"}</span>
+              <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                ⌘K
+              </kbd>
+            </Button>
             {topbarEndActions}
           </div>
         </header>
@@ -495,7 +505,7 @@ export function AppShell({
         onOpenChange={setCmdkOpen}
         actions={commands}
         emptyText={isEn ? "No matching commands." : "未找到匹配的命令"}
-        placeholder={isEn ? "Jump to a screen, project, or theme…" : "搜索页面、项目或切换纸感主题…"}
+        placeholder={isEn ? "Jump to a screen, project, or theme…" : "搜索页面、项目或主题…"}
       />
     </div>
   );

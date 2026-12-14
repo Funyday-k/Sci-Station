@@ -1,20 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  BookOpen,
-  Calendar,
-  Cpu,
-  Download,
-  FileSpreadsheet,
-  FolderKanban,
-  Info,
-  Palette,
-  Puzzle,
-  Terminal,
-  Users,
+  Cpu, FolderKanban, Info, Keyboard, Monitor, Moon, Palette, Puzzle, Settings, Sun, Terminal,
 } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
 import {
-  COLOR_SUITES,
+  COLOR_SUITES, presetContrast, runtimeMeta, type CustomPreset,
   useAppearance,
   useInterfaceLanguage,
   type ColorSuite,
@@ -27,16 +17,15 @@ import {
   fetchProjects,
   fetchStudioSettings,
   fetchWorkspaceInfo,
-  fetchWorkspaceModules,
   getCachedProjects,
   updateStudioSettings,
-  updateWorkspaceModule,
   type ModelCatalogResponse,
   type ResearchProject,
   type StudioSettings,
   type WorkspaceInfo,
-  type WorkspaceModulesResponse,
+  type WorkspaceModule,
 } from "@/bridge/studio-api";
+import { getCredentialSession } from "@/bridge/provider-api";
 import { navigate, useAppLocation } from "@/bridge/router";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type SidebarItem } from "@/components/layout/AppShell";
@@ -48,59 +37,51 @@ import { Switch } from "@/components/ui/switch";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
 import { cn } from "@/lib/cn";
 
-type SectionId = "general" | "library" | "projects" | "models" | "cli" | "extensions" | "about";
+const sections = [
+  ["general", "通用", "General", Settings, "语言 language 启动 startup sidebar"],
+  ["appearance", "外观与主题", "Appearance & Themes", Palette, "显示 模式 对比度 自定义 预设 阅读 字体 font contrast dark color"],
+  ["shortcuts", "快捷键", "Shortcuts", Keyboard, "键盘 keyboard commands"],
+  ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
+  ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 approval execution"],
+  ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 项目 模块 转换 日历 提醒 library projects modules mineru pdf calendar reminders"],
+  ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "技能 tools skills roundtable discover"],
+  ["about", "关于", "About", Info, "api 文档 runtime"],
+] as const;
+type SectionId = typeof sections[number][0];
 
-const SECTION_IDS: readonly SectionId[] = [
-  "general",
-  "library",
-  "projects",
-  "models",
-  "cli",
-  "extensions",
-  "about",
-];
-
-const LIBRARY_MODULE_IDS = new Set(["paper-library", "recommendation"]);
-
-function parseSectionParam(raw: string | null): SectionId | null {
-  if (!raw) return null;
-  if (raw === "storage") return "projects";
-  if ((SECTION_IDS as readonly string[]).includes(raw)) {
-    return raw as SectionId;
-  }
-  return null;
+function parseSectionParam(raw: string | null, hash: string): SectionId {
+  if (raw === "projects" || raw === "library" || (!raw && ["#mineru", "#calendar"].includes(hash))) return "storage";
+  if (raw === "ai") return "cli";
+  if (raw === "plugins") return "extensions";
+  if (raw === "calendar") return "storage";
+  return sections.find(([id]) => id === raw)?.[0] ?? "general";
 }
 
 export function SettingsPage() {
-  const {
-    theme,
-    colorTheme,
-    readingFont,
-    textSize,
-    setTheme,
-    setColorTheme,
-    setReadingFont,
-    setTextSize,
-  } = useAppearance({ persist: true });
-
+  const appearance = useAppearance();
+  const { theme, colorTheme, readingFont, setTheme, setColorTheme, setReadingFont, setTextSize, restoreServerAppearance } = appearance;
   const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
-  const { search } = useAppLocation();
-  const section = parseSectionParam(new URLSearchParams(search).get("section")) ?? "general";
+  const { search, hash } = useAppLocation();
+  const section = parseSectionParam(new URLSearchParams(search).get("section"), hash);
+  const [filter, setFilter] = useState("");
   const [pendingSection, setPendingSection] = useState<SectionId | null>(null);
-  const [appearanceMode, setAppearanceMode] = useState<"system" | "light" | "dark">("system");
+  useEffect(() => {
+    if (section === "storage" && (hash === "#calendar" || hash === "#mineru")) {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
+  }, [hash, section]);
   const [appearanceStatus, setAppearanceStatus] = useState("");
   const [settings, setSettings] = useState<StudioSettings | null>(null);
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
   const [workspace, setWorkspace] = useState<(WorkspaceInfo & { folder?: string; desktop?: boolean }) | null>(null);
-  const [modulesState, setModulesState] = useState<WorkspaceModulesResponse | null>(null);
-  const [moduleStatus, setModuleStatus] = useState("");
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
   const [reminderSync, setReminderSync] = useState<{
     available?: boolean;
     syncNewAppleReminders?: boolean;
   } | null>(null);
   const [reminderStatus, setReminderStatus] = useState("");
+  const [savingReminder, setSavingReminder] = useState(false);
   const [storageStatus, setStorageStatus] = useState("");
 
   // Explicit-save collaboration draft
@@ -112,6 +93,8 @@ export function SettingsPage() {
   const [savingCollab, setSavingCollab] = useState(false);
 
   const isEn = locale === "en";
+  const runtime = runtimeMeta();
+  const appleAvailable = runtime ? runtime.dataset.apple === "true" : workspace?.desktop === true;
 
   useEffect(() => {
     let active = true;
@@ -119,13 +102,7 @@ export function SettingsPage() {
       .then((data) => {
         if (!active) return;
         setSettings(data);
-        setAppearanceMode(data.appearance);
-        if (data.appearance === "light" || data.appearance === "dark") {
-          setTheme(data.appearance);
-        }
-        setColorTheme(data.color_theme);
-        setTextSize(data.text_size);
-        setReadingFont(data.reading_font ?? "serif");
+        restoreServerAppearance(data);
         setDraftTimeout(String(data.timeout));
         setDraftMaxSteps(String(data.max_steps));
         setDraftMaxChildren(String(data.max_children));
@@ -147,12 +124,6 @@ export function SettingsPage() {
       })
       .catch(() => {});
 
-    void fetchWorkspaceModules()
-      .then((data) => {
-        if (active) setModulesState(data);
-      })
-      .catch(() => {});
-
     void fetchModelCatalog()
       .then((data) => {
         if (active) setCatalog(data);
@@ -165,12 +136,12 @@ export function SettingsPage() {
       .then((data) => {
         if (active) setReminderSync(data);
       })
-      .catch(() => {});
+      .catch(error => { if (active) setReminderStatus(String(error)); });
 
     return () => {
       active = false;
     };
-  }, [isEn, setColorTheme, setReadingFont, setTextSize, setTheme]);
+  }, [restoreServerAppearance]);
 
   const collabDirty = useMemo(() => {
     if (!settings) return false;
@@ -231,13 +202,7 @@ export function SettingsPage() {
   }
 
   function handleAppearanceMode(next: "system" | "light" | "dark") {
-    setAppearanceMode(next);
-    if (next === "light" || next === "dark") {
-      setTheme(next);
-    } else {
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      setTheme(prefersDark ? "dark" : "light");
-    }
+    setTheme(next);
     void saveInstantAppearance(
       { appearance: next },
       isEn ? "Theme mode saved" : "明暗主题已即时保存"
@@ -247,6 +212,10 @@ export function SettingsPage() {
   function handleColorSuite(suite: ColorSuite) {
     setColorTheme(suite);
     const meta = COLOR_SUITES.find((item) => item.id === suite);
+    if (suite === "codex-gray" || suite === "clean") {
+      setAppearanceStatus(isEn ? "Color theme saved" : "主题已保存");
+      return;
+    }
     void saveInstantAppearance(
       { color_theme: suite },
       isEn
@@ -314,26 +283,14 @@ export function SettingsPage() {
     setCollabStatus(isEn ? "Changes discarded" : "已还原未保存修改");
   }
 
-  async function handleToggleModule(moduleId: string, enabled: boolean) {
-    if (!modulesState) return;
-    setModuleStatus(isEn ? "Updating module…" : "正在更新模块状态…");
-    try {
-      const updated = await updateWorkspaceModule(modulesState.revision, moduleId, enabled);
-      setModulesState(updated);
-      setModuleStatus(isEn ? "Workspace module updated" : "工作区模块已更新");
-    } catch (err) {
-      setModuleStatus(err instanceof Error ? err.message : isEn ? "Update failed" : "更新失败");
-    }
-  }
-
   async function handleWorkspaceStorageAction(
     endpoint: "/api/workspace/choose-storage" | "/api/workspace/default-storage" | "/api/workspace/reveal",
     doneMessage: string
   ) {
     setStorageStatus(isEn ? "Working…" : "处理中…");
     try {
-      await requestJSON(endpoint, { method: "POST", body: {} });
-      setStorageStatus(doneMessage);
+      const result = await requestJSON<{ opened?: boolean }>(endpoint, { method: "POST", body: {} });
+      setStorageStatus(result?.opened === false ? (isEn ? "Cancelled" : "已取消") : doneMessage);
       void fetchWorkspaceInfo().then(setWorkspace).catch(() => {});
       void fetchProjects().then(setProjects).catch(() => {});
     } catch (err) {
@@ -344,6 +301,7 @@ export function SettingsPage() {
   }
 
   async function handleToggleReminderSync(enabled: boolean) {
+    setSavingReminder(true);
     setReminderStatus(isEn ? "Saving…" : "正在保存…");
     try {
       const updated = await requestJSON<{ available?: boolean; syncNewAppleReminders?: boolean }>(
@@ -357,74 +315,17 @@ export function SettingsPage() {
       setReminderStatus(isEn ? "Reminder sync preference saved" : "提醒同步偏好已保存");
     } catch (err) {
       setReminderStatus(err instanceof Error ? err.message : isEn ? "Save failed" : "保存失败");
-    }
+    } finally { setSavingReminder(false); }
   }
 
-  const libraryModules = useMemo(
-    () => (modulesState?.modules ?? []).filter((mod) => LIBRARY_MODULE_IDS.has(mod.id)),
-    [modulesState]
-  );
-
-  const projectModules = useMemo(
-    () => (modulesState?.modules ?? []).filter((mod) => !LIBRARY_MODULE_IDS.has(mod.id)),
-    [modulesState]
-  );
-
-  const navItems: SidebarItem[] = [
-    {
-      id: "general",
-      label: isEn ? "General & Appearance" : "通用与外观",
-      active: section === "general",
-      onClick: () => selectSection("general"),
-      icon: <Palette className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "library",
-      label: isEn ? "Library Settings" : "文献库设置",
-      active: section === "library",
-      onClick: () => selectSection("library"),
-      icon: <BookOpen className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "projects",
-      label: isEn ? "Project Settings" : "项目管理设置",
-      active: section === "projects",
-      onClick: () => selectSection("projects"),
-      icon: <FolderKanban className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "models",
-      label: isEn ? "Models & Providers" : "模型与服务商",
-      active: section === "models",
-      onClick: () => selectSection("models"),
-      icon: <Cpu className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "cli",
-      label: isEn ? "AI, CLI & Prompts" : "AI、CLI 与提示词",
-      active: section === "cli",
-      onClick: () => selectSection("cli"),
-      icon: <Terminal className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "extensions",
-      label: isEn ? "Extensions & Plugins" : "扩展与插件",
-      active: section === "extensions",
-      onClick: () => selectSection("extensions"),
-      icon: <Puzzle className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
-      id: "about",
-      label: isEn ? "About" : "关于",
-      active: section === "about",
-      onClick: () => selectSection("about"),
-      icon: <Info className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-  ];
-
-  const activeCategoryTitle =
-    navItems.find((item) => item.id === section)?.label ??
-    (isEn ? "Settings" : "设置");
+  const navItems: SidebarItem[] = sections.filter(parts =>
+    [parts[0], parts[1], parts[2], parts[4]].join(" ").toLowerCase().includes(filter.trim().toLowerCase())
+  ).map(([id, zh, en, Icon]) => ({
+    id, label: isEn ? en : zh, active: section === id, onClick: () => selectSection(id),
+    icon: <Icon className="h-4 w-4" aria-hidden="true" />,
+  }));
+  const current = sections.find(([id]) => id === section)!;
+  const activeCategoryTitle = isEn ? current[2] : current[1];
 
   return (
     <AppShell
@@ -433,6 +334,12 @@ export function SettingsPage() {
       locale={locale}
       mode="settings"
       settingsNavItems={navItems}
+      settingsSearch={<div className="mb-3">
+        <input type="search" value={filter} onChange={event => setFilter(event.target.value)}
+          className="settings-input w-full" aria-label={isEn ? "Search settings" : "搜索设置"}
+          placeholder={isEn ? "Search settings…" : "搜索设置…"} />
+        {!navItems.length && <p className="mt-2 text-xs text-ink-muted">{isEn ? "No matching settings" : "未找到匹配设置"}</p>}
+      </div>}
       projects={projects}
       theme={theme}
       readingFont={readingFont}
@@ -441,23 +348,16 @@ export function SettingsPage() {
       onToggleReadingFont={() => handleReadingFont(readingFont === "serif" ? "sans" : "serif")}
     >
       <div className="mx-auto max-w-[760px] space-y-6 px-8 py-7">
-        <header>
+        <div>
           <h1 className="m-0 font-reading text-[24px] font-semibold tracking-tight text-ink-strong">
             {activeCategoryTitle}
           </h1>
-        </header>
+        </div>
 
         {section === "general" && (
           <Card>
-            <CardTitle>{isEn ? "Appearance & Typography" : "外观与排版"}</CardTitle>
-            <CardDescription>
-              {isEn
-                ? "Preferences below apply and persist immediately without a separate Save button."
-                : "以下视觉与语言偏好即时生效并自动持久化，无需额外点击保存。"}
-            </CardDescription>
-
-            <div className="mt-5 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-[13.5px] font-medium text-ink-strong">
                     {isEn ? "Interface language" : "界面语言"}
@@ -494,248 +394,68 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                <div>
-                  <div className="text-[13.5px] font-medium text-ink-strong">
-                    {isEn ? "Theme mode" : "明暗模式"}
-                  </div>
-                  <div className="text-[12px] text-ink-muted">
-                    {isEn
-                      ? "Choose light paper, soft dark charcoal, or follow OS appearance."
-                      : "选择浅色纸感、柔和暗色，或跟随系统明暗自动切换。"}
-                  </div>
-                </div>
-                <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-                  {(
-                    [
-                      ["system", isEn ? "System" : "跟随系统"],
-                      ["light", isEn ? "Light" : "浅色纸感"],
-                      ["dark", isEn ? "Dark" : "柔和暗色"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      aria-pressed={appearanceMode === val}
-                      onClick={() => handleAppearanceMode(val)}
-                      className={cn(
-                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                        appearanceMode === val
-                          ? "bg-elevated text-ink-strong shadow-xs"
-                          : "text-ink-muted hover:text-ink-strong"
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-line pt-4">
-                <div className="mb-3">
-                  <div className="text-[13.5px] font-medium text-ink-strong">
-                    {isEn ? "Harmonized Paper Color Suites" : "全套纸感色彩主题"}
-                  </div>
-                  <div className="text-[12px] text-ink-muted">
-                    {isEn
-                      ? "Each suite coordinates canvas, reading surface, ink, hairline borders, and accent."
-                      : "每套主题整套联动底布、阅读面、墨色、分割线与强调色。"}
-                  </div>
-                </div>
-                <ThemeSuitePicker
-                  value={colorTheme}
-                  onChange={handleColorSuite}
-                  locale={locale}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
-                <div>
-                  <div className="text-[13.5px] font-medium text-ink-strong">
-                    {isEn ? "Serif font for AI responses & paper notes" : "AI 回复与论文笔记使用衬线字体"}
-                  </div>
-                  <div className="text-[12px] text-ink-muted">
-                    {isEn
-                      ? "Keep UI controls sans-serif while rendering long-form reading and notes in serif."
-                      : "界面控件保持无衬线字体，正文与科研笔记默认采用衬线排版。"}
-                  </div>
-                </div>
-                <Switch
-                  checked={readingFont === "serif"}
-                  onCheckedChange={(checked) => handleReadingFont(checked ? "serif" : "sans")}
-                  aria-label={isEn ? "Enable serif reading font" : "启用衬线阅读字体"}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                <div>
-                  <div className="text-[13.5px] font-medium text-ink-strong">
-                    {isEn ? "Reading text size" : "阅读字号"}
-                  </div>
-                  <p className="mt-1 mb-0 font-reading text-[14px] text-ink-muted">
-                    {isEn
-                      ? "Live preview: Straight-line probability paths reduce discretization drift."
-                      : "排版预览：最优传输条件向量场使低步数 ODE 采样更稳定、更具可复现性。"}
-                  </p>
-                </div>
-                <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-                  {(
-                    [
-                      ["standard", isEn ? "Standard" : "标准"],
-                      ["large", isEn ? "Large" : "大"],
-                      ["extra-large", isEn ? "Extra large" : "特大"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      aria-pressed={textSize === val}
-                      onClick={() => handleTextSize(val)}
-                      className={cn(
-                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                        textSize === val
-                          ? "bg-elevated text-ink-strong shadow-xs"
-                          : "text-ink-muted hover:text-ink-strong"
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <p
-                className="m-0 min-h-[18px] text-[12px] text-success"
-                role="status"
-                aria-live="polite"
-              >
-                {appearanceStatus}
-              </p>
+              <StartupPreference isEn={isEn} />
+              <p role="status" className="text-sm text-ink-muted">{appearanceStatus}</p>
             </div>
           </Card>
         )}
 
-        {section === "library" && (
-          <div className="space-y-5">
-            <Card>
-              <CardTitle>{isEn ? "Library Storage & Conversion" : "文献库存储与解析"}</CardTitle>
-              <CardDescription>
-                {isEn
-                  ? "Your shared library and projects use the same workspace data folder."
-                  : "公共文献库和项目共用同一个工作区数据文件夹。"}
-              </CardDescription>
-              <Button variant="ghost" size="sm" onClick={() => selectSection("projects")}>
-                {isEn ? "Change workspace data folder →" : "更改工作区数据文件夹 →"}
-              </Button>
-
-              <div className="mt-4 divide-y divide-line">
-                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div>
-                    <div className="text-[13.5px] font-medium text-ink-strong">
-                      {isEn ? "PDF to Markdown Conversion (MinerU)" : "PDF 结构化转换（MinerU）"}
-                    </div>
-                    <div className="text-[12px] text-ink-muted">
-                      {isEn
-                        ? "Configure MinerU conversion token and inspect PDF Markdown conversion status."
-                        : "管理 MinerU 转换令牌并查看本地 PDF 的 Markdown 解析状态。"}
-                    </div>
-                  </div>
-                  <a
-                    href="/tools?tab=convert"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                    <span>{isEn ? "Open Converter" : "管理转换设置"}</span>
-                  </a>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div>
-                    <div className="text-[13.5px] font-medium text-ink-strong">
-                      {isEn ? "Literature Discovery & Import" : "文献发现与导入"}
-                    </div>
-                    <div className="text-[12px] text-ink-muted">
-                      {isEn
-                        ? "Search arXiv categories and import papers directly into the shared library."
-                        : "检索 arXiv 分类与新文献，一键收录至当前公共文献库。"}
-                    </div>
-                  </div>
-                  <a
-                    href="/tools?tab=discover"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                    <span>{isEn ? "Open Discovery" : "打开文献发现"}</span>
-                  </a>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div>
-                    <div className="text-[13.5px] font-medium text-ink-strong">
-                      {isEn ? "Bibliography Export (BibTeX)" : "引文导出（BibTeX）"}
-                    </div>
-                    <div className="text-[12px] text-ink-muted">
-                      {isEn
-                        ? "Download the complete bibliography file for all papers in the workspace."
-                        : "导出当前文献库全部论文的标准 BibTeX 引文文件。"}
-                    </div>
-                  </div>
-                  <a
-                    href="/api/research/papers/bibliography"
-                    download="library.bib"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                  >
-                    <Download className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                    <span>{isEn ? "Export library.bib" : "导出 library.bib"}</span>
-                  </a>
-                </div>
+        {section === "appearance" && <div className="space-y-4">
+          <Card className="space-y-5">
+            <div className="settings-row"><span>{isEn ? "Display mode" : "显示模式"}</span>
+              <div className="settings-segments" role="group" aria-label={isEn ? "Display mode" : "显示模式"}>
+                {([[ "system", Monitor, isEn ? "System" : "跟随系统"], ["light", Sun, isEn ? "Light" : "浅色"],
+                  ["dark", Moon, isEn ? "Dark" : "深色"]] as const).map(([mode, Icon, label]) =>
+                    <Button key={mode} size="icon" variant="ghost" aria-label={label} title={label}
+                      aria-pressed={(appearance.activePreset?.polarity ?? appearance.displayMode) === mode}
+                      onClick={() => handleAppearanceMode(mode)}><Icon size={16} /></Button>)}
               </div>
-            </Card>
+            </div>
+            <div className="settings-row"><span>{isEn ? "Contrast" : "对比度"}</span>
+              <div className="settings-segments" role="group" aria-label={isEn ? "Contrast" : "对比度"}>
+                {(["default", "strong"] as const).map((value, index) =>
+                  <Button key={value} size="sm" variant="ghost" aria-pressed={appearance.contrast === value}
+                    onClick={() => appearance.setContrast(value)}>{(isEn ? ["Default", "Strong"] : ["默认", "增强"])[index]}</Button>)}
+              </div>
+            </div>
+            <ThemeSuitePicker value={appearance.activePreset ? undefined : colorTheme} onChange={handleColorSuite} locale={locale} />
+          </Card>
+          <CustomThemes appearance={appearance} isEn={isEn} />
+          <Card className="space-y-3">
+            <CardTitle>{isEn ? "Typography" : "阅读与字体"}</CardTitle>
+            <PreferenceSelect label={isEn ? "Interface font" : "界面字体"} value={appearance.uiFont}
+              options={[["inter", "Inter"], ["system", isEn ? "System" : "系统字体"]]} onChange={appearance.setUiFont} />
+            <PreferenceSelect label={isEn ? "Reading font" : "阅读字体"} value={readingFont}
+              options={[["serif", isEn ? "Serif" : "衬线体"], ["sans", isEn ? "Sans serif" : "无衬线体"]]} onChange={handleReadingFont} />
+            <PreferenceSelect label={isEn ? "Code font" : "代码字体"} value={appearance.codeFont}
+              options={[["jetbrains", "JetBrains Mono"], ["system", isEn ? "System monospace" : "系统等宽字体"]]} onChange={appearance.setCodeFont} />
+            <PreferenceSelect label={isEn ? "Reading text size" : "阅读字号"} value={appearance.textSize}
+              options={[["standard", isEn ? "Standard" : "标准"], ["large", isEn ? "Large" : "大"],
+                ["extra-large", isEn ? "Extra large" : "特大"]]} onChange={handleTextSize} />
+            <p className="editorial-prose rounded-md border border-line bg-surface p-4">
+              {isEn ? "A good research note starts with a question." : "一篇研究笔记，始于一个值得追问的问题。"}
+            </p>
+          </Card>
+          <p role="status" className="text-sm text-ink-muted">{appearanceStatus}</p>
+        </div>}
 
-            {libraryModules.length > 0 && (
-              <Card>
-                <CardTitle>{isEn ? "Library Modules" : "文献库功能模块"}</CardTitle>
-                <CardDescription>
-                  {isEn
-                    ? "Enable or disable workspace-level library and recommendation modules."
-                    : "控制当前工作区中文献库与文献推荐模块的启用状态。"}
-                </CardDescription>
-                <div className="mt-4 divide-y divide-line">
-                  {libraryModules.map((mod) => (
-                    <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
-                      <div>
-                        <div className="text-[13.5px] font-medium text-ink-strong">
-                          {isEn ? mod.title : mod.chineseTitle}
-                        </div>
-                        {(mod.chineseDescription || mod.description) && (
-                          <div className="text-[12px] text-ink-muted">
-                            {isEn ? mod.description : mod.chineseDescription}
-                          </div>
-                        )}
-                      </div>
-                      <Switch
-                        checked={mod.effective}
-                        disabled={mod.configurable === false}
-                        onCheckedChange={(checked) => void handleToggleModule(mod.id, checked)}
-                        aria-label={isEn ? mod.title : mod.chineseTitle}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
-                  {moduleStatus}
-                </p>
-              </Card>
-            )}
-          </div>
-        )}
+        {section === "shortcuts" && <Card><table className="w-full text-left">
+          <thead><tr><th>{isEn ? "Action" : "操作"}</th><th>{isEn ? "Shortcut" : "快捷键"}</th></tr></thead>
+          <tbody>{[
+            ["⌘K / Ctrl+K", isEn ? "Search workspace" : "搜索工作区"],
+            ["⌘B / Ctrl+B", isEn ? "Toggle sidebar" : "切换侧栏"],
+            ["⌘, / Ctrl+,", isEn ? "Open settings" : "打开设置"],
+            ["Enter", isEn ? "Send message" : "发送消息"], ["Shift+Enter", isEn ? "New line in composer" : "在输入框中换行"],
+            ["Esc", isEn ? "Close command palette" : "关闭命令面板"],
+          ].map(([key, action]) => <tr key={key} className="border-t border-line"><td className="py-2">{action}</td><td><kbd>{key}</kbd></td></tr>)}</tbody>
+        </table></Card>}
 
-        {section === "projects" && (
+        {section === "storage" && (
           <div className="space-y-5">
             <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle>{isEn ? "Workspace & Project Modules" : "工作区目录与项目模块"}</CardTitle>
+                  <CardTitle>{isEn ? "Workspace data folder" : "工作区数据文件夹"}</CardTitle>
                   <CardDescription>
                     {isEn
                       ? "The active data folder stores both your shared library and your projects."
@@ -758,6 +478,7 @@ export function SettingsPage() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!workspace?.desktop}
                   onClick={() =>
                     void handleWorkspaceStorageAction(
                       "/api/workspace/choose-storage",
@@ -770,6 +491,7 @@ export function SettingsPage() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!workspace?.desktop}
                   onClick={() =>
                     void handleWorkspaceStorageAction(
                       "/api/workspace/default-storage",
@@ -782,6 +504,7 @@ export function SettingsPage() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!workspace?.desktop}
                   onClick={() =>
                     void handleWorkspaceStorageAction(
                       "/api/workspace/reveal",
@@ -798,47 +521,14 @@ export function SettingsPage() {
                 </p>
               )}
 
-              <div className="mt-4 divide-y divide-line border-t border-line pt-2">
-                {projectModules.length > 0 ? (
-                  projectModules.map((mod) => (
-                    <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
-                      <div>
-                        <div className="text-[13.5px] font-medium text-ink-strong">
-                          {isEn ? mod.title : mod.chineseTitle}
-                        </div>
-                        {(mod.chineseDescription || mod.description) && (
-                          <div className="text-[12px] text-ink-muted">
-                            {isEn ? mod.description : mod.chineseDescription}
-                          </div>
-                        )}
-                      </div>
-                      <Switch
-                        checked={mod.effective}
-                        disabled={mod.configurable === false}
-                        onCheckedChange={(checked) => void handleToggleModule(mod.id, checked)}
-                        aria-label={isEn ? mod.title : mod.chineseTitle}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <p className="py-3 text-[13px] text-ink-muted">
-                    {isEn ? "No configurable project modules reported." : "暂无可配置的项目模块。"}
-                  </p>
-                )}
-              </div>
-              <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
-                {moduleStatus}
-              </p>
+              <a href="/api/research/papers/bibliography" download="library.bib" className="mt-3 inline-block text-accent">
+                {isEn ? "Export library bibliography" : "导出文献库 BibTeX"}
+              </a>
             </Card>
-
-            <Card>
-              <CardTitle>{isEn ? "Project Schedule & Reminders" : "项目任务与日程同步"}</CardTitle>
-              <CardDescription>
-                {isEn
-                  ? "Sync new project tasks to system Calendar and Apple Reminders."
-                  : "配置新建项目任务与系统日历、Apple 提醒事项的自动同步规则。"}
-              </CardDescription>
-
+            <ModuleSettings projects={projects} isEn={isEn} />
+            <MinerSettings isEn={isEn} />
+            <Card id="calendar">
+              <CardTitle>{isEn ? "System calendar & reminders" : "系统日历与提醒"}</CardTitle>
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
                   <div>
@@ -846,7 +536,7 @@ export function SettingsPage() {
                       {isEn ? "Sync new tasks to Apple Reminders" : "将新任务自动同步到 Apple 提醒事项"}
                     </div>
                     <div className="text-[12px] text-ink-muted">
-                      {reminderSync?.available === false
+                      {!appleAvailable || reminderSync?.available === false
                         ? isEn
                           ? "Apple Reminders integration requires macOS desktop permissions."
                           : "需要 macOS 桌面应用与系统提醒事项权限。"
@@ -857,7 +547,7 @@ export function SettingsPage() {
                   </div>
                   <Switch
                     checked={Boolean(reminderSync?.syncNewAppleReminders)}
-                    disabled={reminderSync?.available === false}
+                    disabled={savingReminder || !appleAvailable || !reminderSync || reminderSync.available === false}
                     onCheckedChange={(checked) => void handleToggleReminderSync(checked)}
                     aria-label={isEn ? "Sync new tasks to Apple Reminders" : "将新任务自动同步到 Apple 提醒事项"}
                   />
@@ -866,13 +556,7 @@ export function SettingsPage() {
                   <span className="text-[12px] text-success" role="status" aria-live="polite">
                     {reminderStatus}
                   </span>
-                  <a
-                    href="/tools?tab=calendar"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                  >
-                    <Calendar className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                    <span>{isEn ? "Calendar Permissions" : "管理日历权限"}</span>
-                  </a>
+                  <CalendarStatus isEn={isEn} desktop={appleAvailable} />
                 </div>
               </div>
             </Card>
@@ -1038,59 +722,13 @@ export function SettingsPage() {
           </div>
         )}
 
-        {section === "extensions" && (
-          <div className="space-y-4">
-            <Card>
-              <CardTitle>{isEn ? "Built-in AI Collaboration Tools" : "AI 助手内置协作工具"}</CardTitle>
-              <CardDescription>
-                {isEn
-                  ? "Tools the AI Assistant can invoke directly inside a conversation."
-                  : "AI 助手可在对话过程中自动或按需调用的内置协作工具。"}
-              </CardDescription>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-surface px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
-                    <Users className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                  </span>
-                  <div>
-                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-strong">
-                      <span>{isEn ? "Roundtable Discussion Tool" : "圆桌讨论工具"}</span>
-                      <Badge variant="success">{isEn ? "Built-in Tool" : "内置工具"}</Badge>
-                    </div>
-                    <div className="text-[12px] text-ink-muted">
-                      {isEn
-                        ? "Summoned inside AI chat with pre-filled topic & seats, launching a multi-AI group chat."
-                        : "在对话中由 AI 调用并预填议题与席位，启动后自动拉起多 AI 群聊讨论。"}
-                    </div>
-                  </div>
-                </div>
-                <a
-                  href="/lab?tool=roundtable"
-                  className="inline-flex h-8 items-center rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                >
-                  {isEn ? "Open in AI Assistant →" : "在 AI 助手中调用 →"}
-                </a>
-              </div>
-            </Card>
-
-            <Card>
-              <CardTitle>{isEn ? "Extensions & Plugin Catalog" : "扩展插件目录"}</CardTitle>
-              <CardDescription>
-                {isEn
-                  ? "Manage versioned plugin catalogs and installed research connectors."
-                  : "查看并管理工作区已安装的版本化科研插件与连接器。"}
-              </CardDescription>
-              <div className="mt-4 flex h-12 items-center justify-between rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                <span>
-                  {isEn
-                    ? "Local plugin catalog is managed inside the active workspace."
-                    : "工作区扩展插件按版本化清单进行权限校验与安装管理。"}
-                </span>
-                <Badge variant="neutral">{isEn ? "Ready" : "已就绪"}</Badge>
-              </div>
-            </Card>
-          </div>
-        )}
+        {section === "extensions" && <div className="space-y-4">
+          <Card className="space-y-3"><CardTitle>{isEn ? "Built-in AI tools" : "内置 AI 工具"}</CardTitle>
+            <p><code>/roundtable</code> · {isEn ? "Discuss a topic with multiple AI participants" : "与多个 AI 席位讨论同一议题"}</p>
+            <p><code>/discover</code> · {isEn ? "Discover research papers" : "检索研究文献"}</p>
+          </Card>
+          <PluginCatalog isEn={isEn} />
+        </div>}
 
         {section === "about" && (
           <Card>
@@ -1101,6 +739,7 @@ export function SettingsPage() {
                 : "在本地工作区整理论文、笔记和研究项目。"}
             </CardDescription>
             <div className="mt-4 flex flex-wrap items-center gap-2">
+              {runtime && <span className="w-full">{runtime.dataset.version} ({runtime.dataset.build}) · {runtime.content}</span>}
               {workspace?.name && (
                 <span>{isEn ? "Workspace" : "当前工作区"} · {workspace.name}</span>
               )}
@@ -1146,4 +785,249 @@ export function SettingsPage() {
       </Dialog>
     </AppShell>
   );
+}
+
+function PreferenceSelect<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void;
+}) {
+  return <label className="settings-row">
+    <span>{label}</span>
+    <select className="settings-input max-w-full pr-8" value={value} onChange={event => onChange(event.target.value as T)}>
+      {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    </select>
+  </label>;
+}
+
+function StartupPreference({ isEn }: { isEn: boolean }) {
+  const [value, setValue] = useState(() => {
+    try { return localStorage.getItem("studio.sidebar-on-start") || "expanded"; }
+    catch { return "expanded"; }
+  });
+  return <PreferenceSelect label={isEn ? "Sidebar on startup" : "启动时的侧栏"} value={value}
+    options={[["expanded", isEn ? "Expanded" : "展开"], ["collapsed", isEn ? "Collapsed" : "收起"]]}
+    onChange={next => {
+      setValue(next);
+      try { localStorage.setItem("studio.sidebar-on-start", next); } catch { /* Storage unavailable. */ }
+    }} />;
+}
+
+const initialPreset: CustomPreset = {
+  name: "", polarity: "light", canvas: "#f4f4f5", surface: "#ffffff", ink: "#18181b", accent: "#2563eb",
+};
+
+function CustomThemes({ appearance, isEn }: { appearance: ReturnType<typeof useAppearance>; isEn: boolean }) {
+  const [draft, setDraft] = useState<CustomPreset | null>(null);
+  const [original, setOriginal] = useState<CustomPreset | null>(null);
+  const ratio = draft ? presetContrast(draft) : 0;
+  const name = draft?.name.trim() || "";
+  const duplicate = original?.name !== name && appearance.customPresets.some(preset => preset.name === name);
+  return <Card className="space-y-3">
+    <div className="settings-row">
+      <CardTitle>{isEn ? "Custom presets" : "自定义预设"}</CardTitle>
+      {!draft && <Button size="sm" onClick={() => { setOriginal(null); setDraft(initialPreset); }}>{isEn ? "+ New custom theme" : "+ 新建自定义主题"}</Button>}
+    </div>
+    {appearance.customPresets.map(preset => <div key={preset.name} className="settings-row">
+      <Button className="max-w-full" aria-pressed={appearance.activePreset?.name === preset.name}
+        onClick={() => appearance.selectPreset(preset.name)}>
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: preset.accent }} />
+        <span className="truncate">{preset.name}</span>
+      </Button>
+      <span className="flex gap-1">
+      <Button size="sm" variant="ghost" aria-label={(isEn ? "Edit " : "编辑 ") + preset.name}
+        onClick={() => { setOriginal(preset); setDraft(preset); }}>{isEn ? "Edit" : "编辑"}</Button>
+      <Button size="sm" variant="ghost" aria-label={(isEn ? "Delete " : "删除 ") + preset.name}
+        onClick={() => {
+          appearance.deletePreset(preset.name);
+          if (original?.name === preset.name) setDraft(null);
+        }}>{isEn ? "Delete" : "删除"}</Button>
+      </span>
+    </div>)}
+    {appearance.activePreset && <Button size="sm" variant="ghost" onClick={() => appearance.selectPreset("")}>
+      {isEn ? "Restore built-in theme" : "恢复内置主题"}
+    </Button>}
+    {draft && <form className="space-y-3 border-t border-line pt-3" onSubmit={event => {
+      event.preventDefault();
+      if (name && !duplicate && ratio >= 4.5) {
+        appearance.savePreset({ ...draft, name }, original?.name);
+        setDraft(null);
+      }
+    }}>
+      <label className="settings-row">{isEn ? "Preset name" : "预设名称"}
+        <input required autoFocus maxLength={60} className="settings-input" value={draft.name}
+          onChange={event => setDraft({ ...draft, name: event.target.value })} />
+      </label>
+      {duplicate && <p role="alert">{isEn ? "Choose a different name." : "此名称已被使用。"}</p>}
+      <PreferenceSelect label={isEn ? "Theme polarity" : "主题明暗"} value={draft.polarity}
+        options={[["light", isEn ? "Light" : "浅色"], ["dark", isEn ? "Dark" : "深色"]]}
+        onChange={polarity => setDraft({ ...draft, polarity })} />
+      <div className="grid grid-cols-2 gap-3">
+        {([["canvas", "背景", "Background"], ["surface", "表面", "Surface"], ["ink", "文字", "Ink"],
+          ["accent", "强调色", "Accent"]] as const).map(([key, zh, en]) =>
+          <label key={key} className="settings-row">{isEn ? en : zh}
+            <input type="color" value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+          </label>)}
+      </div>
+      <div className="rounded-md p-3" style={{ backgroundColor: draft.canvas, color: draft.ink }}>
+        <span className="block rounded px-2 py-1" style={{ backgroundColor: draft.surface }}>
+          {isEn ? "Preview" : "预览"} · <span style={{ color: draft.accent }}>{name || (isEn ? "Accent" : "强调色")}</span>
+        </span>
+      </div>
+      <div aria-live="polite"><Badge variant={ratio >= 4.5 ? "success" : "warning"}>
+        WCAG AA · {ratio.toFixed(2)}:1 · {ratio >= 4.5 ? (isEn ? "Pass" : "通过") : (isEn ? "Requires 4.5:1" : "需达到 4.5:1")}
+      </Badge></div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={!name || duplicate || ratio < 4.5}>{isEn ? "Save preset" : "保存预设"}</Button>
+        <Button onClick={() => setDraft(original ?? initialPreset)}>{isEn ? "Reset" : "重置"}</Button>
+        <Button variant="ghost" onClick={() => setDraft(null)}>{isEn ? "Cancel" : "取消"}</Button>
+      </div>
+    </form>}
+  </Card>;
+}
+
+type ModuleSnapshot = { revision: string; modules: (WorkspaceModule & { enabled: boolean; missing?: string[] })[] };
+
+function ModuleSettings({ projects, isEn }: { projects: ResearchProject[]; isEn: boolean }) {
+  const [project, setProject] = useState("");
+  const [snapshot, setSnapshot] = useState<ModuleSnapshot | null>(null);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const url = "/api/research/modules" + (project ? "?project=" + encodeURIComponent(project) : "");
+  useEffect(() => {
+    let active = true;
+    setSnapshot(null);
+    setStatus("");
+    void requestJSON<ModuleSnapshot>(url)
+      .then(data => { if (active) setSnapshot(data); })
+      .catch(error => { if (active) setStatus(error.message); });
+    return () => { active = false; };
+  }, [url]);
+  async function toggle(id: string, enabled: boolean) {
+    if (!snapshot || busy) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      setSnapshot(await requestJSON<ModuleSnapshot>(url, {
+        method: "PATCH", body: { revision: snapshot.revision, action: "set", id, enabled },
+      }));
+    } catch (error) {
+      setStatus(String(error));
+      setSnapshot(await requestJSON<ModuleSnapshot>(url).catch(() => null));
+    } finally { setBusy(false); }
+  }
+  return <Card className="space-y-3">
+    <CardTitle>{isEn ? "Workspace & project modules" : "工作区与项目模块"}</CardTitle>
+    <label className="settings-row">{isEn ? "Scope" : "作用范围"}
+      <select className="settings-input max-w-full pr-8" value={project} disabled={busy}
+        onChange={event => { setSnapshot(null); setProject(event.target.value); }}>
+        <option value="">{isEn ? "Workspace" : "工作区"}</option>
+        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </label>
+    {snapshot?.modules?.map(mod => <div key={mod.id} className="settings-row border-t border-line pt-2">
+      <span>{isEn ? mod.title : mod.chineseTitle}{!!mod.missing?.length && <small className="block text-ink-muted">
+        {isEn ? "Requires" : "依赖"} · {mod.missing.join(", ")}
+      </small>}</span>
+      <Switch checked={mod.enabled ?? mod.effective} disabled={busy || mod.configurable === false}
+        aria-label={isEn ? mod.title : mod.chineseTitle} onCheckedChange={checked => void toggle(mod.id, checked)} />
+    </div>)}
+    {status && <p role="alert">{status}</p>}
+  </Card>;
+}
+
+function MinerSettings({ isEn }: { isEn: boolean }) {
+  const [session, setSession] = useState(getCredentialSession);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const url = "/api/research/tools/mineru/credential";
+  useEffect(() => {
+    const sync = () => setSession(getCredentialSession());
+    window.addEventListener("scistation:credential-session", sync);
+    sync();
+    return () => window.removeEventListener("scistation:credential-session", sync);
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    setConfigured(null);
+    setError("");
+    void requestJSON<{ configured: boolean }>(url, {
+      trusted: true, headers: { "X-Sci-Station-Credential-Session": session },
+    }).then(result => { if (active) setConfigured(result.configured); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [session]);
+  async function write(action: "save" | "clear") {
+    if (busy || !session) return;
+    if (action === "clear" && !window.confirm(isEn ? "Clear the stored MinerU token?" : "清除已保存的 MinerU 令牌？")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await requestJSON<{ configured: boolean }>(url, {
+        headers: { "X-Sci-Station-Credential-Session": session },
+        body: action === "save" ? { action, token: token.trim() } : { action },
+      });
+      setToken("");
+      setConfigured(result.configured);
+    } catch (err) { setError(String(err)); }
+    finally { setBusy(false); }
+  }
+  return <Card id="mineru" className="space-y-3">
+    <CardTitle>{isEn ? "PDF conversion (MinerU)" : "PDF 转换（MinerU）"}</CardTitle>
+    <p role="status">{!session ? (isEn ? "Open Settings in the desktop app to manage your token." : "请在桌面应用设置中管理令牌。")
+      : configured === null ? (error ? (isEn ? "Status unavailable" : "状态不可用") : (isEn ? "Loading…" : "读取中…"))
+      : configured ? (isEn ? "Token configured" : "已配置令牌") : (isEn ? "No token configured" : "尚未配置令牌")}</p>
+    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void write("save"); }}>
+      <input type="password" autoComplete="off" spellCheck={false} aria-label="MinerU Token" placeholder="MinerU Token"
+        disabled={!session || busy} className="settings-input flex-1" value={token} onChange={event => setToken(event.target.value)} />
+      <Button type="submit" disabled={!session || !token.trim() || busy}>{isEn ? "Save token" : "保存令牌"}</Button>
+      <Button variant="ghost" disabled={!session || !configured || busy} onClick={() => void write("clear")}>{isEn ? "Clear token" : "清除令牌"}</Button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+  </Card>;
+}
+
+function CalendarStatus({ isEn, desktop }: { isEn: boolean; desktop: boolean }) {
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function check() {
+    setBusy(true);
+    const now = new Date();
+    const reference = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+    try {
+      const result = await requestJSON<{ eventsError?: string; remindersError?: string }>("/api/research/tools/schedule", {
+        body: { reference, prompt: true },
+      });
+      const available = isEn ? "Available" : "可用";
+      setStatus([(isEn ? "Calendar" : "日历") + " · " + (result.eventsError || available),
+        (isEn ? "Reminders" : "提醒事项") + " · " + (result.remindersError || available)].join(" / "));
+    } catch (err) { setStatus(String(err)); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-2">
+    <Button size="sm" disabled={!desktop || busy} onClick={() => void check()}>{isEn ? "Check calendar access" : "检查日历与提醒权限"}</Button>
+    <p role="status">{desktop ? status : (isEn ? "Requires the macOS desktop app" : "需要 macOS 桌面应用")}</p>
+  </div>;
+}
+
+type CatalogEntry = { id: string; name: string; version: string; source_id: string };
+function PluginCatalog({ isEn }: { isEn: boolean }) {
+  const [data, setData] = useState<{ installed: CatalogEntry[]; available: CatalogEntry[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void requestJSON<NonNullable<typeof data>>("/api/studio/plugins")
+      .then(value => { if (active) setData(value); }).catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, []);
+  return <Card className="space-y-3"><CardTitle>{isEn ? "Workspace plugin catalog" : "工作区插件目录"}</CardTitle>
+    {error && <p role="alert">{error}</p>}
+    {data && (["installed", "available"] as const).map((key, i) => <div key={key}>
+      <h3 className="font-medium">{(isEn ? ["Installed", "Available"] : ["已安装", "可安装"])[i]}</h3>
+      {data[key]?.length ? <ul>{data[key].map(item => <li key={item.source_id + "/" + item.id}>
+        {item.name} · {item.version}
+      </li>)}</ul> : <p className="text-sm text-ink-muted">{isEn ? "None" : "暂无"}</p>}
+    </div>)}
+  </Card>;
 }

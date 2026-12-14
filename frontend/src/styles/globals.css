@@ -77,3 +77,10 @@
   max-inline-size: var(--reading-measure);
   color: var(--ink-primary);
 }
+
+@layer components {
+  .settings-row { @apply flex flex-wrap items-center justify-between gap-3 text-sm; }
+  .settings-input { @apply min-w-0 rounded-md border border-control-line bg-surface px-2.5 py-1.5 text-sm text-ink; }
+  .settings-segments { @apply inline-flex items-center rounded-md border border-line bg-subtle p-0.5; }
+  .settings-segments button[aria-pressed="true"] { @apply bg-elevated text-ink-strong shadow-sm; }
+}

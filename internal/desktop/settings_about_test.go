@@ -52,7 +52,7 @@ func TestSettingsAboutReportsRuntimeAndReadiness(t *testing.T) {
 func TestSettingsAboutRendersBuildAndSafeWorkspaceStatus(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	api.workspaceDir = filepath.Join(t.TempDir(), "private-workspace-root")
-	const route = "/settings?section=about"
+	const route = "/settings?section=about&ui=classic"
 	ready := navigationRequest(t, api, http.MethodGet, route, "", http.StatusOK).Body.String()
 	assertSettingsAboutHealth(t, ready, "Ready")
 	api.pluginErr = errors.New("private plugin store error")
@@ -94,7 +94,7 @@ func TestSettingsAppleIntegrationsRenderOnlyWhenSupported(t *testing.T) {
 	api := openNavigationFixture(t, t.TempDir())
 	for _, desktop := range []bool{false, true} {
 		api.desktop = desktop
-		page := navigationRequest(t, api, http.MethodGet, "/settings?section=calendar", "", http.StatusOK).Body.String()
+		page := navigationRequest(t, api, http.MethodGet, "/settings?section=calendar&ui=classic", "", http.StatusOK).Body.String()
 		wantControl := desktop && runtime.GOOS == "darwin" && nativeDesktopRenderer == "WKWebView"
 		if strings.Contains(page, `id="sync-new-apple-reminders"`) != wantControl {
 			t.Errorf("unexpected Apple Reminders control for desktop=%v and renderer=%q", desktop, nativeDesktopRenderer)

@@ -169,7 +169,7 @@ func TestPromptWorkbenchSurface(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	settings := read("/settings?section=ai")
+	settings := read("/settings?section=ai&ui=classic")
 	if !strings.Contains(settings, `id="open-prompt-workbench"`) || strings.Contains(settings, `id="prompt-editor"`) {
 		t.Fatal("expected a compact AI settings entry")
 	}
