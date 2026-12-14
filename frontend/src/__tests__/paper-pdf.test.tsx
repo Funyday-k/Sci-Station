@@ -9,10 +9,11 @@ const path = "/api/research/papers/sample";
 const click = (name: string) => userEvent.setup().click(screen.getByRole("button", { name }));
 
 function Reader({ initialPage = 0 }: { initialPage?: number }) {
-  const [page, setPage] = useState(initialPage);
+  const [{ page, continuous }, setPosition] = useState({ page: initialPage, continuous: !initialPage });
+  const setPage = (page: number, continuous = false) => setPosition({ page, continuous });
   return <>
     <button onClick={() => setPage(2)}>批注</button>
-    <PaperPdf paper={paper} en={false} page={page} onPage={setPage} />
+    <PaperPdf paper={paper} en={false} page={page} continuous={continuous} onPage={setPage} />
   </>;
 }
 
@@ -62,13 +63,25 @@ describe("PaperPdf", () => {
     const onPage = vi.fn();
     render(<PaperPdf paper={{ ...paper, title: "" }} en page={99} onPage={onPage} />);
     const image = await screen.findByRole("img");
-    expect(onPage).toHaveBeenCalledWith(2);
+    expect(onPage).toHaveBeenCalledWith(2, false);
     expect(await screen.findByRole("alert")).toHaveTextContent("Page 99 is unavailable. Showing page 2.");
     expect(image).toHaveAttribute("src", path + "/pages/2/image");
     fireEvent.error(image);
     expect(screen.getByTitle("PDF Preview")).toHaveAttribute("src", path + "/pdf#page=2&zoom=page-width");
     await click("Continuous view");
-    expect(onPage).toHaveBeenLastCalledWith(0);
+    expect(onPage).toHaveBeenLastCalledWith(2, true);
+  });
+
+  it("finishes checking the page range even when resuming before the page count arrives", async () => {
+    let finish!: (value: Response) => void;
+    const fetch = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+    render(<Reader initialPage={99} />);
+    await click("返回连续阅读");
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    await act(async () => finish(Response.json({ pages: 3 })));
+    expect(screen.getByTitle(paper.title)).toHaveAttribute("src", path + "/pdf#page=3&zoom=page-width");
+    expect(screen.queryByRole("button", { name: "返回连续阅读" })).not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("aborts the previous probe and ignores late results after an attachment replacement", async () => {

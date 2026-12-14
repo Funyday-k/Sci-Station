@@ -8,7 +8,8 @@ interface PdfProps {
   paper: ResearchPaper;
   en: boolean;
   page: number;
-  onPage: (page: number) => void;
+  continuous?: boolean;
+  onPage: (page: number, continuous?: boolean) => void;
 }
 
 export function PaperPdf(props: PdfProps) {
@@ -16,19 +17,20 @@ export function PaperPdf(props: PdfProps) {
   return <PdfDocument key={JSON.stringify([props.paper.id, props.paper.file_sha256])} {...props} />;
 }
 
-function PdfDocument({ paper, en, page, onPage }: PdfProps) {
+function PdfDocument({ paper, en, page, continuous, onPage }: PdfProps) {
   const root = "/api/research/papers/" + encodeURIComponent(paper.id);
   const title = paper.title || "PDF Preview";
-  const jumping = Number.isSafeInteger(page) && page > 0;
+  const hasPage = Number.isSafeInteger(page) && page > 0;
+  const jumping = !continuous && hasPage;
   // null = not probed yet, 0 = native page rendering unavailable.
   const [pages, setPages] = useState<number | null>(null);
   const [missing, setMissing] = useState(0);
-  const [resume, setResume] = useState(0);
   const [failed, setFailed] = useState(0);
   const [loaded, setLoaded] = useState(0);
 
   useEffect(() => {
-    if (!jumping || pages !== null) return;
+    // Keep a pending bounds check alive if the user resumes immediately.
+    if (!hasPage || pages !== null) return;
     const controller = new AbortController();
     const { signal } = controller;
     void requestJSON<{ pages: number; renderer?: string }>(root + "/pages", { signal })
@@ -38,21 +40,20 @@ function PdfDocument({ paper, en, page, onPage }: PdfProps) {
       })
       .catch(() => { if (!signal.aborted) setPages(0); });
     return () => controller.abort();
-  }, [root, jumping, pages]);
+  }, [root, hasPage, pages]);
 
-  const current = jumping ? Math.min(page, pages || 1_000_000) : 0;
+  const current = hasPage ? Math.min(page, pages || 1_000_000) : 0;
   useEffect(() => {
-    if (jumping && current !== page) {
-      setMissing(page);
-      onPage(current);
+    if (hasPage && current !== page) {
+      setMissing(jumping ? page : 0);
+      onPage(current, !jumping);
     } else if (!jumping || current !== pages) setMissing(0);
-  }, [jumping, page, current, onPage, pages]);
+  }, [hasPage, jumping, page, current, onPage, pages]);
 
   // Keep the selectable original as the default. Fragments are only hints to
   // the embedded viewer; use PDFKit for exact annotation jumps when available.
   const fallback = jumping && (pages === 0 || failed === current);
-  const originalPage = jumping ? current : resume;
-  const src = root + "/pdf" + (originalPage ? `#page=${originalPage}&zoom=page-width` : "");
+  const src = root + "/pdf" + (current ? `#page=${current}&zoom=page-width` : "");
   const loading = jumping && !fallback && (pages === null || loaded !== current);
   return <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
     {jumping && <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1">
@@ -75,10 +76,7 @@ function PdfDocument({ paper, en, page, onPage }: PdfProps) {
       {fallback && <span role="status" className="text-xs text-ink-muted">
         {en ? "Check the page in the original PDF" : "已打开 PDF 原件，请核对页码"}
       </span>}
-      <Button className="ml-auto" size="sm" variant="ghost" onClick={() => {
-        setResume(current);
-        onPage(0);
-      }}>
+      <Button className="ml-auto" size="sm" variant="ghost" onClick={() => onPage(current, true)}>
         <FileText size={14} aria-hidden="true" />{en ? "Continuous view" : "返回连续阅读"}
       </Button>
     </div>}

@@ -76,21 +76,63 @@ describe("ReaderPage", () => {
     await user.click(screen.getByRole("button", { name: "第 5 页" }));
     expect(await screen.findByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf#page=5&zoom=page-width");
   });
-  it("opens an annotation at its page and never carries it over to a different paper", async () => {
-    window.history.replaceState({}, "", "/reader?paper=a&project=p&page=2");
+
+  it("uses the last explicit page for new notes after continuous reading and resets it for a replaced PDF", async () => {
+    window.history.replaceState({}, "", "/reader?paper=a");
     const user = userEvent.setup();
-    const papers = [{id:"a", title:"First",has_pdf:true}, {id:"b",title:"Second",has_pdf:true}];
+    const paper = {
+      id: "a", title: "Capture", has_pdf: true, revision: 1, file_sha256: "original",
+      annotations: [{ id: "first", page: 2, note: "Bounds" }],
+      reading_position: { page: 1, sourceHash: "original" },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/pages")) return Response.json({ pages: 3 });
+      if (url === "/api/research/papers/a" && init?.method === "PATCH") {
+        return Response.json({ ...paper, file_sha256: "replacement", revision: 2, status: "read" });
+      }
+      if (String(url).endsWith("/papers/a")) return Response.json(paper);
+      return Response.json([]);
+    });
+    render(<ReaderPage />);
+    await user.click(await screen.findByRole("button", { name: "第 2 页" }));
+    await screen.findByText("2 / 3");
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "返回连续阅读" }));
+    expect(screen.getByTitle("Capture")).toHaveAttribute("src", "/api/research/papers/a/pdf#page=3&zoom=page-width");
+    await user.click(screen.getByRole("button", { name: "添加批注" }));
+    expect(screen.getByLabelText("页码")).toHaveValue(3);
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "阅读状态" }), "read");
+    await waitFor(() => expect(screen.getByTitle("Capture")).toHaveAttribute("src", "/api/research/papers/a/pdf"));
+    await user.click(screen.getByRole("button", { name: "添加批注" }));
+    expect(screen.getByLabelText("页码")).toHaveValue(1);
+  });
+
+  it("uses the clamped page on return and never carries it over to a different paper", async () => {
+    window.history.replaceState({}, "", "/reader?paper=a&project=p&page=99");
+    const user = userEvent.setup();
+    const papers = [
+      { id: "a", title: "First", has_pdf: true, revision: 1 },
+      { id: "b", title: "Second", has_pdf: true, revision: 1 },
+    ];
     vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
-      if (String(url).endsWith("/pages")) return Response.json({pages:3});
+      if (String(url).endsWith("/pages")) return Response.json({ pages: 3 });
       if (String(url).endsWith("papers?project=p")) return Response.json(papers);
       return Response.json(papers.find(item => String(url).endsWith("/papers/" + item.id)) ?? []);
     });
     render(<ReaderPage />);
-    expect(await screen.findByRole("img", {name:"First，第 2 页"})).toHaveAttribute("src", "/api/research/papers/a/pages/2/image");
+    expect(await screen.findByRole("img", { name: "First，第 3 页" })).toHaveAttribute("src", "/api/research/papers/a/pages/3/image");
+    await user.click(screen.getByRole("button", { name: "返回连续阅读" }));
+    expect(screen.getByTitle("First")).toHaveAttribute("src", "/api/research/papers/a/pdf#page=3&zoom=page-width");
+    await user.click(screen.getByRole("button", { name: "添加批注" }));
+    expect(screen.getByLabelText("页码")).toHaveValue(3);
+    await user.click(screen.getByRole("button", { name: "取消" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "切换文献" }), "b");
     expect(await screen.findByTitle("Second")).toHaveAttribute("src", "/api/research/papers/b/pdf");
     expect(window.location.search).toBe("?paper=b&project=p");
-    expect(screen.queryByRole("img", {name:"First，第 2 页"})).toBeNull();
+    await user.click(screen.getByRole("button", { name: "添加批注" }));
+    expect(screen.getByLabelText("页码")).toHaveValue(1);
+    expect(screen.queryByRole("img", { name: "First，第 3 页" })).toBeNull();
   });
 
   it("links discovery and conversion to their current destinations", async () => {

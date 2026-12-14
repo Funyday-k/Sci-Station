@@ -64,7 +64,9 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
   const [loading, setLoading] = useState(!!requestedId);
   const [bodyMarkdown, setBodyMarkdown] = useState("");
   const [showText, setShowText] = useState(false);
-  const [page, setPage] = useState(initialPage);
+  // The embedded original does not report scroll position. Keep the last
+  // explicit page as both its resume hint and the editable default for notes.
+  const [{ page, continuous }, setPosition] = useState({ page: initialPage, continuous: !initialPage });
   const [more, setMore] = useState(false);
   const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 960);
   const [size, setSize] = usePaneSize("studio.library-detail-width", 320);
@@ -92,8 +94,8 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
     return () => observer.disconnect();
   }, []);
 
-  function openPage(next: number) {
-    setPage(next);
+  function openPage(next: number, continuous = false) {
+    setPosition({ page: next, continuous });
     setShowText(false);
     if (drawer) setRailOpen(false);
   }
@@ -240,7 +242,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
               </div>
             </div>
           ) : pdf ? (
-            <PaperPdf en={isEn} paper={paper} page={page} onPage={openPage} />
+            <PaperPdf en={isEn} paper={paper} page={page} continuous={continuous} onPage={openPage} />
           ) : (
             <article className="mx-auto max-w-[74ch] rounded-[16px] border border-line bg-elevated px-9 py-9 shadow-sm">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold tracking-wide text-accent uppercase">
@@ -310,6 +312,9 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
             record={paper ? { en: isEn, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, drafts, busy,
               currentPage: pdf ? page : undefined, onPage: openPage, onBusy: setBusy, onChange(updated) {
                 if (updated.id !== selectedPaperId) return;
+                if (updated.file_sha256 !== paper.file_sha256 || updated.has_pdf !== paper.has_pdf) {
+                  setPosition({ page: 0, continuous: true });
+                }
                 setPaper(updated);
                 setPapers(rows => rows.map(p => p.id === updated.id ? updated : p));
               } } : undefined} />
