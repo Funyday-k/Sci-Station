@@ -635,9 +635,42 @@ func TestWorkspaceNativeMenuScopeFollowsNativeNavigation(t *testing.T) {
 		if response.Code != http.StatusNoContent {
 			t.Fatalf("save %s from %s: %d %s", test.route, test.agent, response.Code, response.Body.String())
 		}
-		if project := api.navigation.currentNativeProject(); project != test.wantProject || changes != test.wantChanges {
+		if project, _ := api.navigation.currentNativeScope(); project != test.wantProject || changes != test.wantChanges {
 			t.Errorf("save %s from %s updated menu to %q (%d times), want %q (%d times)",
 				test.route, test.agent, project, changes, test.wantProject, test.wantChanges)
+		}
+	}
+}
+
+func TestWorkspaceNativeSettingsAcceleratorFollowsWebView(t *testing.T) {
+	api := openNavigationFixture(t, t.TempDir())
+	api.desktop = true
+	changes := 0
+	api.navigation.onNativeMenuChanged(func() { changes++ })
+	for _, test := range []struct {
+		agent, body string
+		custom      bool
+		changes     int
+	}{
+		{desktopUserAgent, `{"route":"/settings","event":10,"customSettingsShortcut":true}`, true, 1},
+		{"Browser", `{"route":"/research","event":20}`, true, 1},
+		{desktopUserAgent, `{"route":"/settings","event":5}`, true, 1},
+		{desktopUserAgent, `{"route":"/lab","event":25,"customSettingsShortcut":true}`, true, 1},
+		{desktopUserAgent, `{"route":"/settings","event":30,"customSettingsShortcut":false}`, false, 2},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/workspace/navigation", strings.NewReader(test.body))
+		req.Header.Set(localRequestHeader, "1")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", test.agent)
+		res := httptest.NewRecorder()
+		api.serve(8765).ServeHTTP(res, req)
+		_, custom := api.navigation.currentNativeScope()
+		if res.Code != 204 || custom != test.custom || changes != test.changes {
+			t.Fatalf("%s: got %d / custom=%v / %d menu changes", test.body, res.Code, custom, changes)
+		}
+		record, err := api.savedNavigation()
+		if err != nil || record["customSettingsShortcut"] != nil {
+			t.Fatalf("expected transient menu preference, got %v, %v", record, err)
 		}
 	}
 }

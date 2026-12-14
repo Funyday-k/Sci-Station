@@ -78,7 +78,12 @@ func (h *desktopHost) menu(language string, available workspaceMenuAvailability)
 	addItem(ai, entry{copy("chat"), "lab", "CmdOrCtrl+2"}).SetEnabled(available.ai)
 	addItem(ai, entry{copy("roundtable"), "roundtable", ""}).SetEnabled(available.ai)
 	addItem(ws, entry{copy("routeCalendar"), "calendar", ""}).SetEnabled(available.calendar)
-	addItem(ws, entry{copy("routeSettings") + "…", "settings", "CmdOrCtrl+,"})
+	// A native accelerator consumes the key before the WebView sees it.
+	settingsKey := "CmdOrCtrl+,"
+	if available.customSettingsShortcut {
+		settingsKey = ""
+	}
+	addItem(ws, entry{copy("routeSettings") + "…", "settings", settingsKey})
 	ws.AddSeparator()
 	addItem(ws, entry{copy("pluginMarketplace"), "plugins", ""})
 	add(menu.AddSubmenu(copy("libraryMenu")), []entry{{copy("toolbarImportPDF") + "…", "importPDF", ""}, {copy("toolbarAddByIdentifier") + "…", "importIdentifier", ""}, {copy("menuOpenInReader"), "reader", ""}, {copy("menuOpenExternalPDF"), "externalPDF", ""}, {copy("menuPreviewSelectedPDF"), "preview", ""}, {copy("menuRevealPaperInFinder"), "reveal", ""}, {copy("menuCopyCitation"), "copyCitation", ""}, {copy("menuCopyBibTeX"), "copyBibtex", ""}, {copy("menuExportBibTeX") + "…", "bibtex", ""}, {copy("menuDeleteSelectedPaper"), "deletePaper", "CmdOrCtrl+Backspace"}})
@@ -165,6 +170,7 @@ func (instance *workspaceInstance) appearanceChoice() string {
 
 type workspaceMenuAvailability struct {
 	library, calendar, projects, ai bool
+	customSettingsShortcut          bool
 }
 
 func (instance *workspaceInstance) menuDestinations() workspaceMenuAvailability {
@@ -172,16 +178,20 @@ func (instance *workspaceInstance) menuDestinations() workspaceMenuAvailability 
 		return workspaceMenuAvailability{}
 	}
 	ai := url.URL{Path: "/lab"}
+	var customSettingsShortcut bool
 	if instance.api != nil {
-		if project := instance.api.navigation.currentNativeProject(); project != "" {
+		var project string
+		project, customSettingsShortcut = instance.api.navigation.currentNativeScope()
+		if project != "" {
 			ai.RawQuery = url.Values{"project": {project}}.Encode()
 		}
 	}
 	return workspaceMenuAvailability{
-		library:  instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=papers"}),
-		calendar: instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=tasks&tab=calendar"}),
-		projects: instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=projects"}),
-		ai:       instance.routeAvailable(ai),
+		customSettingsShortcut: customSettingsShortcut,
+		library:                instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=papers"}),
+		calendar:               instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=tasks&tab=calendar"}),
+		projects:               instance.routeAvailable(url.URL{Path: "/research", RawQuery: "view=projects"}),
+		ai:                     instance.routeAvailable(ai),
 	}
 }
 

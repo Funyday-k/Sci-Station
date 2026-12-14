@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { COLOR_SUITES, type ColorSuite, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { ariaShortcut, shortcutChord, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,7 @@ export function AppShell({
   const [sidebarOpen, setSidebarOpen] = useState(initiallyOpen);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const shortcuts = useShortcuts();
   const isEn = locale === "en";
 
   const { pathname: currentPathname, search: currentSearch } = useAppLocation();
@@ -127,19 +129,19 @@ export function AppShell({
 
   React.useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) return;
-      const key = event.key.toLowerCase();
-      if (key === "b") {
+      if (event.defaultPrevented || event.repeat || cmdkOpen) return;
+      const key = shortcutChord(event);
+      if (key === shortcuts.sidebar) {
         event.preventDefault();
         toggleSidebar();
-      } else if (key === "," && mode !== "settings") {
+      } else if (key === shortcuts.settings) {
         event.preventDefault();
-        navigate("/settings");
+        if (currentPathname !== "/settings" && currentPathname !== "/app/settings") navigate("/settings");
       }
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [mode, toggleSidebar]);
+  }, [currentPathname, cmdkOpen, shortcuts, toggleSidebar]);
 
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
@@ -200,7 +202,7 @@ export function AppShell({
       {
         id: "go-settings",
         label: isEn ? "Open Settings" : "打开 · 设置",
-        hint: "⌘,",
+        hint: shortcutLabel(shortcuts.settings),
         keywords: ["settings", "preferences", "设置", "外观", "文献库设置", "项目管理设置"],
         onSelect: () => {
           navigate("/settings");
@@ -257,12 +259,14 @@ export function AppShell({
     onToggleTheme,
     projects,
     readingFont,
+    shortcuts.settings,
     theme,
   ]);
 
   const sidebarToggle = (
     <Button variant="ghost" size="icon" aria-expanded={sidebarOpen}
-      aria-label={isEn ? "Toggle navigation" : "切换导航"} aria-keyshortcuts="Meta+B Control+B"
+      aria-label={isEn ? "Toggle navigation" : "切换导航"} aria-keyshortcuts={ariaShortcut(shortcuts.sidebar)}
+      title={shortcutLabel(shortcuts.sidebar)}
       onClick={toggleSidebar}>
       <PanelLeft className="h-4 w-4" aria-hidden="true" />
     </Button>
@@ -441,6 +445,7 @@ export function AppShell({
             <div className="border-t border-line px-2.5 py-2.5">
               <a
                 href={withModernQuery("/settings")}
+                aria-keyshortcuts={ariaShortcut(shortcuts.settings)} title={shortcutLabel(shortcuts.settings)}
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
               >
                 <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
@@ -488,11 +493,12 @@ export function AppShell({
               className="shrink-0"
               onClick={() => setCmdkOpen(true)}
               aria-label={isEn ? "Search workspace" : "搜索工作区"}
+              aria-keyshortcuts={ariaShortcut(shortcuts.search)}
             >
               <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
               <span className="max-[760px]:sr-only">{isEn ? "Search workspace" : "搜索工作区"}</span>
               <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                ⌘K
+                {shortcutLabel(shortcuts.search)}
               </kbd>
             </Button>
             {topbarEndActions}

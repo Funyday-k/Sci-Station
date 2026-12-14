@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
+import { shortcutChord, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 
 export interface CommandAction {
   id: string;
@@ -23,19 +24,20 @@ export function CommandPalette({
   placeholder?: string;
   emptyText?: string;
 }) {
+  const shortcuts = useShortcuts();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        onOpenChange(!open);
-      } else if (event.key === "Escape" && open) {
-        event.preventDefault();
-        onOpenChange(false);
-      }
+      if (event.defaultPrevented || event.repeat) return;
+      const chord = shortcutChord(event);
+      if (chord !== shortcuts.search && !(open && chord === shortcuts.close)) return;
+      event.preventDefault();
+      if (open) event.stopPropagation();
+      onOpenChange(!open);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onOpenChange]);
+    // While open, run before cmdk's own Ctrl+J/K and Enter handlers.
+    window.addEventListener("keydown", onKeyDown, open);
+    return () => window.removeEventListener("keydown", onKeyDown, open);
+  }, [open, onOpenChange, shortcuts]);
 
   if (!open) return null;
 
@@ -58,7 +60,7 @@ export function CommandPalette({
             className="w-full border-0 bg-transparent text-[14px] text-ink-strong outline-none placeholder:text-ink-muted"
           />
           <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink-muted">
-            ESC
+            {shortcutLabel(shortcuts.close)}
           </kbd>
         </div>
         <Command.List className="max-h-72 overflow-y-auto overscroll-contain p-1.5">

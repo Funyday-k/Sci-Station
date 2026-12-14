@@ -6,6 +6,7 @@ import { ReasoningDisclosure } from "@/components/ai/ReasoningDisclosure";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { SEAT_COLORS } from "@/components/ai/RoundtableToolCard";
 import { Badge } from "@/components/ui/badge";
+import { ariaShortcut, handleComposerKey, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import { Button } from "@/components/ui/button";
 
 export type PanelTab = "current" | "history";
@@ -15,6 +16,7 @@ function Discussion({ session, locale, starting, onUpdate }: {
   session: LabSession; locale: Locale; starting: boolean; onUpdate: (session: LabSession) => void;
 }) {
   const en = locale === "en";
+  const shortcuts = useShortcuts();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -70,10 +72,11 @@ function Discussion({ session, locale, starting, onUpdate }: {
       <textarea className="block w-full resize-none bg-transparent text-sm text-ink-strong outline-none" rows={2}
         aria-label={en ? "Roundtable follow-up" : "圆桌追问"} placeholder={en ? "Guide the next round…" : "引导下一轮讨论…"}
         disabled={busy} value={draft} onChange={e => setDraft(e.target.value)}
-        onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void act(false); } }} />
+        onKeyDown={e => handleComposerKey(e, shortcuts, () => void act(false), setDraft)} />
       <div className="flex justify-end">
         {running ? <Button size="sm" disabled={busy} onClick={() => void act(true)}>{en ? "Stop" : "停止"}</Button> :
-          <Button type="submit" variant="primary" size="sm" disabled={!draft.trim() || busy || starting}>
+          <Button type="submit" variant="primary" size="sm" aria-keyshortcuts={ariaShortcut(shortcuts.send)}
+            title={shortcutLabel(shortcuts.send)} disabled={!draft.trim() || busy || starting}>
             <ArrowUp size={14}/>{en ? "Send" : "发送"}</Button>}
       </div>
     </form>

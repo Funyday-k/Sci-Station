@@ -27,6 +27,7 @@ import {
 } from "@/bridge/studio-api";
 import { getCredentialSession } from "@/bridge/provider-api";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { ShortcutsPanel } from "@/components/settings/ShortcutsPanel";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type AppShellProps, type SidebarItem } from "@/components/layout/AppShell";
 import { CliLogo } from "@/components/shared/CliLogo";
@@ -469,16 +470,7 @@ export function SettingsPage() {
           <p role="status" className="text-sm text-ink-muted">{appearanceStatus}</p>
         </div>}
 
-        {section === "shortcuts" && <Card><table className="w-full text-left">
-          <thead><tr><th>{isEn ? "Action" : "操作"}</th><th>{isEn ? "Shortcut" : "快捷键"}</th></tr></thead>
-          <tbody>{[
-            ["⌘K / Ctrl+K", isEn ? "Search workspace" : "搜索工作区"],
-            ["⌘B / Ctrl+B", isEn ? "Toggle sidebar" : "切换侧栏"],
-            ["⌘, / Ctrl+,", isEn ? "Open settings" : "打开设置"],
-            ["Enter", isEn ? "Send message" : "发送消息"], ["Shift+Enter", isEn ? "New line in composer" : "在输入框中换行"],
-            ["Esc", isEn ? "Close command palette" : "关闭命令面板"],
-          ].map(([key, action]) => <tr key={key} className="border-t border-line"><td className="py-2">{action}</td><td><kbd>{key}</kbd></td></tr>)}</tbody>
-        </table></Card>}
+        {section === "shortcuts" && <ShortcutsPanel isEn={isEn} />}
 
         {section === "storage" && (
           <div className="space-y-5">

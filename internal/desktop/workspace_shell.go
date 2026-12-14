@@ -347,9 +347,10 @@ type workspaceNavigation struct {
 
 	// Native menu scope follows the WebView tab. Browser tabs share the saved
 	// resume route, but their navigation should not change the window menu.
-	nativeEvent       float64
-	nativeProject     string
-	nativeMenuChanged func()
+	nativeEvent            float64
+	nativeProject          string
+	customSettingsShortcut bool // Transient. The WebView owns the actual key binding.
+	nativeMenuChanged      func()
 }
 
 func (n *workspaceNavigation) onNativeMenuChanged(listener func()) {
@@ -358,10 +359,10 @@ func (n *workspaceNavigation) onNativeMenuChanged(listener func()) {
 	n.nativeMenuChanged = listener
 }
 
-func (n *workspaceNavigation) currentNativeProject() string {
+func (n *workspaceNavigation) currentNativeScope() (project string, customSettingsShortcut bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.nativeProject
+	return n.nativeProject, n.customSettingsShortcut
 }
 
 func (a *apiServer) navigationPath() string {
@@ -445,8 +446,9 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Route string  `json:"route"`
-		Event float64 `json:"event"`
+		Route                  string  `json:"route"`
+		Event                  float64 `json:"event"`
+		CustomSettingsShortcut bool    `json:"customSettingsShortcut"`
 	}
 	if !jsonBody(w, r, &in) {
 		return
@@ -471,7 +473,8 @@ func (a *apiServer) serveNavigation(w http.ResponseWriter, r *http.Request) {
 	if a.desktop && strings.Contains(r.UserAgent(), desktopUserAgent) && in.Event > a.navigation.nativeEvent {
 		a.navigation.nativeEvent = in.Event
 		project := link.Query().Get("project")
-		if a.navigation.nativeProject != project {
+		if a.navigation.nativeProject != project || a.navigation.customSettingsShortcut != in.CustomSettingsShortcut {
+			a.navigation.customSettingsShortcut = in.CustomSettingsShortcut
 			a.navigation.nativeProject = project
 			nativeMenuChanged = a.navigation.nativeMenuChanged
 		}

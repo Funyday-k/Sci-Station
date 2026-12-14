@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowUp, Paperclip, Plus, Sparkles, Square, Users, X } from "lucide-react";
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
+import { ariaShortcut, handleComposerKey, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import { Button } from "@/components/ui/button";
 
 export interface ModelOption { id: string; label: string }
@@ -16,6 +17,7 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
   locale: "zh-CN" | "en";
 }) {
   const en = locale === "en";
+  const shortcuts = useShortcuts();
   const commands = [
     { id: "roundtable", label: en ? "Start roundtable" : "圆桌讨论", Icon: Users },
     { id: "discover", label: en ? "Discover papers" : "发现论文", Icon: Sparkles },
@@ -51,16 +53,17 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
         placeholder={en ? "Ask a research question, or type / for skills and roundtables…" : "输入科研问题，或键入 / 调用技能与圆桌…"}
         onChange={e => { onChange(e.target.value); setHighlight(0); setDismissed(false); }}
         onKeyDown={e => {
-          if (e.nativeEvent.isComposing || e.shiftKey) return;
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (matches.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
             setHighlight((highlight + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
           } else if (matches.length && e.key === "Escape") {
             e.preventDefault(); setDismissed(true);
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            if (matches.length) onCommand(matches[highlight].id, true);
-            else if (canSend) onSubmit();
+          } else {
+            handleComposerKey(e, shortcuts, () => {
+              if (matches.length) onCommand(matches[highlight].id, true);
+              else if (canSend) onSubmit();
+            }, onChange);
           }
         }}
         className="block w-full resize-none bg-transparent px-1 text-sm leading-relaxed text-ink-strong outline-none" />
@@ -101,6 +104,8 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
         </select>
         <Button className="ml-auto" variant={running ? "danger" : "primary"} size="icon" disabled={!running && !canSend}
           aria-label={running ? (en ? "Stop generation" : "停止生成") : (en ? "Send message" : "发送消息")}
+          aria-keyshortcuts={running ? undefined : ariaShortcut(shortcuts.send)}
+          title={running ? undefined : shortcutLabel(shortcuts.send)}
           onClick={running ? onCancel : onSubmit}>{running ? <Square size={15}/> : <ArrowUp size={16}/>}</Button>
       </div>
     </div>

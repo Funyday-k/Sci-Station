@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { defaultShortcuts, useShortcuts } from "@/bridge/shortcuts";
 import { requestJSON } from "@/bridge/api-client";
 import { installShellMenuCommands, installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
 
@@ -42,13 +43,14 @@ function preloadAllRouteChunks() {
 
 export function App() {
   const { pathname, search, hash } = useAppLocation();
+  const customSettingsShortcut = useShortcuts().settings !== defaultShortcuts.settings;
 
   useEffect(() => {
     if (pathname.startsWith("/dev/")) return;
     void requestJSON("/api/workspace/navigation", {
-      body: { route: pathname + search + hash, event: performance.timeOrigin + performance.now() },
+      body: { route: pathname + search + hash, event: performance.timeOrigin + performance.now(), customSettingsShortcut },
     }).catch(() => {});
-  }, [pathname, search, hash]);
+  }, [pathname, search, hash, customSettingsShortcut]);
 
   useEffect(() => {
     const uninstall = installSpaLinkInterceptor();

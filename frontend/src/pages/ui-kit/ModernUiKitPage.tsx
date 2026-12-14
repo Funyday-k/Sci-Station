@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { COLOR_SUITES, useAppearance, useInterfaceLanguage } from "@/bridge/appearance";
+import { shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -28,6 +29,7 @@ export function ModernUiKitPage() {
 
   const { locale } = useInterfaceLanguage();
   const [liveStatus, setLiveStatus] = useState("");
+  const shortcuts = useShortcuts();
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -103,7 +105,7 @@ export function ModernUiKitPage() {
             <Button variant="ghost" size="sm" onClick={() => setCmdkOpen(true)}>
               <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
               <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                ⌘K
+                {shortcutLabel(shortcuts.search)}
               </kbd>
             </Button>
           </div>
