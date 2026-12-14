@@ -854,17 +854,27 @@ async function captureModernScreens(host, session, fixtures, outputDir) {
         !!document.querySelector("#root [data-library-details]");
       if (screen === "roundtable") {
         const label = en ? "Roundtable tool configuration" : "圆桌讨论工具配置卡片";
-        return !!document.querySelector(`#root section[aria-label="${label}"] button[type=submit]`);
+        const card = document.querySelector(`#root section[aria-label="${label}"]`);
+        return !!card?.querySelector("button[type=submit]") &&
+          !!card.querySelector('select option[value="external-magpie/fixture/first"]');
       }
       return !!document.querySelector('#root input[type="number"][min="10"]:enabled');
     }, step), "modern desktop " + file);
     if (screen === "library") await checkDesktopContrast(session, step);
-    const overflow = await session.evaluate(async () => {
+    const layout = await session.evaluate(async () => {
       await document.fonts.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return document.documentElement.scrollWidth - innerWidth;
+      const header = document.getElementById("main-content").previousElementSibling;
+      const bounds = header.getBoundingClientRect();
+      const clipped = Array.from(header.querySelectorAll("button, a")).filter(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width && rect.height && (rect.left < Math.max(0, bounds.left) - 1 ||
+          rect.right > Math.min(innerWidth, bounds.right) + 1 || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1);
+      }).map(button => button.getAttribute("aria-label") || button.textContent);
+      return {overflow: document.documentElement.scrollWidth - innerWidth, clipped};
     });
-    assert.ok(overflow <= 1, `${file}: page overflows horizontally by ${overflow}px`);
+    assert.ok(layout.overflow <= 1, `${file}: page overflows horizontally by ${layout.overflow}px`);
+    assert.deepEqual(layout.clipped, [], `${file}: clipped toolbar controls`);
     await session.screenshot(path.join(outputDir, file));
   }
   assert.deepEqual(session.errors, [], "Unexpected page errors in the modern desktop");
