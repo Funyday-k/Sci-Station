@@ -30,7 +30,7 @@ const fields = {
 } as const;
 
 export type Field = keyof typeof fields;
-export type Column = { id: Field; visible: boolean; width: number; label: string };
+export type Column = { id: Field; visible: boolean; width: number; fixed: boolean; label: string };
 export interface Display {
   columns: Column[];
   density: "compact" | "standard" | "relaxed";
@@ -46,7 +46,7 @@ export function defaultDisplay(): Display {
   return {
     columns: (Object.keys(fields) as Field[]).map(id => ({
       id, visible: ["title", "authors", "year", "venue", "tags"].includes(id),
-      width: fields[id][2], label: "",
+      width: fields[id][2], fixed: false, label: "",
     })),
     density: "compact", sort: null, ascending: true,
   };
@@ -64,10 +64,12 @@ export function readDisplay(): Display {
       const base = remaining.get(column?.id);
       if (!base) continue;
       remaining.delete(base.id);
+      const width = Number.isInteger(column.width) && column.width >= 64 && column.width <= 960 ? column.width : base.width;
       columns.push({
         ...base,
         visible: typeof column.visible === "boolean" ? column.visible : base.visible,
-        width: Number.isInteger(column.width) && column.width >= 64 && column.width <= 960 ? column.width : base.width,
+        width,
+        fixed: column.fixed === true || width !== base.width,
         label: typeof column.label === "string" ? column.label.slice(0, 48) : "",
       });
     }

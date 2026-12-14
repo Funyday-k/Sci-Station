@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, ChevronUp, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,18 +61,8 @@ export function LibraryColumns({ en, display, onChange }: ColumnProps) {
                   aria-label={en ? `Label for ${label}` : `${label}列名`}
                   className="min-w-0 flex-1 rounded border border-transparent px-1 py-1 text-ink placeholder:text-ink hover:border-line focus:border-line"
                   onChange={event => change(column, { label: event.target.value })} />
-                <input type="number" min={64} max={960} step={1}
-                  aria-label={en ? `Width for ${label}` : `${label}列宽`}
-                  defaultValue={column.width} key={column.width}
-                  className="w-[64px] rounded border border-button-line bg-surface px-1.5 py-1 tabular-nums"
-                  onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
-                  onBlur={event => {
-                    const input = event.currentTarget;
-                    const value = Math.round(input.valueAsNumber);
-                    const width = Number.isFinite(value) ? Math.min(960, Math.max(64, value)) : column.width;
-                    input.value = String(width);
-                    if (width !== column.width) change(column, { width });
-                  }} />
+                <ColumnWidth width={column.width} label={en ? `Width for ${label}` : `${label}列宽`}
+                  onCommit={width => change(column, { width, fixed: true })} />
                 {([-1, 1] as const).map(delta => <Button key={delta} size="icon" variant="ghost" className="h-7 w-7 shrink-0"
                   disabled={!columns[index + delta]} onClick={() => move(index, delta)}
                   aria-label={en ? `Move ${label} ${delta < 0 ? "up" : "down"}` : `${delta < 0 ? "上移" : "下移"}${label}`}>
@@ -90,4 +81,24 @@ export function LibraryColumns({ en, display, onChange }: ColumnProps) {
       </Popover.Positioner>
     </Popover.Portal>
   </Popover.Root>;
+}
+
+function ColumnWidth({ width, label, onCommit }: { width: number; label: string; onCommit: (width: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  function commit() {
+    if (draft == null) return;
+    setDraft(null);
+    const value = Math.round(Number(draft));
+    if (draft && Number.isFinite(value)) onCommit(Math.min(960, Math.max(64, value)));
+  }
+
+  return <input type="number" min={64} max={960} step={1} aria-label={label} value={draft ?? width}
+    className="w-[64px] rounded border border-button-line bg-surface px-1.5 py-1 tabular-nums"
+    onChange={event => setDraft(event.target.value)} onBlur={commit}
+    onKeyDown={event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      }
+    }} />;
 }

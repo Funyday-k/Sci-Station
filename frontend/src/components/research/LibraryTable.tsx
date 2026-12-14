@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Download, Search } from "lucide-react";
 import { navigate } from "@/bridge/router";
 import type { ResearchPaper } from "@/bridge/research-api";
@@ -13,6 +13,7 @@ interface TableProps {
   en: boolean;
   papers: ResearchPaper[];
   projects: ResearchProject[];
+  projectId: string;
   selected: Set<string>;
   onSelect: (next: Set<string>) => void;
   busy: boolean;
@@ -23,7 +24,7 @@ interface TableProps {
   children?: ReactNode;
 }
 
-export function LibraryTable({ en, papers, projects, selected, onSelect, busy, onBusy, onRemove,
+export function LibraryTable({ en, papers, projects, projectId, selected, onSelect, busy, onBusy, onRemove,
   onChange, readerHref, children }: TableProps) {
   const [display, setDisplay] = useState(readDisplay);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -31,6 +32,10 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState("");
   const [inspected, setInspected] = useState("");
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const pendingOpen = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pendingOpen.current), []);
+
   const tags = useMemo(() => Array.from(new Set(papers.flatMap(paper => paper.tags ?? [])))
     .sort(new Intl.Collator(en ? "en" : "zh-CN", { numeric: true }).compare), [papers, en]);
   const rows = useMemo(() => {
@@ -47,9 +52,24 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
     }), display, en);
   }, [rows, query, tag, status, display, en]);
 
-  const current = visible.find(({ paper }) => paper.id === inspected);
+  const current = inspectorOpen && visible.find(({ paper }) => paper.id === inspected);
+  // Highlight immediately, but keep the first pointer target in place for a possible
+  // double-click. Keyboard navigation and switching an open inspector need no delay.
+  function inspect(id: string, pointer = false) {
+    window.clearTimeout(pendingOpen.current);
+    setInspected(id);
+    if (pointer && !current) {
+      setInspectorOpen(false);
+      pendingOpen.current = window.setTimeout(() => setInspectorOpen(true), 400);
+    } else setInspectorOpen(!!id);
+  }
+
   const visibleSelected = visible.filter(({ paper }) => selected.has(paper.id)).length;
   const columns = display.columns.filter(column => column.visible);
+  // A user-sized column stays exact. Give surplus space to the widest automatic
+  // column (normally the title) rather than stretching all configured columns.
+  const fluid = columns.filter(c => !c.fixed).sort((a, b) => b.width - a.width)[0];
+  const tableWidth = 36 + columns.reduce((sum, column) => sum + column.width, 0);
   const height = { compact: "h-8", standard: "h-10", relaxed: "h-12" }[display.density];
 
   function changeDisplay(next: Display) {
@@ -91,8 +111,10 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
         {Object.entries(statuses).map(([key, labels]) => <option key={key} value={key}>{labels[en ? 1 : 0]}</option>)}
       </select>
       <LibraryColumns en={en} display={display} onChange={changeDisplay} />
-      <a className={buttonVariants()} download="library.bib" href="/api/research/papers/bibliography">
-        <Download aria-hidden="true" size={14} />BibTeX
+      <a className={buttonVariants()} download={projectId ? "project.bib" : "library.bib"}
+        href={`/api/research/papers/bibtex${projectId ? "?" + new URLSearchParams({ project: projectId }) : ""}`}>
+        <Download aria-hidden="true" size={14} />
+        {projectId ? en ? "Project BibTeX" : "项目 BibTeX" : en ? "All BibTeX" : "全部 BibTeX"}
       </a>
       <span className="text-xs text-ink-muted tabular-nums">{visible.length} / {papers.length}</span>
     </div>
@@ -104,10 +126,10 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
       current && "@min-[600px]:grid-cols-[minmax(0,1fr)_clamp(270px,30%,360px)]")}>
       <div className="min-w-0 overflow-auto overscroll-contain rounded-[10px] border border-line bg-elevated shadow-xs max-h-[max(240px,calc(100vh-265px))]">
         <table aria-label={en ? "Papers" : "论文列表"} className="w-full table-fixed border-separate border-spacing-0 text-left text-[13px]"
-          style={{ minWidth: 36 + columns.reduce((sum, c) => sum + c.width, 0) }}>
+          style={{ minWidth: tableWidth, width: fluid ? "100%" : tableWidth }}>
           <colgroup>
             <col style={{ width: 36 }} />
-            {columns.map(column => <col key={column.id} style={{ width: column.id === "title" ? undefined : column.width }} />)}
+            {columns.map(column => <col key={column.id} style={{ width: column === fluid ? undefined : column.width }} />)}
           </colgroup>
           <thead className="sticky top-0 z-10 bg-subtle text-xs font-semibold text-ink-muted">
             <tr>
@@ -136,20 +158,24 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
             <tr key={paper.id} tabIndex={0} aria-selected={inspected === paper.id}
               className={cn("cursor-pointer hover:bg-subtle focus-visible:-outline-offset-2", height,
                 inspected === paper.id && "bg-accent-soft hover:bg-accent-soft")}
-              onClick={() => setInspected(paper.id)}
-              onDoubleClick={() => navigate(readerHref(paper.id))}
+              onClick={event => inspect(paper.id, event.detail > 0)}
+              onDoubleClick={() => {
+                window.clearTimeout(pendingOpen.current);
+                navigate(readerHref(paper.id));
+              }}
               onKeyDown={event => {
-                if (event.currentTarget !== event.target) return;
-                if (event.key === "Escape") setInspected("");
+                if (event.currentTarget !== event.target || event.ctrlKey || event.metaKey ||
+                  event.altKey || event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") inspect("");
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  setInspected(paper.id);
+                  inspect(paper.id);
                 }
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                   event.preventDefault();
                   const next = index + (event.key === "ArrowDown" ? 1 : -1);
                   if (!visible[next]) return;
-                  setInspected(visible[next].paper.id);
+                  inspect(visible[next].paper.id);
                   const sibling = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
                   if (sibling instanceof HTMLElement) sibling.focus();
                 }
@@ -171,7 +197,7 @@ export function LibraryTable({ en, papers, projects, selected, onSelect, busy, o
         </table>
       </div>
       {current && <PaperInspector key={current.paper.id} en={en} row={current} reader={readerHref(current.paper.id)} allTags={tags}
-        onClose={() => setInspected("")} busy={busy} onBusy={onBusy} onChange={onChange} onRemove={() => onRemove(current.paper)} />}
+        onClose={() => inspect("")} busy={busy} onBusy={onBusy} onChange={onChange} onRemove={() => onRemove(current.paper)} />}
     </div> : <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-dashed border-button-line px-4 py-3 text-[13px] text-ink-muted">
       {query || tag || status
         ? <span>{en ? "No matching papers found." : "未找到匹配的文献。"}</span>

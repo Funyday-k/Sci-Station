@@ -734,7 +734,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             {showGraph ? <LibraryGraphPanel en={isEn} projects={projects} papers={papers} projectId={graphScope}
               projectRecords={selectedProjectId === graphScope ? claims : undefined}
               onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} /> :
-            <LibraryTable en={isEn} papers={papers} projects={projects} selected={selectedPaperIds} onSelect={setSelectedPaperIds}
+            <LibraryTable en={isEn} projectId={selectedProjectId} papers={papers} projects={projects} selected={selectedPaperIds} onSelect={setSelectedPaperIds}
               busy={busy || bulkBusy} onBusy={setBulkBusy} onChange={updatePaper}
               onRemove={paper => void bulkAction("remove", paper)} readerHref={readerHref}>
               {selectedPaperIds.size > 0 && (

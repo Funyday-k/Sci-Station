@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultDisplay, displayKey, readDisplay } from "@/components/research/libraryDisplay";
@@ -65,7 +65,7 @@ describe("Library list and paper details", () => {
     expect(row.querySelector("svg,img,a,button")).toBeNull();
     await user.click(title);
     expect(screen.getByRole("checkbox", { name: "A very long title" })).not.toBeChecked();
-    const pane = within(screen.getByRole("complementary", { name: "文献信息" }));
+    const pane = within(await screen.findByRole("complementary", { name: "文献信息" }));
     for (const value of ["Lin, Wu", "PRD", "2025", "10.1111/foo", "2601.00123", "Atlas", "Lin2025", "A test abstract", "Check sample size"]) {
       expect(pane.getByText(value)).toBeVisible();
     }
@@ -77,11 +77,40 @@ describe("Library list and paper details", () => {
     expect(new URLSearchParams(window.location.search).get("paper")).toBe("p1");
   });
 
+  it("keeps a right-hand cell under the pointer until double-click, and inspects immediately by keyboard", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const rightCell = await screen.findByRole("cell", { name: "Solar" });
+    const row = rightCell.closest("tr")!;
+    await user.click(rightCell);
+    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+    for (const modifiers of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }]) {
+      expect(fireEvent.keyDown(row, { key: "Enter", ...modifiers })).toBe(true);
+      expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+    }
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(screen.getByRole("complementary", { name: "文献信息" })).toBeVisible();
+    fireEvent.keyDown(row, { key: "Escape" });
+    await user.dblClick(rightCell);
+    expect(window.location.pathname).toBe("/reader");
+    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+  });
+
+  it("exports the generated bibliography for the active scope", async () => {
+    const view = render(<ResearchPage />);
+    expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex");
+    view.unmount();
+    window.history.replaceState({}, "", "/research?view=library&project=atlas");
+    render(<ResearchPage />);
+    expect(await screen.findByRole("link", { name: "项目 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?project=atlas");
+  });
+
   it("edits tags and reading status at the latest revision, then filters and sorts the updated tags", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await user.click(await screen.findByText("A very long title"));
-    const input = screen.getByRole("combobox", { name: "标签名" });
+    const input = await screen.findByRole("combobox", { name: "标签名" });
     await user.type(input, "Dark matter{Enter}");
     await user.click(await screen.findByRole("button", { name: "编辑标签 Dark matter" }));
     await user.clear(input);
@@ -108,7 +137,7 @@ describe("Library list and paper details", () => {
     await user.click(await screen.findByText("A very long title"));
     conflict = true;
     papers[0] = { ...papers[0], tags: ["Remote"], revision: 9 };
-    const input = screen.getByRole("combobox", { name: "标签名" });
+    const input = await screen.findByRole("combobox", { name: "标签名" });
     await user.type(input, "Local{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("核对");
     expect(input).toHaveValue("Local");
@@ -124,7 +153,7 @@ describe("Library list and paper details", () => {
     render(<ResearchPage />);
     await user.click(await screen.findByRole("checkbox", { name: "Second paper" }));
     await user.click(screen.getByText("A very long title"));
-    const remove = screen.getByRole("button", { name: "移除文献…" });
+    const remove = await screen.findByRole("button", { name: "移除文献…" });
     await user.click(remove);
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("A very long title"));
     expect(papers).toHaveLength(2);
@@ -147,7 +176,13 @@ describe("Library list and paper details", () => {
     await user.type(screen.getByRole("textbox", { name: "作者列名" }), "撰稿人");
     const width = screen.getByRole("spinbutton", { name: "作者列宽" });
     await user.clear(width);
-    await user.type(width, "192{Enter}");
+    await user.keyboard("192{Enter}");
+    const titleWidth = screen.getByRole("spinbutton", { name: "标题列宽" });
+    await user.clear(titleWidth);
+    await user.keyboard("222");
+    expect(titleWidth).toHaveValue(222);
+    await user.keyboard("{Enter}");
+    expect(readDisplay().columns[1].width).toBe(222);
     await user.keyboard("{Escape}");
     view.unmount();
     render(<ResearchPage />);
@@ -156,6 +191,10 @@ describe("Library list and paper details", () => {
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
     expect(screen.getAllByRole("row")[1]).toHaveClass("h-10");
     expect(readDisplay().columns[0].width).toBe(192);
+    const cols = screen.getByRole("table").querySelectorAll("col");
+    expect(readDisplay().columns[1].width).toBe(222);
+    expect(cols[2].style.width).toBe("222px");
+    expect([...cols].filter(col => !col.style.width)).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "列表显示" }));
     await user.click(await screen.findByRole("button", { name: "恢复默认" }));
     expect(readDisplay()).toEqual(defaultDisplay());
