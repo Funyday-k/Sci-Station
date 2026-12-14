@@ -37,6 +37,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 	case "plugins":
 		a.pluginMarket(w, r)
 		return
+	case "roundtable-plan":
+		a.serveRoundtablePlan(w, r)
+		return
 	case "models":
 		a.models(w, r)
 		return

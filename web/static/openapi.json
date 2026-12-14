@@ -2145,6 +2145,37 @@
         }
       }
     },
+    "/api/studio/roundtable-plan": {
+      "post": {
+        "operationId": "proposeRoundtablePlan",
+        "summary": "生成或修改圆桌方案",
+        "description": "选择 2 至 6 个模型席位，允许重复选择同一模型。首个模型根据议题、语言、席位数和显式提供的背景、旧方案及建议规划讨论。此请求不读取项目文件或会话内容，不创建会话。",
+        "tags": ["AI 实验室"],
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RoundtablePlanRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "待确认的三段式方案，附按所选模型顺序排列的讨论任务。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RoundtablePlan"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "408": {"description": "请求已取消。"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "502": {"description": "模型目录或首个模型不可用，或方案格式有误。"},
+          "503": {"description": "工作区或模块设置不可用。"},
+          "504": {"description": "生成方案超时。"}
+        }
+      }
+    },
     "/api/studio/sessions": {
       "get": {
         "operationId": "listStudioSessions",
@@ -5260,6 +5291,37 @@
             ]
           }
         ]
+      },
+      "RoundtablePlanRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic", "models", "language"],
+        "oneOf": [
+          {"required": ["projectId"]},
+          {"required": ["scope"], "properties": {"conversationGeneration": {"const": 0}}}
+        ],
+        "properties": {
+          "topic": {"type": "string", "minLength": 1, "maxLength": 12000},
+          "models": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"type": "string", "minLength": 1}},
+          "language": {"enum": ["zh-CN", "en"]},
+          "background": {"type": "string", "maxLength": 12000},
+          "suggestion": {"type": "string", "maxLength": 4000},
+          "previous": {"$ref": "#/components/schemas/RoundtablePlan"},
+          "projectId": {"type": "string", "minLength": 1},
+          "conversationGeneration": {"$ref": "#/components/schemas/ConversationGeneration"},
+          "scope": {"const": "global"}
+        }
+      },
+      "RoundtablePlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["question", "method", "expected_result", "roles"],
+        "properties": {
+          "question": {"type": "string", "minLength": 1, "maxLength": 500},
+          "method": {"type": "string", "minLength": 1, "maxLength": 1500},
+          "expected_result": {"type": "string", "minLength": 1, "maxLength": 1000},
+          "roles": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"type": "string", "minLength": 1, "maxLength": 300}}
+        }
       },
       "WorkspacePromptSurface": {
         "type": "string",
