@@ -1,12 +1,23 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResearchPage } from "@/pages/research/ResearchPage";
 
 const endpoint = "/api/research/projects";
 
 describe("Project management", () => {
+  beforeEach(() => {
+    // Use fresh browser storage on each test, including Node versions that
+    // expose a different global localStorage implementation from jsdom.
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+  });
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/");
   });

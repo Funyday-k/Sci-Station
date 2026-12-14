@@ -62,6 +62,25 @@ describe("SPA client-side router", () => {
     expect(canHandleSpaUrl(new URL("https://example.com/lab"))).toBe(false);
   });
 
+  it.each(["menu", "palette"])("plans a roundtable inside the active conversation via %s", async entry => {
+    window.history.replaceState({}, "", "/app/lab?project=p1&session=host&paper=source&ui=modern#last");
+    const dispose = installShellMenuCommands();
+    try {
+      renderProjectShell();
+      if (entry === "menu") act(() => { window.SciStationNav?.command?.("roundtable"); });
+      else {
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: "搜索工作区" }));
+        await user.click(await screen.findByText("调用 · 圆桌讨论工具"));
+      }
+      expect(window.location.pathname).toBe("/app/lab");
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+        project: "p1", session: "host", paper: "source", ui: "modern", tool: "roundtable",
+      });
+      expect(window.location.hash).toBe("#last");
+    } finally { dispose(); }
+  });
+
   it("marks only the selected project and exposes the main content landmark", async () => {
     window.history.replaceState({}, "", "/research?project=p1");
     renderProjectShell();

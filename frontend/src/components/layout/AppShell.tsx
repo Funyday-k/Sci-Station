@@ -13,7 +13,7 @@ import {
   Settings,
 } from "lucide-react";
 import { COLOR_SUITES, type ColorSuite, type TextSize, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
-import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { invokeRoundtable, navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ariaShortcut, shortcutChord, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
@@ -214,9 +214,7 @@ export function AppShell({
         label: isEn ? "Invoke Roundtable Discussion Tool" : "调用 · 圆桌讨论工具",
         hint: isEn ? "Tool" : "工具",
         keywords: ["studio", "roundtable", "圆桌", "群聊", "工具"],
-        onSelect: () => {
-          navigate("/lab?tool=roundtable");
-        },
+        onSelect: invokeRoundtable,
       },
       {
         id: "go-reader",

@@ -200,6 +200,20 @@ const desktopShortcuts: Record<string, string> = {
   "Mod+I": "inspector", "Mod+Backspace": "deletePaper",
 };
 
+// Both the desktop menu and the command palette must plan in the same
+// conversation as a slash command. Never copy a different page's session ID.
+export function invokeRoundtable() {
+  const current = new URL(window.location.href);
+  const inChat = current.pathname === "/lab" || current.pathname === "/app/lab";
+  const route = inChat ? current : new URL("/lab", current);
+  if (!inChat) {
+    const project = current.searchParams.get("project");
+    if (project) route.searchParams.set("project", project);
+  }
+  route.searchParams.set("tool", "roundtable");
+  navigate(route.pathname + route.search + route.hash, { replace: inChat });
+}
+
 // Native menu accelerators are delivered through the WebView command bridge.
 export function installShellMenuCommands(): () => void {
   const previous = window.SciStationNav;
@@ -210,9 +224,10 @@ export function installShellMenuCommands(): () => void {
       return true;
     }
     if (id === "settings" && window.location.pathname === "/settings") return true;
+    if (id === "roundtable") { invokeRoundtable(); return true; }
     const routes: Record<string, string> = {
       home: "/research", projects: "/research?view=projects", library: "/research?view=library",
-      lab: "/lab", roundtable: "/lab?tool=roundtable", settings: "/settings",
+      lab: "/lab", settings: "/settings",
       plugins: "/settings?section=extensions", calendar: "/settings?section=storage#calendar",
       newProject: "/research?view=projects&new=1",
     };
