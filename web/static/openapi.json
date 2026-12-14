@@ -3212,6 +3212,45 @@
         }
       }
     },
+    "/api/studio/sessions/{id}/questions": {
+      "parameters": [{"$ref":"#/components/parameters/SessionID"}],
+      "post": {
+        "operationId": "changeRoundtableQuestion",
+        "summary": "提交或撤回待送达的圆桌问题",
+        "tags": ["执行"],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"oneOf":[
+            {"type":"object","required":["request_id","note"],"properties":{"request_id":{"type":"string"},"note":{"type":"string"},"target":{"type":"string","description":"席位标识。留空时发给所有成员。"}}},
+            {"type":"object","required":["withdraw_id"],"properties":{"withdraw_id":{"type":"string"}}}
+          ]}}}},
+        "responses": {
+          "200": {"description":"圆桌当前状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Session"}}}},
+          "400": {"$ref":"#/components/responses/BadRequest"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/NotFound"},
+          "405": {"$ref":"#/components/responses/MethodNotAllowed"},
+          "409": {"$ref":"#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/control": {
+      "parameters": [{"$ref":"#/components/parameters/SessionID"}],
+      "post": {
+        "operationId": "controlRoundtable",
+        "summary": "暂停、继续或结束并汇总关联圆桌",
+        "tags": ["执行"],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["action","expected_round"],"properties":{
+            "action":{"type":"string","enum":["pause","resume","finish"]},"expected_round":{"type":"integer","minimum":0}
+          }}}}},
+        "responses": {
+          "202": {"description":"圆桌当前状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Session"}}}},
+          "400": {"$ref":"#/components/responses/BadRequest"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/NotFound"},
+          "405": {"$ref":"#/components/responses/MethodNotAllowed"},
+          "409": {"$ref":"#/components/responses/Conflict"}
+        }
+      }
+    },
     "/api/studio/sessions/{id}/run": {
       "parameters": [
         {
@@ -3224,7 +3263,7 @@
         "tags": [
           "执行"
         ],
-        "description": "expected_round 必须等于当前 rounds.length；可选 agenda_version 须等于当前议程版本。省略 preset 时沿用会话预设及当前议程：实施事项使用 work，旧模板讨论事项使用自身预设与阶段，其他讨论使用会话只读预设（work 会话默认 review）。无预设、无议程的旧记录按 work/work。收束默认由首席执行，HTTP 202 表示已接受。 首席仍在草拟初始议程时返回 409。 可选 continuous 对象会明确启动一个新的自动批次；省略或 null 始终只运行手动单轮。目标完成后批次状态为 completed，但会议仍为 ready，须另行使用 report finish 才结束会议。target 若指定唯一席位 ID、模型标识或名称，自动轮次固定由该席执行；省略时沿用所选预设的席位规则。 material_ids 可选，用于向本轮席位提供指定的已上传材料；首次选择也会将材料关联到会话；省略兼容既有调用。AI 看板提议只在本席公开 say 成功且该轮完成后，按公开发言内容写入看板并记录来源席位与轮次。",
+        "description": "expected_round 必须等于当前 rounds.length；可选 agenda_version 须等于当前议程版本。省略 preset 时沿用会话预设及当前议程：实施事项使用 work，旧模板讨论事项使用自身预设与阶段，其他讨论使用会话只读预设（work 会话默认 review）。无预设、无议程的旧记录按 work/work。收束默认由首席执行，HTTP 202 表示已接受。 首席仍在草拟初始议程时返回 409。 可选 continuous 对象会明确启动一个新的自动批次；省略或 null 默认只运行手动单轮。已确认的关联圆桌首次启动时会使用已保存的讨论方案。目标完成后批次状态为 completed，但会议仍为 ready，须另行使用 report finish 才结束会议。target 若指定唯一席位 ID、模型标识或名称，自动轮次固定由该席执行；省略时沿用所选预设的席位规则。 material_ids 可选，用于向本轮席位提供指定的已上传材料；首次选择也会将材料关联到会话；省略兼容既有调用。AI 看板提议只在本席公开 say 成功且该轮完成后，按公开发言内容写入看板并记录来源席位与轮次。",
         "responses": {
           "202": {
             "description": "请求已接受；响应为快照，需 GET 轮询最终状态。",
@@ -5668,6 +5707,7 @@
       "Round": {
         "type": "object",
         "properties": {
+          "question_id": {"type":"string"},
           "number": {
             "type": "integer",
             "minimum": 1
@@ -5938,6 +5978,7 @@
             "required": ["action", "id", "slot_id", "expected_base_url"],
             "properties": {
               "action": {"const": "clear_slot"},
+              "expected_revision": {"type":"string","description":"删除密钥前核对已保存的服务商配置版本。"},
               "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
               "slot_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
               "expected_base_url": {"type": "string", "description": "使用配置响应中的规范化服务地址。", "minLength": 1, "maxLength": 2048}
@@ -6157,6 +6198,13 @@
       "Session": {
         "type": "object",
         "properties": {
+          "pending_questions": {"type":"array","items":{"type":"object","properties":{
+            "id":{"type":"string"},"note":{"type":"string"},"target":{"type":"string"},"created_at":{"type":"string"}
+          }}},
+          "parent_session_id": {"type":"string","description":"发起圆桌的同范围单聊。"},
+          "parent_round": {"type":"integer","minimum":0},
+          "request_id": {"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$"},
+          "roundtable_plan": {"$ref":"#/components/schemas/RoundtablePlan"},
           "conversation_mode": {
             "$ref": "#/components/schemas/ConversationMode",
             "description": "新会话和会话详情包含原始对话模式；旧会话的详情按存档内容推断。"
@@ -6318,6 +6366,10 @@
       "SessionSummary": {
         "type": "object",
         "properties": {
+          "parent_session_id": {"type":"string","description":"发起圆桌的同范围单聊。"},
+          "parent_round": {"type":"integer","minimum":0},
+          "request_id": {"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$"},
+          "roundtable_plan": {"$ref":"#/components/schemas/RoundtablePlan"},
           "conversation_mode": {
             "$ref": "#/components/schemas/ConversationMode",
             "description": "原始对话模式；旧会话按存档内容推断。"
@@ -6404,6 +6456,10 @@
       "CreateSession": {
         "type": "object",
         "properties": {
+          "parent_session_id": {"type":"string","description":"发起圆桌的同范围单聊。"},
+          "parent_round": {"type":"integer","minimum":0},
+          "request_id": {"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$"},
+          "roundtable_plan": {"$ref":"#/components/schemas/RoundtablePlan"},
           "conversation_mode": {
             "$ref": "#/components/schemas/ConversationMode",
             "default": "roundtable",
@@ -6505,6 +6561,7 @@
       "RunRequest": {
         "type": "object",
         "properties": {
+          "expected_model": {"type":"string","description":"单聊发送前检查模型标识。若与当前席位不符，返回 409 并保留原会话。"},
           "note": {
             "type": "string",
             "description": "本轮追加指令，最多 12000 个 Unicode codepoints。",
@@ -8447,6 +8504,7 @@
       "ContinuousConfig": {
         "type": "object",
         "properties": {
+          "keep_discussing": {"type":"boolean","description":"圆桌继续讨论未解决的问题，仍适用预算和停滞保护。"},
           "goal": {
             "type": "string",
             "maxLength": 12000,
@@ -8492,6 +8550,7 @@
       "ContinuousConfigSnapshot": {
         "type": "object",
         "properties": {
+          "keep_discussing": {"type":"boolean","description":"圆桌继续讨论未解决的问题，仍适用预算和停滞保护。"},
           "goal": {
             "type": "string",
             "maxLength": 12000
@@ -8603,6 +8662,7 @@
       "ContinuousState": {
         "type": "object",
         "properties": {
+          "finish_requested": {"type":"boolean"},
           "config": {
             "$ref": "#/components/schemas/ContinuousConfigSnapshot"
           },
