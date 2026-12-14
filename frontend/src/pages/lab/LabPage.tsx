@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   Check,
   Copy,
   History,
   MessageSquare,
   MessageSquarePlus,
-  Puzzle,
-  Sparkles,
+  Search,
   Users,
   X,
 } from "lucide-react";
@@ -28,6 +26,8 @@ import {
   type LabSession,
   type LabSessionSummary,
 } from "@/bridge/lab-api";
+import { createRoundtableSession, fetchRoundtableSessions } from "@/bridge/roundtable-api";
+import { useAppLocation } from "@/bridge/router";
 import {
   fetchModelCatalog,
   fetchProjects,
@@ -35,10 +35,16 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { navigate, useAppLocation } from "@/bridge/router";
 import { CitationPanel } from "@/components/ai/CitationPanel";
 import { FloatingComposer, type ModelOption } from "@/components/ai/FloatingComposer";
 import { ReasoningDisclosure } from "@/components/ai/ReasoningDisclosure";
+import { RoundtableJoinOverlay } from "@/components/ai/RoundtableJoinOverlay";
+import {
+  buildPrefilledRoundtableProposal,
+  RoundtableToolCard,
+  SEAT_COLORS,
+  type RoundtableToolProposal,
+} from "@/components/ai/RoundtableToolCard";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -53,18 +59,30 @@ function initialQueryParam(name: string): string {
   }
 }
 
+function isGroupSession(session: { seats?: unknown[] } | null | undefined): boolean {
+  return Boolean(session?.seats && session.seats.length > 1);
+}
+
+function sessionSuggestedRoundtable(session: LabSession | null): boolean {
+  if (!session || isGroupSession(session)) return false;
+  const lastRound = session.rounds?.[session.rounds.length - 1];
+  if (!lastRound) return false;
+  return (lastRound.turns || []).some((turn) =>
+    (turn.activity || []).some((act) =>
+      /roundtable|圆桌/i.test(`${act.tool || ""} ${act.title || ""} ${act.summary || ""}`)
+    )
+  );
+}
+
 export function LabPage() {
-  const {
-    theme,
-    readingFont,
-    setTheme,
-    setColorTheme,
-    setReadingFont,
-  } = useAppearance({ persist: true });
+  const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
+    persist: true,
+  });
 
   const { locale } = useInterfaceLanguage();
   const { search } = useAppLocation();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<LabSession | null>(null);
@@ -76,6 +94,11 @@ export function LabPage() {
   const [errorText, setErrorText] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
+  // Inline Roundtable Tool Card + Entrance Animation state
+  const [roundtableProposal, setRoundtableProposal] = useState<RoundtableToolProposal | null>(null);
+  const [launchingRoundtable, setLaunchingRoundtable] = useState(false);
+  const [joiningOverlay, setJoiningOverlay] = useState<RoundtableToolProposal | null>(null);
+
   const activeProjectId = useMemo(
     () => new URLSearchParams(search).get("project") || initialQueryParam("project"),
     [search]
@@ -83,108 +106,225 @@ export function LabPage() {
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const isEn = locale === "en";
 
+  const modelLabels = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of models) map[m.id] = m.label;
+    return map;
+  }, [models]);
+
   const refreshSessions = useCallback(async () => {
-    const list = await fetchLabSessions();
-    setSessions(list);
-    return list;
+    const [singleList, groupList] = await Promise.all([
+      fetchLabSessions().catch(() => [] as LabSessionSummary[]),
+      fetchRoundtableSessions().catch(() => [] as LabSessionSummary[]),
+    ]);
+    const byId = new Map<string, LabSessionSummary>();
+    for (const item of [...singleList, ...groupList]) {
+      byId.set(item.id, item);
+    }
+    const merged = Array.from(byId.values()).sort((a, b) =>
+      String(b.updated_at || b.created_at || "").localeCompare(
+        String(a.updated_at || a.created_at || "")
+      )
+    );
+    setSessions(merged);
+    return merged;
   }, []);
 
-  const openSession = useCallback(async (id: string) => {
-    setErrorText("");
-    try {
-      const full = await fetchLabSession(id);
-      setActiveSession(full);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : isEn ? "Failed to open thread" : "无法读取会话");
-    }
-  }, [isEn]);
+  const openSession = useCallback(
+    async (id: string) => {
+      setErrorText("");
+      setRoundtableProposal(null);
+      try {
+        const full = await fetchLabSession(id);
+        setActiveSession(full);
+      } catch (err) {
+        setErrorText(
+          err instanceof Error ? err.message : isEn ? "Failed to open thread" : "无法读取会话"
+        );
+      }
+    },
+    [isEn]
+  );
 
   useEffect(() => {
     let active = true;
+
     void fetchProjects()
-      .then((items) => {
-        if (active) setProjects(items);
+      .then((list) => {
+        if (active) setProjects(list);
       })
       .catch(() => {});
 
     void fetchModelCatalog()
-      .then((catalog) => {
+      .then((cat) => {
         if (!active) return;
-        const opts: ModelOption[] = (catalog.models || []).map((m) => ({
+        const list = (cat.models || []).map((m) => ({
           id: m.id,
           label: m.label || m.id,
         }));
-        setModels(opts);
-        if (opts.length > 0) {
-          setSelectedModel((prev) => prev || opts[0].id);
+        setModels(list);
+        if (list.length > 0) {
+          setSelectedModel((prev) => prev || list[0].id);
         }
       })
       .catch(() => {});
 
-    void refreshSessions()
-      .then((list) => {
-        if (!active) return;
-        const requestedRun = initialQueryParam("run");
-        if (requestedRun) {
-          void openSession(requestedRun);
-        } else if (list.length > 0) {
-          const scoped = activeProjectId
-            ? list.find((s) => s.project_id === activeProjectId)
-            : list[0];
-          if (scoped) void openSession(scoped.id);
-        }
-      })
-      .catch(() => {});
+    void refreshSessions().catch(() => {});
+
+    const requestedSession = initialQueryParam("session");
+    if (requestedSession) {
+      void openSession(requestedSession);
+    }
 
     return () => {
       active = false;
     };
-  }, [activeProjectId, openSession, refreshSessions]);
+  }, [openSession, refreshSessions]);
 
-  // Poll active session while a turn is running.
+  // Open inline Roundtable tool card when navigated with ?tool=roundtable
+  useEffect(() => {
+    const tool = new URLSearchParams(search).get("tool");
+    if (tool === "roundtable") {
+      setRoundtableProposal(
+        buildPrefilledRoundtableProposal({
+          contextTopic: activeSession ? cleanMessageText(activeSession.topic, true) : draft,
+          projectId: activeProjectId,
+          models,
+          locale,
+        })
+      );
+    }
+  }, [activeProjectId, activeSession, draft, locale, models, search]);
+
+  // Poll while running
+  const running = submitting || activeSession?.status === "running";
   useEffect(() => {
     if (!activeSession || activeSession.status !== "running") return;
-    const id = activeSession.id;
     const timer = window.setInterval(() => {
-      void fetchLabSession(id)
-        .then((next) => {
-          setActiveSession(next);
-          if (next.status !== "running") {
+      void fetchLabSession(activeSession.id)
+        .then((fresh) => {
+          setActiveSession(fresh);
+          if (fresh.status !== "running") {
             void refreshSessions();
+            if (sessionSuggestedRoundtable(fresh)) {
+              setRoundtableProposal((prev) =>
+                prev ??
+                buildPrefilledRoundtableProposal({
+                  contextTopic: cleanMessageText(fresh.topic, true),
+                  projectId: activeProjectId,
+                  models,
+                  locale,
+                })
+              );
+            }
           }
         })
         .catch(() => {});
-    }, 1200);
+    }, 1500);
     return () => window.clearInterval(timer);
-  }, [activeSession, refreshSessions]);
+  }, [activeProjectId, activeSession, locale, models, refreshSessions]);
 
-  const running = submitting || activeSession?.status === "running";
+  function openRoundtableToolCard(seedTopic?: string) {
+    const contextTopic =
+      seedTopic ??
+      (draft.trim() || (activeSession ? cleanMessageText(activeSession.topic, true) : ""));
+    setRoundtableProposal(
+      buildPrefilledRoundtableProposal({
+        contextTopic,
+        projectId: activeProjectId,
+        models,
+        locale,
+      })
+    );
+    window.setTimeout(() => {
+      transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 60);
+  }
+
+  async function handleLaunchRoundtable(config: RoundtableToolProposal) {
+    setErrorText("");
+    setLaunchingRoundtable(true);
+    setJoiningOverlay(config);
+
+    const minAnimMs = 300 + config.seats.length * 320 + 420;
+    const animationDelay = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, minAnimMs);
+    });
+
+    try {
+      const [created] = await Promise.all([
+        createRoundtableSession({
+          topic: config.topic,
+          preset: config.preset,
+          projectId: config.projectId || undefined,
+          continuous: config.continuous,
+          members: config.seats,
+        }),
+        animationDelay,
+      ]);
+
+      setJoiningOverlay(null);
+      setRoundtableProposal(null);
+      setActiveSession(created);
+      await refreshSessions();
+
+      // Immediately start Round 1 of the multi-AI group discussion.
+      const updated = await runLabRound(created.id, 1);
+      setActiveSession(updated);
+      void refreshSessions();
+    } catch (err) {
+      setJoiningOverlay(null);
+      setErrorText(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? "Could not start roundtable group chat"
+            : "无法启动圆桌群聊"
+      );
+    } finally {
+      setLaunchingRoundtable(false);
+    }
+  }
 
   async function handleSend() {
-    const prompt = draft.trim();
-    if (!prompt || !selectedModel || running) return;
-    setSubmitting(true);
+    const text = draft.trim();
+    if (!text) return;
+
+    // Slash shortcut inside chat: /roundtable <topic> opens the pre-filled inline tool card.
+    if (/^\/(?:roundtable|圆桌)(?:\s+(.*))?$/i.test(text)) {
+      const extracted = text.replace(/^\/(?:roundtable|圆桌)\s*/i, "").trim();
+      setDraft("");
+      openRoundtableToolCard(extracted);
+      return;
+    }
+
+    if (!selectedModel && !isGroupSession(activeSession)) return;
     setErrorText("");
+    setSubmitting(true);
+    setDraft("");
+
     try {
-      let room = activeSession;
-      if (!room) {
-        room = await createLabSession({
-          topic: prompt,
+      let target = activeSession;
+      if (!target) {
+        target = await createLabSession({
+          topic: text,
           model: selectedModel,
           projectId: activeProjectId || undefined,
         });
-        setActiveSession(room);
-        const started = await runLabRound(room.id, room.rounds?.length ?? 0);
-        setActiveSession(started);
+        setActiveSession(target);
+        await refreshSessions();
+        const updated = await runLabRound(target.id, 1);
+        setActiveSession(updated);
       } else {
-        const started = await runLabRound(room.id, room.rounds?.length ?? 0, prompt);
-        setActiveSession(started);
+        const nextRound = (target.rounds?.length ?? 0) + 1;
+        const updated = await runLabRound(target.id, nextRound, text);
+        setActiveSession(updated);
       }
-      setDraft("");
-      void refreshSessions();
+      await refreshSessions();
       transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : isEn ? "Failed to send message" : "发送失败");
+      setErrorText(err instanceof Error ? err.message : isEn ? "Request failed" : "发送失败");
+      setDraft(text);
     } finally {
       setSubmitting(false);
     }
@@ -194,8 +334,8 @@ export function LabPage() {
     if (!activeSession) return;
     try {
       await cancelLabSession(activeSession.id);
-      const updated = await fetchLabSession(activeSession.id);
-      setActiveSession(updated);
+      const fresh = await fetchLabSession(activeSession.id);
+      setActiveSession(fresh);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : isEn ? "Cancel failed" : "停止失败");
     }
@@ -204,7 +344,7 @@ export function LabPage() {
   function handleCopy(key: string, text: string) {
     void navigator.clipboard?.writeText(text).then(() => {
       setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? "" : prev)), 1500);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? "" : prev)), 1800);
     });
   }
 
@@ -224,20 +364,24 @@ export function LabPage() {
   }
 
   const sources = useMemo(
-    () =>
-      parseRecordedSources(
-        activeSession?.materials,
-        activeSession?.project_id || activeProjectId || undefined,
-        locale
-      ),
-    [activeProjectId, activeSession?.materials, activeSession?.project_id, locale]
+    () => parseRecordedSources(activeSession?.materials, activeSession?.project_id, locale),
+    [activeSession?.materials, activeSession?.project_id, locale]
   );
+  const inGroupChat = isGroupSession(activeSession);
+
+  const filteredSessions = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) =>
+      `${cleanMessageText(s.topic, true)} ${s.id}`.toLowerCase().includes(q)
+    );
+  }, [historyQuery, sessions]);
 
   const starterPrompts = isEn
     ? [
-        "Summarize the core theoretical assumptions and experimental boundaries of this paper.",
-        "Compare the ablation results across key baselines and flag potential confounding factors.",
-        "Draft a structured literature note with LaTeX formulations ready for review.",
+        "Summarize the theoretical assumptions and main ablation limits of this project's papers.",
+        "Compare Flow Matching vs. Diffusion under low-NFE sampling with key equations.",
+        "Draft a structured literature note with source-backed claims and open questions.",
       ]
     : [
         "梳理当前研究主题的核心理论假设、关键公式推导与实验结论边界。",
@@ -253,7 +397,8 @@ export function LabPage() {
     <AppShell
       title={
         activeSession
-          ? cleanMessageText(activeSession.topic, true) || (isEn ? "Chat" : "单人对话")
+          ? cleanMessageText(activeSession.topic, true) ||
+            (inGroupChat ? (isEn ? "Roundtable Group" : "圆桌群聊") : isEn ? "Conversation" : "科研对话")
           : isEn
             ? "AI Assistant"
             : "AI 助手"
@@ -267,126 +412,20 @@ export function LabPage() {
       onToggleTheme={() => syncTheme(theme === "dark" ? "light" : "dark")}
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
-      topbarActions={
-        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={historyOpen}
-            aria-label={isEn ? "Conversations" : "对话管理"}
-            onClick={() => setHistoryOpen((open) => !open)}
-          >
-            <History className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-            <span>{isEn ? "History" : "对话管理"}</span>
-          </Button>
-
-          <div
-            className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap"
-            role="navigation"
-            aria-label={isEn ? "AI mode" : "AI 模式"}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSession(null);
-                setErrorText("");
-              }}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                !activeSession
-                  ? "bg-elevated text-ink-strong shadow-xs"
-                  : "text-ink-muted hover:text-ink-strong"
-              )}
-            >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Launcher" : "启动页"}</span>
-            </button>
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap",
-                activeSession ? "bg-elevated text-ink-strong shadow-xs" : "text-ink-muted"
-              )}
-            >
-              <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Chat" : "单人对话"}</span>
-            </span>
-            <a
-              href={activeProjectId ? `/studio?project=${encodeURIComponent(activeProjectId)}` : "/studio"}
-              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
-            >
-              <Users className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Roundtable Plugin" : "圆桌插件"}</span>
-            </a>
-          </div>
-        </div>
+      topbarEndActions={
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={historyOpen}
+          aria-label={isEn ? "Conversations" : "对话管理"}
+          onClick={() => setHistoryOpen((open) => !open)}
+        >
+          <History className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+          <span>{isEn ? "History" : "对话管理"}</span>
+        </Button>
       }
     >
       <div className="flex h-full min-h-0">
-        {historyOpen && (
-          <aside
-            aria-label={isEn ? "Conversations" : "对话历史"}
-            className="flex w-[240px] shrink-0 flex-col border-r border-line bg-canvas"
-          >
-            <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
-              <strong className="text-[12.5px] font-semibold text-ink-strong">
-                {isEn ? "Conversations" : "对话管理"}
-              </strong>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isEn ? "New conversation" : "新建对话"}
-                  onClick={() => {
-                    setActiveSession(null);
-                    setErrorText("");
-                  }}
-                >
-                  <MessageSquarePlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={isEn ? "Close history" : "收起对话管理"}
-                  onClick={() => setHistoryOpen(false)}
-                >
-                  <X className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-1 overflow-y-auto p-2">
-              {sessions.length === 0 ? (
-                <p className="px-2 py-4 text-[12px] text-ink-muted">
-                  {isEn ? "No saved conversations yet." : "暂无历史对话。"}
-                </p>
-              ) : (
-                sessions.map((session) => {
-                  const selected = activeSession?.id === session.id;
-                  const title = cleanMessageText(session.topic, true) || session.id;
-                  return (
-                    <button
-                      key={session.id}
-                      type="button"
-                      onClick={() => void openSession(session.id)}
-                      className={cn(
-                        "w-full cursor-pointer rounded-[7px] px-2.5 py-2 text-left transition-colors",
-                        selected
-                          ? "bg-elevated text-ink-strong shadow-xs"
-                          : "text-ink hover:bg-hover"
-                      )}
-                    >
-                      <div className="truncate text-[13px] font-medium">{title}</div>
-                      <div className="mt-0.5 text-[11px] text-ink-muted tabular-nums">
-                        {session.status}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </aside>
-        )}
-
         <div className="flex min-w-0 flex-1 flex-col bg-surface">
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-7">
             <div className="mx-auto max-w-[74ch]">
@@ -397,11 +436,11 @@ export function LabPage() {
                 >
                   <span>
                     {isEn
-                      ? "No active model configured yet. Add a provider or Magpie bridge to start chatting."
-                      : "当前尚未配置可用模型，请先前往设置添加直连服务商或 Magpie 桥接。"}
+                      ? "No active model configured yet. Add a provider or connect Magpie in Settings."
+                      : "当前尚未配置可用模型，请先前往设置添加模型服务商或链接 Magpie。"}
                   </span>
                   <a
-                    href="/settings?ui=modern&section=models"
+                    href="/settings?section=models"
                     className="font-medium text-accent no-underline hover:underline"
                   >
                     {isEn ? "Configure Models →" : "前往配置模型 →"}
@@ -426,97 +465,14 @@ export function LabPage() {
                     </h1>
                     <p className="mt-1.5 mb-0 text-[13.5px] text-ink-muted">
                       {isEn
-                        ? "Start a direct research conversation, or launch built-in plugins such as Roundtable."
-                        : "直接在下方开始科研对话，或启用圆桌讨论等内置插件协作分析。"}
+                        ? "Start a conversation below, or invoke the built-in Roundtable tool to assemble a multi-AI group chat."
+                        : "在下方直接开始科研对话；需要多视角讨论时，AI 可自动或按需调用圆桌工具拉起多 AI 群聊。"}
                     </p>
                   </div>
 
-                  <section aria-label={isEn ? "Assistant modes and plugins" : "助手模式与插件"} className="space-y-2.5">
-                    <div className="text-[12px] font-semibold text-ink-muted">
-                      {isEn ? "Modes & Built-in Plugins" : "模式与内置插件"}
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const input = document.querySelector<HTMLTextAreaElement>(
-                            'textarea[aria-label="输入研究问题"], textarea[aria-label="Research message"]'
-                          );
-                          input?.focus();
-                        }}
-                        className="cursor-pointer rounded-[12px] border border-accent/40 bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-accent"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
-                            <MessageSquare className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                          </span>
-                          <Badge variant="accent">{isEn ? "Default" : "默认"}</Badge>
-                        </div>
-                        <div className="mt-3 text-[14px] font-semibold text-ink-strong">
-                          {isEn ? "Direct Chat" : "单人科研对话"}
-                        </div>
-                        <p className="mt-1 mb-0 text-[12px] leading-relaxed text-ink-muted">
-                          {isEn
-                            ? "Ask questions with project papers, notes, math formulas, and source excerpts."
-                            : "围绕项目文献、笔记与公式开展连续问答与原文检索。"}
-                        </p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate(
-                            activeProjectId
-                              ? `/studio?project=${encodeURIComponent(activeProjectId)}`
-                              : "/studio"
-                          )
-                        }
-                        className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-accent/50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-subtle text-ink-strong">
-                            <Users className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                          </span>
-                          <Badge variant="neutral">{isEn ? "Plugin" : "内置插件"}</Badge>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between text-[14px] font-semibold text-ink-strong">
-                          <span>{isEn ? "Roundtable" : "圆桌讨论"}</span>
-                          <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-                        </div>
-                        <p className="mt-1 mb-0 text-[12px] leading-relaxed text-ink-muted">
-                          {isEn
-                            ? "Orchestrate multi-model seats for seminar, debate, or mock peer review."
-                            : "作为 AI 助手插件启动多模型席位，进行学术研讨、辩论与模拟审稿。"}
-                        </p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => navigate("/settings?section=extensions")}
-                        className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-subtle text-ink-strong">
-                            <Puzzle className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                          </span>
-                          <Badge variant="neutral">{isEn ? "Extensions" : "扩展"}</Badge>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between text-[14px] font-semibold text-ink-strong">
-                          <span>{isEn ? "Plugin Center" : "插件管理"}</span>
-                          <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
-                        </div>
-                        <p className="mt-1 mb-0 text-[12px] leading-relaxed text-ink-muted">
-                          {isEn
-                            ? "Manage research connectors (MCP), skills, and installed plugins."
-                            : "管理科研连接（MCP）、项目技能与已安装的扩展插件。"}
-                        </p>
-                      </button>
-                    </div>
-                  </section>
-
                   <section aria-label={isEn ? "Starter prompts" : "快捷提问"} className="space-y-2.5">
                     <div className="text-[12px] font-semibold text-ink-muted">
-                      {isEn ? "Quick Prompts" : "快捷开始"}
+                      {isEn ? "Quick Start" : "快捷开始"}
                     </div>
                     <div className="grid gap-2.5 sm:grid-cols-3">
                       {starterPrompts.map((prompt, idx) => (
@@ -530,6 +486,36 @@ export function LabPage() {
                         </button>
                       ))}
                     </div>
+                  </section>
+
+                  <section
+                    aria-label={isEn ? "Built-in Roundtable tool" : "内置圆桌讨论工具"}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-line bg-canvas px-4 py-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
+                        <Users className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-strong">
+                          <span>{isEn ? "Roundtable Discussion Tool" : "圆桌讨论工具"}</span>
+                          <Badge variant="neutral">{isEn ? "AI Tool" : "对话工具"}</Badge>
+                        </div>
+                        <p className="mt-0.5 mb-0 text-[12px] text-ink-muted">
+                          {isEn
+                            ? "Pops up a pre-filled setup card in chat and invites multiple AI models into a dedicated group discussion."
+                            : "在对话中弹出预填配置卡片，一键拉起多位 AI 成员加入独立群聊展开交叉论证。"}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openRoundtableToolCard()}
+                    >
+                      <Users className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                      <span>{isEn ? "Configure Roundtable" : "呼出圆桌配置卡片"}</span>
+                    </Button>
                   </section>
 
                   {sessions.length > 0 && (
@@ -548,9 +534,16 @@ export function LabPage() {
                             <span className="truncate font-medium">
                               {cleanMessageText(session.topic, true) || session.id}
                             </span>
-                            <span className="shrink-0 text-[11px] text-ink-muted">
-                              {session.status}
-                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {isGroupSession(session) && (
+                                <Badge variant="accent">
+                                  {isEn
+                                    ? `Group · ${session.seats?.length}`
+                                    : `群聊 · ${session.seats?.length} 席`}
+                                </Badge>
+                              )}
+                              <span className="text-[11px] text-ink-muted">{session.status}</span>
+                            </div>
                           </button>
                         ))}
                       </div>
@@ -559,6 +552,39 @@ export function LabPage() {
                 </div>
               ) : (
                 <div className="space-y-6">
+                  {inGroupChat && activeSession.seats && (
+                    <header className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-line bg-canvas px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="accent">
+                          <Users className="h-3 w-3" strokeWidth={1.7} aria-hidden="true" />
+                          <span>
+                            {isEn
+                              ? `Multi-AI Group Chat · ${activeSession.seats.length} members`
+                              : `多 AI 圆桌群聊 · ${activeSession.seats.length} 位成员`}
+                          </span>
+                        </Badge>
+                        {activeSession.seats.map((seat, idx) => (
+                          <span
+                            key={seat.seat + idx}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-0.5 text-[11.5px] text-ink"
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: SEAT_COLORS[idx % SEAT_COLORS.length] }}
+                              aria-hidden="true"
+                            />
+                            <strong className="font-medium text-ink-strong">
+                              {seat.label || seat.seat}
+                            </strong>
+                            <span className="text-ink-muted">
+                              {(seat.model && modelLabels[seat.model]) || seat.model || ""}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </header>
+                  )}
+
                   {cleanMessageText(activeSession.topic, true) && (
                     <article className="ml-auto max-w-[84%] rounded-[18px] rounded-br-[4px] border border-line bg-subtle px-4 py-3 text-[14px] leading-relaxed text-ink-strong">
                       {cleanMessageText(activeSession.topic, true)}
@@ -575,6 +601,11 @@ export function LabPage() {
 
                       {(round.turns || []).map((turn, turnIdx) => {
                         const turnKey = `${round.number}-${turn.seat}-${turnIdx}`;
+                        const seatIndex = Math.max(
+                          0,
+                          (activeSession.seats || []).findIndex((s) => s.seat === turn.seat)
+                        );
+                        const seatMeta = activeSession.seats?.[seatIndex];
                         const reasoningLines = [
                           ...(turn.thinking ? [turn.thinking] : []),
                           ...(turn.activity || [])
@@ -586,11 +617,24 @@ export function LabPage() {
                           <article key={turnKey} className="space-y-2.5">
                             <header className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
                               <div className="flex items-center gap-2">
-                                <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-accent-soft font-reading text-[11px] font-bold text-accent">
-                                  S
-                                </span>
+                                {inGroupChat ? (
+                                  <span
+                                    className="grid h-5 w-5 place-items-center rounded-full text-[10.5px] font-bold text-white"
+                                    style={{
+                                      backgroundColor: SEAT_COLORS[seatIndex % SEAT_COLORS.length],
+                                    }}
+                                  >
+                                    {Array.from(seatMeta?.label || turn.seat)[0] || seatIndex + 1}
+                                  </span>
+                                ) : (
+                                  <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-accent-soft font-reading text-[11px] font-bold text-accent">
+                                    S
+                                  </span>
+                                )}
                                 <strong className="font-semibold text-ink-strong">
-                                  {turn.model_label || turn.model || turn.seat}
+                                  {inGroupChat && seatMeta?.label
+                                    ? `${seatMeta.label} · ${turn.model_label || turn.model || turn.seat}`
+                                    : turn.model_label || turn.model || turn.seat}
                                 </strong>
                                 {turn.status !== "done" && (
                                   <Badge variant={turn.status === "running" ? "accent" : "warning"}>
@@ -651,9 +695,22 @@ export function LabPage() {
                   ))}
 
                   <CitationPanel sources={sources} locale={locale} />
-                  <div ref={transcriptEndRef} />
                 </div>
               )}
+
+              {roundtableProposal && (
+                <RoundtableToolCard
+                  proposal={roundtableProposal}
+                  models={models}
+                  projects={projects}
+                  locale={locale}
+                  launching={launchingRoundtable}
+                  onDismiss={() => setRoundtableProposal(null)}
+                  onLaunch={(cfg) => void handleLaunchRoundtable(cfg)}
+                />
+              )}
+
+              <div ref={transcriptEndRef} />
             </div>
           </div>
 
@@ -663,16 +720,134 @@ export function LabPage() {
             onSubmit={() => void handleSend()}
             onCancel={() => void handleCancel()}
             running={running}
-            disabled={models.length === 0}
+            disabled={models.length === 0 && !inGroupChat}
             models={models}
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             autoRetrieve={autoRetrieve}
             onToggleAutoRetrieve={setAutoRetrieve}
+            onInvokeRoundtable={() => openRoundtableToolCard()}
+            placeholder={
+              inGroupChat
+                ? isEn
+                  ? "Send a follow-up prompt to all AI members in this roundtable group…"
+                  : "向本群聊全体 AI 成员发送追问或下一轮指示…"
+                : undefined
+            }
             locale={locale}
           />
         </div>
+
+        {/* Right-side Conversation Manager Drawer */}
+        {historyOpen && (
+          <aside
+            aria-label={isEn ? "Conversations" : "对话历史"}
+            className="flex w-[264px] shrink-0 flex-col border-l border-line bg-canvas"
+          >
+            <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
+              <strong className="text-[12.5px] font-semibold text-ink-strong">
+                {isEn ? "Conversations" : "对话管理"}
+              </strong>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={isEn ? "New conversation" : "新建对话"}
+                  onClick={() => {
+                    setActiveSession(null);
+                    setRoundtableProposal(null);
+                    setErrorText("");
+                  }}
+                >
+                  <MessageSquarePlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={isEn ? "Close history" : "收起对话管理"}
+                  onClick={() => setHistoryOpen(false)}
+                >
+                  <X className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="border-b border-line p-2">
+              <label className="relative flex items-center">
+                <Search
+                  className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+                  strokeWidth={1.65}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={historyQuery}
+                  onChange={(e) => setHistoryQuery(e.target.value)}
+                  placeholder={isEn ? "Search conversations…" : "搜索对话或群聊…"}
+                  aria-label={isEn ? "Search conversations" : "搜索对话"}
+                  className="h-7 w-full rounded-[6px] border border-line bg-surface pr-2.5 pl-7 text-[12px] text-ink-strong outline-none focus:border-accent"
+                />
+              </label>
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto p-2">
+              {filteredSessions.length === 0 ? (
+                <p className="px-2 py-4 text-[12px] text-ink-muted">
+                  {isEn ? "No saved conversations yet." : "暂无历史对话。"}
+                </p>
+              ) : (
+                filteredSessions.map((session) => {
+                  const selected = activeSession?.id === session.id;
+                  const title = cleanMessageText(session.topic, true) || session.id;
+                  const group = isGroupSession(session);
+                  return (
+                    <button
+                      key={session.id}
+                      type="button"
+                      onClick={() => void openSession(session.id)}
+                      className={cn(
+                        "w-full cursor-pointer rounded-[7px] px-2.5 py-2 text-left transition-colors",
+                        selected
+                          ? "bg-elevated text-ink-strong shadow-xs"
+                          : "text-ink hover:bg-hover"
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {group ? (
+                          <Users className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                        ) : (
+                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+                        )}
+                        <span className="truncate text-[13px] font-medium">{title}</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+                        <span>
+                          {group
+                            ? isEn
+                              ? `Group · ${session.seats?.length} AI`
+                              : `圆桌群聊 · ${session.seats?.length} 席`
+                            : isEn
+                              ? "Direct chat"
+                              : "单人对话"}
+                        </span>
+                        <span>{session.status}</span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        )}
       </div>
+
+      <RoundtableJoinOverlay
+        open={Boolean(joiningOverlay)}
+        topic={joiningOverlay?.topic || ""}
+        seats={joiningOverlay?.seats || []}
+        modelLabels={modelLabels}
+        locale={locale}
+      />
     </AppShell>
   );
 }

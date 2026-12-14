@@ -25,8 +25,15 @@ export interface StudioSettings {
 export interface ResearchProject {
   id: string;
   name: string;
+  description?: string;
   color?: string;
+  colorHex?: string;
+  badgeShape?: string;
+  badgeLabel?: string;
   path?: string;
+  revision?: number;
+  managedDirectory?: boolean;
+  additionalFolders?: Array<{ path: string }>;
 }
 
 export interface WorkspaceModule {

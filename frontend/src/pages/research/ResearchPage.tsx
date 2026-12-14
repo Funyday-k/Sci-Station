@@ -6,6 +6,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FileUp,
   FolderKanban,
   FolderPlus,
   MessageSquare,
@@ -21,7 +22,6 @@ import {
   type ReadingFont,
 } from "@/bridge/appearance";
 import {
-  createProject,
   createProjectTask,
   fetchKnowledgeRecords,
   fetchPapers,
@@ -41,10 +41,12 @@ import {
 import { navigate, useAppLocation } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
+import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
+import { ProjectBadge } from "@/components/research/ProjectBadge";
+import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 
 type WorkbenchTab = "overview" | "projects" | "library" | "tasks" | "notes";
@@ -84,11 +86,18 @@ export function ResearchPage() {
   );
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
+  // Dialogs
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [importPaperOpen, setImportPaperOpen] = useState(false);
+
   useEffect(() => {
     const params = new URLSearchParams(search);
     const nextProject = params.get("project") || "";
     setSelectedProjectId(nextProject);
     setActiveTab(resolveTabFromParams(params));
+    if (params.get("new") === "1") {
+      setCreateDialogOpen(true);
+    }
   }, [search]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [tasks, setTasks] = useState<ResearchTask[]>([]);
@@ -97,11 +106,6 @@ export function ResearchPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
-
-  // Create Project Dialog
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState("");
-  const [creatingProject, setCreatingProject] = useState(false);
 
   // Quick Task Creation
   const [newTaskTitle, setNewTaskTitle] = useState("");
@@ -158,27 +162,6 @@ export function ResearchPage() {
       return haystack.includes(needle);
     });
   }, [papers, searchQuery]);
-
-  async function handleCreateProject(event: React.FormEvent) {
-    event.preventDefault();
-    const name = newProjectName.trim();
-    if (!name) return;
-    setCreatingProject(true);
-    try {
-      const created = await createProject({ name });
-      setNewProjectName("");
-      setCreateDialogOpen(false);
-      setSelectedProjectId(created.id);
-      setStatusMessage(
-        isEn ? `Created project "${created.name}"` : `已新建项目「${created.name}」`
-      );
-      await loadWorkspaceData(created.id);
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : isEn ? "Create failed" : "创建失败");
-    } finally {
-      setCreatingProject(false);
-    }
-  }
 
   async function handleAddTask(event: React.FormEvent) {
     event.preventDefault();
@@ -250,6 +233,7 @@ export function ResearchPage() {
       onToggleTheme={() => syncTheme(theme === "dark" ? "light" : "dark")}
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
+      onCreateProject={() => setCreateDialogOpen(true)}
       topbarActions={
         activeProject ? (
           <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
@@ -332,57 +316,41 @@ export function ResearchPage() {
               </Button>
             )}
 
-            <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-              <DialogTrigger
-                render={
-                  <Button variant="primary">
-                    <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-                    <span>{isEn ? "New Project" : "新建项目"}</span>
-                  </Button>
-                }
-              />
-              <DialogContent
-                title={isEn ? "Create Research Project" : "新建科研项目"}
-                closeLabel={isEn ? "Close" : "关闭"}
-                footer={
-                  <>
-                    <span className="text-[12px] text-ink-muted">
-                      {isEn ? "Saved in active workspace" : "写入当前工作区目录"}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <DialogClose
-                        render={<Button variant="secondary">{isEn ? "Cancel" : "取消"}</Button>}
-                      />
-                      <Button
-                        variant="primary"
-                        disabled={creatingProject || !newProjectName.trim()}
-                        onClick={(e) => void handleCreateProject(e)}
-                      >
-                        {isEn ? "Create Project" : "确认新建"}
-                      </Button>
-                    </div>
-                  </>
-                }
-              >
-                <form onSubmit={(e) => void handleCreateProject(e)} className="space-y-3">
-                  <label className="block space-y-1.5 text-[12.5px] font-medium text-ink-muted">
-                    <span>{isEn ? "Project name" : "项目名称"}</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={160}
-                      autoFocus
-                      value={newProjectName}
-                      onChange={(e) => setNewProjectName(e.target.value)}
-                      placeholder={isEn ? "e.g. Molecular Flow Matching" : "例如：分子扩散采样研究"}
-                      className="h-9 w-full rounded-[6px] border border-control-line bg-surface px-3 text-[13.5px] text-ink-strong"
-                    />
-                  </label>
-                </form>
-              </DialogContent>
-            </Dialog>
+            <Button variant="secondary" onClick={() => setImportPaperOpen(true)}>
+              <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Import Paper" : "导入文献"}</span>
+            </Button>
+
+            <Button variant="primary" onClick={() => setCreateDialogOpen(true)}>
+              <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "New Project" : "新建项目"}</span>
+            </Button>
           </div>
         </header>
+
+        <ProjectEditorDialog
+          open={createDialogOpen}
+          onOpenChange={setCreateDialogOpen}
+          locale={locale}
+          onCreated={(created) => {
+            setStatusMessage(
+              isEn ? `Project created: ${created.name}` : `已新建项目：${created.name}`
+            );
+            void loadWorkspaceData(created.id);
+            navigate(`/research?project=${encodeURIComponent(created.id)}`);
+          }}
+        />
+
+        <ImportPaperDialog
+          open={importPaperOpen}
+          onOpenChange={setImportPaperOpen}
+          projectId={selectedProjectId || undefined}
+          locale={locale}
+          onImported={(summary) => {
+            setStatusMessage(summary);
+            void loadWorkspaceData(selectedProjectId);
+          }}
+        />
 
         {statusMessage && (
           <p className="m-0 text-[12.5px] text-success" role="status" aria-live="polite">
@@ -502,9 +470,17 @@ export function ResearchPage() {
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <strong className="truncate text-[14px] font-semibold text-ink-strong">
-                            {project.name}
-                          </strong>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ProjectBadge
+                              colorHex={project.colorHex || project.color}
+                              badgeShape={project.badgeShape}
+                              badgeLabel={project.badgeLabel}
+                              size={20}
+                            />
+                            <strong className="truncate text-[14px] font-semibold text-ink-strong">
+                              {project.name}
+                            </strong>
+                          </div>
                           {selected && <Badge variant="accent">{isEn ? "Active" : "当前"}</Badge>}
                         </div>
                         <div className="mt-1.5 truncate text-[12px] text-ink-muted">

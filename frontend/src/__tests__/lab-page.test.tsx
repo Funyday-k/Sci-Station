@@ -104,5 +104,11 @@ describe("LabPage", () => {
     await waitFor(() => expect(screen.getByText(/思考与检索过程/)).toBeInTheDocument());
     expect(screen.getByText("Claude Sonnet", { selector: "strong" })).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/sess-1/run", expect.anything());
+
+    // Invoke inline Roundtable tool card during conversation and verify AI pre-filled topic.
+    await user.click(screen.getByRole("button", { name: "圆桌讨论" }));
+    expect(screen.getByText("AI 工具 · 圆桌群聊配置")).toBeInTheDocument();
+    expect(screen.getByLabelText("讨论议题")).toHaveValue("推导 OT-CFM 损失函数");
+    expect(screen.getByRole("button", { name: "启动圆桌群聊" })).toBeInTheDocument();
   });
 });

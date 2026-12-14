@@ -50,11 +50,33 @@ export function withModernQuery(path: string): string {
   }
 }
 
+const CREDENTIAL_PATHS = new Set<string>(["/settings", "/tools", "/studio"]);
+
 export function canHandleSpaUrl(url: URL): boolean {
   if (typeof window === "undefined") return false;
   if (url.origin !== window.location.origin) return false;
   if (url.searchParams.get("ui") === "classic") return false;
-  return SPA_PATHS.has(url.pathname);
+  if (!SPA_PATHS.has(url.pathname)) return false;
+
+  // Wails injects window.sciStationCredentialSession only when a credential-bearing
+  // route (/settings, /tools, /studio) performs a real document load. When navigating
+  // into one of those routes from another path without an active session proof, allow
+  // a single real load so desktop Keychain actions work immediately.
+  const hasCredSession =
+    typeof (window as unknown as { sciStationCredentialSession?: unknown })
+      .sciStationCredentialSession === "string" &&
+    Boolean(
+      (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession
+    );
+  if (
+    CREDENTIAL_PATHS.has(url.pathname) &&
+    !CREDENTIAL_PATHS.has(window.location.pathname) &&
+    !hasCredSession
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export function navigate(to: string, options: { replace?: boolean } = {}): boolean {

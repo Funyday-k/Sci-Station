@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Square, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
@@ -20,6 +20,8 @@ export function FloatingComposer({
   onSelectModel,
   autoRetrieve,
   onToggleAutoRetrieve,
+  onInvokeRoundtable,
+  placeholder,
   locale,
 }: {
   value: string;
@@ -33,6 +35,8 @@ export function FloatingComposer({
   onSelectModel: (id: string) => void;
   autoRetrieve: boolean;
   onToggleAutoRetrieve: (next: boolean) => void;
+  onInvokeRoundtable?: () => void;
+  placeholder?: string;
   locale: "zh-CN" | "en";
 }) {
   const isEn = locale === "en";
@@ -57,9 +61,10 @@ export function FloatingComposer({
           }}
           aria-label={isEn ? "Ask AI" : "向 AI 提问"}
           placeholder={
-            isEn
+            placeholder ||
+            (isEn
               ? "Ask a research question, discuss a paper, or press Enter to send…"
-              : "输入科研问题、论文追问或实验分析，按 Enter 发送（Shift+Enter 换行）…"
+              : "输入科研问题、论文追问或实验分析，按 Enter 发送（Shift+Enter 换行）…")
           }
           className="max-h-36 min-h-[46px] w-full resize-none border-0 bg-transparent text-[14px] leading-relaxed text-ink-strong outline-none placeholder:text-ink-muted disabled:opacity-60"
         />
@@ -96,6 +101,18 @@ export function FloatingComposer({
               />
               <span>{isEn ? "Auto-retrieve" : "自动检索原文"}</span>
             </label>
+
+            {onInvokeRoundtable && (
+              <button
+                type="button"
+                disabled={running}
+                onClick={onInvokeRoundtable}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-subtle px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-accent/40 hover:bg-hover hover:text-ink-strong disabled:opacity-50"
+              >
+                <Users className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                <span>{isEn ? "Roundtable Tool" : "圆桌讨论"}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">

@@ -60,9 +60,12 @@ describe("ResearchPage", () => {
     await user.clear(search);
     expect(screen.getByText("Flow Matching for Generative Modeling")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "新建项目" }));
+    const createButtons = screen.getAllByRole("button", { name: "新建项目" });
+    await user.click(createButtons[createButtons.length - 1]);
     await user.type(screen.getByLabelText("项目名称"), "分子采样");
-    await user.click(screen.getByRole("button", { name: "确认新建" }));
+    await user.click(screen.getByRole("button", { name: "青绿" }));
+    await user.click(screen.getByRole("button", { name: "六边形" }));
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
 
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("分子采样")

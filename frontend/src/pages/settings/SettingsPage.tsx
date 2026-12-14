@@ -9,7 +9,6 @@ import {
   Info,
   Palette,
   Puzzle,
-  RefreshCw,
   Terminal,
   Users,
 } from "lucide-react";
@@ -39,6 +38,7 @@ import {
   type WorkspaceModulesResponse,
 } from "@/bridge/studio-api";
 import { useAppLocation } from "@/bridge/router";
+import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type SidebarItem } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -114,6 +114,7 @@ export function SettingsPage() {
     syncNewAppleReminders?: boolean;
   } | null>(null);
   const [reminderStatus, setReminderStatus] = useState("");
+  const [storageStatus, setStorageStatus] = useState("");
 
   // Explicit-save collaboration draft
   const [draftTimeout, setDraftTimeout] = useState("180");
@@ -316,6 +317,23 @@ export function SettingsPage() {
       setModuleStatus(isEn ? "Workspace module updated" : "工作区模块已更新");
     } catch (err) {
       setModuleStatus(err instanceof Error ? err.message : isEn ? "Update failed" : "更新失败");
+    }
+  }
+
+  async function handleWorkspaceStorageAction(
+    endpoint: "/api/workspace/choose-storage" | "/api/workspace/default-storage" | "/api/workspace/reveal",
+    doneMessage: string
+  ) {
+    setStorageStatus(isEn ? "Working…" : "处理中…");
+    try {
+      await requestJSON(endpoint, { method: "POST", body: {} });
+      setStorageStatus(doneMessage);
+      void fetchWorkspaceInfo().then(setWorkspace).catch(() => {});
+      void fetchProjects().then(setProjects).catch(() => {});
+    } catch (err) {
+      setStorageStatus(
+        err instanceof Error ? err.message : isEn ? "Action unavailable in browser preview." : "此操作请在桌面应用中使用。"
+      );
     }
   }
 
@@ -728,7 +746,51 @@ export function SettingsPage() {
                 </a>
               </div>
 
-              <div className="mt-4 divide-y divide-line">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void handleWorkspaceStorageAction(
+                      "/api/workspace/choose-storage",
+                      isEn ? "Data folder updated." : "数据文件夹已更新。"
+                    )
+                  }
+                >
+                  {isEn ? "Choose data folder…" : "选择数据文件夹…"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void handleWorkspaceStorageAction(
+                      "/api/workspace/default-storage",
+                      isEn ? "Switched to default folder." : "已恢复默认数据位置。"
+                    )
+                  }
+                >
+                  {isEn ? "Use default location" : "使用默认位置"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void handleWorkspaceStorageAction(
+                      "/api/workspace/reveal",
+                      isEn ? "Revealed in file manager." : "已在文件管理器中显示。"
+                    )
+                  }
+                >
+                  {isEn ? "Show in file manager" : "在文件管理器中显示"}
+                </Button>
+              </div>
+              {storageStatus && (
+                <p className="mt-2 mb-0 text-[12px] text-ink-muted" role="status" aria-live="polite">
+                  {storageStatus}
+                </p>
+              )}
+
+              <div className="mt-4 divide-y divide-line border-t border-line pt-2">
                 {projectModules.length > 0 ? (
                   projectModules.map((mod) => (
                     <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
@@ -810,62 +872,45 @@ export function SettingsPage() {
         )}
 
         {section === "models" && (
-          <Card>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <CardTitle>{isEn ? "Available Model Catalog" : "当前可用模型目录"}</CardTitle>
-                <CardDescription>
-                  {isEn
-                    ? "API credentials stay inside OS Keychain / Credential Manager."
-                    : "所有 API 密钥均托管在系统 Keychain / 凭证管理器中。"}
-                </CardDescription>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  void fetchModelCatalog().then(setCatalog).catch(() => {});
-                }}
-              >
-                <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Refresh" : "刷新"}</span>
-              </Button>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              {catalog?.models && catalog.models.length > 0 ? (
-                catalog.models.slice(0, 12).map((model) => (
-                  <div
-                    key={model.id}
-                    className="flex items-center justify-between rounded-[8px] border border-line bg-surface px-3.5 py-2.5"
-                  >
-                    <div>
-                      <div className="text-[13px] font-medium text-ink-strong">
-                        {model.label || model.id}
-                      </div>
-                      <div className="font-mono text-[11.5px] text-ink-muted">{model.id}</div>
-                    </div>
-                    <Badge variant="neutral">{model.provider || model.source || "Direct"}</Badge>
-                  </div>
-                ))
-              ) : (
-                <div className="flex h-12 items-center justify-between rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                  <span>{isEn ? "No models configured yet." : "当前尚未配置可用模型。"}</span>
-                  <a
-                    href="/settings?section=models"
-                    className="font-medium text-accent no-underline hover:underline"
-                  >
-                    {isEn ? "Configure providers →" : "前往配置服务商 →"}
-                  </a>
-                </div>
-              )}
-            </div>
-          </Card>
+          <ProviderSettingsPanel
+            locale={locale}
+            catalog={catalog}
+            onCatalogChange={setCatalog}
+          />
         )}
 
         {section === "cli" && (
-          <Card>
-            <form onSubmit={handleSaveCollaboration}>
+          <div className="space-y-5">
+            {settings?.cli_status && Object.keys(settings.cli_status).length > 0 && (
+              <Card>
+                <CardTitle>{isEn ? "Detected CLIs" : "已检测的 CLI 工具"}</CardTitle>
+                <CardDescription>
+                  {isEn
+                    ? "Local coding and research CLIs detected in your desktop environment."
+                    : "当前桌面环境中已检测到的本地 AI 命令行工具及其版本。"}
+                </CardDescription>
+                <div className="mt-4 divide-y divide-line">
+                  {Object.entries(settings.cli_status).map(([name, info]) => (
+                    <div key={name} className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-ink-strong">{name}</div>
+                        {(info.version || info.path) && (
+                          <div className="truncate font-mono text-[11.5px] text-ink-muted">
+                            {[info.version, info.path].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                      <Badge variant={info.available ? "success" : "neutral"}>
+                        {info.available ? (isEn ? "Available" : "可用") : isEn ? "Not found" : "未安装"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+
+            <Card>
+              <form onSubmit={handleSaveCollaboration}>
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <CardTitle>{isEn ? "Execution & Approval Rules" : "协作与执行审批规则"}</CardTitle>
@@ -956,19 +1001,39 @@ export function SettingsPage() {
                     {isEn ? "Save Changes" : "保存设置"}
                   </Button>
                 </div>
+                </div>
+              </form>
+            </Card>
+
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>{isEn ? "Workspace Prompts" : "工作区提示词模板"}</CardTitle>
+                  <CardDescription>
+                    {isEn
+                      ? "Manage default templates for agenda planning, roundtable discussion, and paper reading."
+                      : "管理议程规划、讨论与论文精读的默认提示词模板。"}
+                  </CardDescription>
+                </div>
+                <a
+                  href="/prompts"
+                  className="inline-flex h-8 items-center rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                >
+                  {isEn ? "Open Prompt Management →" : "打开提示词管理 →"}
+                </a>
               </div>
-            </form>
-          </Card>
+            </Card>
+          </div>
         )}
 
         {section === "extensions" && (
           <div className="space-y-4">
             <Card>
-              <CardTitle>{isEn ? "Built-in AI Assistant Plugins" : "AI 助手内置插件"}</CardTitle>
+              <CardTitle>{isEn ? "Built-in AI Collaboration Tools" : "AI 助手内置协作工具"}</CardTitle>
               <CardDescription>
                 {isEn
-                  ? "Core collaborative workflows integrated directly into the AI Assistant launcher."
-                  : "已深度集成到 AI 助手启动页中的内置科研协作插件。"}
+                  ? "Tools the AI Assistant can invoke directly inside a conversation."
+                  : "AI 助手可在对话过程中自动或按需调用的内置协作工具。"}
               </CardDescription>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-surface px-4 py-3">
                 <div className="flex items-center gap-3">
@@ -977,21 +1042,21 @@ export function SettingsPage() {
                   </span>
                   <div>
                     <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-strong">
-                      <span>{isEn ? "Roundtable Discussion" : "圆桌讨论"}</span>
-                      <Badge variant="success">{isEn ? "Enabled" : "已启用"}</Badge>
+                      <span>{isEn ? "Roundtable Discussion Tool" : "圆桌讨论工具"}</span>
+                      <Badge variant="success">{isEn ? "Built-in Tool" : "内置工具"}</Badge>
                     </div>
                     <div className="text-[12px] text-ink-muted">
                       {isEn
-                        ? "Multi-model seats for seminar, critical debate, and mock peer review."
-                        : "编排多模型席位进行学术研讨、批判辩论与模拟审稿。"}
+                        ? "Summoned inside AI chat with pre-filled topic & seats, launching a multi-AI group chat."
+                        : "在对话中由 AI 调用并预填议题与席位，启动后自动拉起多 AI 群聊讨论。"}
                     </div>
                   </div>
                 </div>
                 <a
-                  href="/studio"
+                  href="/lab?tool=roundtable"
                   className="inline-flex h-8 items-center rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
                 >
-                  {isEn ? "Open Plugin →" : "打开圆桌插件 →"}
+                  {isEn ? "Open in AI Assistant →" : "在 AI 助手中调用 →"}
                 </a>
               </div>
             </Card>

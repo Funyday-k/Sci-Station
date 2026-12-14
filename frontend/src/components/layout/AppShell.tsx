@@ -3,17 +3,19 @@ import { useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronLeft,
-  Folder,
+  ChevronRight,
   FolderKanban,
   Home,
   MessageSquare,
   PanelLeft,
+  Plus,
   Search,
   Settings,
 } from "lucide-react";
 import { COLOR_SUITES, type ColorSuite, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
+import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandAction } from "@/components/ui/command-palette";
 import { cn } from "@/lib/cn";
@@ -41,6 +43,8 @@ export interface AppShellProps {
   onSelectColorSuite: (suite: ColorSuite) => void;
   onToggleReadingFont: () => void;
   topbarActions?: React.ReactNode;
+  topbarEndActions?: React.ReactNode;
+  onCreateProject?: () => void;
   children: React.ReactNode;
 }
 
@@ -60,6 +64,8 @@ export function AppShell({
   onSelectColorSuite,
   onToggleReadingFont,
   topbarActions,
+  topbarEndActions,
+  onCreateProject,
   children,
 }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(rememberedSidebarOpen);
@@ -146,11 +152,11 @@ export function AppShell({
       },
       {
         id: "go-roundtable",
-        label: isEn ? "Open AI Plugin · Roundtable" : "打开 · AI 助手 · 圆桌插件",
-        hint: "Plugin",
-        keywords: ["studio", "roundtable", "圆桌", "插件"],
+        label: isEn ? "Invoke Roundtable Discussion Tool" : "调用 · 圆桌讨论工具",
+        hint: "Tool",
+        keywords: ["studio", "roundtable", "圆桌", "群聊", "工具"],
         onSelect: () => {
-          navigate("/studio");
+          navigate("/lab?tool=roundtable");
         },
       },
       {
@@ -352,23 +358,46 @@ export function AppShell({
                   })}
                 </nav>
 
-                {projects.length > 0 && (
-                  <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
-                    <div className="px-2 pb-1 text-[11px] font-semibold text-ink-muted">
+                <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
+                  <div className="flex items-center justify-between px-2 pb-1">
+                    <span className="text-[11px] font-semibold text-ink-muted">
                       {isEn ? "My Projects" : "我的项目"}
-                    </div>
-                    {projects.map((project) => (
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onCreateProject) onCreateProject();
+                        else navigate("/research?view=projects&new=1");
+                      }}
+                      aria-label={isEn ? "New project" : "新建项目"}
+                      title={isEn ? "New project" : "新建项目"}
+                      className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[5px] border-0 bg-transparent text-ink-muted transition-colors hover:bg-hover hover:text-ink-strong"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {projects.length > 0 ? (
+                    projects.map((project) => (
                       <a
                         key={project.id}
                         href={withModernQuery(`/research?project=${encodeURIComponent(project.id)}`)}
                         className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
                       >
-                        <Folder className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+                        <ProjectBadge
+                          colorHex={project.colorHex || project.color}
+                          badgeShape={project.badgeShape}
+                          badgeLabel={project.badgeLabel}
+                          size={16}
+                        />
                         <span className="truncate">{project.name}</span>
                       </a>
-                    ))}
-                  </section>
-                )}
+                    ))
+                  ) : (
+                    <div className="px-2.5 py-1 text-[12px] text-ink-muted">
+                      {isEn ? "No projects yet" : "暂无项目"}
+                    </div>
+                  )}
+                </section>
               </div>
             )}
           </div>
@@ -399,6 +428,24 @@ export function AppShell({
             >
               <PanelLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
             </Button>
+            <div className="inline-flex shrink-0 items-center">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={isEn ? "Back" : "后退"}
+                onClick={() => window.history.back()}
+              >
+                <ChevronLeft className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={isEn ? "Forward" : "前进"}
+                onClick={() => window.history.forward()}
+              >
+                <ChevronRight className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+              </Button>
+            </div>
             <div className="flex min-w-0 items-center gap-1.5 truncate text-[13px] text-ink-muted">
               <span className="truncate">{breadcrumbParent}</span>
               <span className="shrink-0">/</span>
@@ -420,6 +467,7 @@ export function AppShell({
                 ⌘K
               </kbd>
             </Button>
+            {topbarEndActions}
           </div>
         </header>
 

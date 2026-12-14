@@ -27,11 +27,17 @@ function LocationProbe() {
 describe("SPA client-side router", () => {
   afterEach(() => {
     window.history.replaceState({}, "", "/");
+    delete (window as unknown as { sciStationCredentialSession?: string })
+      .sciStationCredentialSession;
   });
 
-  it("classifies modern SPA routes and excludes classic/API/external URLs", () => {
+  it("classifies modern SPA routes and respects desktop credential boundaries", () => {
     expect(canHandleSpaUrl(new URL("/research", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/lab?project=p1", window.location.origin))).toBe(true);
+    // Without a credential session, entering /settings from / allows a real document load so Wails injects the proof.
+    expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(false);
+    (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession =
+      "proof-1";
     expect(canHandleSpaUrl(new URL("/settings?section=models", window.location.origin))).toBe(true);
     expect(canHandleSpaUrl(new URL("/settings?ui=classic", window.location.origin))).toBe(false);
     expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(false);
@@ -47,6 +53,8 @@ describe("SPA client-side router", () => {
 
   it("intercepts internal link clicks without full reload and supports popstate", () => {
     window.history.replaceState({}, "", "/research");
+    (window as unknown as { sciStationCredentialSession?: string }).sciStationCredentialSession =
+      "proof-1";
     const uninstall = installSpaLinkInterceptor();
     try {
       render(<LocationProbe />);

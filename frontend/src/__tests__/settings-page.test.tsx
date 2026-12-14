@@ -113,6 +113,14 @@ describe("SettingsPage", () => {
     expect(screen.getByText("工作区目录与项目模块")).toBeInTheDocument();
     expect(screen.getByText("项目任务与日程同步")).toBeInTheDocument();
 
+    // Verify two-entry Models & Providers layout opens Add Provider dialog.
+    await user.click(screen.getByRole("button", { name: "模型与服务商" }));
+    expect(screen.getByRole("button", { name: /单独添加模型/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /链接 Magpie/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /单独添加模型/ }));
+    expect(screen.getByRole("heading", { name: "单独添加模型服务商" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "关闭" })[0]);
+
     await user.click(screen.getByRole("button", { name: "通用与外观" }));
 
     // Interface language switcher lives inside Settings -> General & Appearance (not the topbar).
