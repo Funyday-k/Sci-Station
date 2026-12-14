@@ -253,7 +253,7 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string, releaseRun
 		return
 	}
 	c := snapshot.Continuous
-	v := ContinuousVerdict{Decision: "continue", Reason: "已按要求结束讨论并汇总。", Next: finishRoundtableNote, Progress: true}
+	v := ContinuousVerdict{Decision: "continue", Reason: "正在按要求汇总讨论。", Next: finishRoundtableNote, Progress: true}
 	if !c.FinishRequested {
 		v, err = e.assessContinuous(ctx, snapshot)
 		if err != nil {
@@ -288,6 +288,12 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string, releaseRun
 		state := s.Continuous
 		state.Next, state.Reason, state.Evidence = next, v.Reason, v.Evidence
 		state.LastResult, state.Stalled = key, stalled
+		// The host may have requested a final answer during review. There
+		// will be no further discussion to compact in that case.
+		if state.FinishRequested {
+			shouldCompact = false
+			state.Next = finishRoundtableNote
+		}
 		if shouldCompact {
 			state.Stage = "summary"
 		}
@@ -326,18 +332,23 @@ func (e *Engine) afterContinuousRound(ctx context.Context, id string, releaseRun
 		switch {
 		case (done && len(s.PendingQuestions) == 0) || (state.FinishRequested && r.Phase == "synthesis"):
 			s.Status, state.Status, state.Stage, state.Next = "ready", "completed", "", ""
-			state.FinishRequested = false
-			addEvent(s, "continuous_completed", "", v.Reason)
+			if state.FinishRequested {
+				state.Reason = "已按要求结束讨论并汇总。"
+				state.FinishRequested = false
+			}
+			addEvent(s, "continuous_completed", "", state.Reason)
 		case budgetReason != "":
 			s.Status = "ready"
 			pauseContinuous(s, budgetReason)
+		// These limits stop automatic discussion. An explicit finish can
+		// schedule just one synthesis, still subject to the token guard.
 		case v.Decision == "blocked" && !state.FinishRequested:
 			s.Status = "ready"
 			pauseContinuous(s, v.Reason)
-		case used >= state.Config.MaxRounds:
+		case used >= state.Config.MaxRounds && !state.FinishRequested:
 			s.Status = "ready"
 			pauseContinuous(s, "已达到本次轮数上限。")
-		case stalled >= 2:
+		case stalled >= 2 && !state.FinishRequested:
 			s.Status = "ready"
 			pauseContinuous(s, "连续两轮没有可核实的新进展。")
 		default:

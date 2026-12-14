@@ -350,3 +350,81 @@ func TestLinkedRoundtableContinuousSafetyLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkedRoundtableFinishDuringReview(t *testing.T) {
+	// The host can request a final answer while the reviewer is deciding to
+	// pause. Use a late request so the review snapshot predates the action.
+	for _, tc := range []struct {
+		name        string
+		at          int
+		pauseReason string
+	}{
+		{"default round limit", 12, ""},
+		{"two stalled reviews", 2, ""},
+		{"token limit", 1, tokenBudgetReached},
+		{"missing usage", 1, tokenBudgetUnmeasurable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entered, proceed := make(chan struct{}), make(chan struct{})
+			var reviews, statements atomic.Int32
+			e, _ := engine(t, func(ctx context.Context, _, _, prompt, _ string) (string, error) {
+				if tc.pauseReason == tokenBudgetReached {
+					recordBudgetTestUsage(ctx, 4, "completed")
+				}
+				switch {
+				case strings.HasPrefix(prompt, "CONTINUOUS_REVIEW REQUEST"):
+					if int(reviews.Add(1)) == tc.at {
+						close(entered)
+						select {
+						case <-proceed:
+						case <-ctx.Done():
+							return "", ctx.Err()
+						}
+					}
+					if tc.at == 2 {
+						return `{"decision":"continue","reason":"not enough evidence","next":"seek evidence","progress":false,"evidence":[]}`, nil
+					}
+					return linkedVerdict, nil
+				case strings.HasPrefix(prompt, "CONTEXT:"):
+					return say(fmt.Sprintf("measurement %d", statements.Add(1))), nil
+				default:
+					t.Error("unexpected extra compaction after explicit finish")
+					return "", errors.New("unexpected request")
+				}
+			})
+			config := &ContinuousConfig{KeepDiscussing: true, SummaryEvery: 12}
+			if tc.pauseReason != "" {
+				config.MaxTokensBudget = 1
+			}
+			s := makeLinked(t, e, config)
+			if _, err := e.StartRound(s.ID, "", "", 0, RoundOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-entered:
+			case <-time.After(20 * time.Second):
+				t.Fatal("review did not start")
+			}
+			if _, err := e.ControlRoundtable(s.ID, "finish", tc.at); err != nil {
+				t.Fatal(err)
+			}
+			close(proceed)
+			done := settled(t, e, s.ID)
+			if tc.pauseReason != "" {
+				if done.Continuous.Status != "paused" || done.Continuous.Reason != tc.pauseReason ||
+					done.Continuous.FinishRequested || len(done.Rounds) != tc.at {
+					t.Fatalf("budget guard did not release finish: %+v", done.Continuous)
+				}
+				if _, err := e.ControlRoundtable(s.ID, "finish", tc.at); err != nil {
+					t.Fatal(err)
+				}
+				done = settled(t, e, s.ID)
+			}
+			if done.Continuous.Status != "completed" || done.Continuous.FinishRequested ||
+				len(done.Rounds) != tc.at+1 || done.Rounds[tc.at].Phase != "synthesis" ||
+				len(done.Rounds[tc.at].Turns) != 1 || done.Rounds[tc.at].Turns[0].Status != "done" {
+				t.Fatalf("finish did not produce a single synthesis: %+v", done.Continuous)
+			}
+		})
+	}
+}
