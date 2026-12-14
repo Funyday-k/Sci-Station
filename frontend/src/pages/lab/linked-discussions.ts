@@ -1,4 +1,4 @@
-import { cleanMessageText, isGroupSession, PROGRESS_MARKER, type LabSession, type LabSessionSummary } from "@/bridge/lab-api";
+import { ATTACHMENT_MARKER, cleanMessageText, isGroupSession, PROGRESS_MARKER, type LabSession, type LabSessionSummary } from "@/bridge/lab-api";
 import { readRoundtablePreferences } from "@/bridge/roundtable-preferences";
 
 export function linkedTo(group: LabSessionSummary, parent: LabSessionSummary | null) {
@@ -7,8 +7,17 @@ export function linkedTo(group: LabSessionSummary, parent: LabSessionSummary | n
     !(group.project && !group.project_id) && !(parent.project && !parent.project_id);
 }
 
+// Older clients stored the first attachment or a quoted document in the
+// note field without a boundary. Never forward that ambiguous text as a prompt.
+export function questionText(note?: string, first = false) {
+  if (!note) return "";
+  if (!note.includes(ATTACHMENT_MARKER) && !note.includes(PROGRESS_MARKER) &&
+      (first || note.includes("\n") || /^(当前伴读文献：|Discussing paper:)/.test(note))) return "";
+  return cleanMessageText(note);
+}
+
 export function latestQuestion(chat: LabSession | null) {
-  const notes = (chat?.rounds || []).map(r => cleanMessageText(r.note)).filter(Boolean);
+  const notes = (chat?.rounds || []).map((r, index) => questionText(r.note, index === 0)).filter(Boolean);
   return notes.at(-1) || cleanMessageText(chat?.topic, true);
 }
 

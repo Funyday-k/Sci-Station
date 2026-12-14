@@ -81,9 +81,11 @@ export interface RecordedSource {
   label: string;
 }
 
+export const ATTACHMENT_MARKER = "\n\nSci-Station · Selected sources v1\n";
 export const PROGRESS_MARKER = "\n\nSci-Station · Roundtable evidence v1\n";
 const CONTEXT_MARKERS = [
   PROGRESS_MARKER,
+  ATTACHMENT_MARKER,
   "\n\n用户选用的项目技能 · ",
   "\n\n项目图谱资料（供核对）",
   "\n\n外部资源摘录（供核对）",
@@ -95,6 +97,8 @@ export function cleanMessageText(value: string | undefined, initial = false): st
   const marker = "\n\n研究问题\n";
   const first = header ? message.indexOf(marker) : -1;
   const body = first >= 0 ? message.slice(first + marker.length) : message;
+  // Notes containing only sources may have been trimmed by the meeting store.
+  if (CONTEXT_MARKERS.some(mark => body.startsWith(mark.trimStart()))) return "";
   const ends = CONTEXT_MARKERS.map((mark) => body.indexOf(mark)).filter((i) => i >= 0);
   return (ends.length ? body.slice(0, Math.min(...ends)) : body).trim();
 }

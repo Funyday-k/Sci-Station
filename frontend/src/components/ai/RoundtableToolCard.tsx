@@ -246,7 +246,7 @@ export function RoundtableToolCard(props: CardProps) {
           </div>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2"
-          title={en ? "When off, AI decides when to summarize." : "关闭时由 AI 判断何时汇总。"}>
+          title={en ? "When off, AI decides when to summarize. Discussions may pause for budget limits or lack of progress." : "关闭时由 AI 判断何时汇总。达到预算或长时间没有进展时会暂停。"}>
           {en ? "Continuous discussion" : "持续讨论"}
           <Switch checked={continuous} disabled={locked} aria-label={en ? "Continuous discussion" : "持续讨论"}
             onCheckedChange={checked => setDraft({ ...draft, continuous: checked })} />

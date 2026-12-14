@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { LabPage } from "@/pages/lab/LabPage";
 import { navigate } from "@/bridge/router";
+import { ATTACHMENT_MARKER, PROGRESS_MARKER, cleanMessageText } from "@/bridge/lab-api";
+import { latestQuestion, linkedTo, organizerContext, sharedBackground } from "@/pages/lab/linked-discussions";
 
 async function chooseComposerMenuItem(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
   await user.click(screen.getByRole("button", { name: "添加资料或调用指令" }));
@@ -22,6 +24,37 @@ describe("ScientificMarkdown", () => {
     expect(container.querySelector("script")).toBeNull();
     const img = container.querySelector("img");
     expect(img?.getAttribute("onerror")).toBeNull();
+  });
+});
+
+describe("Roundtable privacy", () => {
+  const parent = {id: "p", project_id: "project", status: "ready", topic: "Research question", seats: [{seat: "a"}]};
+  it("excludes source-only notes and legacy first-round excerpts from a bare slash command", () => {
+    for (const note of ["private.txt [other]\nconfidential", "Discussing paper: private abstract",
+      ATTACHMENT_MARKER.trimStart() + "private", PROGRESS_MARKER.trimStart() + "private"]) {
+      const chat = {...parent, rounds: [{number: 1, note}]};
+      expect(latestQuestion(chat)).toBe(parent.topic);
+      expect(sharedBackground(chat)).toBe("");
+    }
+    const note = "New question" + ATTACHMENT_MARKER + "File content" + PROGRESS_MARKER + "Past discussion";
+    expect(cleanMessageText(note)).toBe("New question");
+    expect(latestQuestion({...parent, rounds: [{number: 1, note}]})).toBe("New question");
+  });
+
+  it("accepts only linked children in the same scope, with completed public statements", () => {
+    const group = {id: "g", topic: "topic", conversation_mode: "roundtable", status: "ready",
+      project_id: "project", parent_session_id: "p", rounds: [{number: 2, note: "private", turns: [
+        {seat: "a", text: "Published", thinking: "private", status: "done"},
+        {seat: "b", text: "private", status: "running"},
+      ]}]};
+    expect(linkedTo(group, parent)).toBe(true);
+    expect(linkedTo({...group, parent_session_id: "other"}, parent)).toBe(false);
+    expect(linkedTo({...group, project_id: ""}, parent)).toBe(false);
+    expect(linkedTo({...group, project: "/archive", project_id: ""}, {...parent, project_id: ""})).toBe(false);
+    const evidence = organizerContext([group], 1000);
+    expect(evidence).toContain("Published");
+    expect(evidence).toContain("turn-g-2-a");
+    expect(evidence).not.toContain("private");
   });
 });
 

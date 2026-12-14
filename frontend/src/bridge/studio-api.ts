@@ -22,6 +22,7 @@ export interface StudioSettings {
 }
 
 export interface ResearchProject {
+  conversationGeneration?: number;
   id: string;
   name: string;
   description?: string;

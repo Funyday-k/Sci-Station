@@ -95,7 +95,15 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, metada
   const linked = !!current.parent_session_id;
   const paused = linked && continuous?.status === "paused";
   const completed = linked && continuous?.status === "completed";
-  const finishing = linked && continuous?.finish_requested && !completed;
+  const finishing = linked && continuous?.finish_requested && !completed && !paused;
+  const pauseReason = paused && continuous?.reason ? ({
+    token_budget_reached: en ? "Token budget reached" : "已达到用量上限",
+    token_budget_unmeasurable: en ? "Token usage unavailable" : "暂时无法计算用量",
+    "已达到本次轮数上限。": en ? "Discussion limit reached. Resume to continue." : "已达到本次讨论上限，可继续讨论。",
+    "连续两轮没有可核实的新进展。": en ? "No verifiable progress" : "未取得可核实的新进展",
+    "持续推进已暂停。": "",
+    "应用退出，持续推进已暂停。已保存的工作不会重放。": en ? "App closed. Saved work will not be repeated." : "应用已退出，已保存的讨论不会重复执行。",
+  } as Record<string, string>)[continuous.reason] ?? (en ? "Review the discussion before resuming." : "请检查讨论记录后继续。") : "";
   const running = current.status === "running";
   const canControl = linked && !finishing && (continuous?.status === "active" || paused);
   const retry = linked && !rounds.length && !starting && !running && continuous?.status === "configured";
@@ -231,7 +239,7 @@ function Discussion({ current, onClose, onUpdate, locale, draft, onDraft, metada
 
     <div className="space-y-2 px-3 pb-3">
       <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
-        <span role="status" className="mr-auto text-xs text-ink-muted">{status}</span>
+        <span role="status" className="mr-auto text-xs text-ink-muted">{status}{pauseReason && " · " + pauseReason}</span>
         {canControl && <>
           <Button size="sm" variant="ghost" disabled={busy || starting} onClick={() => control(paused ? "resume" : "pause")}>
             {paused ? <Play size={14} /> : <Pause size={14} />}

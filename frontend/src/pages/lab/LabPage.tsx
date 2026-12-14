@@ -13,6 +13,7 @@ import {
   type ReadingFont,
 } from "@/bridge/appearance";
 import {
+  ATTACHMENT_MARKER,
   cancelLabSession,
   cleanMessageText,
   createLabSession,
@@ -47,8 +48,8 @@ import { ConversationSplit } from "@/components/ai/ConversationSplit";
 import { ConversationHistory } from "@/components/ai/ConversationHistory";
 import { RoundtableIcon } from "@/components/ai/RoundtableIcon";
 import { ModelLogo } from "@/components/ai/ModelLogo";
-import { latestQuestion, linkedTo, organizerContext, sharedBackground, statements } from "./linked-discussions";
-import { RoundtableRightPanel } from "@/components/ai/RoundtableRightPanel";
+import { latestQuestion, questionText, linkedTo, organizerContext, sharedBackground, statements } from "./linked-discussions";
+import { RoundtableRightPanel, type RoundtableDraftMeta } from "@/components/ai/RoundtableRightPanel";
 import type { ChatCommand } from "@/components/ai/FloatingComposer";
 import {
   buildPrefilledRoundtableProposal,
@@ -79,17 +80,6 @@ function replaceLabQuery(values: Record<string, string>) {
   navigate(url.pathname + url.search + url.hash, { replace: true });
 }
 
-function sessionSuggestedRoundtable(session: LabSession | null): boolean {
-  if (!session || isGroupSession(session)) return false;
-  const lastRound = session.rounds?.[session.rounds.length - 1];
-  if (!lastRound) return false;
-  return (lastRound.turns || []).some((turn) =>
-    (turn.activity || []).some((act) =>
-      /roundtable|圆桌/i.test(`${act.tool || ""} ${act.title || ""} ${act.summary || ""}`)
-    )
-  );
-}
-
 export function LabPage() {
   const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
@@ -100,6 +90,7 @@ export function LabPage() {
   const [expandKey, setExpandKey] = useState(0);
   const [side, setSide] = useState<"chat" | "group">("chat");
   const [focusTurn, setFocusTurn] = useState("");
+  const [groupMeta, setGroupMeta] = useState<Record<string, RoundtableDraftMeta>>({});
   const [groupDrafts, setGroupDrafts] = useState<Record<string, string>>({});
   const [snapshots, setSnapshots] = useState<Record<string, LabSession>>({});
   const launch = useRef<{ proposal: RoundtableToolProposal; fingerprint: string; files: File[]; requestId: string; ids: string[] } | null>(null);
@@ -109,7 +100,7 @@ export function LabPage() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachOpen, setAttachOpen] = useState(false);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
-  const [projects, setProjects] = useState<Array<ResearchProject & { conversationGeneration?: number }>>(getCachedProjects);
+  const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
   // A standalone roundtable can own the route. Opening a side discussion
   // from history never changes that route or the direct chat's draft.
@@ -122,14 +113,23 @@ export function LabPage() {
   const [chosenModel, setSelectedModel] = useState("");
   const selectedModel = models.find(m => m.id === chosenModel)?.id
     || models.find(m => m.id === catalog?.default_model)?.id || models[0]?.id || "";
+  const planningModels = useMemo(() => [...models].sort((a, b) =>
+    Number(b.id === selectedModel) - Number(a.id === selectedModel)), [models, selectedModel]);
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
   const [failedPaperId, setFailedPaperId] = useState("");
   const [draft, setDraft] = useState("");
+  const chatDrafts = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (activeSession) chatDrafts.current.set(activeSession.id, draft);
+  }, [activeSession?.id, draft]);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
   const [roundtableProposal, setRoundtableProposal] = useState<RoundtableToolProposal | null>(null);
+  // Freeze the approved sharing policy for retries, including creation of a
+  // previously empty organizer, which must not change the material digest.
+  const proposalBackground = useMemo(() => roundtableProposal ? sharedBackground(activeSession) : "", [roundtableProposal]);
   const [launchingRoundtable, setLaunchingRoundtable] = useState(false);
 
 
@@ -162,13 +162,15 @@ export function LabPage() {
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const isEn = locale === "en";
 
+  const historyRequest = useRef(0);
   const refreshSessions = useCallback(async () => {
+    const request = ++historyRequest.current;
     const merged = (await fetchConversationHistory()).sort((a, b) =>
       String(b.updated_at || b.created_at || "").localeCompare(
         String(a.updated_at || a.created_at || "")
       )
     );
-    setSessions(merged);
+    if (request === historyRequest.current) setSessions(merged);
     return merged;
   }, []);
 
@@ -192,7 +194,10 @@ export function LabPage() {
     launch.current = null;
   }, []);
 
+  const discussionRevision = useRef(new Map<string, number>());
   const updateGroup = useCallback((fresh: LabSession) => {
+    const revisions = discussionRevision.current;
+    revisions.set(fresh.id, (revisions.get(fresh.id) || 0) + 1);
     setGroup(prev => prev?.id === fresh.id ? fresh : prev);
     setSnapshots(prev => ({ ...prev, [fresh.id]: fresh }));
     setSessions(prev => prev.some(s => s.id === fresh.id)
@@ -223,7 +228,7 @@ export function LabPage() {
           ...projectQuery(fresh.project_id || "") });
         return;
       }
-      if (fresh.parent_session_id) replaceLabQuery({ roundtable: id });
+      replaceLabQuery({ roundtable: fresh.parent_session_id ? id : "" });
       showGroup(fresh, turn);
     } catch (err) { if (request === groupRequest.current) setErrorText(err instanceof Error ? err.message : String(err)); }
   }
@@ -263,6 +268,7 @@ export function LabPage() {
         showGroup(fresh);
         setRouteSession({ ...fresh, conversation_mode: "roundtable" });
       } else {
+        setDraft(chatDrafts.current.get(fresh.id) || "");
         setRouteSession(fresh);
       }
     }).catch(err => { if (current) setErrorText(String(err.message || err)); });
@@ -310,8 +316,9 @@ export function LabPage() {
     async function poll() {
       await Promise.all(ids.map(async id => {
         try {
+          const revision = discussionRevision.current.get(id);
           const fresh = await fetchLabSession(id);
-          if (!live || fresh.id !== id || !isGroupSession(fresh)) return;
+          if (!live || revision !== discussionRevision.current.get(id) || fresh.id !== id || !isGroupSession(fresh)) return;
           if (fresh.parent_session_id && !linkedTo(fresh, activeSession)) return;
           updateGroup(fresh);
         } catch (err) { if (live) setErrorText(String(err instanceof Error ? err.message : err)); }
@@ -351,17 +358,18 @@ export function LabPage() {
     }
     const tool = params.get("tool");
     if (tool === "roundtable") {
+      if (waitingForPaper && failedPaperId !== paperId) return;
       replaceLabQuery({ tool: "" });
       setRoundtableProposal(
         buildPrefilledRoundtableProposal({
           contextTopic: draft.trim() || latestQuestion(activeSession) || currentPaper?.title,
           projectId: activeProjectId,
-          models,
+          models: planningModels,
           locale,
         })
       );
     }
-  }, [activeProjectId, activeSession, draft, locale, models, search, currentPaper, waitingForPaper, failedPaperId, paperId, requestedSession, routeSession, projectsLoaded]);
+  }, [activeProjectId, activeSession, draft, locale, planningModels, search, currentPaper, waitingForPaper, failedPaperId, paperId, requestedSession, routeSession, projectsLoaded]);
 
   // Poll while running
   const running = submitting || activeSession?.status === "running";
@@ -375,18 +383,6 @@ export function LabPage() {
           setRouteSession(fresh);
           if (fresh.status !== "running") {
             void refreshSessions().catch(() => {});
-            if (sessionSuggestedRoundtable(fresh)) {
-              setRoundtableProposal((prev) =>
-                prev ??
-                buildPrefilledRoundtableProposal({
-                  contextTopic: cleanMessageText(fresh.topic, true),
-                  prefilledByAI: true,
-                  projectId: activeProjectId,
-                  models,
-                  locale,
-                })
-              );
-            }
           }
         })
         .catch(() => {});
@@ -395,7 +391,7 @@ export function LabPage() {
       current = false;
       window.clearInterval(timer);
     };
-  }, [activeProjectId, activeSession, locale, models, refreshSessions]);
+  }, [activeSession, refreshSessions]);
 
   function openRoundtableToolCard(seedTopic?: string) {
     const contextTopic =
@@ -405,7 +401,7 @@ export function LabPage() {
       buildPrefilledRoundtableProposal({
         contextTopic,
         projectId: activeProjectId,
-        models,
+        models: planningModels,
         locale,
       })
     );
@@ -426,14 +422,19 @@ export function LabPage() {
     setLaunchingRoundtable(true);
     const epoch = conversationEpoch.current;
     const request = ++groupRequest.current;
-    const stillHere = () => epoch === conversationEpoch.current && request === groupRequest.current &&
-      pathname === window.location.pathname && (new URLSearchParams(window.location.search).get("project") || "") === activeProjectId;
+    let owner = requestedSession;
+    const stillHere = () => {
+      const params = new URLSearchParams(window.location.search);
+      return epoch === conversationEpoch.current && request === groupRequest.current &&
+        pathname === window.location.pathname && sessionFromQuery(params) === owner &&
+        (params.get("project") || "") === activeProjectId;
+    };
     try {
       if (config.projectId !== activeProjectId || config.seats.some(seat => !models.some(m => m.id === seat.model))) {
         throw new Error(isEn ? "Check the project and model selection." : "请检查项目和模型选择。");
       }
       const files = config.files ?? [];
-      const background = sharedBackground(activeSession);
+      const background = proposalBackground;
       const fingerprint = JSON.stringify([config.plan, config.seats, config.continuous, config.attachments, background, activeSession?.rounds?.length || 0]);
       const previous = launch.current;
       if (!previous || previous.proposal !== roundtableProposal || fingerprint !== previous.fingerprint ||
@@ -448,6 +449,7 @@ export function LabPage() {
         parent = await createLabSession({ ...scope, topic: config.plan.question, model: selectedModel || config.seats[0].model });
         if (!stillHere()) return;
         if (isGroupSession(parent) || (parent.project_id || "") !== activeProjectId) throw new Error("Invalid organizer");
+        owner = parent.id;
         setRouteSession(parent);
         replaceLabQuery({ session: parent.id, run: "", panel: "", roundtable: "", ...projectQuery(activeProjectId) });
       }
@@ -500,7 +502,7 @@ export function LabPage() {
 
   async function handleSend() {
     const text = draft.trim();
-    if (!text || waitingForPaper || openingSession || running) return;
+    if (!text || waitingForPaper || openingSession || running || launchingRoundtable) return;
     const command = /^\/(roundtable|discover|圆桌)(?:\s|$)/i.exec(text);
     if (command) {
       invoke(command[1].toLowerCase() === "discover" ? "discover" : "roundtable", true);
@@ -526,18 +528,25 @@ export function LabPage() {
       const question = activeSession && (activeSession.topic !== text || activeSession.rounds?.length) ? text : "";
       // The server accepts 12,000 Unicode characters per round. Share the remaining
       // space across selected excerpts without truncating the user's question.
-      const perSource = Math.floor((12000 - Array.from(question).length) / Math.max(1, context.length)) - 2;
+      const perSource = Math.floor((12000 - Array.from(question + ATTACHMENT_MARKER).length) / Math.max(1, context.length)) - 2;
       if (context.length && perSource < 1) {
         throw new Error(isEn ? "Shorten the message to leave room for sources." : "请缩短消息，为引用资料留出空间。");
       }
-      let note = [question, ...context.map(source => Array.from(source).slice(0, perSource).join(""))]
-        .filter(Boolean).join("\n\n");
+      let note = question;
+      if (context.length) {
+        note += ATTACHMENT_MARKER + context.map(source => Array.from(source).slice(0, perSource).join("")).join("\n\n");
+      }
       if (activeSession && linked.length) {
         const ids = linked.map(s => s.id);
         if (group && ids.includes(group.id)) ids.unshift(...ids.splice(ids.indexOf(group.id), 1));
-        const records = await Promise.all(ids.map(id => fetchLabSession(id)));
+        const records = await Promise.allSettled(ids.map(id => fetchLabSession(id)));
         if (!stillCurrent()) return;
-        const allowed = records.filter((g, index) => g.id === ids[index] && linkedTo(g, activeSession));
+        const allowed = records.flatMap((result, index) => result.status === "fulfilled" &&
+          result.value.id === ids[index] && linkedTo(result.value, activeSession) ? [result.value] : []);
+        if (allowed.length !== ids.length) {
+          setErrorText(isEn ? "Some discussions were unavailable. Your message was sent without those updates."
+            : "部分圆桌暂时无法读取，本次提问未包含这些进展。");
+        }
         for (const item of allowed) updateGroup(item);
         note += organizerContext(allowed, 12000 - Array.from(note).length);
       }
@@ -654,13 +663,22 @@ export function LabPage() {
     window.requestAnimationFrame(() => document.getElementById("roundtable-follow-up")?.focus());
   }
 
-  function userMessage(value: string) {
+  function userMessage(value: string, canForward = true) {
     return <div className="flex flex-col items-end gap-1">
       <article className="max-w-[84%] whitespace-pre-wrap rounded-[18px] rounded-br-[4px] border border-line bg-subtle px-4 py-3 text-sm leading-relaxed text-ink-strong [overflow-wrap:anywhere]">{value}</article>
-      {target && <Button variant="ghost" size="sm" onClick={() => forward(value)}>
+      {target && canForward && <Button variant="ghost" size="sm" onClick={() => forward(value)}>
         <RoundtableIcon size={14} />{isEn ? "Bring to roundtable" : "带到圆桌"}
       </Button>}
     </div>;
+  }
+
+  function renderReferences(text: string) {
+    if (!text.includes("turn-")) return null;
+    return linked.flatMap(s => snapshots[s.id] ? statements(snapshots[s.id])
+      .filter(turn => text.includes(turn.key)).map(turn =>
+        <Button key={turn.key} variant="ghost" size="sm" onClick={() => void openGroup(s.id, turn.key)}>
+          <RoundtableIcon size={14} />{isEn ? "Locate" : "定位"} · {turn.model}
+        </Button>) : []);
   }
 
   function renderCards(afterRound: number) {
@@ -738,6 +756,7 @@ export function LabPage() {
       <ConversationSplit en={isEn} selected={side} onSelect={setSide} discussion={group &&
         <RoundtableRightPanel key={group.id} current={group} onClose={closeGroup} models={models}
           starting={launchingRoundtable} draft={groupDrafts[group.id] || ""} focusTurn={focusTurn}
+          metadata={groupMeta[group.id]} onMetadata={next => setGroupMeta(prev => ({ ...prev, [group.id]: next }))}
           onDraft={value => setGroupDrafts(prev => ({ ...prev, [group.id]: value }))}
           onUpdate={updateGroup} locale={locale} />}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
@@ -817,7 +836,7 @@ export function LabPage() {
                   {renderCards(0)}
                   {(activeSession?.rounds || []).map((round, roundIndex) => (
                     <div key={round.number} className="space-y-5">
-                      {round.note && cleanMessageText(round.note) && userMessage(cleanMessageText(round.note))}
+                      {round.note && cleanMessageText(round.note) && userMessage(cleanMessageText(round.note), !!questionText(round.note, roundIndex === 0))}
 
                       {(round.turns || []).map((turn, turnIdx) => {
                         const turnKey = `${round.number}-${turn.seat}-${turnIdx}`;
@@ -880,7 +899,7 @@ export function LabPage() {
                                 {turn.error}
                               </div>
                             ) : turn.text ? (
-                              <ScientificMarkdown content={turn.text} />
+                              <><ScientificMarkdown content={turn.text} />{renderReferences(turn.text)}</>
                             ) : turn.status === "running" ? (
                               <p className="text-[13px] text-ink-muted">
                                 {isEn ? "Generating response…" : "正在思考并生成回复…"}
@@ -898,7 +917,7 @@ export function LabPage() {
               {roundtableProposal && (
                 <RoundtableToolCard
                   proposal={roundtableProposal}
-                  models={models}
+                  models={planningModels}
                   locale={locale}
                   launching={launchingRoundtable}
                   projects={projects}
@@ -906,7 +925,7 @@ export function LabPage() {
                   disabled={waitingForPaper || openingSession || running || (!!activeProjectId && !projectsLoaded)}
                   onPlan={(topic, ids, suggestion, previous, materials, signal) => {
                     const names = [...(materials?.attachments.map(a => a.title) || []), ...(materials?.files.map(f => f.name) || [])];
-                    const background = [sharedBackground(activeSession), ...names].filter(Boolean).join("\n");
+                    const background = [proposalBackground, ...names].filter(Boolean).join("\n");
                     return planRoundtable({ ...scope, topic, models: ids, suggestion, previous, language: locale,
                       background: Array.from(background).slice(0, 12000).join("") || undefined }, signal);
                   }}
