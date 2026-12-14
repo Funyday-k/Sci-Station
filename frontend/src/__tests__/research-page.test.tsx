@@ -1,4 +1,4 @@
-import { installSpaLinkInterceptor } from "@/bridge/router";
+import { installSpaLinkInterceptor, navigate } from "@/bridge/router";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -139,7 +139,6 @@ describe("ResearchPage", () => {
 
   it("retains memberships on assignment and requires a reviewed removal preview", async () => {
     window.history.replaceState({}, "", "/research?view=library");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     let paper = { id: "a", title: "Paper A", revision: 3, project_ids: ["existing"] };
     let removed = false;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -171,11 +170,66 @@ describe("ResearchPage", () => {
     await user.click(await screen.findByRole("button",{name:"多选"}));
     await user.click(screen.getByRole("checkbox", { name: "Paper A" }));
     await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Paper A"));
+    const review = await screen.findByRole("dialog", { name: "从文献库移除文献" });
+    expect(review).toHaveTextContent("整个文献库");
+    expect(review).toHaveTextContent("Paper A");
+    expect(review).toHaveTextContent("2 条批注");
+    expect(review).toHaveTextContent("1 个任务");
+    await user.click(within(review).getByRole("button", { name: "取消" }));
+    expect(screen.getByRole("checkbox", { name: "Paper A" })).toBeChecked();
     expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
     await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    await user.click(await screen.findByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Paper A" })).toBeNull());
     expect(removed).toBe(true);
+  });
+
+  it("dismisses an open removal review on a route change, then requires fresh approval for each batch", async () => {
+    window.history.replaceState({}, "", "/research?view=library");
+    const papers = [{ id: "a", title: "Paper A" }, { id: "b", title: "Paper B" }];
+    let revision = 1;
+    const deletions: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/research/papers") return Response.json(papers);
+      if (init?.method === "DELETE") {
+        deletions.push(url);
+        if (url.includes("/b/")) return Response.json({ error: "Review changed" }, { status: 409 });
+        papers.shift();
+        return new Response(null, { status: 204 });
+      }
+      const paper = papers.find(item => url === `/api/research/papers/${item.id}/removal`);
+      if (paper) return Response.json({
+        title: paper.title, revision, confirmation: paper.id + revision, relatedTasks: 0, annotations: 0,
+        projects: [{ name: "Atlas", wikiPages: 3, archivedWikiPages: 1 }],
+      });
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await screen.findByRole("cell", { name: "Paper A" });
+    await user.click(screen.getByRole("button", { name: "多选" }));
+    await user.click(screen.getByRole("checkbox", { name: /全选/ }));
+    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    const dialog = await screen.findByRole("dialog", { name: "从文献库移除文献" });
+    expect(dialog).toHaveTextContent("2 篇文献");
+    expect(dialog).toHaveTextContent("Paper A");
+    expect(dialog).toHaveTextContent("Paper B");
+    expect(dialog).toHaveTextContent("4 篇 Wiki 笔记");
+    // A second route can reuse the same WorkspaceContent instance.
+    await act(async () => navigate("/research?view=library&ui=modern"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(deletions).toEqual([]);
+    revision++;
+    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    await user.click(await screen.findByRole("button", { name: "确认移除" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Paper B");
+    expect(deletions).toEqual([
+      "/api/research/papers/a/removal?revision=2&confirmation=a2",
+      "/api/research/papers/b/removal?revision=2&confirmation=b2",
+    ]);
+    expect(screen.getByRole("checkbox", { name: "Paper B" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "Paper A" })).toBeNull();
   });
 
   it("shows descriptions and aligned actions in project management", async () => {

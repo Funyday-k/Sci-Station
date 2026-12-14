@@ -55,6 +55,7 @@ import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 
 type WorkbenchTab = "overview" | "projects" | "library" | "tasks" | "notes";
@@ -184,7 +185,29 @@ export function ResearchPage() {
   // Keep acknowledgements only while a concurrent GET can still overwrite them.
   const pendingPapers = useRef<Map<string, ResearchPaper | null> | null>(null);
   const routeGeneration = useRef(0);
-  useLayoutEffect(() => () => { ++routeGeneration.current; }, [search]);
+  // WebViews can silently decline browser prompts. Keep the reviewed impacts
+  // in the app, and cancel the pending decision on navigation or unmount.
+  const [removalLines, setRemovalLines] = useState<string[]>([]);
+  const removalDecision = useRef<((approved: boolean) => void) | null>(null);
+  const finishRemovalReview = useCallback((approved: boolean) => {
+    if (!removalDecision.current) return;
+    removalDecision.current(approved);
+    removalDecision.current = null;
+    setRemovalLines([]);
+  }, []);
+  useLayoutEffect(() => () => {
+    ++routeGeneration.current;
+    finishRemovalReview(false);
+  }, [search, finishRemovalReview]);
+
+  function confirmRemoval(lines: string[]) {
+    if (removalDecision.current) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      removalDecision.current = resolve;
+      setRemovalLines(lines);
+    });
+  }
+
   const currentScope = useRef<string | null>(selectedProjectId);
 
   const loadWorkspaceData = useCallback(async (id: string) => {
@@ -394,6 +417,21 @@ export function ResearchPage() {
         }}
       />
 
+      <Dialog open={removalLines.length > 0} onOpenChange={open => { if (!open) finishRemovalReview(false); }}>
+        <DialogContent title={isEn ? "Remove papers from library" : "从文献库移除文献"}
+          closeLabel={isEn ? "Close" : "关闭"} footer={<>
+            <DialogClose render={<Button>{isEn ? "Cancel" : "取消"}</Button>} />
+            <Button variant="danger" onClick={() => finishRemovalReview(true)}>{isEn ? "Confirm removal" : "确认移除"}</Button>
+          </>}>
+          <p className="text-sm">{isEn
+            ? `This permanently removes ${removalLines.length} ${removalLines.length === 1 ? "paper" : "papers"}, including local files and annotations, from the entire library and all projects. Tasks and Wiki pages are kept.`
+            : `将从整个文献库和所有项目中永久移除以下 ${removalLines.length} 篇文献及其本地文件和批注。相关任务和 Wiki 笔记会保留。`}</p>
+          <ul className="mt-3 divide-y divide-line text-sm">
+            {removalLines.map((line, index) => <li key={index} className="wrap-anywhere py-2">{line}</li>)}
+          </ul>
+        </DialogContent>
+      </Dialog>
+
       <div aria-busy={busy || switching} inert={switching} className={cn(showingLibrary && "h-full", switching && "opacity-70")}>
         {!displayedId && displayedView.activeTab === "overview" ? (
           <HomeDashboard {...summary} reminderStatus={reminderStatus} />
@@ -406,7 +444,7 @@ export function ResearchPage() {
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
           locale={locale} data={data} busy={busy || switching} loadError={loadError}
           created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
-          routeGeneration={routeGeneration} forgetPaper={forgetPaper}
+          routeGeneration={routeGeneration} forgetPaper={forgetPaper} confirmRemoval={confirmRemoval}
           loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} updatePaper={updatePaper} />}
       </div>
     </AppShell>
@@ -431,11 +469,12 @@ interface WorkspaceContentProps {
   updateTasks: (id: string, task: ResearchTask) => void;
   updatePaper: (paper: ResearchPaper) => void;
   forgetPaper: (id: string) => void;
+  confirmRemoval: (lines: string[]) => Promise<boolean>;
   routeGeneration: { readonly current: number };
 }
 
 function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
-  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, routeGeneration }: WorkspaceContentProps) {
+  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, confirmRemoval, routeGeneration }: WorkspaceContentProps) {
   const isEn = locale === "en";
   const { papers, tasks, notes, claims } = data;
   const [importPaperOpen, setImportPaperOpen] = useState(false);
@@ -500,9 +539,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             ? `${impact.title} — ${impact.annotations} annotations, ${impact.relatedTasks} tasks, ${pages} wiki pages`
             : `${impact.title} — ${impact.annotations} 条批注、${impact.relatedTasks} 个任务、${pages} 篇 Wiki 笔记`;
         });
-        const warning = isEn ? "Remove these papers and their local files from the entire library?"
-          : "从整个文献库移除以下文献及其本地文件？";
-        if (!window.confirm([warning, ...lines].join("\n"))) return;
+        if (!(await confirmRemoval(lines))) return;
       }
       const remaining = new Set<string>();
       const errors: string[] = [];

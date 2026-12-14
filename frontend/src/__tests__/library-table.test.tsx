@@ -196,7 +196,6 @@ describe("Library list and paper details", () => {
 
   it("removes only the inspected paper after impact review and exits batch before a single action", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<ResearchPage />);
     await screen.findByRole("cell",{name:"Second paper"});
     await user.click(screen.getByRole("button",{name:"多选"}));
@@ -210,9 +209,13 @@ describe("Library list and paper details", () => {
       await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
     };
     await remove();
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("A very long title"));
+    const review = await screen.findByRole("dialog", { name: "从文献库移除文献" });
+    expect(review).toHaveTextContent("A very long title");
+    expect(review).not.toHaveTextContent("Second paper");
+    await user.keyboard("{Escape}");
     expect(papers).toHaveLength(2);
     await remove();
+    await user.click(await screen.findByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(screen.queryByText("A very long title")).toBeNull());
     expect(screen.getByRole("cell", { name: "Second paper" })).toBeVisible();
   });
@@ -404,7 +407,6 @@ describe("Library list and paper details", () => {
     const user = userEvent.setup();
     let release!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => { release = resolve; });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const fetcher = vi.mocked(globalThis.fetch);
     render(<ResearchPage />);
     await screen.findByRole("cell", {name:"Solar"});
@@ -417,7 +419,7 @@ describe("Library list and paper details", () => {
     await act(async () => navigate("/research?view=library&project=atlas"));
     await screen.findByRole("heading", {name:"Atlas / 文献"});
     await act(async () => release(Response.json({title:"A very long title",projects:[],annotations:1,relatedTasks:0,revision:2,confirmation:"reviewed"})));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "从文献库移除文献" })).toBeNull();
     expect(fetcher.mock.calls.some(([,init]) => init?.method === "DELETE")).toBe(false);
   });
 
