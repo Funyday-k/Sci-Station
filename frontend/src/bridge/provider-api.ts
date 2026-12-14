@@ -299,10 +299,12 @@ export async function clearProviderKeySlot(
   session: string,
   profileId: string,
   slotId: string,
-  baseUrl: string
+  baseUrl: string,
+  expectedRevision: string
 ): Promise<void> {
   await providerRequest(session, {
     action: "clear_slot",
+    expected_revision: expectedRevision,
     id: profileId,
     slot_id: slotId,
     expected_base_url: baseUrl,

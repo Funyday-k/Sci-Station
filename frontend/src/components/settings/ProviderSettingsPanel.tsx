@@ -278,35 +278,80 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
     }
   }
 
-  async function handleRemoveProvider() {
-    if (!credSession || !snapshot || !savedProfile) return;
+  async function handleCredentialRemoval(action: NonNullable<typeof confirmation>) {
+    if (editorBusy || !credSession || !snapshot || !savedProfile) return;
     setEditorBusy(true);
     setEditorError("");
+    setEditorStatus("");
+    let attemptedWrite = false;
     try {
-      // Clear any configured keys first so backend allows removing the profile cleanly.
-      for (const slot of savedProfile.key_slots) {
-        if (isSlotConfigured(savedProfile.id, slot)) {
-          await clearProviderKeySlot(credSession, savedProfile.id, slot, savedProfile.base_url);
+      // Removing the configuration requires empty key slots. Validate the entire
+      // resulting route graph and every slot before the first irreversible write.
+      const fresh = await fetchProviderSnapshot(credSession);
+      if (credSession !== getCredentialSession()) return;
+      setSnapshot(fresh);
+      const current = fresh.config.profiles.find(p => p.id === savedProfile.id);
+      const profiles = fresh.config.profiles.filter(p => p.id !== savedProfile.id);
+      if (action.kind === "remove") {
+        const models = new Set(profiles.flatMap(p => p.models.map(model => model.id)));
+        const route = fresh.config.routes.find(route => route.members.some(id => !models.has(id)));
+        if (route) {
+          setEditorError(isEn
+            ? `Route “${route.id}” uses this provider. Update the route before removing the provider.`
+            : `路由「${route.id}」正在使用此服务商的模型，请先调整路由再移除服务商。`);
+          return;
         }
       }
-      const freshSnap = await fetchProviderSnapshot(credSession);
-      const current = freshSnap.config.profiles.find(profile => profile.id === savedProfile.id);
-      if (current?.base_url !== savedProfile.base_url || current.name !== savedProfile.name) {
-        setSnapshot(freshSnap);
-        setEditorError(isEn ? "The provider changed. Review it again before removing." : "服务商已变更，请重新核对后再移除。");
+      if (!fresh.revision || fresh.revision !== snapshot.revision || !current ||
+          JSON.stringify(current) !== JSON.stringify(originalProfile)) {
+        setEditorError(isEn ? "The provider configuration changed. Reopen the editor to review it." : "服务商配置已变更，请重新打开编辑器核对。");
         return;
       }
-      const nextConfig = {
-        ...freshSnap.config,
-        profiles: freshSnap.config.profiles.filter((p) => p.id !== savedProfile.id),
-      };
-      const updated = await saveProviderConfig(credSession, nextConfig, freshSnap.revision);
-      setSnapshot(updated);
-      closeEditor();
-      setStatusMessage(isEn ? `Removed provider: ${savedProfile.name}` : `已移除服务商：${savedProfile.name}`);
+      const slots = action.kind === "clear" ? [action.slot] : current.key_slots;
+      const configured: string[] = [];
+      for (const slot of slots) {
+        const state = fresh.slots.find(s => s.profile_id === current.id && s.slot_id === slot);
+        if (!current.key_slots.includes(slot) || !state || state.key_unavailable ||
+            state.configured !== isSlotConfigured(current.id, slot)) {
+          setEditorError(isEn ? "Key status changed or is unavailable. Check the saved keys again." : "密钥状态已变化或不可用，请重新核对已保存的密钥。");
+          return;
+        }
+        if (state.configured) configured.push(slot);
+      }
+      for (const slot of configured) {
+        attemptedWrite = true;
+        await clearProviderKeySlot(credSession, current.id, slot, current.base_url, fresh.revision);
+      }
+      if (action.kind === "remove") {
+        const updated = await saveProviderConfig(credSession, { ...fresh.config, profiles }, fresh.revision);
+        setSnapshot(updated);
+        closeEditor();
+        setStatusMessage(isEn ? `Removed provider: ${current.name}` : `已移除服务商：${current.name}`);
+      } else {
+        setSnapshot(await fetchProviderSnapshot(credSession));
+        setEditorStatus(isEn ? "API key cleared." : "密钥已清除。");
+      }
       refreshCatalog();
     } catch (err) {
-      setEditorError(err instanceof Error ? err.message : isEn ? "Remove failed." : "移除失败。");
+      const reason = err instanceof Error ? err.message : (isEn ? "Operation failed." : "操作失败。");
+      if (!attemptedWrite) {
+        setEditorError(reason);
+        return;
+      }
+      // Slot deletion and profile persistence are independent. A failed request
+      // may still have changed the system credential store.
+      try {
+        setSnapshot(await fetchProviderSnapshot(credSession));
+        setEditorError(isEn
+          ? `${reason} Key status refreshed. Check which keys are still saved.`
+          : `${reason} 已刷新密钥状态，请核对仍保存的密钥。`);
+      } catch {
+        setSnapshot(null);
+        setEditorError(isEn
+          ? "Could not verify the remaining keys. Close the editor and refresh before retrying."
+          : "无法确认剩余密钥状态，请关闭编辑器并刷新后再试。");
+      }
+      refreshCatalog();
     } finally {
       setEditorBusy(false);
     }
@@ -327,23 +372,6 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
       refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Key update failed." : "密钥保存失败。");
-    } finally {
-      setEditorBusy(false);
-    }
-  }
-
-  async function handleClearSlotKey(slotId: string) {
-    if (!credSession || !savedProfile?.key_slots.includes(slotId)) return;
-    setEditorBusy(true);
-    setEditorError("");
-    try {
-      await clearProviderKeySlot(credSession, savedProfile.id, slotId, savedProfile.base_url);
-      const updated = await fetchProviderSnapshot(credSession);
-      setSnapshot(updated);
-      setEditorStatus(isEn ? "API key cleared." : "密钥已清除。");
-      refreshCatalog();
-    } catch (err) {
-      setEditorError(err instanceof Error ? err.message : isEn ? "Failed to clear key." : "清除密钥失败。");
     } finally {
       setEditorBusy(false);
     }
@@ -1123,8 +1151,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   {isEn ? "Cancel" : "取消"}
                 </Button>
                 <Button variant="danger" disabled={editorBusy || !credSession || !savedProfile} onClick={() => {
-                  if (confirmation?.kind === "remove") void handleRemoveProvider();
-                  if (confirmation?.kind === "clear") void handleClearSlotKey(confirmation.slot);
+                  if (confirmation) void handleCredentialRemoval(confirmation);
                   setConfirmation(null);
                 }}>
                   {confirmLabel}

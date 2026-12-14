@@ -137,10 +137,10 @@ func (a *apiServer) applyProviderConfigAction(store *providerProfileStore, w htt
 			return
 		}
 	case (input.Action == "set_slot" || input.Action == "clear_slot") && input.Config == nil &&
-		input.ExpectedRevision == "" && input.Provider == nil && input.ID != "" && input.ModelID == "" &&
+		(input.ExpectedRevision == "" || input.Action == "clear_slot") && input.Provider == nil && input.ID != "" && input.ModelID == "" &&
 		input.SlotID != "" && confirmedProviderEndpoint(input.ExpectedBaseURL) &&
 		(input.Action == "set_slot" && validStoredToken(input.Key) || input.Action == "clear_slot" && input.Key == ""):
-		err = store.updateSlot(input.ID, input.SlotID, input.Key, input.ExpectedBaseURL)
+		err = store.updateSlot(input.ID, input.SlotID, input.Key, input.ExpectedBaseURL, input.ExpectedRevision)
 	case input.Action == "test_model" && input.Config == nil && input.ModelID != "" &&
 		(input.Key == "" || validStoredToken(input.Key)):
 		a.testProviderModel(store, w, r, input)

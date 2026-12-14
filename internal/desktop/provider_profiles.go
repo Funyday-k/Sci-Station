@@ -151,9 +151,14 @@ func (s *providerProfileStore) slotStatus(p gateway.ProviderProfile, slot string
 	return set, err
 }
 
-func (s *providerProfileStore) updateSlot(id, slot, key string, expectedBaseURL *string) error {
+func (s *providerProfileStore) updateSlot(id, slot, key string, expectedBaseURL *string, expectedRevision string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A route can change without changing the endpoint. Check the revision
+	// reviewed by the settings editor under the same lock as the vault write.
+	if expectedRevision != "" && expectedRevision != s.revision {
+		return errProviderConflict
+	}
 	i := canonicalProfileIndex(s.config, id)
 	if i < 0 || !slices.Contains(s.config.Profiles[i].KeySlots, slot) {
 		return errProviderProfileMissing

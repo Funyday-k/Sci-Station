@@ -537,7 +537,78 @@ describe("SettingsPage", () => {
     await user.click(within(reopened).getByRole("button", { name: new RegExp(action) }));
     await waitFor(() => expect(actions()).toEqual(writes));
     const clear = fetchSpy.mock.calls.find(([,init]) => init?.method === "POST" && JSON.parse(String(init.body)).action === "clear_slot");
-    expect(JSON.parse(String(clear?.[1]?.body))).toMatchObject({ slot_id: "default", expected_base_url: "https://api.openai.com/v1" });
+    expect(JSON.parse(String(clear?.[1]?.body))).toMatchObject({ slot_id: "default", expected_base_url: "https://api.openai.com/v1", expected_revision: "fixture-revision" });
+  });
+
+  it.each([
+    ["active route", "移除服务商", /路由.*literature/],
+    ["new revision", "移除服务商", /配置已变更/],
+    ["changed endpoint", "清除", /配置已变更/],
+    ["unavailable second key", "移除服务商", /密钥状态已变化或不可用/],
+  ] as const)("rechecks the saved provider before touching any credential (%s)", async (scenario, action, message) => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const api = mockSettingsFetch();
+    const normal = api.getMockImplementation()!;
+    let reads = 0;
+    api.mockImplementation(async (url, init) => {
+      const response = await normal(url, init);
+      if (url !== "/api/settings/provider-profiles?version=2" || init?.method === "POST") return response;
+      const current = await response.json();
+      const profile = current.profiles[0];
+      reads++;
+      if (scenario === "active route") {
+        current.routes = [{ id: "literature", members: [profile.models[0].id] }];
+      } else if (scenario === "unavailable second key") {
+        profile.key_slots.push("backup");
+        current.key_status.push({ profile_id: profile.id, slot_id: "backup", key_unavailable: true });
+      } else if (reads > 1) {
+        if (scenario === "new revision") current.revision = "new-revision";
+        else profile.base_url = "https://new.invalid/v1";
+      }
+      return Response.json(current);
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
+    await user.click(screen.getByRole("button", { name: action }));
+    const confirmation = await screen.findByRole("dialog", { name: new RegExp(action) });
+    await user.click(within(confirmation).getByRole("button", { name: new RegExp(action) }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(reads).toBe(2);
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    expect(screen.getByRole("button", { name: "清除" })).toBeEnabled();
+  });
+
+  it("refreshes the vault after a partial removal and retries without clearing a key twice", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const api = mockSettingsFetch();
+    const normal = api.getMockImplementation()!;
+    const writes: string[] = [];
+    api.mockImplementation(async (url, init) => {
+      if (url === "/api/settings/provider-profiles?version=2" && init?.method === "POST") {
+        const { action } = JSON.parse(String(init.body));
+        writes.push(action);
+        if (action === "save_config" && writes.length === 2) return Response.json({ error: "Conflict" }, { status: 409 });
+      }
+      return normal(url, init);
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
+    async function remove() {
+      await user.click(screen.getByRole("button", { name: "移除服务商" }));
+      const confirmation = await screen.findByRole("dialog", { name: "移除服务商" });
+      await user.click(within(confirmation).getByRole("button", { name: "移除服务商" }));
+    }
+    await remove();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Conflict.*已刷新密钥状态/);
+    expect(screen.queryByRole("button", { name: "清除" })).toBeNull();
+    expect(screen.getByPlaceholderText("输入 API 密钥…")).toHaveValue("");
+    await remove();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual(["clear_slot", "save_config", "save_config"]);
   });
 
   it("applies color suite and reading font immediately and posts to /api/studio/settings", async () => {
