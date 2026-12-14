@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Copy, FileText, Pencil, Plus } from "lucide-react";
-import { PaperAnnotations, type useAnnotationDrafts } from "./PaperAnnotations";
+import { PaperAnnotations } from "./PaperAnnotations";
+import type { AnnotationStore } from "./annotationDrafts";
 import { defaults, sectionNames, type Section, type PanelLayout } from "./paperSections";
 import { ApiError } from "@/bridge/api-client";
 import { fetchPaperBibTeX, fetchPaperDetail, updatePaperReading, type ResearchPaper } from "@/bridge/research-api";
@@ -14,7 +15,7 @@ export interface InspectorProps {
   allTags: string[];
   reader?: string;
   currentPage?: number;
-  drafts?: ReturnType<typeof useAnnotationDrafts>;
+  drafts?: AnnotationStore;
   onPage: (page: number) => void;
   layout?: PanelLayout;
   onFold?: (key: Section) => void;

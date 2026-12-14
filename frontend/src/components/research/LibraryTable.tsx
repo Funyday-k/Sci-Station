@@ -7,13 +7,14 @@ import type { ResearchProject } from "@/bridge/studio-api";
 import { PaneDivider } from "@/components/layout/PaneDivider";
 import { LibraryLayout, usePaneSize } from "@/components/layout/libraryLayout";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { LibraryColumns } from "./LibraryColumns";
 import { LibraryFilters, emptyLibraryFilter, filterPapers, hasLibraryFilter, normalizeLibraryFilter, type LibraryFilter } from "./LibraryFilters";
 import { LibraryToolbar, type PaperAction } from "./LibraryToolbar";
 import { displayKey, paperFields, readDisplay, sortRows, type Display } from "./libraryDisplay";
 import { PaperGrid } from "./PaperGrid";
-import { useAnnotationDrafts } from "@/components/research/PaperAnnotations";
+import { useAnnotationDrafts } from "@/components/research/annotationDrafts";
 import { PaperDetailsPane } from "./PaperDetailsPane";
 
 export type { PaperAction };
@@ -33,7 +34,7 @@ interface TableProps {
 }
 
 export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, onAction, onChange, readerHref, onImport, onGraph }: TableProps) {
-  const drafts = useAnnotationDrafts(en);
+  const { drafts, leaveDialog } = useAnnotationDrafts(en);
   const frame = useContext(LibraryLayout)!;
   const root = useRef<HTMLDivElement>(null);
   const [display, setDisplay] = useState(readDisplay);
@@ -42,6 +43,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   const [inspected, setInspected] = useState("");
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [annotationRequest, setAnnotationRequest] = useState(0);
+  const [blocked, setBlocked] = useState<ResearchPaper | null>(null);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [wide, setWide] = usePaneSize("studio.library-detail-width", 320);
@@ -121,9 +123,20 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     root.current?.querySelector<HTMLElement>(batch ? "th input" : "[data-library-select]")?.focus({preventScroll:true});
   }, [batch]);
 
+  function runAction(action: PaperAction, records: ResearchPaper[], target?: string) {
+    if (action === "remove") {
+      const unsaved = records.find(paper => drafts.isDirty(paper.id));
+      if (unsaved) {
+        setBlocked(unsaved);
+        return;
+      }
+    }
+    return onAction(action, records, target);
+  }
+
   async function apply(action: PaperAction, target?: string) {
     if (busy || !batch || !picked.length) return;
-    const remaining = await onAction(action, picked, target);
+    const remaining = await runAction(action, picked, target);
     if (remaining) {
       setSelected(remaining);
       setBatch(remaining.size > 0);
@@ -142,6 +155,24 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       if (batch) changeBatch(false);
       else if (open) toggleInfo();
     }}>
+    {leaveDialog}
+    <Dialog open={!!blocked} onOpenChange={open => { if (!open) setBlocked(null); }}>
+      <DialogContent title={en ? "Unsaved annotation" : "有未保存的批注"} closeLabel={en ? "Close" : "关闭"}
+        footer={<>
+          <DialogClose render={<Button>{en ? "Cancel" : "取消"}</Button>} />
+          <Button variant="primary" onClick={() => {
+            if (!blocked) return;
+            if (batch) changeBatch(false);
+            setInspected(blocked.id);
+            showInfo();
+            setAnnotationRequest(n => n + 1);
+            setBlocked(null);
+          }}>{en ? "View annotation" : "查看批注"}</Button>
+        </>}>
+        <p className="break-words">{blocked?.title || blocked?.id}</p>
+        {en ? "Save or cancel this annotation before removing the paper." : "请先保存或取消这条批注，再移除文献。"}
+      </DialogContent>
+    </Dialog>
     {frame.slot && createPortal(filters, frame.slot)}
     <LibraryToolbar en={en} projectId={projectId} projects={projects} count={visible.length} total={papers.length}
       busy={busy} batch={batch} selected={picked.map(row => row.id)} infoOpen={open} toggleInfo={toggleInfo}
@@ -162,7 +193,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
             const target = visible.find(row => row.paper.id === id);
             if (!target || batch || busy) return;
             if (action === "read" || action === "remove") {
-              void onAction(action, [target.paper]);
+              void runAction(action, [target.paper]);
               return;
             }
             setInspected(id);

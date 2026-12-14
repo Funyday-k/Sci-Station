@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { useSpaLeaveGuard } from "@/bridge/router";
+import { createAnnotationStore, type AnnotationStore, type Draft } from "./annotationDrafts";
 import { ApiError, requestJSON } from "@/bridge/api-client";
 import { fetchPaperDetail, savePaperAnnotation, type PaperAnnotation, type ResearchPaper } from "@/bridge/research-api";
 import { Button } from "@/components/ui/button";
@@ -10,29 +10,10 @@ interface AnnotationProps {
   paper: ResearchPaper;
   busy: boolean;
   currentPage?: number;
-  drafts?: Map<string, Draft>;
+  drafts?: AnnotationStore;
   onBusy: (busy: boolean) => void;
   onChange: (updated: ResearchPaper) => void;
   onPage: (page: number) => void;
-}
-
-interface Draft {
-  revision: number;
-  original?: PaperAnnotation;
-  page: string;
-  note: string;
-}
-
-// Never send unsaved annotation text to persistent browser storage. Keep drafts
-// across pane toggles and paper switches until the user leaves this route.
-export function useAnnotationDrafts(en: boolean) {
-  const [drafts] = useState(() => new Map<string, Draft>());
-  const guard = useCallback(() => {
-    if (![...drafts.values()].some(item => item.note !== (item.original?.note ?? ""))) return true;
-    return window.confirm(en ? "Leave and discard unsaved annotations?" : "仍有未保存的批注，离开并放弃草稿吗？");
-  }, [drafts, en]);
-  useSpaLeaveGuard(guard);
-  return drafts;
 }
 
 function validPage(page?: number): page is number {
@@ -44,29 +25,30 @@ export function PaperAnnotations(props: AnnotationProps) {
 }
 
 function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage, drafts }: AnnotationProps) {
-  const [draft, showDraft] = useState<Draft | null>(() => drafts?.get(paper.id) ?? null);
-  function setDraft(next: Draft | null) {
-    if (next) drafts?.set(paper.id, next);
-    else drafts?.delete(paper.id);
-    showDraft(next);
-  }
+  const [local] = useState(createAnnotationStore);
+  const store = drafts ?? local;
+  const { draft, message, error, needsRefresh } = useSyncExternalStore(store.subscribe, () => store.read(paper.id));
+  const update = (patch: Parameters<AnnotationStore["update"]>[1]) => store.update(paper.id, patch);
+  const setDraft = (draft: Draft | null) => update({ draft });
   const addingToPdf = !!(draft && !draft.original && paper.has_pdf);
-  const [pages, setPages] = useState<number | null>(null);
+  const [pages, setPages] = useState<number | "failed" | null>(null);
+  const [probe, setProbe] = useState(0);
   useEffect(() => {
     if (!addingToPdf) return;
     const controller = new AbortController();
     const { signal } = controller;
     setPages(null);
-    void requestJSON<{ pages?: number }>("/api/research/papers/" + encodeURIComponent(paper.id) + "/pages", { signal })
-      .then(result => { if (!signal.aborted) setPages(validPage(result.pages) ? result.pages : 0); })
-      .catch(() => { if (!signal.aborted) setPages(0); });
+    void requestJSON<{ pages?: number; renderer?: string }>("/api/research/papers/" + encodeURIComponent(paper.id) + "/pages", { signal })
+      .then(result => {
+        if (!signal.aborted) setPages(validPage(result.pages) ? result.pages :
+          result.renderer === "browser" && result.pages === 0 ? 0 : "failed");
+      })
+      .catch(() => { if (!signal.aborted) setPages("failed"); });
     return () => controller.abort();
-  }, [addingToPdf, paper.id, paper.file_sha256]);
-  const outOfRange = !!(addingToPdf && pages && draft && +draft.page > pages);
-  const pagePending = addingToPdf && pages === null;
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [needsRefresh, setNeedsRefresh] = useState(false);
+  }, [addingToPdf, paper.id, paper.file_sha256, probe]);
+  const pageLimit = typeof pages === "number" && pages > 0 ? pages : 1_000_000;
+  const outOfRange = !!(addingToPdf && draft && +draft.page > pageLimit);
+  const pagePending = addingToPdf && typeof pages !== "number";
   const entries = [...(paper.annotations ?? [])].sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
   const locked = busy || !paper.revision || needsRefresh;
   const current = draft?.original && entries.find(item => item.id === draft.original?.id);
@@ -82,9 +64,9 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
     const position = paper.reading_position;
     const page = validPage(currentPage) ? currentPage :
       position?.sourceHash === paper.file_sha256 && validPage(position?.page) ? position.page : 1;
-    setDraft({ original, revision: paper.revision, note: original?.note ?? "", page: String(original?.page ?? page) });
-    setError("");
-    setMessage("");
+    setPages(null);
+    update({ draft: { original, revision: paper.revision, note: original?.note ?? "", page: String(original?.page ?? page) },
+      error: "", message: "" });
   }
 
   async function refresh() {
@@ -92,27 +74,26 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
       const updated = await fetchPaperDetail(paper.id);
       if (updated.id !== paper.id || !updated.revision || updated.revision < (paper.revision ?? 0)) throw new Error();
       onChange(updated);
-      setNeedsRefresh(false);
+      update({ needsRefresh: false });
     } catch {
-      setNeedsRefresh(true);
+      update({ needsRefresh: true });
     }
   }
 
   async function save() {
     if (!draft || pagePending || outOfRange || locked || stale || missing || !changed || tooLong || (!note && !canClear) || !validPage(+draft.page)) return;
-    setError("");
+    update({ error: "" });
     onBusy(true);
     try {
       await savePaperAnnotation(paper.id, draft.revision, note, draft.original ?? +draft.page);
-      setDraft(null);
-      setMessage(en ? "Annotation saved" : "批注已保存");
+      update({ draft: null, message: en ? "Annotation saved" : "批注已保存" });
       // The write returns the annotation only. A failed refresh must never retry the POST.
       await refresh();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         await refresh();
       } else {
-        setError(en ? "Could not save this annotation. Your draft is still here." : "未能保存批注，已保留草稿。");
+        update({ error: en ? "Could not save this annotation. Your draft is still here." : "未能保存批注，已保留草稿。" });
       }
     } finally {
       onBusy(false);
@@ -125,15 +106,24 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
   }} onKeyDown={event => {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) {
       event.stopPropagation();
-      if (!busy) { setDraft(null); setError(""); }
+      if (!busy) { update({ draft: null, error: "" }); }
     }
   }}>
     {!draft.original && <label className="flex items-center gap-2">
       {en ? "Page" : "页码"}
-      <input className="settings-input w-24" type="number" min={1} max={pages || 1_000_000} required value={draft.page}
+      <input className="settings-input w-24" type="number" min={1} max={pageLimit} required value={draft.page}
         disabled={busy} onChange={event => setDraft({ ...draft, page: event.target.value })} />
     </label>}
-    {outOfRange && <p role="alert" className="text-danger">{en ? "This PDF has only " + pages + " pages." : "这份 PDF 只有 " + pages + " 页，请修改页码。"}</p>}
+    {addingToPdf && pages === "failed" && <div role="alert" className="text-warning">
+      {en ? "Could not check the PDF page count." : "无法核对 PDF 页数。"}
+      <Button size="sm" variant="ghost" onClick={() => { setPages(null); setProbe(n => n + 1); }}>
+        {en ? "Retry page count" : "重新读取页数"}
+      </Button>
+    </div>}
+    {addingToPdf && pages === 0 && <p className="text-sm text-ink-muted">
+      {en ? "Page count unavailable. Check the page number in the PDF." : "当前阅读器无法获取总页数，请核对页码。"}
+    </p>}
+    {outOfRange && <p role="alert" className="text-danger">{en ? "Page must be at most " + pageLimit + "." : "这份 PDF 只有 " + pageLimit + " 页，请修改页码。"}</p>}
     <textarea className="settings-input block w-full resize-y" rows={4} autoFocus
       aria-label={en ? "Annotation text" : "批注内容"} placeholder={en ? "Write a note…" : "写下批注…"}
       value={draft.note} disabled={busy} onChange={event => setDraft({ ...draft, note: event.target.value })} />
@@ -148,7 +138,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
       </Button> : <Button size="sm" type="submit" disabled={pagePending || outOfRange || locked || !!missing || tooLong || !changed || (!note && !canClear) || !validPage(+draft.page)}>
         {en ? "Save annotation" : "保存批注"}
       </Button>}
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => { update({ draft: null, error: "" }); }}>
         {en ? "Cancel" : "取消"}
       </Button>
     </div>

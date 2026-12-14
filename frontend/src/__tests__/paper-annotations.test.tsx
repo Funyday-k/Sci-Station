@@ -82,6 +82,30 @@ describe("Paper annotations", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("requires a successful PDF lookup before saving and preserves text on retry", async () => {
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({}, {status:500}))
+      .mockResolvedValueOnce(Response.json({pages:2}));
+    const { user } = setup();
+    await user.click(button("添加批注"));
+    await user.type(screen.getByLabelText("批注内容"), "keep");
+    fireEvent.change(screen.getByLabelText("页码"), {target:{value:"99"}});
+    expect(button("保存批注")).toBeDisabled();
+    await user.click(button("重新读取页数"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("只有 2 页");
+    expect(screen.getByLabelText("批注内容")).toHaveValue("keep");
+    expect(fetcher.mock.calls.map(([,init]) => init?.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("allows manual page entry on platforms that explicitly return the browser renderer", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({renderer:"browser",pages:0}));
+    const { user } = setup();
+    await user.click(button("添加批注"));
+    await user.type(screen.getByLabelText("批注内容"), "manual");
+    expect(screen.getByText(/请核对页码/)).toBeVisible();
+    expect(button("保存批注")).toBeEnabled();
+  });
+
   it("refreshes a conflict without replaying the draft or replacing a newer selection", async () => {
     const changed = { ...annotation, selected_text: "new source", note: "new note" };
     const fetch = vi.spyOn(globalThis, "fetch")

@@ -30,7 +30,7 @@ import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Popover } from "@base-ui/react/popover";
-import { useAnnotationDrafts } from "@/components/research/PaperAnnotations";
+import { useAnnotationDrafts } from "@/components/research/annotationDrafts";
 import { PaperDetailsPane } from "@/components/research/PaperDetailsPane";
 import { paperFields } from "@/components/research/libraryDisplay";
 import { usePaneSize } from "@/components/layout/libraryLayout";
@@ -55,7 +55,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
 
   const { locale } = useInterfaceLanguage();
   const isEn = locale === "en";
-  const drafts = useAnnotationDrafts(isEn);
+  const { drafts, leaveDialog } = useAnnotationDrafts(isEn);
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const selectedPaperId = requestedId || papers[0]?.id || "";
@@ -210,6 +210,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
         <PanelRight size={18} />
       </Button>}
     >
+      {leaveDialog}
       <div ref={frame} className="relative flex h-full min-h-0 overflow-hidden">
         <div className={cn("min-w-0 flex-1 bg-canvas", pdf ? "overflow-hidden" : "overflow-y-auto px-6 py-7")}>
           {loading ? <p role="status" className="p-4 text-ink-muted">{isEn ? "Loading…" : "正在加载…"}</p> : !paper ? (

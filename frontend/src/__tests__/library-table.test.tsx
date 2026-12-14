@@ -1,4 +1,4 @@
-import { navigate } from "@/bridge/router";
+import { installSpaLinkInterceptor, navigate } from "@/bridge/router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,7 +249,7 @@ describe("Library list and paper details", () => {
 
   it("retains annotation drafts by paper when hiding the pane or changing the highlighted row", async () => {
     const user = userEvent.setup();
-    const leave = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const unload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
     render(<ResearchPage />);
     const first = await screen.findByRole("cell", { name: "A very long title" });
     const second = screen.getByRole("cell", { name: "Second paper" });
@@ -257,10 +257,12 @@ describe("Library list and paper details", () => {
       fireEvent.contextMenu(target, {button:2});
       await user.click(await screen.findByRole("menuitem", {name}));
     };
+    expect(unload()).toBe(false);
     await choose(first,"批注");
     await user.click(screen.getByRole("button", {name:"添加批注"}));
     await user.type(screen.getByLabelText("批注内容"), "private note");
     await user.click(screen.getByRole("button", {name:"收起文献信息"}));
+    expect(unload()).toBe(true);
     await user.click(screen.getByRole("button", {name:"文献信息"}));
     expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
     await choose(second, "文献信息");
@@ -271,8 +273,92 @@ describe("Library list and paper details", () => {
     await user.click(first);
     expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
     await user.dblClick(first);
-    expect(leave).toHaveBeenCalled();
+    const prompt = await screen.findByRole("dialog", { name: "放弃未保存的批注？" });
     expect(window.location.pathname).toBe("/research");
+    await user.click(within(prompt).getByRole("button", { name: "继续编辑" }));
+    expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
+    await user.dblClick(first);
+    await user.click(await screen.findByRole("button", { name: "放弃并离开" }));
+    expect(window.location.pathname).toBe("/reader");
+    expect(unload()).toBe(false);
+  });
+
+  it("protects a hidden draft when Settings requires a full document load", async () => {
+    const user = userEvent.setup();
+    const stop = installSpaLinkInterceptor();
+    try {
+      render(<ResearchPage />);
+      await user.click(await screen.findByRole("button", {name:"添加批注"}));
+      await user.type(screen.getByLabelText("批注内容"), "keep this note");
+      await user.click(screen.getByRole("button", {name:"收起文献信息"}));
+      await user.click(screen.getByRole("link", {name:"设置"}));
+      await screen.findByRole("dialog", {name:"放弃未保存的批注？"});
+      await user.keyboard("{Escape}");
+      expect(window.location.pathname).toBe("/research");
+      await user.click(screen.getByRole("button", {name:"文献信息"}));
+      expect(screen.getByLabelText("批注内容")).toHaveValue("keep this note");
+    } finally { stop(); }
+  });
+
+  it("restores a rejected Back traversal and retries the original history entry on discard", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab");
+    const stop = installSpaLinkInterceptor();
+    try {
+      navigate("/research?view=library");
+      render(<ResearchPage />);
+      await user.click(await screen.findByRole("button", {name:"添加批注"}));
+      await user.type(screen.getByLabelText("批注内容"), "unsaved");
+      window.history.back();
+      await screen.findByRole("dialog", {name:"放弃未保存的批注？"});
+      await waitFor(() => expect(window.location.pathname).toBe("/research"));
+      await user.click(screen.getByRole("button", { name: "放弃并离开" }));
+      await waitFor(() => expect(window.location.pathname).toBe("/lab"));
+    } finally { stop(); }
+  });
+
+  it.each(["row", "batch"])("protects the unsaved paper before a %s removal review", async mode => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "pending");
+    await user.click(screen.getByRole("cell", {name:"Second paper"}));
+    if (mode === "row") {
+      fireEvent.contextMenu(first, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name:"从文献库移除…"}));
+    } else {
+      await user.click(screen.getByRole("button", {name:"多选"}));
+      await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
+      await user.click(screen.getByRole("button", {name:"从文献库移除…"}));
+    }
+    const review = await screen.findByRole("dialog", {name:"有未保存的批注"});
+    expect(review).toHaveTextContent("A very long title");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/removal"))).toBe(false);
+    await user.click(within(review).getByRole("button", { name:"查看批注" }));
+    expect(screen.getByLabelText("批注内容")).toHaveValue("pending");
+    expect(papers).toHaveLength(2);
+  });
+
+  it("does not resurrect an annotation when the pane reopens during a pending save", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await user.click(await screen.findByRole("cell", { name: "Second paper" }));
+    await user.click(screen.getByRole("button", { name: "添加批注" }));
+    await user.type(screen.getByLabelText("批注内容"), "only once");
+    let resolve!: (response: Response) => void;
+    const pending = new Promise<Response>(done => { resolve = done; });
+    vi.mocked(fetch).mockImplementationOnce(() => pending)
+      .mockResolvedValueOnce(Response.json({}, {status:500}))
+      .mockResolvedValueOnce(Response.json({...papers[1], revision:5, annotations:[{id:"n", page:1, note:"only once"}]}));
+    await user.click(screen.getByRole("button", { name: "保存批注" }));
+    await user.click(screen.getByRole("button", { name: "收起文献信息" }));
+    await user.click(screen.getByRole("button", { name: "文献信息" }));
+    await act(async () => resolve(Response.json({id:"n", note:"only once"}, {status:201})));
+    await user.click(await screen.findByRole("button", {name:"重新读取"}));
+    expect(await screen.findByText("only once")).toBeVisible();
+    expect(screen.queryByLabelText("批注内容")).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter(([,init]) => init?.method === "POST")).toHaveLength(1);
   });
 
   it("persists visible columns, custom labels, order, width, density and sorting, and restores the default list", async () => {

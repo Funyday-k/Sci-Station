@@ -4,7 +4,8 @@ import { startTransition, useEffect, useState } from "react";
 const NAVIGATE_EVENT = "scistation:navigate";
 const SPA_POSITION = "sciStationSpaPosition";
 
-const leaveGuards = new Set<() => boolean>();
+type LeaveGuard = (retry: () => void) => boolean;
+const leaveGuards = new Map<LeaveGuard, boolean>();
 let historyEntry: { position: number; route: string } | undefined;
 let restoringHistory = false;
 
@@ -61,17 +62,22 @@ function rememberHistoryEntry(position: number, route: string): void {
   historyEntry = { position, route };
 }
 
-function mayLeaveRoute(from: string, to: string): boolean {
-  return from.split("#", 1)[0] === to.split("#", 1)[0] || [...leaveGuards].every(guard => guard());
+function mayLeaveRoute(from: string, to: string, retry: () => void, documentLoad = false): boolean {
+  if (from.split("#", 1)[0] === to.split("#", 1)[0]) return true;
+  for (const [guard, includeDocumentLinks] of leaveGuards) {
+    if ((!documentLoad || includeDocumentLinks) && !guard(retry)) return false;
+  }
+  return true;
 }
 
-// Document exits still use beforeunload. This only guards route changes within the SPA.
-export function useSpaLeaveGuard(guard: (() => boolean) | null): void {
+// A WebView can silently reject window.confirm. An in-app dialog can veto the
+// navigation synchronously and retry the original action once approved.
+export function useSpaLeaveGuard(guard: LeaveGuard | null, includeDocumentLinks = false): void {
   useEffect(() => {
     if (!guard) return;
-    leaveGuards.add(guard);
+    leaveGuards.set(guard, includeDocumentLinks);
     return () => { leaveGuards.delete(guard); };
-  }, [guard]);
+  }, [guard, includeDocumentLinks]);
 }
 
 export function withModernQuery(path: string): string {
@@ -126,15 +132,17 @@ export function navigate(to: string, options: { replace?: boolean } = {}): boole
     return false;
   }
 
-  if (!canHandleSpaUrl(url)) {
+  const next = url.pathname + url.search + url.hash;
+  const current = currentRoute();
+  const spa = canHandleSpaUrl(url);
+  if (url.origin === window.location.origin && next !== current &&
+      (restoringHistory || !mayLeaveRoute(current, next, () => navigate(to, options), !spa))) return false;
+  if (!spa) {
     window.location.assign(url.href);
     return false;
   }
 
-  const next = url.pathname + url.search + url.hash;
-  const current = currentRoute();
   if (next !== current) {
-    if (restoringHistory || !mayLeaveRoute(current, next)) return false;
     if (options.replace) {
       if (historyEntry) rememberHistoryEntry(historyEntry.position, next);
       else window.history.replaceState({}, "", next);
@@ -219,11 +227,16 @@ export function installSpaLinkInterceptor(): () => void {
       event.stopImmediatePropagation();
       return;
     }
-    if (!mayLeaveRoute(previous.route, route)) {
+    const delta = position === undefined ? 0 : position - previous.position;
+    const retry = () => {
+      if (delta) window.history.go(delta);
+      else navigate(route, { replace: true });
+    };
+    if (!mayLeaveRoute(previous.route, route, retry)) {
       event.stopImmediatePropagation();
-      if (position !== undefined && position !== previous.position) {
+      if (delta) {
         restoringHistory = true;
-        window.history.go(previous.position - position);
+        window.history.go(-delta);
       } else {
         rememberHistoryEntry(previous.position, previous.route);
       }
@@ -266,10 +279,16 @@ export function installSpaLinkInterceptor(): () => void {
       return;
     }
 
-    if (!canHandleSpaUrl(url)) return;
-
+    const next = url.pathname + url.search + url.hash;
+    if (!canHandleSpaUrl(url)) {
+      // Settings can require a fresh document to install the credential proof.
+      // Leave native navigation intact unless an editor needs a decision.
+      if (url.origin === window.location.origin && SPA_PATHS.has(url.pathname) &&
+          !mayLeaveRoute(currentRoute(), next, () => navigate(next), true)) event.preventDefault();
+      return;
+    }
     event.preventDefault();
-    navigate(url.pathname + url.search + url.hash);
+    navigate(next);
   };
 
   window.addEventListener("popstate", onPopState, true);
