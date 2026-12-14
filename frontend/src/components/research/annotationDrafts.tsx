@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { PaperAnnotation } from "@/bridge/research-api";
 import { useSpaLeaveGuard } from "@/bridge/router";
 import { Button } from "@/components/ui/button";
@@ -16,16 +16,17 @@ interface EditorState {
   message: string;
   error: string;
   needsRefresh: boolean;
+  saving: boolean;
 }
 
-const empty: EditorState = { draft: null, message: "", error: "", needsRefresh: false };
+const empty: EditorState = { draft: null, message: "", error: "", needsRefresh: false, saving: false };
 
 function dirty({ draft }: EditorState) {
   return !!draft && draft.note !== (draft.original?.note ?? "");
 }
 
-// One in-memory session per route. Only the mounted editor subscribes, so
-// typing doesn't redraw the entire table. A delayed write also updates an
+// One in-memory session per route. The table subscribes only to save status,
+// so typing redraws just the editor. A delayed write also updates an
 // editor that was closed and reopened while the request was in flight.
 export function createAnnotationStore() {
   const records = new Map<string, EditorState>();
@@ -41,6 +42,7 @@ export function createAnnotationStore() {
       records.set(id, { ...read(id), ...patch });
       listeners.forEach(listener => listener());
     },
+    isSaving: () => [...records.values()].some(item => item.saving),
     isDirty: (id?: string) => id === undefined ? [...records.values()].some(dirty) : dirty(read(id)),
     discard() {
       records.clear();
@@ -53,13 +55,21 @@ export type AnnotationStore = ReturnType<typeof createAnnotationStore>;
 
 export function useAnnotationDrafts(en: boolean) {
   const [drafts] = useState(createAnnotationStore);
+  const saving = useSyncExternalStore(drafts.subscribe, drafts.isSaving);
   const [pending, setPending] = useState<(() => void) | null>(null);
   const guard = useCallback((retry: () => void) => {
-    if (!drafts.isDirty()) return true;
-    setPending(() => retry);
+    if (!drafts.isDirty() && !drafts.isSaving()) return true;
+    setPending(previous => previous ?? retry);
     return false;
   }, [drafts]);
   useSpaLeaveGuard(guard, true);
+  // Leaving cannot retract an already submitted write. Resume only after it
+  // finishes, and still ask if a failed save or another paper left a draft.
+  useEffect(() => {
+    if (!pending || saving || drafts.isDirty()) return;
+    setPending(null);
+    pending();
+  }, [pending, saving, drafts]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (!drafts.isDirty()) return;
@@ -71,16 +81,18 @@ export function useAnnotationDrafts(en: boolean) {
   }, [drafts]);
 
   const leaveDialog = <Dialog open={!!pending} onOpenChange={open => { if (!open) setPending(null); }}>
-    <DialogContent title={en ? "Discard unsaved annotations?" : "放弃未保存的批注？"}
+    <DialogContent title={saving ? en ? "Saving annotation" : "正在保存批注" :
+      en ? "Discard unsaved annotations?" : "放弃未保存的批注？"}
       closeLabel={en ? "Close" : "关闭"} footer={<>
-        <DialogClose render={<Button>{en ? "Keep editing" : "继续编辑"}</Button>} />
-        <Button variant="danger" onClick={() => {
+        <DialogClose render={<Button>{saving ? en ? "Stay here" : "留在此页" : en ? "Keep editing" : "继续编辑"}</Button>} />
+        {!saving && <Button variant="danger" onClick={() => {
           drafts.discard();
           setPending(null);
           pending?.();
-        }}>{en ? "Discard and leave" : "放弃并离开"}</Button>
+        }}>{en ? "Discard and leave" : "放弃并离开"}</Button>}
       </>}>
-      {en ? "Leaving this page discards all unsaved annotation drafts." : "离开此页会丢失所有未保存的批注草稿。"}
+      {saving ? en ? "Waiting for the save to finish before leaving." : "正在等待保存结果，若无其他草稿会自动离开。" :
+        en ? "Leaving this page discards all unsaved annotation drafts." : "离开此页会丢失所有未保存的批注草稿。"}
     </DialogContent>
   </Dialog>;
   return { drafts, leaveDialog };

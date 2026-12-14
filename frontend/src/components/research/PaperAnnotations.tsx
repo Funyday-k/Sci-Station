@@ -82,7 +82,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
 
   async function save() {
     if (!draft || pagePending || outOfRange || locked || stale || missing || !changed || tooLong || (!note && !canClear) || !validPage(+draft.page)) return;
-    update({ error: "" });
+    update({ error: "", saving: true });
     onBusy(true);
     try {
       await savePaperAnnotation(paper.id, draft.revision, note, draft.original ?? +draft.page);
@@ -96,6 +96,7 @@ function AnnotationList({ en, paper, busy, onBusy, onChange, onPage, currentPage
         update({ error: en ? "Could not save this annotation. Your draft is still here." : "未能保存批注，已保留草稿。" });
       }
     } finally {
+      update({ saving: false });
       onBusy(false);
     }
   }

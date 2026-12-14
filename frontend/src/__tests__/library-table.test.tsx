@@ -389,6 +389,32 @@ describe("Library list and paper details", () => {
     expect(papers).toHaveLength(2);
   });
 
+  it.each([true, false])("waits for the pending note before navigation (save succeeds: %s)", async success => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await user.click(await screen.findByRole("cell", { name: "Second paper" }));
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "in flight");
+    let resolve!: (res: Response) => void;
+    const pending = new Promise<Response>(done => { resolve = done; });
+    vi.mocked(fetch).mockImplementationOnce(() => pending)
+      .mockResolvedValueOnce(Response.json({...papers[1], revision:5, annotations:[{id:"n", page:1, note:"in flight"}]}));
+    await user.click(screen.getByRole("button", {name:"保存批注"}));
+    act(() => { navigate("/lab"); });
+    await screen.findByRole("dialog", {name:"正在保存批注"});
+    expect(screen.queryByRole("button", {name:"放弃并离开"})).toBeNull();
+    expect(window.location.pathname).toBe("/research");
+    await act(async () => resolve(Response.json({}, {status:success ? 201 : 500})));
+    if (success) {
+      await waitFor(() => expect(window.location.pathname).toBe("/lab"));
+    } else {
+      await user.click(await screen.findByRole("button", {name:"继续编辑"}));
+      expect(window.location.pathname).toBe("/research");
+      expect(screen.getByLabelText("批注内容")).toHaveValue("in flight");
+      expect(await screen.findByRole("alert")).toHaveTextContent("未能保存批注");
+    }
+  });
+
   it("does not resurrect an annotation when the pane reopens during a pending save", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
