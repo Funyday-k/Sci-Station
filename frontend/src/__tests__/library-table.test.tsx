@@ -72,7 +72,7 @@ describe("Library list and paper details", () => {
     for (const value of ["Lin, Wu", "PRD", "2025", "10.1111/foo", "2601.00123", "Atlas", "Lin2025", "A test abstract", "Check sample size"]) {
       expect(pane.getByText(value)).toBeVisible();
     }
-    expect(pane.getByRole("link", { name: "在阅读器打开" })).toHaveAttribute("href", "/reader?paper=p1&ui=modern");
+    expect(pane.getByRole("link", { name: "打开 PDF" })).toHaveAttribute("href", "/reader?paper=p1&ui=modern");
     await user.click(pane.getByRole("button", { name: "复制 BibTeX" }));
     expect(await navigator.clipboard.readText()).toBe("@article{Lin2025}");
     await user.dblClick(title);
@@ -204,13 +204,47 @@ describe("Library list and paper details", () => {
     expect(screen.getByRole("link",{name:"导出所选 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?paper=p2");
     await user.click(screen.getByRole("button",{name:"退出多选"}));
     await user.click(screen.getByRole("cell",{name:"A very long title"}));
-    const remove = await screen.findByRole("button", { name: "移除文献…" });
-    await user.click(remove);
+    expect(screen.queryByRole("button", { name: "移除文献…" })).toBeNull();
+    const remove = async () => {
+      fireEvent.contextMenu(screen.getByRole("cell", { name: "A very long title" }), {button:2});
+      await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
+    };
+    await remove();
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("A very long title"));
     expect(papers).toHaveLength(2);
-    await user.click(remove);
+    await remove();
     await waitFor(() => expect(screen.queryByText("A very long title")).toBeNull());
     expect(screen.getByRole("cell", { name: "Second paper" })).toBeVisible();
+  });
+
+  it("customizes sections independently from columns and restores hidden annotations via the row menu", async () => {
+    const user = userEvent.setup();
+    const view = render(<ResearchPage />);
+    const title = await screen.findByRole("cell", { name: "A very long title" });
+    const pane = screen.getByRole("complementary", {name:"文献信息"});
+    const toolbar = screen.getByRole("button", { name: "文献信息" });
+    expect(toolbar.parentElement!.lastElementChild).toBe(toolbar);
+    fireEvent.contextMenu(within(pane).getByText("A very long title"), {button:2});
+    const menu = within(await screen.findByRole("dialog", {name:"自定义信息栏"}));
+    await user.click(menu.getByRole("switch", {name:"批注"}));
+    await user.click(menu.getByRole("button", {name:"上移标签"}));
+    await user.keyboard("{Escape}");
+    expect(within(pane).queryByRole("button",{name:"添加批注"})).toBeNull();
+    const order = () => Array.from(document.querySelectorAll<HTMLElement>("[data-paper-section]"), el => el.dataset.paperSection);
+    expect(order().indexOf("tags")).toBeLessThan(order().indexOf("projects"));
+    await user.click(within(pane).getByRole("button",{name:"题录信息"}));
+    expect(within(pane).getByText("PRD")).not.toBeVisible();
+    fireEvent.contextMenu(title, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"批注"}));
+    expect(await within(pane).findByRole("button",{name:"添加批注"})).toBeVisible();
+    view.unmount();
+    render(<ResearchPage />);
+    await screen.findByRole("cell", {name:"Solar"});
+    expect(screen.getByRole("button",{name:"题录信息"})).toHaveAttribute("aria-expanded","false");
+    expect(order().indexOf("tags")).toBeLessThan(order().indexOf("projects"));
+    await user.click(screen.getByRole("button",{name:"文献信息"}));
+    fireEvent.contextMenu(screen.getByRole("button", {name:"标题"}), {button:2});
+    expect(await screen.findByRole("dialog",{name:"选择列"})).toBeVisible();
   });
 
   it("persists visible columns, custom labels, order, width, density and sorting, and restores the default list", async () => {
@@ -264,7 +298,8 @@ describe("Library list and paper details", () => {
       expect(url).toBe("/api/research/papers/p1/removal");
       return pending;
     });
-    await user.click(screen.getByRole("button", {name:"移除文献…"}));
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "Solar" }), {button:2});
+    await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
     await act(async () => navigate("/research?view=library&project=atlas"));
     await screen.findByRole("heading", {name:"Atlas / 文献"});
     await act(async () => release(Response.json({title:"A very long title",projects:[],annotations:1,relatedTasks:0,revision:2,confirmation:"reviewed"})));

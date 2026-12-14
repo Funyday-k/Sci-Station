@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Double-click a paper to read the original PDF. View and edit annotations from the same resizable details pane in the library and reader. Jump to annotated pages with PDFKit on macOS.
+- Right-click a paper for actions, including reviewed removal. Right-click a column heading to customize the list or the details pane to show, hide and reorder its sections. Choose a preset tag color or use the system color picker.
 - Browse papers in a single-row toolbar layout with a resizable sidebar, tag area, columns and fixed details pane. Drag a divider or use the arrow keys to resize it. Double-click to restore its default size.
 - Filter by any, all or none of the selected tags, find untagged papers, or combine tags with title, author, DOI, reading status, year and journal. Edit each paper’s tags, assign local colors and export only the visible or selected papers.
 - Enter selection mode for bulk reading status, project assignment, BibTeX export and reviewed removal. Changing projects cancels pending confirmations and unsent requests.

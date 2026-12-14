@@ -6,12 +6,14 @@ import { Switch } from "@/components/ui/switch";
 import { defaultDisplay, fieldName, type Column, type Display } from "./libraryDisplay";
 
 interface ColumnProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   en: boolean;
   display: Display;
   onChange: (next: Display) => void;
 }
 
-export function LibraryColumns({ en, display, onChange }: ColumnProps) {
+export function LibraryColumns({ en, display, onChange, open, onOpenChange }: ColumnProps) {
   const { columns, density } = display;
   const visibleCount = columns.filter(c => c.visible).length;
   function change(column: Column, patch: Partial<Column>) {
@@ -28,7 +30,7 @@ export function LibraryColumns({ en, display, onChange }: ColumnProps) {
     onChange({ ...display, columns: next });
   }
 
-  return <Popover.Root>
+  return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <Popover.Trigger render={<Button variant="ghost" />}>
       <SlidersHorizontal size={14} aria-hidden="true" />{en ? "Choose columns" : "选择列"}
     </Popover.Trigger>

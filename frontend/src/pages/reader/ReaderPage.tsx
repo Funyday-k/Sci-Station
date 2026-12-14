@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  Ellipsis,
   FileText,
-  Highlighter,
   MessageSquare,
   PanelRight,
   ShieldCheck,
@@ -25,43 +25,76 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { useAppLocation, withModernQuery } from "@/bridge/router";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Popover } from "@base-ui/react/popover";
+import { PaperDetailsPane } from "@/components/research/PaperDetailsPane";
+import { paperFields } from "@/components/research/libraryDisplay";
+import { usePaneSize } from "@/components/layout/libraryLayout";
+import { PaneDivider } from "@/components/layout/PaneDivider";
+import { PaperPdf } from "./PaperPdf";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
-function queryParam(name: string): string {
-  try {
-    return new URLSearchParams(window.location.search).get(name) || "";
-  } catch {
-    return "";
-  }
+export function ReaderPage() {
+  const { search } = useAppLocation();
+  const params = new URLSearchParams(search);
+  const page = Number(params.get("page"));
+  // Give each route its own record, drafts and pending requests.
+  return <ReaderWorkspace key={search} projectId={params.get("project") || ""} requestedId={params.get("paper") || ""}
+    initialPage={Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 0} />;
 }
 
-export function ReaderPage() {
+function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: string; requestedId: string; initialPage: number}) {
   const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
 
   const { locale } = useInterfaceLanguage();
-  const { search } = useAppLocation();
+  const isEn = locale === "en";
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
-  const [selectedPaperId, setSelectedPaperId] = useState<string>(() => queryParam("paper"));
+  const selectedPaperId = requestedId || papers[0]?.id || "";
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
-  const [bodyMarkdown, setBodyMarkdown] = useState<string>("");
-  const [viewMode, setViewMode] = useState<"editorial" | "pdf">("editorial");
-  const [railOpen, setRailOpen] = useState(true);
-
-  const projectId = useMemo(() => new URLSearchParams(search).get("project") || "", [search]);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(!!requestedId);
+  const [bodyMarkdown, setBodyMarkdown] = useState("");
+  const [showText, setShowText] = useState(false);
+  const [page, setPage] = useState(initialPage);
+  const [more, setMore] = useState(false);
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 960);
+  const [size, setSize] = usePaneSize("studio.library-detail-width", 320);
+  const [overlaySize, setOverlaySize] = usePaneSize("studio.library-drawer-width", 356);
+  const frame = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(() => window.innerWidth - 230);
+  const drawer = available < 730;
+  const maxWidth = Math.max(1, Math.min(456, drawer ? Math.floor(available * .94) : available - 440));
+  const minWidth = Math.min(280, maxWidth);
+  const width = Math.max(minWidth, Math.min(maxWidth, drawer ? overlaySize : size));
+  const tags = useMemo(() => [...new Set(papers.flatMap(p => p.tags ?? []))].sort(), [papers]);
+  const names = useMemo(() => new Map(projects.map(p => [p.id, p.name])), [projects]);
+  const pdf = !!paper?.has_pdf && !showText;
+  const scope = projectId ? "&project=" + encodeURIComponent(projectId) : "";
+  const details = isEn ? "Paper details" : "文献信息";
+  const menu = isEn ? "More paper actions" : "更多文献操作";
+  const menuItem = buttonVariants({ variant: "ghost", className: "w-full justify-start gap-2" });
 
   useEffect(() => {
-    const nextPaper = new URLSearchParams(search).get("paper") || "";
-    if (nextPaper) setSelectedPaperId(nextPaper);
-  }, [search]);
-  const isEn = locale === "en";
+    if (!frame.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setAvailable(entry.contentRect.width);
+    });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+
+  function openPage(next: number) {
+    setPage(next);
+    setShowText(false);
+    if (drawer) setRailOpen(false);
+  }
 
   useEffect(() => {
     let active = true;
@@ -75,44 +108,34 @@ export function ReaderPage() {
       .then((list) => {
         if (!active) return;
         setPapers(list);
-        if (!selectedPaperId && list.length > 0) {
-          setSelectedPaperId(list[0].id);
-        }
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [projectId, selectedPaperId]);
+  }, [projectId]);
 
   useEffect(() => {
-    if (!selectedPaperId) {
-      setPaper(null);
-      setBodyMarkdown("");
-      return;
-    }
+    if (!selectedPaperId) return;
     let active = true;
+    setLoading(true);
     void fetchPaperDetail(selectedPaperId)
-      .then((detail) => {
-        if (active) setPaper(detail);
-      })
-      .catch(() => {
-        if (active) setPaper(null);
-      });
-
-    void fetchPaperBody(selectedPaperId)
-      .then((res) => {
-        if (active) setBodyMarkdown(res.markdown || res.content || res.text || "");
-      })
-      .catch(() => {
-        if (active) setBodyMarkdown("");
-      });
-
-    return () => {
-      active = false;
-    };
+      .then(detail => { if (active && detail.id === selectedPaperId) setPaper(detail); })
+      .catch(() => { if (active) setPaper(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [selectedPaperId]);
+
+  const bodyId = !pdf && paper?.id;
+  useEffect(() => {
+    if (!bodyId) return;
+    let active = true;
+    void fetchPaperBody(bodyId)
+      .then(res => { if (active) setBodyMarkdown(res.markdown || res.content || res.text || ""); })
+      .catch(() => { if (active) setBodyMarkdown(""); });
+    return () => { active = false; };
+  }, [bodyId]);
 
   function syncTheme(next: "light" | "dark") {
     setTheme(next);
@@ -129,14 +152,10 @@ export function ReaderPage() {
     void updateStudioSettings({ reading_font: next }).catch(() => {});
   }
 
-  const pdfURL = paper?.has_pdf
-    ? `/api/research/papers/${encodeURIComponent(paper.id)}/pdf`
-    : "";
-
   return (
     <AppShell
       title={paper?.title || (isEn ? "Paper Reader" : "论文阅读")}
-      breadcrumbParent={isEn ? "Reader" : "论文精读"}
+      breadcrumbParent={isEn ? "Reader" : "阅读器"}
       locale={locale}
       mode="workspace"
       projects={projects}
@@ -150,10 +169,12 @@ export function ReaderPage() {
           {papers.length > 0 && (
             <select
               value={selectedPaperId}
-              onChange={(e) => setSelectedPaperId(e.target.value)}
+              disabled={busy}
+              onChange={e => navigate("/reader?paper=" + encodeURIComponent(e.target.value) + scope)}
               aria-label={isEn ? "Select paper" : "切换文献"}
-              className="h-7 max-w-[180px] truncate rounded-[7px] border border-line bg-subtle px-2 text-[12px] font-medium text-ink-strong"
+              className="settings-input max-w-[min(180px,22vw)] truncate max-[670px]:hidden"
             >
+              {!papers.some(item => item.id === selectedPaperId) && <option value={selectedPaperId}>{paper?.title || selectedPaperId}</option>}
               {papers.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title || item.id}
@@ -162,57 +183,38 @@ export function ReaderPage() {
             </select>
           )}
 
-          <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-            <button
-              type="button"
-              aria-pressed={viewMode === "editorial"}
-              onClick={() => setViewMode("editorial")}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                viewMode === "editorial"
-                  ? "bg-elevated text-ink-strong shadow-xs"
-                  : "text-ink-muted hover:text-ink-strong"
-              )}
-            >
-              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Structured" : "正文精读"}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "pdf"}
-              disabled={!paper?.has_pdf}
-              onClick={() => setViewMode("pdf")}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-45",
-                viewMode === "pdf"
-                  ? "bg-elevated text-ink-strong shadow-xs"
-                  : "text-ink-muted hover:text-ink-strong"
-              )}
-            >
-              <FileText className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>PDF</span>
-            </button>
-          </div>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-pressed={railOpen}
-            aria-label={isEn ? "Toggle annotations rail" : "切换批注与伴读栏"}
-            onClick={() => setRailOpen((open) => !open)}
-          >
-            <PanelRight className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
-          </Button>
+          {paper && <Popover.Root open={more} onOpenChange={setMore}>
+            <Popover.Trigger render={<Button variant="ghost" size="icon" />} aria-label={menu} title={menu}>
+              <Ellipsis size={18} />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner sideOffset={6} align="end" className="z-30">
+                <Popover.Popup aria-label={menu} className="rounded-lg border border-line bg-elevated p-2 text-ink shadow-lg">
+                  {paper.has_pdf && <Button variant="ghost" className={menuItem} onClick={() => { setShowText(!showText); setMore(false); }}>
+                    <FileText size={15} />{pdf ? isEn ? "View converted text" : "查看转换正文" : isEn ? "Open PDF" : "打开 PDF"}
+                  </Button>}
+                  <a className={menuItem} href={withModernQuery("/lab?paper=" + encodeURIComponent(paper.id) + scope)}>
+                    <MessageSquare size={15} />{isEn ? "Ask AI Assistant" : "在 AI 助手中追问"}
+                  </a>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>}
         </div>
       }
+      topbarEndActions={<Button variant="ghost" size="icon" aria-pressed={railOpen} aria-label={details}
+        title={railOpen ? isEn ? "Hide details" : "收起文献信息" : isEn ? "Show details" : "显示文献信息"}
+        className="aria-pressed:bg-accent-soft aria-pressed:text-accent" onClick={() => setRailOpen(!railOpen)}>
+        <PanelRight size={18} />
+      </Button>}
     >
-      <div className="flex h-full min-h-0">
-        <div className="min-w-0 flex-1 overflow-y-auto bg-canvas px-6 py-7">
-          {!paper ? (
+      <div ref={frame} className="relative flex h-full min-h-0 overflow-hidden">
+        <div className={cn("min-w-0 flex-1 bg-canvas", pdf ? "overflow-hidden" : "overflow-y-auto px-6 py-7")}>
+          {loading ? <p role="status" className="p-4 text-ink-muted">{isEn ? "Loading…" : "正在加载…"}</p> : !paper ? (
             <div className="mx-auto max-w-[68ch] rounded-[14px] border border-line bg-elevated p-8 text-center shadow-xs">
               <BookOpen className="mx-auto mb-3 h-7 w-7 text-accent" strokeWidth={1.6} aria-hidden="true" />
               <h1 className="m-0 font-reading text-[22px] font-semibold text-ink-strong">
-                {isEn ? "No paper selected" : "尚未选择待精读文献"}
+                {selectedPaperId ? isEn ? "Could not load paper" : "无法加载文献" : isEn ? "No paper selected" : "尚未选择文献"}
               </h1>
               <p className="mt-2 mb-5 text-[13.5px] text-ink-muted">
                 {isEn
@@ -234,14 +236,8 @@ export function ReaderPage() {
                 </a>
               </div>
             </div>
-          ) : viewMode === "pdf" && pdfURL ? (
-            <div className="mx-auto flex h-full max-w-[1000px] flex-col overflow-hidden rounded-[12px] border border-line bg-elevated shadow-sm">
-              <iframe
-                title={paper.title || "PDF Preview"}
-                src={pdfURL}
-                className="h-full min-h-[540px] w-full border-0"
-              />
-            </div>
+          ) : pdf ? (
+            <PaperPdf en={isEn} paper={paper} page={page} onPage={openPage} />
           ) : (
             <article className="mx-auto max-w-[74ch] rounded-[16px] border border-line bg-elevated px-9 py-9 shadow-sm">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold tracking-wide text-accent uppercase">
@@ -279,14 +275,14 @@ export function ReaderPage() {
                     <ScientificMarkdown content={bodyMarkdown} />
                   </section>
                 ) : (
-                  <div className="flex h-13 items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
+                  <div className="flex min-h-13 flex-wrap items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
                     <span>
                       {isEn
                         ? "Converted Markdown body is not available yet."
-                        : "该文献尚未生成 Markdown 正文，可切换原件 PDF 或使用 PDF 转换。"}
+                        : "该文献暂无转换正文。"}
                     </span>
                     {paper.has_pdf ? (
-                      <Button variant="secondary" size="sm" onClick={() => setViewMode("pdf")}>
+                      <Button variant="secondary" size="sm" onClick={() => setShowText(false)}>
                         {isEn ? "Open PDF" : "查看原件 PDF"}
                       </Button>
                     ) : (
@@ -304,68 +300,17 @@ export function ReaderPage() {
           )}
         </div>
 
-        {railOpen && (
-          <aside
-            aria-label={isEn ? "Annotations and AI assist" : "批注与伴读"}
-            className="flex w-[310px] shrink-0 flex-col border-l border-line bg-surface"
-          >
-            <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-strong">
-                <Highlighter className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Annotations & Assist" : "批注与伴读"}</span>
-              </div>
-              <Badge variant="neutral">{paper?.annotations?.length ?? 0}</Badge>
-            </div>
-
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {paper && (
-                <div className="rounded-[10px] border border-line bg-canvas p-3">
-                  <div className="mb-2 text-[12px] font-medium text-ink-strong">
-                    {isEn ? "Discuss this paper with AI" : "结合本文发起 AI 伴读"}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href={
-                        withModernQuery(`/lab?paper=${encodeURIComponent(paper.id)}${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`)
-                      }
-                      className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-accent px-2.5 text-[12px] font-medium text-accent-ink no-underline hover:bg-accent-hover"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
-                      <span>{isEn ? "Ask AI Assistant" : "在 AI 助手中追问"}</span>
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {paper?.annotations && paper.annotations.length > 0 ? (
-                paper.annotations.map((ann) => (
-                  <div
-                    key={ann.id}
-                    className="rounded-[10px] border border-line bg-canvas p-3 text-[12.5px]"
-                  >
-                    {ann.page && (
-                      <Badge variant="accent" className="mb-1.5">
-                        {isEn ? `p. ${ann.page}` : `第 ${ann.page} 页`}
-                      </Badge>
-                    )}
-                    {ann.selected_text && (
-                      <blockquote className="m-0 mb-2 border-l-2 border-accent pl-2.5 font-reading text-ink-muted">
-                        {ann.selected_text}
-                      </blockquote>
-                    )}
-                    {ann.note && <p className="m-0 text-ink-strong">{ann.note}</p>}
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-[10px] border border-dashed border-button-line bg-canvas p-4 text-[12.5px] text-ink-muted">
-                  {isEn
-                    ? "No saved passage annotations on this paper yet."
-                    : "本文暂无已保存的原文高亮批注。"}
-                </div>
-              )}
-            </div>
-          </aside>
-        )}
+        {railOpen && <div className={cn("flex min-h-0 shrink-0 bg-surface", drawer && "absolute inset-y-0 right-0 z-20 shadow-lg")}>
+          <PaneDivider reverse controls="library-inspector" label={isEn ? "Resize paper details" : "调整文献信息栏宽度"}
+            min={minWidth} max={maxWidth} value={width} initial={drawer ? 356 : 320} onResize={drawer ? setOverlaySize : setSize} />
+          <PaperDetailsPane en={isEn} width={width} onClose={() => setRailOpen(false)}
+            record={paper ? { en: isEn, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, busy,
+              currentPage: pdf ? page : undefined, onPage: openPage, onBusy: setBusy, onChange(updated) {
+                if (updated.id !== selectedPaperId) return;
+                setPaper(updated);
+                setPapers(rows => rows.map(p => p.id === updated.id ? updated : p));
+              } } : undefined} />
+        </div>}
       </div>
     </AppShell>
   );

@@ -13,7 +13,7 @@ function Inspector({ tag, en = false, revision = 3 }: { tag: string; en?: boolea
   return <>
     <PaperTag name={tag} className="sidebar-chip"><small>4</small></PaperTag>
     <PaperInspector row={{ paper, values: paperFields(paper, new Map(), en) }} allTags={[tag, "Orbit"]}
-      onBusy={setBusy} onChange={setPaper} busy={busy} en={en} onRemove={() => {}} reader="/reader?paper=p1" />
+      onBusy={setBusy} onChange={setPaper} busy={busy} en={en} onPage={() => {}} reader="/reader?paper=p1" />
   </>;
 }
 

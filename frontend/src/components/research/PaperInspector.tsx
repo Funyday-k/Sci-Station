@@ -1,28 +1,33 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { BookOpen, Copy, Pencil, Plus } from "lucide-react";
+import { ChevronDown, Copy, FileText, Pencil, Plus } from "lucide-react";
+import { PaperAnnotations } from "./PaperAnnotations";
+import { defaults, sectionNames, type Section, type PanelLayout } from "./paperSections";
 import { ApiError } from "@/bridge/api-client";
 import { fetchPaperBibTeX, fetchPaperDetail, updatePaperReading, type ResearchPaper } from "@/bridge/research-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { displayValue, statuses, type PaperRow } from "./libraryDisplay";
 import { PaperTag, saveTagColor, TagColors, useTagColor } from "./PaperTag";
 
-interface InspectorProps {
+export interface InspectorProps {
   en: boolean;
   row: PaperRow;
   allTags: string[];
-  reader: string;
+  reader?: string;
+  currentPage?: number;
+  onPage: (page: number) => void;
+  layout?: PanelLayout;
+  onFold?: (key: Section) => void;
   busy: boolean;
   onChange: (updated: ResearchPaper) => void;
   onBusy: (busy: boolean) => void;
-  onRemove: () => void;
 }
 
-export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, onRemove }: InspectorProps) {
+export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBusy, currentPage, onPage, layout = defaults, onFold }: InspectorProps) {
   const { paper, values } = row;
   const tags = paper.tags ?? [];
   // null means closed, an empty string means adding a new tag.
   const [editing, setEditing] = useState<string | null>(null);
-  const [color, setColor] = useState<number | null>(null);
+  const [color, setColor] = useState<number | string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -127,20 +132,8 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
     </div>;
   }
 
-  return <div className="min-w-0 space-y-4 p-4 text-[length:calc(var(--library-font,16px)-1px)] [overflow-wrap:anywhere]">
-    <div className="space-y-2">
-      <h3 className="text-[length:calc(var(--library-font,16px)+3px)] leading-snug font-semibold text-ink-strong">{values.title}</h3>
-      {values.authors && <p className="text-ink-muted">{values.authors}</p>}
-      <div className="flex flex-wrap gap-1 pt-1">
-        <a className={buttonVariants({ size: "sm", className: "px-2 text-[length:inherit]" })} href={reader}>
-          <BookOpen size={15} aria-hidden="true" />{en ? "Open in reader" : "在阅读器打开"}
-        </a>
-        <Button size="sm" variant="ghost" className="px-1.5 text-[length:inherit]" onClick={copyBibTeX}>
-          <Copy size={15} aria-hidden="true" />{en ? "Copy BibTeX" : "复制 BibTeX"}
-        </Button>
-      </div>
-    </div>
-    <dl className="space-y-2 border-t border-line pt-3">
+  const fields = {
+    info: <dl className="space-y-1.5">
       <div className="grid grid-cols-[minmax(0,5.4em)_minmax(0,1fr)] items-center gap-2">
         <dt className="text-ink-muted">{en ? "Reading status" : "阅读状态"}</dt>
         <dd><select className="settings-input w-full" aria-label={en ? "Reading status" : "阅读状态"} disabled={locked}
@@ -151,29 +144,33 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
       {field(en ? "Year" : "年份", values.year)}
       {field(en ? "Journal" : "期刊 / 会议", values.venue)}
       {field(en ? "Publisher" : "出版方", values.publisher)}
-      {field("DOI", paper.doi, "https://doi.org/" + paper.doi)}
-      {field("arXiv", paper.arxiv_id, "https://arxiv.org/abs/" + paper.arxiv_id)}
-      {field("URL", paper.url, paper.url)}
       {field(en ? "Citekey" : "引用键", values.citekey)}
-      {field(en ? "Projects" : "所属项目", values.projects || (en ? "Unassigned" : "未分配"))}
-      {field(en ? "Format" : "格式", values.format)}
-      {field(en ? "Annotations" : "批注数", values.annotations)}
       {paper.updated_at && field(en ? "Updated" : "更新时间", displayValue(row, "updated", en))}
-    </dl>
-    <section className="space-y-2 border-t border-line pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold">{en ? "Tags" : "标签"}</h3>
-        <Button variant="ghost" size="sm" className="text-[length:inherit] text-accent"
-          ref={addButton} disabled={locked} onClick={event => editTag("", event.currentTarget)}>
-          <Plus size={15} aria-hidden="true" />{en ? "Add tag" : "添加标签"}
-        </Button>
-      </div>
-      {tags.length > 0 && <div className="flex flex-wrap gap-1.5">
+    </dl>,
+    identifiers: (paper.doi || paper.arxiv_id || paper.arxiv || paper.url) && <dl className="space-y-1.5">
+      {field("DOI", paper.doi, "https://doi.org/" + paper.doi)}
+      {field("arXiv", paper.arxiv_id || paper.arxiv, "https://arxiv.org/abs/" + (paper.arxiv_id || paper.arxiv))}
+      {field("URL", paper.url, paper.url)}
+    </dl>,
+    attachments: <div className="flex flex-wrap items-center justify-between gap-1">
+      <span className="inline-flex items-center gap-1.5 text-ink-muted"><FileText size={15} />{values.format}</span>
+      {reader && <a className={buttonVariants({ variant: "ghost", size: "sm", className: "px-1.5 text-accent" })} href={reader}>
+        {paper.has_pdf ? en ? "Open PDF" : "打开 PDF" : en ? "Open in reader" : "在阅读器打开"}
+      </a>}
+    </div>,
+    projects: <p>{values.projects || (en ? "Unassigned" : "未分配")}</p>,
+    tags: <>
+      <div className="flex flex-wrap items-center gap-1.5">
         {tags.map(tag => <Button key={tag} variant="ghost" size="sm" className="h-auto min-w-0 max-w-full border-0 p-0"
           disabled={locked} aria-label={en ? `Edit tag ${tag}` : `编辑标签 ${tag}`} onClick={event => editTag(tag, event.currentTarget)}>
           <PaperTag name={tag}><Pencil size={12} className="shrink-0" aria-hidden="true" /></PaperTag>
         </Button>)}
-      </div>}
+        <Button variant="ghost" size="sm" className="text-[length:inherit] text-accent"
+          ref={addButton} disabled={locked} onClick={event => editTag("", event.currentTarget)}>
+          <Plus size={15} aria-hidden="true" />{en ? "Add tag" : "添加标签"}
+        </Button>
+
+      </div>
       {editing !== null && <form className="space-y-2 pt-1" onSubmit={event => {
         event.preventDefault();
         submitTag();
@@ -202,16 +199,41 @@ export function PaperInspector({ en, row, allTags, reader, busy, onChange, onBus
           </div>
         </fieldset>
       </form>}
+    </>,
+    annotations: <PaperAnnotations en={en} paper={paper} busy={busy} onBusy={onBusy} onChange={onChange}
+      currentPage={currentPage} onPage={onPage} />,
+    abstract: paper.abstract && <p className="font-reading leading-relaxed whitespace-pre-wrap">{paper.abstract}</p>,
+    notes: paper.notes && <p className="leading-relaxed whitespace-pre-wrap">{paper.notes}</p>,
+  };
+  return <div className="min-w-0 divide-y divide-line text-[length:calc(var(--library-font,16px)-1px)] [overflow-wrap:anywhere]">
+    <div className="space-y-1.5 px-4 pt-3 pb-2">
+      <h3 className="text-[length:calc(var(--library-font,16px)+2px)] leading-snug font-semibold text-ink-strong">{values.title}</h3>
+      {values.authors && <p className="text-ink-muted">{values.authors}</p>}
+      <div className="flex flex-wrap items-center gap-1">
+        <Button size="sm" variant="ghost" className="-ml-1.5 px-1.5 text-ink-muted" onClick={copyBibTeX}>
+          <Copy size={14} aria-hidden="true" />{en ? "Copy BibTeX" : "复制 BibTeX"}
+        </Button>
+        {notice && <span role="status" className="text-sm text-ink-muted">{notice}</span>}
+      </div>
       {error && <p role="alert" className="text-danger">{error}</p>}
-      {notice && <p role="status" className="text-ink-muted">{notice}</p>}
-    </section>
-    {([["abstract", en ? "Abstract" : "摘要"], ["notes", en ? "Notes" : "笔记"]] as const).map(([key, title]) =>
-      paper[key] && <details key={key} className="border-t border-line pt-3" open>
-        <summary className="cursor-pointer font-semibold">{title}</summary>
-        <p className="mt-2 font-reading text-[length:var(--library-font,16px)] leading-relaxed whitespace-pre-wrap text-ink-muted">{paper[key]}</p>
-      </details>)}
-    <Button variant="ghost" size="sm" className="text-danger hover:bg-danger-soft hover:text-danger" onClick={onRemove} disabled={busy}>
-      {en ? "Remove paper…" : "移除文献…"}
-    </Button>
+    </div>
+    {layout.order.map(key => {
+      if (!fields[key]) return null;
+      const expanded = !layout.folded.includes(key);
+      const label = sectionNames[key][en ? 1 : 0];
+      return <section key={key} hidden={layout.hidden.includes(key)} data-paper-section={key}>
+        <h3>
+          <Button variant="ghost" aria-expanded={expanded} onClick={() => onFold?.(key)}
+            className="h-9 w-full justify-start gap-1.5 rounded-none px-3 text-[length:inherit] font-semibold">
+            <ChevronDown aria-hidden="true" size={15} className={expanded ? "" : "-rotate-90"} />
+            {label}
+            {(key === "tags" || key === "annotations") && <span className="ml-auto text-sm font-normal text-ink-muted tabular-nums">
+              {key === "tags" ? tags.length : values.annotations}
+            </span>}
+          </Button>
+        </h3>
+        <div hidden={!expanded} className="px-4 pb-3">{fields[key]}</div>
+      </section>;
+    })}
   </div>;
 }

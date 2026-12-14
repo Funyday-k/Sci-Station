@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { navigate } from "@/bridge/router";
 import type { ResearchPaper } from "@/bridge/research-api";
 import type { ResearchProject } from "@/bridge/studio-api";
@@ -13,7 +13,7 @@ import { LibraryFilters, emptyLibraryFilter, filterPapers, hasLibraryFilter, nor
 import { LibraryToolbar, type PaperAction } from "./LibraryToolbar";
 import { displayKey, paperFields, readDisplay, sortRows, type Display } from "./libraryDisplay";
 import { PaperGrid } from "./PaperGrid";
-import { PaperInspector } from "./PaperInspector";
+import { PaperDetailsPane } from "./PaperDetailsPane";
 
 export type { PaperAction };
 
@@ -38,6 +38,8 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   const [storageFailed, setStorageFailed] = useState(false);
   const [rawFilter, setFilter] = useState(emptyLibraryFilter);
   const [inspected, setInspected] = useState("");
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [annotationRequest, setAnnotationRequest] = useState(0);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [wide, setWide] = usePaneSize("studio.library-detail-width", 320);
@@ -84,7 +86,21 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     setDrawerOpen(false);
   }
 
+  function showInfo() {
+    if (drawer) setDrawerOpen(true);
+    else if (!frame.pinned) frame.setPinned(true);
+  }
+
+  function customizeColumns(event: React.SyntheticEvent) {
+    if (batch || !(event.target as Element).closest("thead")) return;
+    event.preventDefault();
+    showInfo();
+    setColumnsOpen(true);
+  }
+
   function toggleInfo() {
+    setColumnsOpen(false);
+    setAnnotationRequest(0);
     if (drawer) setDrawerOpen(!open);
     else frame.setPinned(!open);
     if (open) root.current?.querySelector<HTMLButtonElement>("[data-library-details]")?.focus();
@@ -113,8 +129,6 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   }
   const filters = <LibraryFilters en={en} papers={papers} value={filter} onChange={applyFilter}
     count={visible.length} disabled={batch || busy} compact={frame.compact} />;
-  const details = en ? "Paper details" : "文献信息";
-  const close = en ? "Close paper details" : "收起文献信息";
   const split = <PaneDivider reverse controls="library-inspector" label={en ? "Resize paper details" : "调整文献信息栏宽度"}
     value={width} min={minWidth} max={maxWidth} initial={drawer ? 356 : 320} onResize={drawer ? setOverlayWidth : setWide} />;
 
@@ -137,9 +151,22 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       {en ? "Display changes apply to this view only. Local storage is unavailable." : "本地存储不可用，列表设置仅在当前页面生效。"}
     </p>}
     <div className="relative flex min-h-0 min-w-0 flex-1">
-      <section aria-label={en ? "Paper list" : "文献列表"} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section aria-label={en ? "Paper list" : "文献列表"} onContextMenu={customizeColumns}
+        onKeyDown={e => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) customizeColumns(e); }}
+        className="flex min-h-0 min-w-0 flex-1 flex-col">
         {visible.length ? <PaperGrid key={JSON.stringify(filter)} en={en} rows={visible} display={display} onDisplay={changeDisplay}
           active={active} onInspect={(id, show) => {setInspected(id);if (drawer && show) setDrawerOpen(true)}}
+          onPaperAction={(action, id) => {
+            const target = visible.find(row => row.paper.id === id);
+            if (!target || batch || busy) return;
+            if (action === "read" || action === "remove") {
+              void onAction(action, [target.paper]);
+              return;
+            }
+            setInspected(id);
+            showInfo();
+            setAnnotationRequest(prev => action === "annotate" ? prev + 1 : 0);
+          }}
           onOpen={id => navigate(readerHref(id))} batch={batch} selected={selected} onSelect={setSelected}
           onStartBatch={id => changeBatch(true,id)} busy={busy} /> :
           <div className="grid justify-items-center gap-3 p-8 text-center text-sm text-ink-muted">
@@ -153,25 +180,18 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       </section>
       {open && <div className={cn("flex min-h-0 shrink-0 bg-surface", drawer && "absolute inset-y-0 right-0 z-20 shadow-lg")}>
         {split}
-        <aside id="library-inspector" aria-label={details} className="flex min-h-0 flex-col" style={{width}}>
-          <div className="flex h-12 shrink-0 items-center gap-0.5 border-b border-line px-2">
-            <h2 className="ml-1 flex-1 truncate font-semibold">{details}</h2>
-            {current && <span className="truncate text-xs text-ink-muted tabular-nums">{index + 1} / {visible.length}</span>}
+        <PaperDetailsPane en={en} width={width} onClose={toggleInfo} batch={batch} annotationRequest={annotationRequest}
+          record={current && { en, row: current, reader: readerHref(active), allTags: tags, busy, onBusy, onChange,
+            onPage: page => navigate(readerHref(active) + "&page=" + page) }}
+          navigation={<>
+            {current && <span className="truncate text-xs max-[1150px]:hidden text-ink-muted tabular-nums">{index + 1} / {visible.length}</span>}
             {[-1,1].map(step => <Button key={step} size="icon" variant="ghost" disabled={busy || batch || !visible[index+step]}
               aria-label={step < 0 ? en ? "Previous paper" : "上一篇" : en ? "Next paper" : "下一篇"}
               onClick={() => setInspected(visible[index+step].paper.id)}>
               {step < 0 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</Button>)}
-            <Button size="icon" variant="ghost" title={close} aria-label={close} onClick={toggleInfo}><X size={17} /></Button>
-          </div>
-          <div key={active} tabIndex={0} inert={batch} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", batch && "opacity-60")}>
-            {current ? <PaperInspector en={en} row={current} reader={readerHref(active)} allTags={tags}
-              busy={busy} onBusy={onBusy} onChange={onChange} onRemove={() => void onAction("remove", [current.paper])} />
-              : <p className="p-4 text-sm text-ink-muted">{en ? "No paper selected." : "暂无文献。"}</p>}
-          </div>
-          <div inert={batch} className="flex shrink-0 justify-end border-t border-line px-2 py-1.5">
-            <LibraryColumns en={en} display={display} onChange={changeDisplay} />
-          </div>
-        </aside>
+          </>}
+          footer={<LibraryColumns en={en} display={display} onChange={changeDisplay}
+            open={columnsOpen} onOpenChange={setColumnsOpen} />} />
       </div>}
     </div>
   </div>;

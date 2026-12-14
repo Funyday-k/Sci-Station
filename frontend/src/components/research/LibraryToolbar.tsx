@@ -100,9 +100,6 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
     <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
     <Button variant="ghost" size="icon" data-library-select disabled={!count || busy} title={multi} aria-label={multi}
       onClick={() => onBatch(true)}><ListChecks size={18} /></Button>
-    <Button variant="ghost" size="icon" data-library-details aria-pressed={infoOpen} aria-controls="library-inspector"
-      title={infoOpen ? en ? "Hide details" : "收起文献信息" : en ? "Show details" : "显示文献信息"} aria-label={info}
-      className="aria-pressed:bg-accent-soft aria-pressed:text-accent" onClick={toggleInfo}><PanelRight size={18} /></Button>
     <Popover.Root open={more} onOpenChange={setMore}>
       <Popover.Trigger render={<Button variant="ghost" size="icon" />} aria-label={menu} title={menu}>
         <Ellipsis size={18} />
@@ -125,5 +122,8 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+    <Button variant="ghost" size="icon" data-library-details aria-pressed={infoOpen} aria-controls="library-inspector"
+      title={infoOpen ? en ? "Hide details" : "收起文献信息" : en ? "Show details" : "显示文献信息"} aria-label={info}
+      className="aria-pressed:bg-accent-soft aria-pressed:text-accent" onClick={toggleInfo}><PanelRight size={18} /></Button>
   </header>;
 }

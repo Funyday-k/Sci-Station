@@ -9,7 +9,7 @@ describe("ReaderPage", () => {
     window.history.replaceState({}, "", "/");
   });
 
-  it("loads paper details, renders editorial Markdown body, annotations, and toggles PDF view", async () => {
+  it("opens the PDF first with the shared inspector and keeps converted text under More", async () => {
     window.history.replaceState({}, "", "/reader?project=project-1&paper=p-1&ui=modern");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -58,7 +58,11 @@ describe("ReaderPage", () => {
       ).toBeInTheDocument()
     );
     expect(screen.getByText("Key NFE finding")).toBeInTheDocument();
-    expect(screen.getByText("SHA-256 已校验")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "文献信息" })).toBeVisible();
+    expect(screen.queryByText(/精读|批注与伴读/)).toBeNull();
+    expect(screen.getByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/body"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "更多文献操作" }));
     const assistant = screen.getByRole("link", { name: "在 AI 助手中追问" }) as HTMLAnchorElement;
     const link = new URL(assistant.href);
     expect(link.pathname).toBe("/lab");
@@ -66,9 +70,29 @@ describe("ReaderPage", () => {
       paper: "p-1", project: "project-1", ui: "modern",
     });
 
-    await user.click(screen.getByRole("button", { name: "PDF" }));
-    expect(screen.getByTitle("Optimal Transport Flow Matching")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "查看转换正文" }));
+    expect(await screen.findByText("Section 4")).toBeInTheDocument();
+    expect(screen.getByText("SHA-256 已校验")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "第 5 页" }));
+    expect(await screen.findByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf#page=5&zoom=page-width");
   });
+  it("opens an annotation at its page and never carries it over to a different paper", async () => {
+    window.history.replaceState({}, "", "/reader?paper=a&project=p&page=2");
+    const user = userEvent.setup();
+    const papers = [{id:"a", title:"First",has_pdf:true}, {id:"b",title:"Second",has_pdf:true}];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (String(url).endsWith("/pages")) return Response.json({pages:3});
+      if (String(url).endsWith("papers?project=p")) return Response.json(papers);
+      return Response.json(papers.find(item => String(url).endsWith("/papers/" + item.id)) ?? []);
+    });
+    render(<ReaderPage />);
+    expect(await screen.findByRole("img", {name:"First，第 2 页"})).toHaveAttribute("src", "/api/research/papers/a/pages/2/image");
+    await user.selectOptions(screen.getByRole("combobox", { name: "切换文献" }), "b");
+    expect(await screen.findByTitle("Second")).toHaveAttribute("src", "/api/research/papers/b/pdf");
+    expect(window.location.search).toBe("?paper=b&project=p");
+    expect(screen.queryByRole("img", {name:"First，第 2 页"})).toBeNull();
+  });
+
   it("links discovery and conversion to their current destinations", async () => {
     window.history.replaceState({}, "", "/reader");
     vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
