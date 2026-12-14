@@ -225,16 +225,10 @@ export function ToolsPage() {
             </h1>
             <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
               {isEn
-                ? "Unified research utilities built on the Warm Editorial workstation shell."
-                : "在温润阅读工作台中一站式完成新文献检索、PDF 结构化转换与科研日程同步。"}
+                ? "Discover literature, convert PDFs to structured Markdown, and sync research schedules."
+                : "一站式完成新文献检索、PDF 结构化转换与科研日程同步。"}
             </p>
           </div>
-          <a
-            href={`/tools?tab=${tab}&ui=classic`}
-            className="text-[12.5px] text-ink-muted no-underline hover:text-ink-strong"
-          >
-            {isEn ? "Classic Tools View →" : "切换经典工具视图 →"}
-          </a>
         </header>
 
         {tab === "discover" && (
@@ -340,8 +334,8 @@ export function ToolsPage() {
                 <CardTitle>{isEn ? "Local PDFs & Markdown Status" : "本地 PDF 与结构化正文状态"}</CardTitle>
                 <CardDescription>
                   {isEn
-                    ? "Track which library PDFs have converted Markdown bodies ready for warm editorial reading."
-                    : "查看文献库中各篇 PDF 的 Markdown 转换状态，转换完成后即可在阅读器中以书卷衬线精读。"}
+                    ? "Track which library PDFs have converted Markdown bodies ready for structured reading."
+                    : "查看文献库中各篇 PDF 的 Markdown 转换状态，转换完成后即可在阅读器中结构化精读。"}
                 </CardDescription>
               </div>
               <Button

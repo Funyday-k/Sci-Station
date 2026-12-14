@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
+  Compass,
   Download,
+  FileSpreadsheet,
   FileText,
+  FolderKanban,
   FolderPlus,
+  MessageSquare,
   Network,
   Plus,
   Search,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   useAppearance,
@@ -33,7 +38,7 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { useAppLocation } from "@/bridge/router";
+import { navigate, useAppLocation } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +47,15 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 
-type WorkbenchTab = "overview" | "library" | "tasks" | "notes";
+type WorkbenchTab = "overview" | "projects" | "library" | "tasks" | "notes";
+
+function resolveTabFromParams(params: URLSearchParams): WorkbenchTab {
+  const view = params.get("view");
+  if (view === "projects") return "projects";
+  if (view === "library" || view === "papers") return "library";
+  if (view === "tasks" || view === "notes") return view;
+  return "overview";
+}
 
 function initialQuery(key: string): string {
   try {
@@ -60,9 +73,11 @@ export function ResearchPage() {
   const { locale } = useInterfaceLanguage();
   const { search } = useAppLocation();
   const [activeTab, setActiveTab] = useState<WorkbenchTab>(() => {
-    const view = initialQuery("view");
-    if (view === "library" || view === "tasks" || view === "notes") return view;
-    return "overview";
+    try {
+      return resolveTabFromParams(new URLSearchParams(window.location.search));
+    } catch {
+      return "overview";
+    }
   });
   const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
     initialQuery("project")
@@ -73,10 +88,7 @@ export function ResearchPage() {
     const params = new URLSearchParams(search);
     const nextProject = params.get("project") || "";
     setSelectedProjectId(nextProject);
-    const view = params.get("view");
-    if (view === "overview" || view === "library" || view === "tasks" || view === "notes") {
-      setActiveTab(view);
-    }
+    setActiveTab(resolveTabFromParams(params));
   }, [search]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [tasks, setTasks] = useState<ResearchTask[]>([]);
@@ -212,10 +224,24 @@ export function ResearchPage() {
     return `/reader?${qs.toString()}`;
   };
 
+  const pageTitle = activeProject
+    ? activeProject.name
+    : activeTab === "projects"
+      ? isEn
+        ? "Projects"
+        : "项目管理"
+      : activeTab === "library"
+        ? isEn
+          ? "Library"
+          : "文献库"
+        : isEn
+          ? "Home"
+          : "主页";
+
   return (
     <AppShell
-      title={activeProject ? activeProject.name : isEn ? "Research Workbench" : "科研工作台"}
-      breadcrumbParent={activeProject ? (isEn ? "Projects" : "我的项目") : "Sci-Station"}
+      title={pageTitle}
+      breadcrumbParent={activeProject ? (isEn ? "Projects" : "项目管理") : "Sci-Station"}
       locale={locale}
       mode="workspace"
       projects={projects}
@@ -225,38 +251,72 @@ export function ResearchPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
-        <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
-          {(
-            [
-              ["overview", isEn ? "Overview" : "概览"],
-              ["library", isEn ? "Library" : "文献库"],
-              ["tasks", isEn ? "Tasks" : "任务"],
-              ["notes", isEn ? "Notes & Graph" : "笔记与知识"],
-            ] as const
-          ).map(([tabId, label]) => (
-            <button
-              key={tabId}
-              type="button"
-              aria-pressed={activeTab === tabId}
-              onClick={() => setActiveTab(tabId)}
-              className={cn(
-                "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                activeTab === tabId
-                  ? "bg-elevated text-ink-strong shadow-xs"
-                  : "text-ink-muted hover:text-ink-strong"
-              )}
+        activeProject ? (
+          <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+            {(
+              [
+                ["overview", isEn ? "Overview" : "概览"],
+                ["library", isEn ? "Papers" : "文献"],
+                ["tasks", isEn ? "Tasks" : "任务"],
+                ["notes", isEn ? "Notes & Graph" : "笔记与知识"],
+              ] as const
+            ).map(([tabId, label]) => (
+              <button
+                key={tabId}
+                type="button"
+                aria-pressed={activeTab === tabId}
+                onClick={() => setActiveTab(tabId)}
+                className={cn(
+                  "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                  activeTab === tabId
+                    ? "bg-elevated text-ink-strong shadow-xs"
+                    : "text-ink-muted hover:text-ink-strong"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : activeTab === "library" ? (
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <a
+              href="/tools?tab=discover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
             >
-              {label}
-            </button>
-          ))}
-        </div>
+              <Compass className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Discover" : "文献发现"}</span>
+            </a>
+            <a
+              href="/tools?tab=convert"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "PDF Convert" : "PDF 转换"}</span>
+            </a>
+            <a
+              href="/settings?section=library"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink no-underline hover:bg-hover"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Library Settings" : "文献库设置"}</span>
+            </a>
+          </div>
+        ) : activeTab === "projects" ? (
+          <a
+            href="/settings?section=projects"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink whitespace-nowrap no-underline hover:bg-hover"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
+            <span>{isEn ? "Project Settings" : "项目管理设置"}</span>
+          </a>
+        ) : null
       }
     >
       <div className="mx-auto max-w-[980px] space-y-6 px-8 py-7">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-              {activeProject ? activeProject.name : isEn ? "Research Workbench" : "科研工作台"}
+              {pageTitle}
             </h1>
             <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
               {isEn
@@ -267,8 +327,8 @@ export function ResearchPage() {
 
           <div className="flex items-center gap-2">
             {selectedProjectId && (
-              <Button variant="secondary" size="sm" onClick={() => setSelectedProjectId("")}>
-                {isEn ? "All Workspace" : "查看全部工作区"}
+              <Button variant="secondary" size="sm" onClick={() => navigate("/research?view=projects")}>
+                {isEn ? "All Projects" : "返回项目列表"}
               </Button>
             )}
 
@@ -330,63 +390,102 @@ export function ResearchPage() {
           </p>
         )}
 
-        {activeTab === "overview" && (
+        {(activeTab === "overview" || activeTab === "projects") && (
           <div className="space-y-6">
-            <div className="grid gap-3.5 sm:grid-cols-3">
-              <Card className="p-4">
-                <div className="text-[12px] text-ink-muted">
-                  {isEn ? "Papers in Scope" : "当前范围文献"}
-                </div>
-                <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                  {papers.length}
-                </div>
-                <div className="mt-1 text-[11.5px] text-ink-muted">
-                  {isEn ? "PDF & Markdown library" : "支持 PDF 原件与 Markdown 精读"}
-                </div>
-              </Card>
+            {activeTab === "overview" && (
+              <div className="grid gap-3.5 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => navigate("/research?view=projects")}
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                >
+                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
+                    <span>{isEn ? "Projects" : "项目管理"}</span>
+                    <FolderKanban className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                  </div>
+                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
+                    {projects.length}
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-ink-muted">
+                    {activeProject
+                      ? activeProject.name
+                      : isEn
+                        ? "Manage projects, tasks, and notes"
+                        : "集中管理科研项目、任务与笔记"}
+                  </div>
+                </button>
 
-              <Card className="p-4">
-                <div className="text-[12px] text-ink-muted">
-                  {isEn ? "Active Projects" : "科研项目"}
-                </div>
-                <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                  {projects.length}
-                </div>
-                <div className="mt-1 text-[11.5px] text-ink-muted">
-                  {activeProject ? activeProject.name : isEn ? "Select a project below" : "点击下方卡片进入项目视图"}
-                </div>
-              </Card>
+                <button
+                  type="button"
+                  onClick={() => navigate("/research?view=library")}
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                >
+                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
+                    <span>{isEn ? "Library" : "文献库"}</span>
+                    <BookOpen className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                  </div>
+                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
+                    {papers.length}
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-ink-muted">
+                    {isEn ? "PDF & Markdown papers and BibTeX" : "支持 PDF 原件、Markdown 精读与引文导出"}
+                  </div>
+                </button>
 
-              <Card className="p-4">
-                <div className="text-[12px] text-ink-muted">
-                  {activeProject
-                    ? isEn
-                      ? "Reviewed Knowledge Claims"
-                      : "来源锚定知识主张"
-                    : isEn
-                      ? "Modern Surfaces Ready"
-                      : "温润阅读工作台"}
-                </div>
-                <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                  {activeProject ? claims.length : "5"}
-                </div>
-                <div className="mt-1 text-[11.5px] text-ink-muted">
-                  {activeProject
-                    ? isEn
-                      ? "Verified against local hashes"
-                      : "实时核对源文件摘要健康度"
-                    : isEn
-                      ? "Paper themes · ⌘K everywhere"
-                      : "5 套纸感主题 · 全站 ⌘K 跳转"}
-                </div>
-              </Card>
-            </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      activeProject
+                        ? `/lab?project=${encodeURIComponent(activeProject.id)}`
+                        : "/lab"
+                    )
+                  }
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                >
+                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
+                    <span>
+                      {activeProject
+                        ? isEn
+                          ? "Knowledge Claims"
+                          : "项目知识主张"
+                        : isEn
+                          ? "AI Assistant"
+                          : "AI 助手"}
+                    </span>
+                    <MessageSquare className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                  </div>
+                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
+                    {activeProject ? claims.length : isEn ? "Chat" : "启动"}
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-ink-muted">
+                    {activeProject
+                      ? isEn
+                        ? "Source-grounded claims in project"
+                        : "实时核对源文件摘要健康度"
+                      : isEn
+                        ? "Chat & built-in Roundtable plugin"
+                        : "单人科研对话与内置圆桌插件"}
+                  </div>
+                </button>
+              </div>
+            )}
 
             {projects.length > 0 ? (
               <section className="space-y-2.5">
-                <h2 className="m-0 text-[14px] font-semibold text-ink-strong">
-                  {isEn ? "My Projects" : "我的科研项目"}
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="m-0 text-[14px] font-semibold text-ink-strong">
+                    {isEn ? "My Projects" : "我的科研项目"}
+                  </h2>
+                  {activeTab === "overview" && !activeProject && (
+                    <a
+                      href="/research?view=projects"
+                      className="text-[12.5px] font-medium text-accent no-underline hover:underline"
+                    >
+                      {isEn ? "Manage all →" : "全部项目 →"}
+                    </a>
+                  )}
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {projects.map((project) => {
                     const selected = project.id === selectedProjectId;
@@ -394,7 +493,7 @@ export function ResearchPage() {
                       <button
                         key={project.id}
                         type="button"
-                        onClick={() => setSelectedProjectId(project.id)}
+                        onClick={() => navigate(`/research?project=${encodeURIComponent(project.id)}`)}
                         className={cn(
                           "cursor-pointer rounded-[10px] border p-4 text-left transition-all",
                           selected
@@ -536,8 +635,8 @@ export function ResearchPage() {
                       ? "No matching papers found."
                       : "未找到匹配的文献。"
                     : isEn
-                      ? "Library is empty — import PDFs via Classic Workbench or Science Tools."
-                      : "文献库暂空，可通过科研工具发现或导入本地 PDF。"}
+                      ? "Library is empty — discover or import PDFs via Literature Discovery."
+                      : "文献库暂空，可通过文献发现检索或导入本地 PDF。"}
                 </span>
                 <a
                   href="/tools?ui=modern"
@@ -690,8 +789,8 @@ export function ResearchPage() {
               ) : (
                 <div className="grid h-48 place-items-center text-[13px] text-ink-muted">
                   {isEn
-                    ? "Select a note on the left to read in Warm Editorial serif."
-                    : "在左侧选择一篇笔记，以温润书卷衬线排版精读。"}
+                    ? "Select a note on the left to read."
+                    : "在左侧选择一篇笔记进行阅读。"}
                 </div>
               )}
             </Card>

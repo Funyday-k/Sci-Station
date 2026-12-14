@@ -22,7 +22,7 @@ describe("ModernUiKitPage", () => {
     expect(document.documentElement.dataset.colorTheme).toBe("teal");
     expect(screen.getByRole("status")).toHaveTextContent("青瓷纸");
 
-    const serifSwitch = screen.getByRole("switch", { name: "启用温润衬线阅读字体" });
+    const serifSwitch = screen.getByRole("switch", { name: "启用衬线阅读字体" });
     await user.click(serifSwitch);
     expect(document.documentElement.dataset.readingFont).toBe("sans");
     expect(screen.getByRole("status")).toHaveTextContent("无衬线");

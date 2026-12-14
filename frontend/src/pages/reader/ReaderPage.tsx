@@ -175,7 +175,7 @@ export function ReaderPage() {
               )}
             >
               <BookOpen className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Editorial" : "温润精读"}</span>
+              <span>{isEn ? "Structured" : "正文精读"}</span>
             </button>
             <button
               type="button"
@@ -333,13 +333,7 @@ export function ReaderPage() {
                       className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-accent px-2.5 text-[12px] font-medium text-accent-ink no-underline hover:bg-accent-hover"
                     >
                       <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
-                      <span>{isEn ? "Ask AI Lab" : "在 AI 助手中追问"}</span>
-                    </a>
-                    <a
-                      href={`/reader?paper=${encodeURIComponent(paper.id)}&ui=classic`}
-                      className="inline-flex h-7 items-center rounded-[6px] border border-button-line bg-elevated px-2.5 text-[12px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                    >
-                      {isEn ? "PDFKit Classic" : "经典 PDFKit 标选"}
+                      <span>{isEn ? "Ask AI Assistant" : "在 AI 助手中追问"}</span>
                     </a>
                   </div>
                 </div>

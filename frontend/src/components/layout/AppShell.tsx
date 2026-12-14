@@ -4,14 +4,12 @@ import {
   BookOpen,
   ChevronLeft,
   Folder,
-  LayoutGrid,
+  FolderKanban,
+  Home,
   MessageSquare,
   PanelLeft,
   Search,
   Settings,
-  Sparkles,
-  Users,
-  Wrench,
 } from "lucide-react";
 import { COLOR_SUITES, type ColorSuite, type ReadingFont, type ThemeMode } from "@/bridge/appearance";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
@@ -68,7 +66,38 @@ export function AppShell({
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const isEn = locale === "en";
 
-  const { pathname: currentPathname } = useAppLocation();
+  const { pathname: currentPathname, search: currentSearch } = useAppLocation();
+  const currentParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
+  const activeNavKey = useMemo(() => {
+    if (
+      currentPathname === "/lab" ||
+      currentPathname === "/app/lab" ||
+      currentPathname === "/studio" ||
+      currentPathname === "/app/studio"
+    ) {
+      return "lab";
+    }
+    if (
+      currentPathname === "/reader" ||
+      currentPathname === "/app/reader" ||
+      currentPathname === "/tools" ||
+      currentPathname === "/app/tools"
+    ) {
+      return "library";
+    }
+    if (
+      currentPathname === "/" ||
+      currentPathname === "/research" ||
+      currentPathname === "/app/research"
+    ) {
+      const view = currentParams.get("view");
+      const project = currentParams.get("project");
+      if (project || view === "projects") return "projects";
+      if (view === "library" || view === "papers") return "library";
+      return "home";
+    }
+    return "";
+  }, [currentParams, currentPathname]);
 
   const toggleSidebar = () => {
     setSidebarOpen((open) => {
@@ -80,35 +109,53 @@ export function AppShell({
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
       {
-        id: "go-research",
-        label: isEn ? "Go to Research Workbench" : "前往 · 科研工作台 (/research)",
+        id: "go-home",
+        label: isEn ? "Go to Home" : "前往 · 主页 (/research)",
         hint: "Home",
-        keywords: ["home", "research", "library", "工作台", "文献"],
+        keywords: ["home", "research", "主页", "首页", "工作台"],
         onSelect: () => {
           navigate("/research");
         },
       },
       {
+        id: "go-projects",
+        label: isEn ? "Go to Projects" : "前往 · 项目管理",
+        hint: "Projects",
+        keywords: ["projects", "project", "项目", "项目管理"],
+        onSelect: () => {
+          navigate("/research?view=projects");
+        },
+      },
+      {
+        id: "go-library",
+        label: isEn ? "Go to Library" : "前往 · 文献库",
+        hint: "Library",
+        keywords: ["library", "papers", "文献", "文献库", "论文"],
+        onSelect: () => {
+          navigate("/research?view=library");
+        },
+      },
+      {
         id: "go-lab",
-        label: isEn ? "Go to AI Chat" : "前往 · AI 助手 (/lab)",
-        hint: "Chat",
-        keywords: ["ai", "chat", "lab", "对话"],
+        label: isEn ? "Go to AI Assistant" : "前往 · AI 助手 (/lab)",
+        hint: "AI",
+        keywords: ["ai", "chat", "lab", "助手", "对话"],
         onSelect: () => {
           navigate("/lab");
         },
       },
       {
-        id: "go-studio",
-        label: isEn ? "Go to Roundtable" : "前往 · 科研圆桌 (/studio)",
-        hint: "Roundtable",
-        keywords: ["studio", "roundtable", "圆桌"],
+        id: "go-roundtable",
+        label: isEn ? "Open AI Plugin · Roundtable" : "打开 · AI 助手 · 圆桌插件",
+        hint: "Plugin",
+        keywords: ["studio", "roundtable", "圆桌", "插件"],
         onSelect: () => {
           navigate("/studio");
         },
       },
       {
         id: "go-reader",
-        label: isEn ? "Go to Paper Reader" : "前往 · 论文阅读 (/reader)",
+        label: isEn ? "Go to Paper Reader" : "打开 · 论文阅读 (/reader)",
         hint: "PDF",
         keywords: ["reader", "pdf", "paper", "阅读"],
         onSelect: () => {
@@ -116,19 +163,10 @@ export function AppShell({
         },
       },
       {
-        id: "go-tools",
-        label: isEn ? "Go to Science Tools" : "前往 · 科研工具 (/tools)",
-        hint: "Tools",
-        keywords: ["tools", "工具", "发现"],
-        onSelect: () => {
-          navigate("/tools");
-        },
-      },
-      {
         id: "go-settings",
         label: isEn ? "Open Settings" : "打开 · 设置 (/settings)",
         hint: "⌘,",
-        keywords: ["settings", "preferences", "设置", "外观"],
+        keywords: ["settings", "preferences", "设置", "外观", "文献库设置", "项目管理设置"],
         onSelect: () => {
           navigate("/settings");
         },
@@ -149,8 +187,8 @@ export function AppShell({
       {
         id: "toggle-theme",
         label: isEn
-          ? `Switch to ${theme === "dark" ? "Light Paper" : "Soft Dark"} mode`
-          : `切换至${theme === "dark" ? "浅色纸感" : "柔和暗色"}模式`,
+          ? `Switch to ${theme === "dark" ? "Light" : "Dark"} mode`
+          : `切换至${theme === "dark" ? "浅色" : "深色"}模式`,
         hint: "Theme",
         keywords: ["theme", "dark", "light", "明暗", "深色", "浅色"],
         onSelect: onToggleTheme,
@@ -158,8 +196,8 @@ export function AppShell({
       {
         id: "toggle-reading-font",
         label: isEn
-          ? `Switch reading font to ${readingFont === "serif" ? "Sans-serif" : "Editorial Serif"}`
-          : `阅读字体切换为${readingFont === "serif" ? "清晰无衬线" : "温润衬线体"}`,
+          ? `Switch reading font to ${readingFont === "serif" ? "Sans-serif" : "Serif"}`
+          : `阅读字体切换为${readingFont === "serif" ? "无衬线体" : "衬线体"}`,
         hint: "Font",
         keywords: ["font", "serif", "sans", "衬线", "字体"],
         onSelect: onToggleReadingFont,
@@ -270,18 +308,30 @@ export function AppShell({
                     {isEn ? "Workspace" : "工作台"}
                   </div>
                   {[
-                    { href: "/research", label: isEn ? "Workbench" : "科研工作台", icon: LayoutGrid },
-                    { href: "/lab", label: isEn ? "AI Chat" : "AI 助手", icon: MessageSquare },
-                    { href: "/studio", label: isEn ? "Roundtable" : "科研圆桌", icon: Users },
-                    { href: "/reader", label: isEn ? "Paper Reader" : "论文阅读", icon: BookOpen },
-                    { href: "/tools", label: isEn ? "Science Tools" : "科研工具", icon: Wrench },
-                  ].map(({ href, label, icon: Icon }) => {
-                    const isCurrent =
-                      currentPathname === href ||
-                      (href === "/research" && currentPathname === "/");
+                    { key: "home", href: "/research", label: isEn ? "Home" : "主页", icon: Home },
+                    {
+                      key: "projects",
+                      href: "/research?view=projects",
+                      label: isEn ? "Projects" : "项目管理",
+                      icon: FolderKanban,
+                    },
+                    {
+                      key: "library",
+                      href: "/research?view=library",
+                      label: isEn ? "Library" : "文献库",
+                      icon: BookOpen,
+                    },
+                    {
+                      key: "lab",
+                      href: "/lab",
+                      label: isEn ? "AI Assistant" : "AI 助手",
+                      icon: MessageSquare,
+                    },
+                  ].map(({ key, href, label, icon: Icon }) => {
+                    const isCurrent = activeNavKey === key;
                     return (
                       <a
-                        key={href}
+                        key={key}
                         href={withModernQuery(href)}
                         aria-current={isCurrent ? "page" : undefined}
                         className={cn(
@@ -323,16 +373,8 @@ export function AppShell({
             )}
           </div>
 
-          <div className="border-t border-line px-2.5 py-2.5">
-            {mode === "settings" ? (
-              <a
-                href="/settings?ui=classic"
-                className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[12px] text-ink-muted no-underline transition-colors hover:bg-hover hover:text-ink-strong"
-              >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                <span>{isEn ? "Classic Settings View" : "切换经典设置视图"}</span>
-              </a>
-            ) : (
+          {mode !== "settings" && (
+            <div className="border-t border-line px-2.5 py-2.5">
               <a
                 href={withModernQuery("/settings")}
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
@@ -340,8 +382,8 @@ export function AppShell({
                 <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
                 <span>{isEn ? "Settings" : "设置"}</span>
               </a>
-            )}
-          </div>
+            </div>
+          )}
         </aside>
       )}
 

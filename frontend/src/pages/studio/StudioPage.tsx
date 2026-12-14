@@ -4,6 +4,7 @@ import {
   History,
   MessageSquare,
   Plus,
+  Sparkles,
   Square,
   Trash2,
   Users,
@@ -240,8 +241,8 @@ export function StudioPage() {
 
   return (
     <AppShell
-      title={activeRoom ? cleanMessageText(activeRoom.topic, true) : isEn ? "Roundtable" : "科研圆桌"}
-      breadcrumbParent={isEn ? "AI" : "AI 协作"}
+      title={activeRoom ? cleanMessageText(activeRoom.topic, true) : isEn ? "Roundtable Plugin" : "圆桌插件"}
+      breadcrumbParent={isEn ? "AI Assistant" : "AI 助手"}
       locale={locale}
       mode="workspace"
       projects={projects}
@@ -264,15 +265,22 @@ export function StudioPage() {
 
           <div className="inline-flex shrink-0 rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
             <a
-              href="/lab?ui=modern"
+              href="/lab"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
+              <span>{isEn ? "Launcher" : "启动页"}</span>
+            </a>
+            <a
+              href="/lab"
               className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-ink-muted whitespace-nowrap no-underline hover:text-ink-strong"
             >
               <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>Chat</span>
+              <span>{isEn ? "Chat" : "单人对话"}</span>
             </a>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-elevated px-2.5 py-1 text-[12px] font-medium text-ink-strong whitespace-nowrap shadow-xs">
               <Users className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span>{isEn ? "Roundtable" : "圆桌"}</span>
+              <span>{isEn ? "Roundtable Plugin" : "圆桌插件"}</span>
             </span>
           </div>
         </div>
@@ -347,13 +355,16 @@ export function StudioPage() {
                 className="mx-auto max-w-[820px] space-y-6"
               >
                 <header>
+                  <div className="mb-2 flex items-center gap-2">
+                    <Badge variant="accent">{isEn ? "AI Assistant Plugin" : "AI 助手内置插件"}</Badge>
+                  </div>
                   <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-                    {isEn ? "Start a Research Roundtable" : "发起多席位科研圆桌"}
+                    {isEn ? "Roundtable Discussion" : "圆桌讨论"}
                   </h1>
                   <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
                     {isEn
                       ? "Coordinate multiple models around one topic, method preset, and shared project evidence."
-                      : "围绕同一议题编排多模型席位，在温润阅读界面中对比论证、交叉质询并沉淀结论。"}
+                      : "围绕同一议题编排多模型席位，对比论证、交叉质询并沉淀结论。"}
                   </p>
                 </header>
 
@@ -537,13 +548,7 @@ export function StudioPage() {
                     ))}
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-line pt-4">
-                    <a
-                      href="/studio?ui=classic"
-                      className="text-[12.5px] text-ink-muted no-underline hover:text-ink-strong"
-                    >
-                      {isEn ? "Open Classic Roundtable Setup" : "切换经典圆桌配置视图"}
-                    </a>
+                  <div className="mt-5 flex items-center justify-end border-t border-line pt-4">
                     <Button
                       type="submit"
                       variant="primary"

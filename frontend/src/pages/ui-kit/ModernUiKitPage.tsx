@@ -54,7 +54,7 @@ export function ModernUiKitPage() {
       },
       {
         id: "toggle-font",
-        label: isEn ? "Toggle Editorial Serif / Sans reading font" : "切换温润衬线 / 清晰无衬线阅读体",
+        label: isEn ? "Toggle Serif / Sans reading font" : "切换衬线 / 无衬线阅读字体",
         hint: "Font",
         keywords: ["serif", "sans", "font", "衬线", "字体"],
         onSelect: () => {
@@ -64,8 +64,8 @@ export function ModernUiKitPage() {
             isEn
               ? `Reading font set to ${next}`
               : next === "serif"
-                ? "已切换为温润衬线阅读体"
-                : "已切换为清晰无衬线阅读体"
+                ? "已切换为衬线字体"
+                : "已切换为无衬线字体"
           );
         },
       },
@@ -95,7 +95,7 @@ export function ModernUiKitPage() {
               <span>{isEn ? "Modern UI Kit v2" : "现代组件图谱 v2"}</span>
             </Badge>
             <strong className="text-[14px] font-semibold text-ink-strong">
-              Sci-Station · Warm Editorial
+              Sci-Station UI Kit
             </strong>
           </div>
 
@@ -114,7 +114,7 @@ export function ModernUiKitPage() {
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-              {isEn ? "Warm Editorial Design System" : "温润阅读感设计系统"}
+              {isEn ? "Sci-Station Design System" : "Sci-Station 组件与主题系统"}
             </h1>
             <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
               {isEn
@@ -203,12 +203,12 @@ export function ModernUiKitPage() {
           <div className="mt-5 flex items-center justify-between gap-4 border-t border-line pt-4">
             <div>
               <div className="text-[13.5px] font-medium text-ink-strong">
-                {isEn ? "Editorial serif for AI prose & paper notes" : "AI 对话与笔记启用温润衬线体"}
+                {isEn ? "Serif font for AI prose & paper notes" : "AI 对话与笔记使用衬线字体"}
               </div>
               <div className="text-[12px] text-ink-muted">
                 {isEn
-                  ? "UI controls remain crisp sans-serif while long-form reading uses warm serif."
-                  : "界面控件保持清晰无衬线，长文阅读自动切换为温润书卷衬线排版。"}
+                  ? "UI controls remain sans-serif while long-form reading uses serif."
+                  : "界面控件保持无衬线字体，正文与笔记采用衬线排版。"}
               </div>
             </div>
             <Switch
@@ -220,11 +220,11 @@ export function ModernUiKitPage() {
                   isEn
                     ? `Saved immediately: ${next}`
                     : checked
-                      ? "已即时生效：温润衬线体"
-                      : "已即时生效：清晰无衬线"
+                      ? "已即时生效：衬线字体"
+                      : "已即时生效：无衬线字体"
                 );
               }}
-              aria-label={isEn ? "Enable editorial serif reading font" : "启用温润衬线阅读字体"}
+              aria-label={isEn ? "Enable serif reading font" : "启用衬线阅读字体"}
             />
           </div>
           <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
@@ -237,7 +237,7 @@ export function ModernUiKitPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                <CardTitle>{isEn ? "Editorial Reading Prose" : "温润长文阅读样本"}</CardTitle>
+                <CardTitle>{isEn ? "Reading Prose Sample" : "长文阅读样本"}</CardTitle>
               </div>
               <Badge variant="success">{isEn ? "SHA-256 Verified" : "原文已核验"}</Badge>
             </div>

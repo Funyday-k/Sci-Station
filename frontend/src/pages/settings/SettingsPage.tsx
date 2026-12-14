@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BookOpen,
+  Calendar,
   Cpu,
-  HardDrive,
+  Download,
+  FileSpreadsheet,
+  FolderKanban,
   Info,
   Palette,
   Puzzle,
   RefreshCw,
   Terminal,
+  Users,
 } from "lucide-react";
+import { requestJSON } from "@/bridge/api-client";
 import {
   COLOR_SUITES,
   useAppearance,
@@ -41,23 +47,32 @@ import { Switch } from "@/components/ui/switch";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
 import { cn } from "@/lib/cn";
 
-type SectionId = "general" | "models" | "cli" | "storage" | "extensions" | "about";
+type SectionId = "general" | "library" | "projects" | "models" | "cli" | "extensions" | "about";
 
 const SECTION_IDS: readonly SectionId[] = [
   "general",
+  "library",
+  "projects",
   "models",
   "cli",
-  "storage",
   "extensions",
   "about",
 ];
 
+const LIBRARY_MODULE_IDS = new Set(["paper-library", "recommendation"]);
+
+function parseSectionParam(raw: string | null): SectionId | null {
+  if (!raw) return null;
+  if (raw === "storage") return "projects";
+  if ((SECTION_IDS as readonly string[]).includes(raw)) {
+    return raw as SectionId;
+  }
+  return null;
+}
+
 function initialSectionFromURL(): SectionId {
   try {
-    const section = new URLSearchParams(window.location.search).get("section");
-    if (section && (SECTION_IDS as readonly string[]).includes(section)) {
-      return section as SectionId;
-    }
+    return parseSectionParam(new URLSearchParams(window.location.search).get("section")) ?? "general";
   } catch {
     // Ignore invalid URL environments.
   }
@@ -85,15 +100,20 @@ export function SettingsPage() {
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
   useEffect(() => {
-    const nextSection = new URLSearchParams(search).get("section");
-    if (nextSection && (SECTION_IDS as readonly string[]).includes(nextSection)) {
-      setSection(nextSection as SectionId);
+    const nextSection = parseSectionParam(new URLSearchParams(search).get("section"));
+    if (nextSection) {
+      setSection(nextSection);
     }
   }, [search]);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [modulesState, setModulesState] = useState<WorkspaceModulesResponse | null>(null);
   const [moduleStatus, setModuleStatus] = useState("");
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
+  const [reminderSync, setReminderSync] = useState<{
+    available?: boolean;
+    syncNewAppleReminders?: boolean;
+  } | null>(null);
+  const [reminderStatus, setReminderStatus] = useState("");
 
   // Explicit-save collaboration draft
   const [draftTimeout, setDraftTimeout] = useState("180");
@@ -148,6 +168,14 @@ export function SettingsPage() {
     void fetchModelCatalog()
       .then((data) => {
         if (active) setCatalog(data);
+      })
+      .catch(() => {});
+
+    void requestJSON<{ available?: boolean; syncNewAppleReminders?: boolean }>(
+      "/api/research/tools/reminder-settings"
+    )
+      .then((data) => {
+        if (active) setReminderSync(data);
       })
       .catch(() => {});
 
@@ -227,8 +255,8 @@ export function SettingsPage() {
       isEn
         ? `Reading font saved: ${next}`
         : next === "serif"
-          ? "已即时切换为温润衬线阅读体"
-          : "已即时切换为清晰无衬线阅读体"
+          ? "已即时切换为衬线字体"
+          : "已即时切换为无衬线字体"
     );
   }
 
@@ -291,6 +319,33 @@ export function SettingsPage() {
     }
   }
 
+  async function handleToggleReminderSync(enabled: boolean) {
+    setReminderStatus(isEn ? "Saving…" : "正在保存…");
+    try {
+      const updated = await requestJSON<{ available?: boolean; syncNewAppleReminders?: boolean }>(
+        "/api/research/tools/reminder-settings",
+        {
+          method: "PATCH",
+          body: { syncNewAppleReminders: enabled },
+        }
+      );
+      setReminderSync(updated);
+      setReminderStatus(isEn ? "Reminder sync preference saved" : "提醒同步偏好已保存");
+    } catch (err) {
+      setReminderStatus(err instanceof Error ? err.message : isEn ? "Save failed" : "保存失败");
+    }
+  }
+
+  const libraryModules = useMemo(
+    () => (modulesState?.modules ?? []).filter((mod) => LIBRARY_MODULE_IDS.has(mod.id)),
+    [modulesState]
+  );
+
+  const projectModules = useMemo(
+    () => (modulesState?.modules ?? []).filter((mod) => !LIBRARY_MODULE_IDS.has(mod.id)),
+    [modulesState]
+  );
+
   const navItems: SidebarItem[] = [
     {
       id: "general",
@@ -298,6 +353,20 @@ export function SettingsPage() {
       active: section === "general",
       onClick: () => setSection("general"),
       icon: <Palette className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
+    },
+    {
+      id: "library",
+      label: isEn ? "Library Settings" : "文献库设置",
+      active: section === "library",
+      onClick: () => setSection("library"),
+      icon: <BookOpen className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
+    },
+    {
+      id: "projects",
+      label: isEn ? "Project Settings" : "项目管理设置",
+      active: section === "projects",
+      onClick: () => setSection("projects"),
+      icon: <FolderKanban className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "models",
@@ -314,15 +383,8 @@ export function SettingsPage() {
       icon: <Terminal className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
-      id: "storage",
-      label: isEn ? "Workspace & Storage" : "工作区与存储",
-      active: section === "storage",
-      onClick: () => setSection("storage"),
-      icon: <HardDrive className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
-    },
-    {
       id: "extensions",
-      label: isEn ? "Extensions" : "扩展插件",
+      label: isEn ? "Extensions & Plugins" : "扩展与插件",
       active: section === "extensions",
       onClick: () => setSection("extensions"),
       icon: <Puzzle className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
@@ -363,11 +425,11 @@ export function SettingsPage() {
 
         {section === "general" && (
           <Card>
-            <CardTitle>{isEn ? "Appearance & Reading" : "外观与温润阅读排版"}</CardTitle>
+            <CardTitle>{isEn ? "Appearance & Typography" : "外观与排版"}</CardTitle>
             <CardDescription>
               {isEn
                 ? "Preferences below apply and persist immediately without a separate Save button."
-                : "以下低风险视觉偏好即时生效并自动持久化，无需额外点击保存。"}
+                : "以下视觉与语言偏好即时生效并自动持久化，无需额外点击保存。"}
             </CardDescription>
 
             <div className="mt-5 space-y-5">
@@ -466,18 +528,18 @@ export function SettingsPage() {
               <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
                 <div>
                   <div className="text-[13.5px] font-medium text-ink-strong">
-                    {isEn ? "Editorial serif for AI prose & notes" : "AI 回复与论文笔记启用温润衬线体"}
+                    {isEn ? "Serif font for AI responses & paper notes" : "AI 回复与论文笔记使用衬线字体"}
                   </div>
                   <div className="text-[12px] text-ink-muted">
                     {isEn
-                      ? "Keeps UI controls crisp sans-serif while giving reading views an editorial serif voice."
-                      : "界面控件保持清晰无衬线，长文阅读与科研笔记默认采用书卷衬线排版。"}
+                      ? "Keep UI controls sans-serif while rendering long-form reading and notes in serif."
+                      : "界面控件保持无衬线字体，正文与科研笔记默认采用衬线排版。"}
                   </div>
                 </div>
                 <Switch
                   checked={readingFont === "serif"}
                   onCheckedChange={(checked) => handleReadingFont(checked ? "serif" : "sans")}
-                  aria-label={isEn ? "Enable editorial serif reading font" : "启用温润衬线阅读字体"}
+                  aria-label={isEn ? "Enable serif reading font" : "启用衬线阅读字体"}
                 />
               </div>
 
@@ -529,6 +591,224 @@ export function SettingsPage() {
           </Card>
         )}
 
+        {section === "library" && (
+          <div className="space-y-5">
+            <Card>
+              <CardTitle>{isEn ? "Library Storage & Conversion" : "文献库存储与解析"}</CardTitle>
+              <CardDescription>
+                {workspace?.root
+                  ? `${isEn ? "Shared library workspace:" : "当前公共论文库根目录："}${workspace.root}`
+                  : isEn
+                    ? "Manage PDF storage, MinerU Markdown conversion, literature discovery, and BibTeX export."
+                    : "管理公共论文库目录、PDF 结构化转换、文献发现与引文导出。"}
+              </CardDescription>
+
+              <div className="mt-4 divide-y divide-line">
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="text-[13.5px] font-medium text-ink-strong">
+                      {isEn ? "PDF to Markdown Conversion (MinerU)" : "PDF 结构化转换（MinerU）"}
+                    </div>
+                    <div className="text-[12px] text-ink-muted">
+                      {isEn
+                        ? "Configure MinerU conversion token and inspect PDF Markdown conversion status."
+                        : "管理 MinerU 转换令牌并查看本地 PDF 的 Markdown 解析状态。"}
+                    </div>
+                  </div>
+                  <a
+                    href="/tools?tab=convert"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                    <span>{isEn ? "Open Converter" : "管理转换设置"}</span>
+                  </a>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="text-[13.5px] font-medium text-ink-strong">
+                      {isEn ? "Literature Discovery & Import" : "文献发现与导入"}
+                    </div>
+                    <div className="text-[12px] text-ink-muted">
+                      {isEn
+                        ? "Search arXiv categories and import papers directly into the shared library."
+                        : "检索 arXiv 分类与新文献，一键收录至当前公共文献库。"}
+                    </div>
+                  </div>
+                  <a
+                    href="/tools?tab=discover"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                    <span>{isEn ? "Open Discovery" : "打开文献发现"}</span>
+                  </a>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="text-[13.5px] font-medium text-ink-strong">
+                      {isEn ? "Bibliography Export (BibTeX)" : "引文导出（BibTeX）"}
+                    </div>
+                    <div className="text-[12px] text-ink-muted">
+                      {isEn
+                        ? "Download the complete bibliography file for all papers in the workspace."
+                        : "导出当前文献库全部论文的标准 BibTeX 引文文件。"}
+                    </div>
+                  </div>
+                  <a
+                    href="/api/research/papers/bibliography"
+                    download="library.bib"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                  >
+                    <Download className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                    <span>{isEn ? "Export library.bib" : "导出 library.bib"}</span>
+                  </a>
+                </div>
+              </div>
+            </Card>
+
+            {libraryModules.length > 0 && (
+              <Card>
+                <CardTitle>{isEn ? "Library Modules" : "文献库功能模块"}</CardTitle>
+                <CardDescription>
+                  {isEn
+                    ? "Enable or disable workspace-level library and recommendation modules."
+                    : "控制当前工作区中文献库与文献推荐模块的启用状态。"}
+                </CardDescription>
+                <div className="mt-4 divide-y divide-line">
+                  {libraryModules.map((mod) => (
+                    <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
+                      <div>
+                        <div className="text-[13.5px] font-medium text-ink-strong">
+                          {isEn ? mod.title : mod.chineseTitle}
+                        </div>
+                        {(mod.chineseDescription || mod.description) && (
+                          <div className="text-[12px] text-ink-muted">
+                            {isEn ? mod.description : mod.chineseDescription}
+                          </div>
+                        )}
+                      </div>
+                      <Switch
+                        checked={mod.effective}
+                        disabled={mod.configurable === false}
+                        onCheckedChange={(checked) => void handleToggleModule(mod.id, checked)}
+                        aria-label={isEn ? mod.title : mod.chineseTitle}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
+                  {moduleStatus}
+                </p>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {section === "projects" && (
+          <div className="space-y-5">
+            <Card>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <CardTitle>{isEn ? "Workspace & Project Modules" : "工作区目录与项目模块"}</CardTitle>
+                  <CardDescription>
+                    {workspace?.root
+                      ? `${isEn ? "Active data folder:" : "当前项目数据目录："}${workspace.root}`
+                      : isEn
+                        ? "Configure project workspace modules, tasks, notes, and knowledge graph."
+                        : "管理当前工作区目录与项目默认启用的任务、笔记、知识库等模块。"}
+                  </CardDescription>
+                </div>
+                <a
+                  href="/research?view=projects"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                >
+                  <FolderKanban className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                  <span>{isEn ? `Projects (${projects.length})` : `管理项目（${projects.length}）`}</span>
+                </a>
+              </div>
+
+              <div className="mt-4 divide-y divide-line">
+                {projectModules.length > 0 ? (
+                  projectModules.map((mod) => (
+                    <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
+                      <div>
+                        <div className="text-[13.5px] font-medium text-ink-strong">
+                          {isEn ? mod.title : mod.chineseTitle}
+                        </div>
+                        {(mod.chineseDescription || mod.description) && (
+                          <div className="text-[12px] text-ink-muted">
+                            {isEn ? mod.description : mod.chineseDescription}
+                          </div>
+                        )}
+                      </div>
+                      <Switch
+                        checked={mod.effective}
+                        disabled={mod.configurable === false}
+                        onCheckedChange={(checked) => void handleToggleModule(mod.id, checked)}
+                        aria-label={isEn ? mod.title : mod.chineseTitle}
+                      />
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-3 text-[13px] text-ink-muted">
+                    {isEn ? "No configurable project modules reported." : "暂无可配置的项目模块。"}
+                  </p>
+                )}
+              </div>
+              <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
+                {moduleStatus}
+              </p>
+            </Card>
+
+            <Card>
+              <CardTitle>{isEn ? "Project Schedule & Reminders" : "项目任务与日程同步"}</CardTitle>
+              <CardDescription>
+                {isEn
+                  ? "Sync new project tasks to system Calendar and Apple Reminders."
+                  : "配置新建项目任务与系统日历、Apple 提醒事项的自动同步规则。"}
+              </CardDescription>
+
+              <div className="mt-4 space-y-3">
+                <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
+                  <div>
+                    <div className="text-[13.5px] font-medium text-ink-strong">
+                      {isEn ? "Sync new tasks to Apple Reminders" : "将新任务自动同步到 Apple 提醒事项"}
+                    </div>
+                    <div className="text-[12px] text-ink-muted">
+                      {reminderSync?.available === false
+                        ? isEn
+                          ? "Apple Reminders integration requires macOS desktop permissions."
+                          : "需要 macOS 桌面应用与系统提醒事项权限。"
+                        : isEn
+                          ? "Automatically mirrors newly created project tasks."
+                          : "开启后，在项目中创建的新任务将同步至系统提醒事项。"}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(reminderSync?.syncNewAppleReminders)}
+                    disabled={reminderSync?.available === false}
+                    onCheckedChange={(checked) => void handleToggleReminderSync(checked)}
+                    aria-label={isEn ? "Sync new tasks to Apple Reminders" : "将新任务自动同步到 Apple 提醒事项"}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[12px] text-success" role="status" aria-live="polite">
+                    {reminderStatus}
+                  </span>
+                  <a
+                    href="/tools?tab=calendar"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
+                    <span>{isEn ? "Calendar Permissions" : "管理日历权限"}</span>
+                  </a>
+                </div>
+              </div>
+            </Card>
+          </div>
+        )}
+
         {section === "models" && (
           <Card>
             <div className="flex items-start justify-between gap-4">
@@ -536,8 +816,8 @@ export function SettingsPage() {
                 <CardTitle>{isEn ? "Available Model Catalog" : "当前可用模型目录"}</CardTitle>
                 <CardDescription>
                   {isEn
-                    ? "Credentials stay inside OS Keychain / Credential Manager. Open Classic Provider Manager for key rotation."
-                    : "所有 API 密钥均托管在系统 Keychain / 凭证管理器中；增删密钥与桥接配置可一键打开服务商管理器。"}
+                    ? "API credentials stay inside OS Keychain / Credential Manager."
+                    : "所有 API 密钥均托管在系统 Keychain / 凭证管理器中。"}
                 </CardDescription>
               </div>
               <Button
@@ -681,63 +961,58 @@ export function SettingsPage() {
           </Card>
         )}
 
-        {section === "storage" && (
-          <Card>
-            <CardTitle>{isEn ? "Workspace & Modules" : "工作区目录与模块开关"}</CardTitle>
-            <CardDescription>
-              {workspace?.root
-                ? `${isEn ? "Active data folder:" : "当前数据目录："}${workspace.root}`
-                : isEn
-                  ? "Manage active workspace modules."
-                  : "管理当前工作区启用的科研模块。"}
-            </CardDescription>
-
-            <div className="mt-4 divide-y divide-line">
-              {modulesState?.modules?.map((mod) => (
-                <div key={mod.id} className="flex items-center justify-between gap-4 py-3">
-                  <div>
-                    <div className="text-[13.5px] font-medium text-ink-strong">
-                      {isEn ? mod.title : mod.chineseTitle}
-                    </div>
-                    {(mod.chineseDescription || mod.description) && (
-                      <div className="text-[12px] text-ink-muted">
-                        {isEn ? mod.description : mod.chineseDescription}
-                      </div>
-                    )}
-                  </div>
-                  <Switch
-                    checked={mod.effective}
-                    disabled={mod.configurable === false}
-                    onCheckedChange={(checked) => void handleToggleModule(mod.id, checked)}
-                    aria-label={isEn ? mod.title : mod.chineseTitle}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-2 mb-0 min-h-[18px] text-[12px] text-success" role="status" aria-live="polite">
-              {moduleStatus}
-            </p>
-          </Card>
-        )}
-
         {section === "extensions" && (
-          <Card>
-            <CardTitle>{isEn ? "Extensions & Plugins" : "扩展插件管理"}</CardTitle>
-            <CardDescription>
-              {isEn
-                ? "Manage versioned plugin catalogs and installed tools."
-                : "查看并管理工作区已安装的版本化科研插件。"}
-            </CardDescription>
-            <div className="mt-4 flex h-12 items-center justify-between rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-              <span>{isEn ? "Open full plugin catalog in classic view." : "在完整插件目录中浏览与安装扩展。"}</span>
-              <a
-                href="/settings?section=extensions"
-                className="font-medium text-accent no-underline hover:underline"
-              >
-                {isEn ? "Open Extensions →" : "前往插件目录 →"}
-              </a>
-            </div>
-          </Card>
+          <div className="space-y-4">
+            <Card>
+              <CardTitle>{isEn ? "Built-in AI Assistant Plugins" : "AI 助手内置插件"}</CardTitle>
+              <CardDescription>
+                {isEn
+                  ? "Core collaborative workflows integrated directly into the AI Assistant launcher."
+                  : "已深度集成到 AI 助手启动页中的内置科研协作插件。"}
+              </CardDescription>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-surface px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
+                    <Users className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-strong">
+                      <span>{isEn ? "Roundtable Discussion" : "圆桌讨论"}</span>
+                      <Badge variant="success">{isEn ? "Enabled" : "已启用"}</Badge>
+                    </div>
+                    <div className="text-[12px] text-ink-muted">
+                      {isEn
+                        ? "Multi-model seats for seminar, critical debate, and mock peer review."
+                        : "编排多模型席位进行学术研讨、批判辩论与模拟审稿。"}
+                    </div>
+                  </div>
+                </div>
+                <a
+                  href="/studio"
+                  className="inline-flex h-8 items-center rounded-[7px] border border-button-line bg-elevated px-3 text-[12.5px] font-medium text-ink-strong no-underline hover:bg-subtle"
+                >
+                  {isEn ? "Open Plugin →" : "打开圆桌插件 →"}
+                </a>
+              </div>
+            </Card>
+
+            <Card>
+              <CardTitle>{isEn ? "Extensions & Plugin Catalog" : "扩展插件目录"}</CardTitle>
+              <CardDescription>
+                {isEn
+                  ? "Manage versioned plugin catalogs and installed research connectors."
+                  : "查看并管理工作区已安装的版本化科研插件与连接器。"}
+              </CardDescription>
+              <div className="mt-4 flex h-12 items-center justify-between rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
+                <span>
+                  {isEn
+                    ? "Local plugin catalog is managed inside the active workspace."
+                    : "工作区扩展插件按版本化清单进行权限校验与安装管理。"}
+                </span>
+                <Badge variant="neutral">{isEn ? "Ready" : "已就绪"}</Badge>
+              </div>
+            </Card>
+          </div>
         )}
 
         {section === "about" && (
@@ -745,11 +1020,11 @@ export function SettingsPage() {
             <CardTitle>Sci-Station</CardTitle>
             <CardDescription>
               {isEn
-                ? "Warm Editorial Research Workstation · Go/Wails host + React 19 / Tailwind CSS v4 / Base UI."
-                : "温润阅读感科研工作台 · Go/Wails 原生内核 + React 19 / Tailwind CSS v4 / Base UI。"}
+                ? "Local-first Research Workstation · Go/Wails desktop host + React 19 / Tailwind CSS v4 / Base UI."
+                : "本地优先科研工作台 · Go/Wails 原生内核 + React 19 / Tailwind CSS v4 / Base UI。"}
             </CardDescription>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Badge variant="accent">Warm Editorial v1</Badge>
+              <Badge variant="accent">Sci-Station Desktop</Badge>
               <Badge variant="success">100% Offline Fonts</Badge>
               <a
                 href="/api-docs"

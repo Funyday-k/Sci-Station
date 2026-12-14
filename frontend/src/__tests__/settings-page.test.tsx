@@ -101,9 +101,19 @@ describe("SettingsPage", () => {
       expect(screen.getByRole("status")).toHaveTextContent("晴蓝纸")
     );
 
-    const serifSwitch = screen.getByRole("switch", { name: "启用温润衬线阅读字体" });
+    const serifSwitch = screen.getByRole("switch", { name: "启用衬线阅读字体" });
     await user.click(serifSwitch);
     expect(document.documentElement.dataset.readingFont).toBe("sans");
+
+    // Verify new Library & Project settings categories exist and render without Warm Editorial copy.
+    await user.click(screen.getByRole("button", { name: "文献库设置" }));
+    expect(screen.getByText("文献库存储与解析")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "项目管理设置" }));
+    expect(screen.getByText("工作区目录与项目模块")).toBeInTheDocument();
+    expect(screen.getByText("项目任务与日程同步")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "通用与外观" }));
 
     // Interface language switcher lives inside Settings -> General & Appearance (not the topbar).
     await user.click(screen.getByRole("button", { name: "English" }));
