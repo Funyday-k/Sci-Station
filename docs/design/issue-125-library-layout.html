@@ -146,21 +146,34 @@ footer button.chosen{background:#fff;border-color:#d8dce3;color:#1b2539}
 #readClose{float:right}
 /* The list and the inspector share the same top edge. */
 #inspect{grid-template-rows:var(--tool) minmax(0,1fr) auto}
-#dock{border-top:1px solid var(--line);background:var(--side);padding:10px 14px 14px;display:grid;gap:8px;position:relative;min-height:0}
-.dockhead,.query,.facet{display:flex;align-items:center;gap:6px;min-width:0}
-.dockhead h3{font-size:var(--ctrl);font-weight:620}
-#screen .dockhead button{font-size:var(--small);padding:4px 5px;min-height:28px}
+#dock{border-top:1px solid var(--line);display:flex;justify-content:flex-end;padding:6px 12px}
 #display{color:var(--muted)}
-#dock .query{background:var(--bg);border:1px solid var(--control);border-radius:7px;gap:2px;padding:2px}
-.query:focus-within{outline:2px solid var(--blue);outline-offset:-1px}
-.query select{border:none;flex:none;max-width:36%;background:var(--header);min-height:29px;padding:4px}
-.query input{flex:1;background:none;border:0;outline:none;padding:3px 6px;min-width:0}
-.facet select{flex:1;width:0;min-height:34px}
-#screen .query input,#screen .query select,#screen .facet select{font-size:var(--small)}
+#tagArea{flex:none;max-height:38%;display:flex;flex-direction:column;min-height:0;border-top:1px solid var(--line);padding:10px 0}
+.tagheading{display:flex;align-items:center;justify-content:space-between;padding:0 14px 6px 18px;min-height:32px;color:var(--muted)}
+.tagheading h2{font-size:var(--small);font-weight:600}
+#screen #showAll{font-size:var(--small);padding:2px 6px;min-height:26px}
+#sideTags{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:3px 12px 5px;scrollbar-width:thin}
+.tagcloud{display:flex;flex-wrap:wrap;gap:7px 6px;align-content:flex-start;align-items:center}
+#screen .tagcloud button.tag{padding:3px 7px;gap:5px;max-width:100%;min-height:28px}
+.tagcloud .total{font-variant-numeric:tabular-nums;font-size:.88em;flex:none}
+#screen .tagcloud button.tag[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--fg);border-color:var(--fg);font-weight:650}
+#screen .tagcloud button svg.i{width:13px;height:13px}
+#screen .tagcloud button.tag:focus-visible{outline-offset:1px}
+#screen .tagcloud button.tag:hover{border-color:var(--fg)}
+#screen #tagShortcut{display:none}
+#screen.sideSmall #tagArea{display:none}
+#screen.sideSmall #tagShortcut{display:flex;flex:none;width:38px;margin:6px auto;align-items:center;justify-content:center;padding:0}
+#screen #tagShortcut[aria-pressed=true]{background:var(--highlight);color:var(--accent)}
+#screen.selecting #tagArea{opacity:.6}
+#popup.tagsPop{width:min(288px,calc(100% - 24px))}
+#popup.tagsPop .tagcloud{margin:4px 0 8px}
+#screen .tagcloud .tip{padding:0 5px}
+#screen #activeTag{display:none}
+#screen.sideSmall #activeTag{display:inline-flex;max-width:22%;min-width:0}
+#screen.narrow #activeTag{max-width:25%}
+#activeTag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #screen .top{gap:7px}
 #screen .top h1{min-width:3em}
-#screen #activeFilters{max-width:21%;font-size:var(--small);padding:3px 8px;color:var(--accent);background:var(--highlight);min-height:28px}
-#activeFilters span{overflow:hidden;text-overflow:ellipsis}
 #bulk{background:var(--highlight);color:var(--ink)}
 #bulk button:hover{background:var(--bg)}
 #bulk button:disabled{opacity:.5}
@@ -199,13 +212,9 @@ footer button.chosen{background:#fff;border-color:#d8dce3;color:#1b2539}
 #confirmTrash{background:#b72e43;color:white}
 #screen.narrow .top{gap:2px;padding-inline:5px}
 #screen.narrow .top button{padding-inline:5px}
-#screen.narrow .top #activeFilters{display:none}
-#screen.compact #dock{padding:8px 12px 10px;gap:6px}
 #screen.compact #paper{padding:13px 15px}
 #screen.compact .top button{gap:4px;padding-inline:6px}
-#screen.compact #activeFilters{max-width:15%}
 #tour{font-size:13px;color:#243b67;border:1px solid #c1cadb;background:white;padding:3px 6px}
-#screen.denseHeight #dock{max-height:42vh;overflow:auto}
 #paper details:not([open]) summary svg{transform:rotate(-90deg)}
 #screen.selecting #dock{opacity:.68}
 #screen > #popup{max-height:calc(100% - 20px)}
@@ -219,8 +228,6 @@ footer button.chosen{background:#fff;border-color:#d8dce3;color:#1b2539}
 #screen.tiny #bulk button[aria-label]{width:31px}
 #screen.narrow #count{display:none}
 #screen.narrow #bulk{gap:2px}
-#screen #dock .dockhead .link:disabled{visibility:hidden}
-#screen #titles{display:none}
 body{grid-template-columns:minmax(0,1fr)}
 footer{gap:8px;max-height:92px;overflow:auto}
 footer select{min-height:28px}
@@ -348,7 +355,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <symbol id="ic-PanelRight" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
 <symbol id="ic-Settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="ic-Search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
-<symbol id="ic-ListFilter" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></symbol>
+<symbol id="ic-Tags" viewBox="0 0 24 24"><path d="m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19"/><path d="M9.586 5.586A2 2 0 0 0 8.172 5H3a1 1 0 0 0-1 1v5.172a2 2 0 0 0 .586 1.414L8.29 18.29a2.426 2.426 0 0 0 3.42 0l3.58-3.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="6.5" cy="9.5" r=".5" fill="currentColor"/></symbol>
 <symbol id="ic-SlidersHorizontal" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
 <symbol id="ic-FileUp" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/></symbol>
 <symbol id="ic-RotateCcw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
@@ -383,15 +390,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </nav>
     <div class="grp" id="projects"><div class="projhead">我的项目</div></div>
   </div>
+  <section id="tagArea" aria-labelledby="tagHeading">
+    <div class="tagheading"><h2 id="tagHeading">标签</h2><button id="showAll" class="link" aria-label="显示全部文献" hidden>全部</button></div>
+    <div class="tagcloud" id="sideTags"></div>
+  </section>
+  <button class="navitem" id="tagShortcut" title="标签" aria-label="标签" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#ic-Tags"></use></svg></button>
   <div class="railend"><button class="navitem" id="settings" title="设置" aria-label="设置" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#ic-Settings"></use></svg><span class="label">设置</span></button></div>
 </aside>
 <main id="main">
   <header class="top" id="tools">
     <h1 id="scope">文献库</h1><span id="count" aria-live="polite"></span>
-    <button id="activeFilters" class="activeFilter" title="清除筛选" hidden></button>
+    <button id="activeTag" hidden aria-label="取消当前标签"></button>
     <div class="flex"></div>
     <button id="multi" aria-label="多选" title="多选文献"><svg class="i" aria-hidden="true"><use href="#ic-ListChecks"></use></svg><span class="hideNarrow">多选</span></button>
-    <button id="filter" hidden aria-label="打开右栏筛选" title="打开右栏筛选"><svg class="i" aria-hidden="true"><use href="#ic-ListFilter"></use></svg><span class="hideNarrow">筛选</span></button>
     <button id="info" aria-label="文献信息" title="显示或隐藏文献信息" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#ic-PanelRight"></use></svg><span class="hideTiny">文献信息</span></button>
     <button class="solid" aria-label="导入文献" title="导入文献" id="add" data-demo="导入文献"><svg class="i" aria-hidden="true"><use href="#ic-FileUp"></use></svg><span class="hideNarrow">导入文献</span></button>
     <button id="more" title="更多文献操作" aria-label="更多文献操作" aria-haspopup="dialog" class="icon"><svg class="i" aria-hidden="true"><use href="#ic-Ellipsis"></use></svg></button>
@@ -408,7 +419,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <section id="list" aria-label="文献列表">
       <div id="scroll" tabindex="-1">
         <table id="table" aria-label="可排序文献列表"><colgroup id="cols"></colgroup><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table>
-        <div id="empty" hidden>没有符合条件的论文<button class="outline" id="clear">清除搜索与筛选</button></div>
+        <div id="empty" hidden>没有符合条件的论文<button class="outline" id="clear">显示全部文献</button></div>
       </div>
     </section>
     <div id="divider" tabindex="0" role="separator" aria-orientation="vertical" aria-label="调整文献信息栏宽度" aria-controls="inspect" title="拖动或按左右方向键调整宽度，双击恢复"></div>
@@ -419,24 +430,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button class="icon" id="closeInfo" aria-label="收起文献信息" title="收起文献信息"><svg class="i" aria-hidden="true"><use href="#ic-X"></use></svg></button>
       </div>
       <div id="paper" tabindex="0"></div>
-      <section id="dock" aria-labelledby="dockname">
-        <div class="dockhead">
-          <h3 id="dockname">筛选文献</h3>
-          <button class="link" id="clearFilter" title="清除搜索与筛选">清除</button>
-          <div class="flex"></div>
-          <button id="display" title="选择列表显示的列" aria-label="选择列" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#ic-SlidersHorizontal"></use></svg> 选择列</button>
-        </div>
-        <div class="query">
-          <select id="searchIn" title="选择检索字段" aria-label="选择检索字段"><option value="title">标题</option><option value="authors">作者</option><option value="any">全部</option></select>
-          <input id="q" type="search" aria-label="筛选标题" list="titles" placeholder="输入或选择标题" autocomplete="off">
-          <datalist id="titles"></datalist>
-        </div>
-        <div class="facet">
-          <select id="byTag" aria-label="按标签筛选" title="按标签筛选"></select>
-          <select id="byStatus" aria-label="按阅读状态筛选" title="按阅读状态筛选"><option value="">全部状态</option><option>未读</option><option>在读</option><option>已读</option></select>
-        </div>
-      </section>
-
+      <div id="dock"><button id="display" title="选择列表显示的列" aria-label="选择列" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#ic-SlidersHorizontal"></use></svg> 选择列</button></div>
     </aside>
   </div>
 </main>
@@ -447,7 +441,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <footer id="review">
   <span>示例数据</span>
   <select id="tour" aria-label="演示场景" title="场景切换会恢复 48 条示例题录">
-    <option value="">演示场景 · 重置示例</option><option value="browse">日常浏览</option><option value="search">标题筛选</option><option value="batch">批量管理</option><option value="compact">窄窗大字</option><option value="night">深色标签</option>
+    <option value="">演示场景 · 重置示例</option><option value="browse">日常浏览</option><option value="tags">标签浏览</option><option value="batch">批量管理</option><option value="compact">窄窗大字</option><option value="night">深色标签</option>
   </select>
   <div id="sizes" aria-label="模拟窗口尺寸">
     <button data-w="0" class="chosen">随窗口</button><button data-w="1380">1380 × 900</button><button data-w="900">900 × 620</button>
@@ -491,7 +485,7 @@ const deviceTheme=window.matchMedia?.('(prefers-color-scheme: dark)');
 if(typeof cfg.dark==='boolean'){cfg.scheme=cfg.dark?'dark':'light';delete cfg.dark}
 if(!['system','dark','light'].includes(cfg.scheme))cfg.scheme=defaults.scheme;
 deviceTheme?.addEventListener?.('change',()=>{if(cfg.scheme==='system')layout()});
-let w=0,h=0,forced=0,scale=1,isDrawer=false,drawerOpen=false,scope='',tag='',status='',active=0,shown=[],selection=new Set(),pop='',trigger=null,timer,dragging=false,restoreFocus;
+let w=0,h=0,forced=0,scale=1,isDrawer=false,drawerOpen=false,scope='',tag='',active=0,shown=[],selection=new Set(),pop='',trigger=null,timer,dragging=false,restoreFocus;
 const cols={title:'标题',authors:'作者',year:'年份',journal:'期刊 / 会议',tags:'标签',status:'阅读状态',project:'所属项目',key:'引用键'};
 function persist(){try{localStorage.setItem(key,JSON.stringify(cfg))}catch{}}
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2200)}
@@ -506,43 +500,59 @@ const originalSamples=JSON.stringify(data),originalColors=Array.from(tints.entri
 function restoreSamples(){
  data.splice(0,data.length,...JSON.parse(originalSamples));tints.clear();
  for(const [t,c] of originalColors)tints.set(t,c);
- $('titles').dataset.key='';
 }
 function colorButtons(){
  $('swatches').innerHTML=palette.map((p,i)=>'<button type="button" class="tone t'+i+'" title="'+p+'" aria-label="'+p+'" data-tint="'+i+'" aria-pressed="'+(i===draftTint)+'">'+(i===draftTint?icon('Check'):'')+'</button>').join('');
 }
 function scopeData(){return data.filter(a=>!a.removed&&(!scope||a.projects.includes(scope)))}
+function tagButtons(source){
+ const totals=new Map();
+ for(const a of source)for(const name of new Set(a.tags))totals.set(name,(totals.get(name)||0)+1);
+ if(!totals.size)return '<span class="tip">暂无标签</span>';
+ return Array.from(totals,([name,n])=>{
+   const on=name===tag;
+   return '<button class="tag tone t'+tint(name)+'" data-browse-tag="'+esc(name)+'" aria-pressed="'+on+'" aria-label="'+esc(name)+'，'+n+' 篇" title="'+(on?'取消选择':'查看')+' · '+esc(name)+'">'+
+     (on?icon('Check'):'')+'<span>'+esc(name)+'</span><small class="total">'+n+'</small></button>';
+ }).join('');
+}
+function renderTags(source){
+ const cloud=$('sideTags'),buttons=tagButtons(source);
+ if(cloud.dataset.last!==buttons){
+   const top=cloud.scrollTop;
+   cloud.innerHTML=buttons;cloud.dataset.last=buttons;cloud.scrollTop=top;
+ }
+ $('showAll').hidden=!tag;
+ $('tagShortcut').setAttribute('aria-pressed',String(!!tag));
+ $('tagShortcut').title=tag?'标签 · '+tag:'标签';
+ $('activeTag').hidden=!tag;
+ $('activeTag').className='tag tone t'+tint(tag);
+ $('activeTag').title='取消标签 · '+tag;
+ $('activeTag').setAttribute('aria-label','取消标签 '+tag);
+ $('activeTag').innerHTML=tag?'<span>'+esc(tag)+'</span>'+icon('X'):'';
+}
+function browseTag(name){
+ if(batch)return;
+ const popupOpen=pop==='tags';
+ if(popupOpen)popupHide(true);
+ tag=tag===name?'':name;
+ if(isDrawer)drawerOpen=false;
+ selection.clear();refresh(true);
+ if(!popupOpen){
+   const btn=Array.from($('sideTags').querySelectorAll('button')).find(b=>b.dataset.browseTag===name);
+   if(name&&btn&&!app.classList.contains('sideSmall'))btn.focus({preventScroll:true});
+   else (w<596?$('more'):app.classList.contains('sideSmall')?$('tagShortcut'):$('rows').querySelector('tr')||$('settings')).focus({preventScroll:true});
+ }
+}
 function compute(){
- const field=$('searchIn').value,source=scopeData(),q=$('q').value.trim().toLowerCase();
- const lookup=field==='title'?'标题':field==='authors'?'作者':'关键词';
- $('q').placeholder=field==='any'?'输入关键词':'输入或选择'+lookup;
- $('q').setAttribute('aria-label','筛选'+lookup);
- const list=field==='any'?[]:[...new Set(source.map(a=>a[field]))];
- if($('titles').dataset.key!==scope+field+source.length){
-   $('titles').dataset.key=scope+field+source.length;
-   $('titles').innerHTML=list.map(x=>'<option value="'+esc(x)+'"></option>').join('')
- }
- const choices=Array.from(new Set(source.flatMap(a=>a.tags))).sort((a,b)=>a.localeCompare(b,'zh-CN'));
- if(tag&&!choices.includes(tag))choices.push(tag);
- const encoded=JSON.stringify(choices);
- if($('byTag').dataset.key!==encoded){
-   $('byTag').dataset.key=encoded;
-   $('byTag').innerHTML='<option value="">全部标签</option>'+choices.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('')
- }
- $('byTag').value=tag;$('byStatus').value=status;
- shown=source.filter(a=>{
-   const text=field==='any'?[a.title,a.authors,...a.projects,a.key,a.journal,...a.tags,a.year].join(' '):a[field];
-   return (!q||text.toLowerCase().includes(q))&&(!tag||a.tags.includes(tag))&&(!status||status===a.status)
- });
+ const source=scopeData();
+ if(tag&&!source.some(a=>a.tags.includes(tag)))tag='';
+ renderTags(source);
+ shown=tag?source.filter(a=>a.tags.includes(tag)):source;
  shown.sort((a,b)=>cfg.dir*String(a[cfg.sort]).localeCompare(String(b[cfg.sort]),'zh-CN',{numeric:true})||a.id-b.id);
  if(!shown.some(a=>a.id===active))active=shown[0]?.id??-1;
  $('scope').textContent=scope?scope+' / 文献':'文献库';
  $('count').textContent=(shown.length===source.length?'':shown.length+' / ')+source.length+' 篇';
- const conditions=[q?lookup+' · '+$('q').value.trim():'',tag,status].filter(Boolean).join(' · ');
- $('activeFilters').hidden=!conditions;$('clearFilter').disabled=!conditions;$('multi').disabled=!shown.length;
- $('activeFilters').innerHTML='<span>'+esc(conditions)+'</span>'+icon('X');
- $('activeFilters').title='清除筛选 '+conditions;
- $('filter').classList.toggle('on',!!conditions);
+ $('multi').disabled=!shown.length;
  all('.navitem[data-project]').forEach(el=>{
    el.classList.toggle('active',el.dataset.project===scope);
    if(el.dataset.project)el.dataset.total=data.filter(a=>!a.removed&&a.projects.includes(el.dataset.project)).length;
@@ -552,6 +562,8 @@ function updateBulk(){
  $('tools').hidden=batch;$('bulk').hidden=!batch;app.classList.toggle('selecting',batch);
  $('nSelected').textContent='已选 '+selection.size+' / '+shown.length+' 篇';
  for(const k of ['mark','assign','trash','exportSelected'])$(k).disabled=!selection.size;
+ $('tagArea').inert=batch;$('tagShortcut').disabled=batch;
+ all('#tagArea button').forEach(b=>b.disabled=batch);
  $('dock').inert=batch;$('paper').inert=batch;
  $('prev').disabled=batch||shown.indexOf(data[active])<=0;
  $('next').disabled=batch||active<0||shown.indexOf(data[active])===shown.length-1;
@@ -574,7 +586,7 @@ function setTable(){
  $('empty').hidden=!!shown.length;
  if(!shown.length){
    $('empty').firstChild.textContent=scopeData().length?'没有符合条件的论文':'当前没有文献';
-   $('clear').textContent=!scopeData().length&&!scope?'恢复示例题录':'清除搜索与筛选';
+   $('clear').textContent=!scopeData().length&&!scope?'恢复示例题录':'显示全部文献';
    if(scope&&!scopeData().length)$('clear').textContent='返回全部文献'
  }
  updateBulk();
@@ -602,12 +614,6 @@ function exportBib(items){
  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['% Sci-Station demo records\n'+file],{type:'text/plain;charset=utf-8'}));
  link.download='Sci-Station-demo-'+items.length+'.bib';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
 }
-function clearQuery(){tag=status=$('q').value='';$('searchIn').value='title';refresh(true)}
-function showFilters(){
- if($('inspect').hidden)toggleInfo();
- $('q').focus({preventScroll:true})
-}
-
 function fitCols(){
  const available=$('scroll').clientWidth,extra=cfg.size-16,compact=available<812;
  const widths={authors:(compact?112:127)+extra*4,year:76+extra*2,journal:(compact?112:123)+extra*4,tags:(compact?100:114)+extra*4,status:112+extra*3,project:132,key:148};
@@ -641,7 +647,6 @@ function layout(){
  const d=$('divider');d.setAttribute('aria-valuenow',infoW);d.setAttribute('aria-valuemin',280);d.setAttribute('aria-valuemax',Math.max(maxW,280));d.setAttribute('aria-valuetext',infoW+' 像素');
  app.classList.toggle('tiny',$('list').clientWidth<740);
  app.classList.toggle('condensed',w<960&&cfg.size===18);
- $('filter').hidden=opened;app.classList.toggle('denseHeight',h<480);
  fitCols();measure();if(pop)placePopup();
 }
 function details(){
@@ -649,7 +654,7 @@ function details(){
  $('prev').disabled=batch||idx<=0;$('next').disabled=batch||idx<0||idx===shown.length-1;
  $('position').textContent=a?(idx+1)+' / '+shown.length:'';
  $('paper').scrollTop=0;
- if(!a){$('paper').innerHTML='<p class="tip">暂无文献。可在下方调整筛选条件。</p>';return}
+ if(!a){$('paper').innerHTML='<p class="tip">暂无文献。</p>';return}
  $('paper').innerHTML='<h3>'+esc(a.title)+'</h3><p class="authors">'+esc(a.authors)+'</p><div class="pair"><button class="outline" id="open">'+icon('BookOpen')+'打开原文</button><button id="copy">'+icon('Copy')+'复制引用</button></div>'+rule+
  '<dl><dt>阅读状态</dt><dd><select id="state" aria-label="阅读状态">'+options(statuses,a.status)+'</select></dd><dt>年份</dt><dd>'+a.year+'</dd><dt>期刊</dt><dd>'+esc(a.journal)+'</dd><dt>所属项目</dt><dd>'+esc(a.project)+'</dd><dt>引用键</dt><dd>'+esc(a.key)+'</dd></dl>'+rule+
  '<div class="section">标签<div class="flex"></div><button id="editTag" class="link">'+icon('Plus')+'添加标签</button></div>'+
@@ -678,7 +683,7 @@ function popupHide(focus=false){panel.hidden=true;pop='';if(trigger){trigger.set
 function placePopup(){
  if(!trigger)return;
  const b=app.getBoundingClientRect(),a=trigger.getBoundingClientRect();
- if(pop==='settings'){
+ if(pop==='settings'||pop==='tags'){
    const left=w<596?(w-panel.offsetWidth)/2:Math.min(w-panel.offsetWidth-10,Math.max(10,($('rail').getBoundingClientRect().right-b.left)/scale+8));
    panel.style.left=Math.max(10,left)+'px';
    panel.style.top=Math.max(10,w<596?(h-panel.offsetHeight)/2:h-panel.offsetHeight-12)+'px';
@@ -690,8 +695,8 @@ function placePopup(){
 function popup(kind,anchor,keep=false){
  if(pop===kind&&!keep){popupHide(true);return}
  popupHide();trigger=anchor;pop=kind;trigger.setAttribute('aria-expanded','true');
- panel.className=kind==='more'?'menuPop':kind==='settings'?'settingsPop':'';panel.hidden=false;
- const label={settings:'设置',display:'选择列',more:'更多文献操作',assign:'添加到项目',trash:'移出文献库？'}[kind];
+ panel.className=kind==='more'?'menuPop':kind==='settings'?'settingsPop':kind==='tags'?'tagsPop':'';panel.hidden=false;
+ const label={tags:'标签',settings:'设置',display:'选择列',more:'更多文献操作',assign:'添加到项目',trash:'移出文献库？'}[kind];
  panel.setAttribute('aria-label',label);
  let body='<div class="poptitle">'+label+'<button class="icon" id="dismiss" aria-label="关闭">'+icon('X')+'</button></div>';
  const segment=(list,k)=>'<div class="segment">'+list.map(([val,name])=>'<button data-pref="'+k+'" data-val="'+val+'" aria-pressed="'+(cfg[k]===val)+'">'+name+'</button>').join('')+'</div>';
@@ -711,6 +716,8 @@ function popup(kind,anchor,keep=false){
  if(kind==='assign')body+='<p class="tip">把选中的 '+selection.size+' 篇示例文献同时加入目标项目，保留原项目归属。</p><label class="field">目标项目<select id="assignTo">'+options(projects,projects.find(p=>p!==scope))+'</select></label><button id="confirmAssign" class="solid moreButton">添加到项目</button>';
  if(kind==='trash')body+='<p class="warn">将从文献库和所有示例项目移除 '+selection.size+' 篇文献。<small>只影响本次演示，刷新可恢复。不会删除磁盘中的文件。</small></p><div class="popacts"><button id="done" class="outline">取消</button><button id="confirmTrash">移出 '+selection.size+' 篇</button></div>';
  if(kind==='more')body=[['Compass','发现论文'],['Network','知识图谱'],['Search','搜索工作区'],['Download','导出当前列表 BibTeX']].map(([ic,t])=>'<button class="menu" data-demo="'+t+'">'+icon(ic)+t+'</button>').join('');
+ if(kind==='tags')body+='<div class="tagcloud">'+tagButtons(scopeData())+'</div>'+(tag?'<button class="link" id="showAllCompact">显示全部文献</button>':'');
+ if(kind==='more'&&w<596)body+='<button class="menu" id="mobileTags" aria-haspopup="dialog">'+icon('Tags')+'标签</button>';
  if(kind==='more'&&w<596)body+='<button class="menu" id="mobileSettings" aria-haspopup="dialog">'+icon('Settings')+'设置</button>';
  panel.innerHTML=body;panel.scrollTop=0;placePopup();if(!keep)panel.querySelector('button,select')?.focus({preventScroll:true});
 }
@@ -735,7 +742,9 @@ function editCommit(remove){
  const a=data[active],i=+$('tagform').dataset.i,t=$('draft').value.trim();
  if(remove)a.tags.splice(i,1);
  else{if(!t)return;if(a.tags.some((x,k)=>k!==i&&x===t)){toast('这篇论文已有该标签');return}if(tintExplicit||!tints.has(t))tints.set(t,draftTint);if(i<0)a.tags.push(t);else a.tags[i]=t}
- selection.clear();refresh();toast(remove?'已移除示例标签':'已更新标签，同名标签使用同一颜色')
+ const previous=tag;
+ selection.clear();refresh();
+ toast(previous&&!tag?'当前标签已无文献，已显示全部':remove?'已移除示例标签':'已更新标签，同名标签使用同一颜色')
 }
 function changeWidth(next){cfg.wide=Math.min(+$('divider').getAttribute('aria-valuemax'),Math.max(280,next));layout();persist()}
 const divider=$('divider');
@@ -744,7 +753,6 @@ divider.onpointermove=e=>{if(dragging)changeWidth(Math.round((app.getBoundingCli
 divider.onpointercancel=divider.onlostpointercapture=divider.onpointerup=()=>{dragging=false;divider.classList.remove('active')};
 divider.ondblclick=()=>changeWidth(320);
 divider.onkeydown=e=>{let delta={ArrowLeft:8,ArrowRight:-8,Home:-999,End:999}[e.key];if(delta){e.preventDefault();changeWidth($('inspect').offsetWidth+delta)}};
-$('q').oninput=()=>{selection.clear();refresh(true)};
 app.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='tagform')editCommit(false)});
 app.addEventListener('change',e=>{
  const t=e.target;
@@ -754,10 +762,6 @@ app.addEventListener('change',e=>{
    updateBulk();return;
  }
  if(t.id==='state'){data[active].status=t.value;selection.clear();refresh();return}
- if(t.id==='byStatus'||t.id==='byTag'||t.id==='searchIn'){
-  tag=$('byTag').selectedIndex>0?$('byTag').value:'';status=$('byStatus').selectedIndex>0?$('byStatus').value:'';
-  selection.clear();refresh(true);return;
- }
  if(t.dataset.column){
    const f=t.dataset.column;
    cfg.columns=Object.keys(cols).filter(x=>x===f?t.checked:cfg.columns.includes(x));
@@ -780,11 +784,12 @@ app.addEventListener('click',e=>{
    return
  }
  const d=b.dataset;
+ if(d.browseTag!==undefined){browseTag(d.browseTag);return}
  if(d.tint!==undefined){tintExplicit=true;draftTint=+d.tint;colorButtons();$('swatches').querySelector('[data-tint="'+d.tint+'"]').focus();return}
  if(d.demo==='导出当前列表 BibTeX'){popupHide();exportBib(shown);return}
  if(d.demo){popupHide();toast('本稿仅演示文献浏览与排版，未连接「'+d.demo+'」');return}
  if(d.project!==undefined){
-  batch=false;scope=d.project;tag=status=$('q').value='';drawerOpen=false;selection.clear();active=-1;
+  batch=false;scope=d.project;tag='';drawerOpen=false;selection.clear();active=-1;
   all('[data-project]').forEach(x=>x.classList.toggle('active',x===b));
   refresh(true);return
  }
@@ -801,13 +806,15 @@ app.addEventListener('click',e=>{
  switch(b.id){
   case 'settings':popup('settings',b);break;
   case 'mobileSettings':popup('settings',$('more'));break;
-  case 'filter':showFilters();break;
+  case 'tagShortcut':popup('tags',b);break;
+  case 'mobileTags':popup('tags',$('more'));break;
+  case 'activeTag':case 'showAllCompact':case 'showAll':browseTag('');break;
   case 'display':case 'more':case 'assign':case 'trash':popup(b.id,b);break;
   case 'confirmAssign':addToProject();break;
   case 'confirmTrash':{
-    const n=selection.size;
+    const n=selection.size,previous=tag;
     for(const id of selection)data[id].removed=true;
-    popupHide();batch=false;selection.clear();refresh();toast('已移出 '+n+' 篇示例文献，刷新可恢复');break;
+    popupHide();batch=false;selection.clear();refresh();toast(previous&&!tag?'该标签已无文献，已显示其余文献':'已移出 '+n+' 篇示例文献，刷新可恢复');break;
   }
   case 'multi':multi(true);break;
   case 'restoreSettings':
@@ -820,8 +827,7 @@ app.addEventListener('click',e=>{
   case 'prev':step(-1);break;
   case 'clear':
     if(!scopeData().length){if(scope)scope='';else restoreSamples()}
-    clearQuery();break;
-  case 'activeFilters':case 'clearFilter':clearQuery();break;
+    tag='';refresh(true);break;
   case 'open':read();break;
   case 'readClose':closeRead();break;
   case 'copy':copyRefs([active]);break;
@@ -842,7 +848,6 @@ document.addEventListener('keydown',e=>{
    if(pop)popupHide(true);
    else if(e.target.id==='draft')$('cancelEdit').click();
    else if(batch)$('deselect').click();
-   else if(e.target.id==='q'&&$('q').value)return;
    else if(!$('inspect').hidden)toggleInfo();
    return;
  }
@@ -866,13 +871,12 @@ document.addEventListener('keydown',e=>{
 $('tour').onchange=()=>{
  const scene=$('tour').value;if(!scene)return;restoreSamples();
  popupHide();if(!$('reading').hidden)closeRead();
- batch=false;selection.clear();scope=tag=status=$('q').value='';$('searchIn').value='title';active=0;drawerOpen=false;cfg=initial();
+ batch=false;selection.clear();scope=tag='';active=0;drawerOpen=false;cfg=initial();
  forced=scene==='compact'?900:1380;cfg.scheme=scene==='night'?'dark':'light';
  if(scene==='compact')cfg.size=18;
- if(scene==='search')$('q').value='solar';
+ if(scene==='tags')tag='蒸发';
  all('[data-w]').forEach(x=>x.classList.toggle('chosen',+x.dataset.w===forced));refresh(true);
  if(scene==='batch'){multi(true);for(const a of shown.slice(0,3))pick(a.id)}
- if(scene==='search')showFilters();
  if(scene==='compact'&&shown.length)selectPaper(shown[0].id,true);
  $('tour').value='';
 };
