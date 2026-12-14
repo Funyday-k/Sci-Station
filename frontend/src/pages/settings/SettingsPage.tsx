@@ -37,12 +37,13 @@ import {
   type WorkspaceInfo,
   type WorkspaceModulesResponse,
 } from "@/bridge/studio-api";
-import { useAppLocation } from "@/bridge/router";
+import { navigate, useAppLocation } from "@/bridge/router";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type SidebarItem } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
 import { cn } from "@/lib/cn";
@@ -70,15 +71,6 @@ function parseSectionParam(raw: string | null): SectionId | null {
   return null;
 }
 
-function initialSectionFromURL(): SectionId {
-  try {
-    return parseSectionParam(new URLSearchParams(window.location.search).get("section")) ?? "general";
-  } catch {
-    // Ignore invalid URL environments.
-  }
-  return "general";
-}
-
 export function SettingsPage() {
   const {
     theme,
@@ -93,19 +85,14 @@ export function SettingsPage() {
 
   const { preference: languagePref, locale, setLanguagePreference } = useInterfaceLanguage();
   const { search } = useAppLocation();
-  const [section, setSection] = useState<SectionId>(initialSectionFromURL);
+  const section = parseSectionParam(new URLSearchParams(search).get("section")) ?? "general";
+  const [pendingSection, setPendingSection] = useState<SectionId | null>(null);
   const [appearanceMode, setAppearanceMode] = useState<"system" | "light" | "dark">("system");
   const [appearanceStatus, setAppearanceStatus] = useState("");
   const [settings, setSettings] = useState<StudioSettings | null>(null);
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
-  useEffect(() => {
-    const nextSection = parseSectionParam(new URLSearchParams(search).get("section"));
-    if (nextSection) {
-      setSection(nextSection);
-    }
-  }, [search]);
-  const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  const [workspace, setWorkspace] = useState<(WorkspaceInfo & { folder?: string; desktop?: boolean }) | null>(null);
   const [modulesState, setModulesState] = useState<WorkspaceModulesResponse | null>(null);
   const [moduleStatus, setModuleStatus] = useState("");
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
@@ -194,6 +181,25 @@ export function SettingsPage() {
       draftAutoRead !== (settings.tool_budget?.auto_read ?? true)
     );
   }, [draftAutoRead, draftMaxChildren, draftMaxSteps, draftTimeout, settings]);
+
+  useEffect(() => {
+    if (!collabDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [collabDirty]);
+
+  function selectSection(id: SectionId) {
+    if (id === section) return;
+    if (collabDirty && section === "cli") {
+      setPendingSection(id);
+      return;
+    }
+    navigate(`/settings?section=${id}`);
+  }
 
   async function saveInstantAppearance(
     patch: Partial<Pick<StudioSettings, "appearance" | "color_theme" | "text_size" | "reading_font">>,
@@ -369,49 +375,49 @@ export function SettingsPage() {
       id: "general",
       label: isEn ? "General & Appearance" : "通用与外观",
       active: section === "general",
-      onClick: () => setSection("general"),
+      onClick: () => selectSection("general"),
       icon: <Palette className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "library",
       label: isEn ? "Library Settings" : "文献库设置",
       active: section === "library",
-      onClick: () => setSection("library"),
+      onClick: () => selectSection("library"),
       icon: <BookOpen className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "projects",
       label: isEn ? "Project Settings" : "项目管理设置",
       active: section === "projects",
-      onClick: () => setSection("projects"),
+      onClick: () => selectSection("projects"),
       icon: <FolderKanban className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "models",
       label: isEn ? "Models & Providers" : "模型与服务商",
       active: section === "models",
-      onClick: () => setSection("models"),
+      onClick: () => selectSection("models"),
       icon: <Cpu className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "cli",
       label: isEn ? "AI, CLI & Prompts" : "AI、CLI 与提示词",
       active: section === "cli",
-      onClick: () => setSection("cli"),
+      onClick: () => selectSection("cli"),
       icon: <Terminal className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "extensions",
       label: isEn ? "Extensions & Plugins" : "扩展与插件",
       active: section === "extensions",
-      onClick: () => setSection("extensions"),
+      onClick: () => selectSection("extensions"),
       icon: <Puzzle className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
     {
       id: "about",
       label: isEn ? "About" : "关于",
       active: section === "about",
-      onClick: () => setSection("about"),
+      onClick: () => selectSection("about"),
       icon: <Info className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />,
     },
   ];
@@ -614,12 +620,13 @@ export function SettingsPage() {
             <Card>
               <CardTitle>{isEn ? "Library Storage & Conversion" : "文献库存储与解析"}</CardTitle>
               <CardDescription>
-                {workspace?.root
-                  ? `${isEn ? "Shared library workspace:" : "当前公共论文库根目录："}${workspace.root}`
-                  : isEn
-                    ? "Manage PDF storage, MinerU Markdown conversion, literature discovery, and BibTeX export."
-                    : "管理公共论文库目录、PDF 结构化转换、文献发现与引文导出。"}
+                {isEn
+                  ? "Your shared library and projects use the same workspace data folder."
+                  : "公共文献库和项目共用同一个工作区数据文件夹。"}
               </CardDescription>
+              <Button variant="ghost" size="sm" onClick={() => selectSection("projects")}>
+                {isEn ? "Change workspace data folder →" : "更改工作区数据文件夹 →"}
+              </Button>
 
               <div className="mt-4 divide-y divide-line">
                 <div className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -730,11 +737,12 @@ export function SettingsPage() {
                 <div>
                   <CardTitle>{isEn ? "Workspace & Project Modules" : "工作区目录与项目模块"}</CardTitle>
                   <CardDescription>
-                    {workspace?.root
-                      ? `${isEn ? "Active data folder:" : "当前项目数据目录："}${workspace.root}`
-                      : isEn
-                        ? "Configure project workspace modules, tasks, notes, and knowledge graph."
-                        : "管理当前工作区目录与项目默认启用的任务、笔记、知识库等模块。"}
+                    {isEn
+                      ? "The active data folder stores both your shared library and your projects."
+                      : "当前数据文件夹同时存储公共文献库和各个项目。"}
+                    {(workspace?.root || workspace?.folder) && (
+                      <span className="mt-1 block break-all font-mono">{workspace.root || workspace.folder}</span>
+                    )}
                   </CardDescription>
                 </div>
                 <a
@@ -932,6 +940,7 @@ export function SettingsPage() {
                     type="number"
                     min={10}
                     max={1800}
+                    disabled={!settings || savingCollab}
                     value={draftTimeout}
                     onChange={(e) => setDraftTimeout(e.target.value)}
                     className="h-9 w-full rounded-[6px] border border-control-line bg-surface px-2.5 text-[13.5px] text-ink-strong tabular-nums"
@@ -944,6 +953,7 @@ export function SettingsPage() {
                     type="number"
                     min={2}
                     max={40}
+                    disabled={!settings || savingCollab}
                     value={draftMaxSteps}
                     onChange={(e) => setDraftMaxSteps(e.target.value)}
                     className="h-9 w-full rounded-[6px] border border-control-line bg-surface px-2.5 text-[13.5px] text-ink-strong tabular-nums"
@@ -956,6 +966,7 @@ export function SettingsPage() {
                     type="number"
                     min={0}
                     max={5}
+                    disabled={!settings || savingCollab}
                     value={draftMaxChildren}
                     onChange={(e) => setDraftMaxChildren(e.target.value)}
                     className="h-9 w-full rounded-[6px] border border-control-line bg-surface px-2.5 text-[13.5px] text-ink-strong tabular-nums"
@@ -975,6 +986,7 @@ export function SettingsPage() {
                   </div>
                 </div>
                 <Switch
+                  disabled={!settings || savingCollab}
                   checked={draftAutoRead}
                   onCheckedChange={setDraftAutoRead}
                   aria-label={isEn ? "Automatically allow discussion reads" : "自动批准讨论中的读取"}
@@ -1085,12 +1097,20 @@ export function SettingsPage() {
             <CardTitle>Sci-Station</CardTitle>
             <CardDescription>
               {isEn
-                ? "Local-first Research Workstation · Go/Wails desktop host + React 19 / Tailwind CSS v4 / Base UI."
-                : "本地优先科研工作台 · Go/Wails 原生内核 + React 19 / Tailwind CSS v4 / Base UI。"}
+                ? "Organize papers, notes, and research projects in your local workspace."
+                : "在本地工作区整理论文、笔记和研究项目。"}
             </CardDescription>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Badge variant="accent">Sci-Station Desktop</Badge>
-              <Badge variant="success">100% Offline Fonts</Badge>
+              {workspace?.name && (
+                <span>{isEn ? "Workspace" : "当前工作区"} · {workspace.name}</span>
+              )}
+              {typeof workspace?.desktop === "boolean" && (
+                <Badge variant="neutral">
+                  {workspace.desktop
+                    ? (isEn ? "Desktop app" : "桌面应用")
+                    : (isEn ? "Local server" : "本地服务器")}
+                </Badge>
+              )}
               <a
                 href="/api-docs"
                 className="ml-auto text-[13px] font-medium text-accent no-underline hover:underline"
@@ -1101,6 +1121,29 @@ export function SettingsPage() {
           </Card>
         )}
       </div>
+      <Dialog open={pendingSection !== null} onOpenChange={(open) => { if (!open) setPendingSection(null); }}>
+        <DialogContent
+          title={isEn ? "Discard unsaved changes?" : "放弃未保存的修改？"}
+          closeLabel={isEn ? "Close" : "关闭"}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setPendingSection(null)}>
+                {isEn ? "Keep editing" : "继续编辑"}
+              </Button>
+              <Button variant="danger" onClick={() => {
+                if (!pendingSection) return;
+                resetCollaborationDraft();
+                navigate(`/settings?section=${pendingSection}`);
+                setPendingSection(null);
+              }}>
+                {isEn ? "Discard and leave" : "放弃修改并离开"}
+              </Button>
+            </>
+          }
+        >
+          {isEn ? "Leaving will discard your changes to collaboration settings." : "离开将放弃本次对协作设置的修改。"}
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

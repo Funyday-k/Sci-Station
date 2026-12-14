@@ -25,7 +25,7 @@ export function ThemeSuitePicker({
             aria-pressed={selected}
             onClick={() => onChange(suite.id)}
             className={cn(
-              "cursor-pointer rounded-[8px] border p-2 text-left transition-all duration-150",
+              "cursor-pointer rounded-[8px] border p-2 text-left transition-[transform,border-color,box-shadow] duration-150",
               selected
                 ? "border-accent bg-surface ring-2 ring-accent/20"
                 : "border-line bg-surface hover:border-button-line hover:-translate-y-[1px]"

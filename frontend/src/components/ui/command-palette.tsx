@@ -14,12 +14,14 @@ export function CommandPalette({
   open,
   onOpenChange,
   actions,
+  emptyText = "No matching commands.",
   placeholder = "输入命令或主题…",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actions: readonly CommandAction[];
   placeholder?: string;
+  emptyText?: string;
 }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -59,9 +61,9 @@ export function CommandPalette({
             ESC
           </kbd>
         </div>
-        <Command.List className="max-h-72 overflow-y-auto p-1.5">
+        <Command.List className="max-h-72 overflow-y-auto overscroll-contain p-1.5">
           <Command.Empty className="py-6 text-center text-[13px] text-ink-muted">
-            No matching commands.
+            {emptyText}
           </Command.Empty>
           {actions.map((action) => (
             <Command.Item

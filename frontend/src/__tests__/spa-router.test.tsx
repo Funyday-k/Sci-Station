@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "@/components/layout/AppShell";
 import {
   canHandleSpaUrl,
   installSpaLinkInterceptor,
@@ -7,6 +9,16 @@ import {
   useAppLocation,
   withModernQuery,
 } from "@/bridge/router";
+
+function renderProjectShell(locale: "zh-CN" | "en" = "zh-CN") {
+  render(
+    <AppShell title="扩散模型" locale={locale} theme="light" readingFont="serif"
+      projects={[{ id: "p1", name: "扩散模型" }, { id: "p2", name: "光谱" }]}
+      onToggleTheme={vi.fn()} onToggleReadingFont={vi.fn()} onSelectColorSuite={vi.fn()}>
+      项目概览
+    </AppShell>
+  );
+}
 
 function LocationProbe() {
   const { pathname, search } = useAppLocation();
@@ -42,6 +54,43 @@ describe("SPA client-side router", () => {
     expect(canHandleSpaUrl(new URL("/settings?ui=classic", window.location.origin))).toBe(false);
     expect(canHandleSpaUrl(new URL("/api-docs", window.location.origin))).toBe(false);
     expect(canHandleSpaUrl(new URL("https://example.com/lab"))).toBe(false);
+  });
+
+  it("marks only the selected project and exposes the main content landmark", async () => {
+    window.history.replaceState({}, "", "/research?project=p1");
+    renderProjectShell();
+    const sidebar = screen.getByLabelText("工作区导航");
+    expect(within(sidebar).getByRole("link", { name: "扩散模型" })).toHaveAttribute("aria-current", "page");
+    expect(within(sidebar).getAllByRole("link", { current: "page" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /跳.*主/ })).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+
+  it("moves the single command trigger between the sidebar and top bar", async () => {
+    const user = userEvent.setup();
+    renderProjectShell();
+    expect(screen.getAllByText("⌘K")).toHaveLength(1);
+    expect(within(screen.getByLabelText("工作区导航")).getByRole("button", { name: "打开命令面板" })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "切换导航" });
+    await user.click(toggle);
+    try {
+      expect(within(screen.getByRole("banner")).getByRole("button", { name: "命令面板" })).toBeInTheDocument();
+    } finally {
+      await user.click(toggle);
+    }
+  });
+
+  it.each([
+    ["zh-CN", "前往 · 主页", "未找到匹配的命令"],
+    ["en", "Go to Home", "No matching commands."],
+  ] as const)("shows localized commands and empty results in %s", async (locale, home, empty) => {
+    const user = userEvent.setup();
+    renderProjectShell(locale);
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "zzzzzz");
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    await user.clear(screen.getByRole("combobox"));
+    expect(screen.getByText(home)).toBeInTheDocument();
   });
 
   it("preserves ?ui=modern on internal routes without overriding ?ui=classic", () => {
