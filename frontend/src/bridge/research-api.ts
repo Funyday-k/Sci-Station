@@ -4,7 +4,12 @@ import type { ResearchProject } from "@/bridge/studio-api";
 export interface PaperAnnotation {
   id: string;
   page?: number;
+  kind?: "highlight" | "underline" | "note";
   selected_text?: string;
+  rects?: { x: number; y: number; width: number; height: number }[];
+  selectionStart?: number;
+  selectionEnd?: number;
+  ocr?: boolean;
   note?: string;
   color?: string;
   created_at?: string;
@@ -36,6 +41,7 @@ export interface ResearchPaper {
   revision?: number;
   markdown_source?: { sha256?: string; available?: boolean; path?: string; status?: string };
   annotations?: PaperAnnotation[];
+  reading_position?: { page?: number; sourceHash?: string };
   updated_at?: string;
 }
 
@@ -112,6 +118,22 @@ export function fetchPapers(projectId?: string): Promise<ResearchPaper[]> {
 
 export function fetchPaperDetail(paperId: string): Promise<ResearchPaper> {
   return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`).then(normalizePaper);
+}
+
+// Annotation PUT replaces the entire record, including the PDF text anchor.
+// Pin writes to the revision the editor opened against, even for a new note.
+export function savePaperAnnotation(paperId: string, revision: number, note: string,
+  target: PaperAnnotation | number): Promise<PaperAnnotation> {
+  const adding = typeof target === "number";
+  if (!Number.isSafeInteger(revision) || revision < 1 || (!adding && !target.id)) {
+    return Promise.reject(new Error("Missing annotation identity or paper revision"));
+  }
+  const path = `/api/research/papers/${encodeURIComponent(paperId)}/annotations`;
+  const suffix = adding ? "" : "/" + encodeURIComponent(target.id);
+  return requestJSON<PaperAnnotation>(`${path}${suffix}?revision=${revision}`, {
+    method: adding ? "POST" : "PUT",
+    body: adding ? { kind: "note", page: target, note } : { ...target, note },
+  });
 }
 
 export function updatePaperReading(paper: ResearchPaper, changes: { tags: string[] } | { status: NonNullable<ResearchPaper["status"]> }) {
