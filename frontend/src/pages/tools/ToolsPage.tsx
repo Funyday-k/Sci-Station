@@ -14,14 +14,15 @@ import {
   type ColorSuite,
   type ReadingFont,
 } from "@/bridge/appearance";
-import { fetchPapers, type ResearchPaper } from "@/bridge/research-api";
+import { fetchPapers, normalizePaper, type ResearchPaper } from "@/bridge/research-api";
 import {
   fetchProjects,
   getCachedProjects,
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { useAppLocation } from "@/bridge/router";
+import { getCredentialSession } from "@/bridge/provider-api";
+import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ interface DiscoveryPaper {
   title?: string;
   authors?: string[];
   summary?: string;
+  abstract?: string;
+  paper_id?: string;
   arxiv?: string;
   doi?: string;
   score?: number;
@@ -55,14 +58,67 @@ interface ReminderSettings {
   platform?: string;
 }
 
-function initialTab(): ToolsTab {
-  try {
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "convert" || t === "calendar") return t;
-  } catch {
-    // Ignore invalid URL.
+function minerRequest<T>(route: string, body?: object) {
+  const session = getCredentialSession();
+  return requestJSON<T>(`/api/research/tools/mineru/${route}`, {
+    body, trusted: true,
+    headers: session ? { "X-Sci-Station-Credential-Session": session } : {},
+  });
+}
+
+interface MinerPreview { markdown: string; sha256: string; assetsSha256?: string; bound: boolean }
+
+function ConversionAction({ paper, enabled, isEn, onSaved }: {
+  paper: ResearchPaper; enabled: boolean; isEn: boolean; onSaved: (updated: ResearchPaper) => void;
+}) {
+  const [batch, setBatch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<MinerPreview | null>(null);
+
+  async function act() {
+    if (busy || !enabled) return;
+    if (!batch && !window.confirm(isEn
+      ? `Upload the PDF for “${paper.title || paper.id}” to MinerU for conversion?`
+      : `将《${paper.title || paper.id}》的原始 PDF 上传至 MinerU 进行转换？`)) return;
+    setBusy(true);
+    setError("");
+    const input = { paper: paper.id, batch };
+    try {
+      if (!batch) {
+        const result = await minerRequest<{ batch: string }>("start", { paper: paper.id });
+        setBatch(result.batch);
+        setMessage(isEn ? "Submitted to MinerU" : "已提交至 MinerU");
+      } else if (preview) {
+        const updated = await minerRequest<ResearchPaper>("result", { ...input, saveSource: true,
+          revision: paper.revision, expectedHash: preview.sha256, expectedAssetsHash: preview.assetsSha256 || "" });
+        onSaved(normalizePaper(updated));
+      } else {
+        const status = await minerRequest<{ state: string }>("status", input);
+        if (status.state === "done") {
+          const result = await minerRequest<MinerPreview>("result", input);
+          setPreview(result);
+          setMessage(result.bound ? (isEn ? "Review the Markdown before saving." : "请核对 Markdown 后保存。")
+            : (isEn ? "The result could not be matched to this PDF." : "转换结果无法与当前 PDF 匹配。"));
+        } else {
+          setMessage(isEn ? "Conversion in progress" : "正在转换");
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : isEn ? "Conversion failed" : "转换失败");
+    } finally { setBusy(false); }
   }
-  return "discover";
+
+  return <div className="space-y-2">
+    <Button size="sm" disabled={busy || !enabled || (!!preview && (!preview.bound || !paper.revision))} onClick={() => void act()}>
+      {busy ? (isEn ? "Working…" : "处理中…") : preview ? (isEn ? "Save Markdown" : "保存 Markdown")
+        : batch ? (isEn ? "Check progress" : "查看进度") : (isEn ? "Convert to Markdown" : "转换为 Markdown")}
+    </Button>
+    {message && <p role="status" className="text-ink-muted">{message}</p>}
+    {error && <p role="alert" className="text-danger">{error}</p>}
+    {preview && <details open><summary>Markdown</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap">{preview.markdown}</pre></details>}
+  </div>;
 }
 
 export function ToolsPage() {
@@ -72,15 +128,10 @@ export function ToolsPage() {
 
   const { locale } = useInterfaceLanguage();
   const { search } = useAppLocation();
-  const [tab, setTab] = useState<ToolsTab>(initialTab);
+  const requestedTab = new URLSearchParams(search).get("tab");
+  const tab: ToolsTab = requestedTab === "calendar" || requestedTab === "convert" ? requestedTab : "discover";
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
-  useEffect(() => {
-    const t = new URLSearchParams(search).get("tab");
-    if (t === "discover" || t === "convert" || t === "calendar") {
-      setTab(t);
-    }
-  }, [search]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [discovery, setDiscovery] = useState<DiscoveryResponse | null>(null);
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings | null>(null);
@@ -92,6 +143,61 @@ export function ToolsPage() {
   const [statusMessage, setStatusMessage] = useState("");
 
   const isEn = locale === "en";
+
+  const [credentialSession, setCredentialSession] = useState(getCredentialSession);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [token, setToken] = useState("");
+  const [savingToken, setSavingToken] = useState(false);
+  const [credentialError, setCredentialError] = useState("");
+  const [importState, setImportState] = useState<Record<string, "loading" | "imported">>({});
+  const [importError, setImportError] = useState("");
+
+  useEffect(() => {
+    const sync = () => setCredentialSession(getCredentialSession());
+    window.addEventListener("scistation:credential-session", sync);
+    sync();
+    return () => window.removeEventListener("scistation:credential-session", sync);
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "convert" || !credentialSession) return;
+    let active = true;
+    setConfigured(null);
+    setCredentialError("");
+    void minerRequest<{ configured: boolean }>("credential")
+      .then(data => { if (active) setConfigured(data.configured); })
+      .catch(err => { if (active) setCredentialError(err instanceof Error ? err.message : String(err)); });
+    return () => { active = false; };
+  }, [tab, credentialSession]);
+
+  async function saveToken() {
+    if (!token.trim() || savingToken) return;
+    setSavingToken(true);
+    setCredentialError("");
+    try {
+      const result = await minerRequest<{ configured: boolean }>("credential", { action: "save", token: token.trim() });
+      setConfigured(result.configured);
+      setToken("");
+    } catch (err) {
+      setCredentialError(err instanceof Error ? err.message : isEn ? "Could not save token" : "无法保存 Token");
+    } finally { setSavingToken(false); }
+  }
+
+  async function importCandidate(identifier: string) {
+    if (!identifier || importState[identifier]) return;
+    setImportState(prev => ({ ...prev, [identifier]: "loading" }));
+    setImportError("");
+    try {
+      const paper = await requestJSON<ResearchPaper>("/api/research/papers", {
+        method: "POST", body: { identifier, allow_link_only: true, fetch_pdf: true },
+      });
+      setImportState(prev => ({ ...prev, [identifier]: "imported" }));
+      setPapers(prev => [...prev.filter(p => p.id !== paper.id), normalizePaper(paper)]);
+    } catch (err) {
+      setImportState(prev => { const next = { ...prev }; delete next[identifier]; return next; });
+      setImportError(err instanceof Error ? err.message : isEn ? "Import failed" : "导入失败");
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -133,7 +239,7 @@ export function ToolsPage() {
         method: "POST",
         body: {
           query: query.trim(),
-          category,
+          categories: category.split(/[,\s]+/).filter(Boolean),
           cross_list: crossList,
         },
       });
@@ -192,7 +298,7 @@ export function ToolsPage() {
               key={id}
               type="button"
               aria-pressed={tab === id}
-              onClick={() => setTab(id)}
+              onClick={() => navigate(`/tools?tab=${id}`)}
               className={cn(
                 "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                 tab === id
@@ -289,9 +395,13 @@ export function ToolsPage() {
               <h2 className="m-0 text-[14.5px] font-semibold text-ink-strong">
                 {isEn ? "Discovery Feed" : "最新候选文献"}
               </h2>
+              {importError && <p role="alert" className="text-danger">{importError}</p>}
               {discoveryItems.length > 0 ? (
                 <div className="space-y-2.5">
-                  {discoveryItems.slice(0, 15).map((item, idx) => (
+                  {discoveryItems.slice(0, 15).map((item, idx) => {
+                    const identifier = item.arxiv || item.doi || item.id || "";
+                    const imported = importState[identifier] === "imported" || papers.some(p => p.id === item.paper_id || (item.arxiv && p.arxiv === item.arxiv) || (item.doi && p.doi?.toLowerCase() === item.doi.toLowerCase()));
+                    return (
                     <Card key={item.id || item.arxiv || idx} className="p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -306,13 +416,25 @@ export function ToolsPage() {
                         </div>
                         {item.arxiv && <Badge variant="accent">{item.arxiv}</Badge>}
                       </div>
-                      {item.summary && (
+                      {(item.summary || item.abstract) && (
                         <p className="mt-2 mb-0 line-clamp-3 font-reading text-[13.5px] leading-relaxed text-ink">
-                          {item.summary}
+                          {item.summary || item.abstract}
                         </p>
                       )}
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <Button size="sm" disabled={!identifier || imported || importState[identifier] === "loading"}
+                          onClick={() => void importCandidate(identifier)}>
+                          {imported ? (isEn ? "Imported" : "已导入") : importState[identifier] === "loading"
+                            ? (isEn ? "Importing…" : "导入中…") : (isEn ? "Import to Library" : "导入文献库")}
+                        </Button>
+                        {(item.arxiv || item.doi) && <a className="text-accent hover:underline" target="_blank" rel="noreferrer"
+                          href={item.arxiv ? `https://arxiv.org/abs/${item.arxiv.split("/").map(encodeURIComponent).join("/")}`
+                            : `https://doi.org/${item.doi!.split("/").map(encodeURIComponent).join("/")}`}>
+                          {item.arxiv ? "arXiv ↗" : "DOI ↗"}
+                        </a>}
+                      </div>
                     </Card>
-                  ))}
+                  );})}
                 </div>
               ) : (
                 <div className="flex h-13 items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
@@ -348,6 +470,20 @@ export function ToolsPage() {
               </Button>
             </div>
 
+            <div className="mt-4 space-y-2 border-t border-line pt-3">
+              <p role="status" className="text-ink-muted">
+                {!credentialSession ? (isEn ? "Open the desktop app to configure your MinerU token." : "请在桌面应用中配置 MinerU Token。")
+                  : configured === true ? (isEn ? "MinerU token configured" : "MinerU Token 已配置")
+                  : configured === false ? (isEn ? "Configure a MinerU token to convert PDFs." : "请先配置 MinerU Token，再转换 PDF。")
+                  : credentialError ? "" : (isEn ? "Checking MinerU token…" : "正在检查 MinerU Token…")}
+              </p>
+              {credentialSession && <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void saveToken(); }}>
+                <label>MinerU Token <input type="password" autoComplete="off" disabled={savingToken}
+                  value={token} onChange={e => setToken(e.target.value)} className="rounded border border-control-line bg-surface px-2" /></label>
+                <Button size="sm" type="submit" disabled={savingToken || !token.trim()}>{isEn ? "Save token" : "保存 Token"}</Button>
+              </form>}
+              {credentialError && <p role="alert" className="text-danger">{credentialError}</p>}
+            </div>
             <div className="mt-4 space-y-2">
               {pdfPapers.length > 0 ? (
                 pdfPapers.map((paper) => (
@@ -370,11 +506,13 @@ export function ToolsPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      {!paper.markdown_source?.available && <ConversionAction paper={paper} enabled={configured === true && !!credentialSession} isEn={isEn}
+                        onSaved={updated => setPapers(list => list.map(p => p.id === updated.id ? updated : p))} />}
                       <Badge variant={paper.markdown_source?.available ? "success" : "neutral"}>
                         {paper.markdown_source?.available ? "Markdown" : "PDF"}
                       </Badge>
                       <a
-                        href={`/reader?paper=${encodeURIComponent(paper.id)}&ui=modern`}
+                        href={withModernQuery(`/reader?paper=${encodeURIComponent(paper.id)}`)}
                         className="inline-flex items-center gap-1 text-[12px] font-medium text-accent no-underline hover:underline"
                       >
                         <BookOpen className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
@@ -387,7 +525,7 @@ export function ToolsPage() {
                 <div className="flex h-12 items-center justify-between rounded-[8px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
                   <span>{isEn ? "No local PDFs imported yet." : "当前尚未导入本地 PDF。"}</span>
                   <a
-                    href="/research?ui=modern"
+                    href={withModernQuery("/research?view=library")}
                     className="font-medium text-accent no-underline hover:underline"
                   >
                     {isEn ? "Open Workbench →" : "前往科研工作台 →"}
@@ -417,7 +555,7 @@ export function ToolsPage() {
                     : "请在 macOS 原生 Sci-Station 桌面端中授权系统日历与提醒访问。"}
               </div>
               <Badge variant={reminderSettings?.available ? "success" : "neutral"}>
-                {reminderSettings?.available ? "Ready" : "Native macOS"}
+                {reminderSettings?.available ? (isEn ? "Ready" : "已就绪") : (isEn ? "Native macOS" : "macOS 原生集成")}
               </Badge>
             </div>
           </Card>

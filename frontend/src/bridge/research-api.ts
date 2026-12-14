@@ -18,12 +18,14 @@ export interface ResearchPaper {
   venue?: string;
   doi?: string;
   arxiv_id?: string;
+  arxiv?: string;
+  publication_title?: string;
   abstract?: string;
   project_ids?: string[];
   has_pdf?: boolean;
   file_sha256?: string;
   revision?: number;
-  markdown_source?: { available?: boolean; path?: string; status?: string };
+  markdown_source?: { sha256?: string; available?: boolean; path?: string; status?: string };
   annotations?: PaperAnnotation[];
   updated_at?: string;
 }
@@ -64,21 +66,65 @@ export function createProject(input: { name: string }): Promise<ResearchProject>
   });
 }
 
+export function normalizePaper(paper: ResearchPaper): ResearchPaper {
+  const markdown = paper.markdown_source;
+  return {
+    ...paper,
+    venue: paper.venue || paper.publication_title,
+    arxiv_id: paper.arxiv_id || paper.arxiv,
+    markdown_source: markdown && { ...markdown, available: markdown.available ?? !!markdown.sha256 },
+  };
+}
+
 export function fetchPapers(projectId?: string): Promise<ResearchPaper[]> {
   const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
   return requestJSON<ResearchPaper[]>(`/api/research/papers${qs}`).then((data) =>
-    Array.isArray(data) ? data : []
+    Array.isArray(data) ? data.map(normalizePaper) : []
   );
 }
 
 export function fetchPaperDetail(paperId: string): Promise<ResearchPaper> {
-  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`);
+  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`).then(normalizePaper);
+}
+
+export function addPaperToProject(paper: ResearchPaper, projectId: string): Promise<ResearchPaper> {
+  const memberships = paper.project_ids ?? [];
+  if (memberships.includes(projectId)) return Promise.resolve(paper);
+  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paper.id)}`, {
+    method: "PATCH",
+    body: { revision: paper.revision, project_ids: [...memberships, projectId] },
+  });
+}
+
+export interface PaperRemovalImpact {
+  title: string;
+  revision: number;
+  confirmation: string;
+  hasPDF: boolean;
+  hasMarkdown: boolean;
+  annotations: number;
+  relatedTasks: number;
+  projects: { name: string; wikiPages: number; archivedWikiPages: number }[];
+}
+
+export function previewPaperRemoval(paperId: string): Promise<PaperRemovalImpact> {
+  return requestJSON<PaperRemovalImpact>(`/api/research/papers/${encodeURIComponent(paperId)}/removal`);
+}
+
+export function removePaper(paperId: string, impact: PaperRemovalImpact): Promise<void> {
+  const params = new URLSearchParams({
+    revision: String(impact.revision),
+    confirmation: impact.confirmation,
+  });
+  return requestJSON<void>(`/api/research/papers/${encodeURIComponent(paperId)}/removal?${params}`, {
+    method: "DELETE",
+  });
 }
 
 export function fetchPaperBody(paperId: string): Promise<{ markdown?: string; content?: string; text?: string }> {
-  return requestJSON<{ markdown?: string; content?: string; text?: string }>(
+  return requestJSON<string | { markdown?: string; content?: string; text?: string }>(
     `/api/research/papers/${encodeURIComponent(paperId)}/body`
-  );
+  ).then(body => typeof body === "string" ? { markdown: body } : body);
 }
 
 export function fetchProjectTasks(projectId: string): Promise<ResearchTask[]> {
@@ -93,7 +139,18 @@ export function createProjectTask(
 ): Promise<ResearchTask> {
   return requestJSON<ResearchTask>(
     `/api/research/projects/${encodeURIComponent(projectId)}/tasks`,
-    { method: "POST", body: { status: "todo", ...input } }
+    { method: "POST", body: { status: "open", ...input } }
+  );
+}
+
+export function updateProjectTask(
+  projectId: string,
+  taskId: string,
+  input: { status: "open" | "done"; revision: number }
+): Promise<ResearchTask> {
+  return requestJSON<ResearchTask>(
+    `/api/research/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
+    { method: "PATCH", body: input }
   );
 }
 
@@ -104,11 +161,24 @@ export function fetchProjectNotes(projectId: string): Promise<ResearchNote[]> {
 }
 
 export function fetchKnowledgeRecords(projectId: string): Promise<KnowledgeRecordSummary[]> {
-  return requestJSON<{ records?: KnowledgeRecordSummary[] } | KnowledgeRecordSummary[]>(
-    `/api/research/knowledge/records?project=${encodeURIComponent(projectId)}`,
-    { trusted: true }
-  ).then((data) => {
-    if (Array.isArray(data)) return data;
-    return Array.isArray(data?.records) ? data.records : [];
+  interface Entry {
+    record: { fields: KnowledgeRecordSummary; body?: string };
+    path: string;
+    status: string;
+    health?: string[];
+  }
+  return requestJSON<{ records?: KnowledgeRecordSummary[] } | (KnowledgeRecordSummary | Entry)[]>(
+    `/api/research/knowledge/records?project=${encodeURIComponent(projectId)}`, { trusted: true }
+  ).then(data => {
+    const rows = Array.isArray(data) ? data : data?.records || [];
+    return rows.flatMap(row => {
+      if (!("record" in row)) return [row];
+      if (row.status === "archived" || !(row.path.endsWith(".md") || typeof row.record.body === "string")) return [];
+      const health = row.health || [];
+      const sourceHealth = health.find(state => ["missing", "broken", "unreadable"].includes(state))
+        || health.find(state => ["changed", "stale", "invalidLocator"].includes(state))
+        || health.find(state => state !== "fresh") || health[0];
+      return [{ ...row.record.fields, statement: row.record.body, status: row.status, source_health: sourceHealth }];
+    });
   });
 }

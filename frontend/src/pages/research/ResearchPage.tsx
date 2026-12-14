@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -23,6 +23,10 @@ import {
 } from "@/bridge/appearance";
 import {
   createProjectTask,
+  updateProjectTask,
+  addPaperToProject,
+  previewPaperRemoval,
+  removePaper,
   fetchKnowledgeRecords,
   fetchPapers,
   fetchProjectNotes,
@@ -59,31 +63,50 @@ function resolveTabFromParams(params: URLSearchParams): WorkbenchTab {
   return "overview";
 }
 
-function initialQuery(key: string): string {
-  try {
-    return new URLSearchParams(window.location.search).get(key) || "";
-  } catch {
-    return "";
+function taskLabel(status: string, en: boolean) {
+  switch (status) {
+    case "open": case "todo": return en ? "To do" : "待办";
+    case "inProgress": case "doing": return en ? "In progress" : "进行中";
+    case "done": return en ? "Done" : "已完成";
+    case "cancelled": return en ? "Cancelled" : "已取消";
+    default: return en ? "Unknown" : "未知状态";
+  }
+}
+
+function claimHealth(value: string, en: boolean) {
+  switch (value.toLowerCase()) {
+    case "healthy": case "ok": case "fresh":
+      return { variant: "success", label: en ? "Source verified" : "来源已核验" } as const;
+    case "stale": case "changed":
+      return { variant: "warning", label: en ? "Source changed" : "来源已变更" } as const;
+    case "invalidlocator":
+      return { variant: "warning", label: en ? "Invalid locator" : "来源定位无效" } as const;
+    case "unreadable": case "missing": case "broken":
+      return { variant: "danger", label: en ? "Source unavailable" : "来源不可用" } as const;
+    default:
+      return { variant: "neutral", label: en ? "Unverified" : "待核验" } as const;
   }
 }
 
 export function ResearchPage() {
+  const { search } = useAppLocation();
+  const params = new URLSearchParams(search);
+  const project = params.get("project") || "";
+  const [created, setCreated] = useState<ResearchProject | null>(null);
+  return <ResearchWorkspace key={project} selectedProjectId={project}
+    activeTab={resolveTabFromParams(params)} newProject={params.get("new") === "1"}
+    created={created?.id === project ? created : null} onCreated={setCreated} />;
+}
+
+function ResearchWorkspace({ selectedProjectId, activeTab, newProject, created, onCreated }: {
+  selectedProjectId: string; activeTab: WorkbenchTab; newProject: boolean;
+  created: ResearchProject | null; onCreated: (project: ResearchProject) => void;
+}) {
   const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
 
   const { locale } = useInterfaceLanguage();
-  const { search } = useAppLocation();
-  const [activeTab, setActiveTab] = useState<WorkbenchTab>(() => {
-    try {
-      return resolveTabFromParams(new URLSearchParams(window.location.search));
-    } catch {
-      return "overview";
-    }
-  });
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
-    initialQuery("project")
-  );
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
 
   // Dialogs
@@ -91,14 +114,8 @@ export function ResearchPage() {
   const [importPaperOpen, setImportPaperOpen] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(search);
-    const nextProject = params.get("project") || "";
-    setSelectedProjectId(nextProject);
-    setActiveTab(resolveTabFromParams(params));
-    if (params.get("new") === "1") {
-      setCreateDialogOpen(true);
-    }
-  }, [search]);
+    if (newProject) setCreateDialogOpen(true);
+  }, [newProject]);
   const [papers, setPapers] = useState<ResearchPaper[]>([]);
   const [tasks, setTasks] = useState<ResearchTask[]>([]);
   const [notes, setNotes] = useState<ResearchNote[]>([]);
@@ -109,15 +126,23 @@ export function ResearchPage() {
 
   // Quick Task Creation
   const [newTaskTitle, setNewTaskTitle] = useState("");
-  const [statusMessage, setStatusMessage] = useState("");
+  const [statusMessage, setStatusMessage] = useState(created
+    ? (locale === "en" ? `Project created: ${created.name}` : `已新建项目：${created.name}`) : "");
+  const [actionError, setActionError] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [targetProject, setTargetProject] = useState("");
+  const [pendingTask, setPendingTask] = useState("");
+  const loadGeneration = useRef(0);
 
   const isEn = locale === "en";
 
   const loadWorkspaceData = useCallback(async (projectId: string) => {
+    const generation = ++loadGeneration.current;
     const [projList, paperList] = await Promise.all([
       fetchProjects().catch(() => [] as ResearchProject[]),
       fetchPapers(projectId || undefined).catch(() => [] as ResearchPaper[]),
     ]);
+    if (generation !== loadGeneration.current) return;
     setProjects(projList);
     setPapers(paperList);
 
@@ -127,6 +152,7 @@ export function ResearchPage() {
         fetchProjectNotes(projectId).catch(() => [] as ResearchNote[]),
         fetchKnowledgeRecords(projectId).catch(() => [] as KnowledgeRecordSummary[]),
       ]);
+      if (generation !== loadGeneration.current) return;
       setTasks(taskList);
       setNotes(noteList);
       setClaims(claimList);
@@ -173,7 +199,7 @@ export function ResearchPage() {
       const updated = await fetchProjectTasks(selectedProjectId);
       setTasks(updated);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : isEn ? "Failed to add task" : "新增任务失败");
+      setActionError(err instanceof Error ? err.message : isEn ? "Failed to add task" : "新增任务失败");
     }
   }
 
@@ -185,6 +211,73 @@ export function ResearchPage() {
       return next;
     });
   }
+
+  function openTab(view: WorkbenchTab) {
+    const params = new URLSearchParams({ project: selectedProjectId, view });
+    navigate(`/research?${params}`);
+  }
+
+  async function toggleTask(task: ResearchTask) {
+    if (!task.revision || pendingTask) return;
+    setPendingTask(task.id);
+    setActionError("");
+    try {
+      const updated = await updateProjectTask(selectedProjectId, task.id, {
+        status: task.status === "done" ? "open" : "done", revision: task.revision,
+      });
+      setTasks((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : isEn ? "Task update failed" : "任务更新失败");
+      await loadWorkspaceData(selectedProjectId);
+    } finally {
+      setPendingTask("");
+    }
+  }
+
+  async function bulkAction(action: "assign" | "remove") {
+    const selected = papers.filter((paper) => selectedPaperIds.has(paper.id));
+    if (bulkBusy || !selected.length || (action === "assign" && !targetProject)) return;
+    setBulkBusy(true);
+    setActionError("");
+    setStatusMessage("");
+    try {
+      const impacts = action === "remove"
+        ? await Promise.all(selected.map((paper) => previewPaperRemoval(paper.id))) : [];
+      if (action === "remove") {
+        const lines = impacts.map((impact) => {
+          const pages = impact.projects.reduce((sum, project) => sum + project.wikiPages + project.archivedWikiPages, 0);
+          return isEn
+            ? `${impact.title} — ${impact.annotations} annotations, ${impact.relatedTasks} tasks, ${pages} wiki pages`
+            : `${impact.title} — ${impact.annotations} 条批注、${impact.relatedTasks} 个任务、${pages} 篇 Wiki 笔记`;
+        });
+        const warning = isEn ? "Remove these papers and their local files from the entire library?"
+          : "从整个文献库移除以下文献及其本地文件？";
+        if (!window.confirm([warning, ...lines].join("\n"))) return;
+      }
+      const remaining = new Set<string>();
+      const errors: string[] = [];
+      for (const [index, paper] of selected.entries()) {
+        try {
+          if (action === "assign") await addPaperToProject(paper, targetProject);
+          else await removePaper(paper.id, impacts[index]);
+        } catch (err) {
+          remaining.add(paper.id);
+          errors.push(`${paper.title || paper.id}: ${err instanceof Error ? err.message : (isEn ? "Failed" : "操作失败")}`);
+        }
+      }
+      setSelectedPaperIds(remaining);
+      const count = selected.length - remaining.size;
+      setStatusMessage(isEn ? `${count} papers updated` : `已处理 ${count} 篇文献`);
+      setActionError(errors.join(" · "));
+      await loadWorkspaceData(selectedProjectId);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : isEn ? "Could not review removal" : "无法获取移除影响");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const visibleSelected = filteredPapers.filter((paper) => selectedPaperIds.has(paper.id)).length;
 
   function syncTheme(next: "light" | "dark") {
     setTheme(next);
@@ -249,7 +342,7 @@ export function ResearchPage() {
                 key={tabId}
                 type="button"
                 aria-pressed={activeTab === tabId}
-                onClick={() => setActiveTab(tabId)}
+                onClick={() => openTab(tabId)}
                 className={cn(
                   "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                   activeTab === tabId
@@ -303,9 +396,9 @@ export function ResearchPage() {
               {pageTitle}
             </h1>
             <p className="mt-1 mb-0 text-[13.5px] text-ink-muted">
-              {isEn
-                ? `${papers.length} papers · ${projects.length} projects${activeProject ? ` · ${claims.length} reviewed claims` : ""}`
-                : `${papers.length} 篇文献 · ${projects.length} 个科研项目${activeProject ? ` · ${claims.length} 条来源锚定知识` : ""}`}
+              {selectedProjectId ? activeProject?.description || (isEn ? "Project workspace" : "项目工作区")
+                : isEn ? `${papers.length} papers · ${projects.length} projects` : `${papers.length} 篇文献 · ${projects.length} 个科研项目`}
+
             </p>
           </div>
 
@@ -316,15 +409,15 @@ export function ResearchPage() {
               </Button>
             )}
 
-            <Button variant="secondary" onClick={() => setImportPaperOpen(true)}>
+            <Button variant={activeTab === "library" ? "primary" : "secondary"} onClick={() => setImportPaperOpen(true)}>
               <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Import Paper" : "导入文献"}</span>
             </Button>
 
-            <Button variant="primary" onClick={() => setCreateDialogOpen(true)}>
+            {!selectedProjectId && <Button variant={activeTab === "library" ? "secondary" : "primary"} onClick={() => setCreateDialogOpen(true)}>
               <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "New Project" : "新建项目"}</span>
-            </Button>
+            </Button>}
           </div>
         </header>
 
@@ -333,10 +426,7 @@ export function ResearchPage() {
           onOpenChange={setCreateDialogOpen}
           locale={locale}
           onCreated={(created) => {
-            setStatusMessage(
-              isEn ? `Project created: ${created.name}` : `已新建项目：${created.name}`
-            );
-            void loadWorkspaceData(created.id);
+            onCreated(created);
             navigate(`/research?project=${encodeURIComponent(created.id)}`);
           }}
         />
@@ -358,14 +448,39 @@ export function ResearchPage() {
           </p>
         )}
 
-        {(activeTab === "overview" || activeTab === "projects") && (
+        {actionError && <p role="alert" className="text-danger">{actionError}</p>}
+        {activeProject && activeTab === "overview" && (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="break-all text-ink-muted">{activeProject.path}</span>
+              <Button onClick={() => navigate(`/lab?project=${encodeURIComponent(activeProject.id)}`)}>
+                <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
+              </Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {([
+                ["library", BookOpen, isEn ? "Project Papers" : "项目文献", papers.length],
+                ["tasks", CheckCircle2, isEn ? "Project Tasks" : "项目任务", `${tasks.filter(t => t.status === "done").length} / ${tasks.length}`],
+                ["notes", Network, isEn ? "Notes & Claims" : "笔记与知识主张", `${notes.length} / ${claims.length}`],
+              ] as const).map(([view, Icon, label, count]) => (
+                <button key={view} type="button" onClick={() => openTab(view)}
+                  className="rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs hover:bg-surface">
+                  <span className="flex items-center justify-between">{label}<Icon size={16} aria-hidden="true" /></span>
+                  <strong className="mt-2 block text-[24px] tabular-nums">{count}</strong>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {!selectedProjectId && (activeTab === "overview" || activeTab === "projects") && (
           <div className="space-y-6">
             {activeTab === "overview" && (
               <div className="grid gap-3.5 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={() => navigate("/research?view=projects")}
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
                 >
                   <div className="flex items-center justify-between text-[12px] text-ink-muted">
                     <span>{isEn ? "Projects" : "项目管理"}</span>
@@ -375,18 +490,14 @@ export function ResearchPage() {
                     {projects.length}
                   </div>
                   <div className="mt-1 text-[11.5px] text-ink-muted">
-                    {activeProject
-                      ? activeProject.name
-                      : isEn
-                        ? "Manage projects, tasks, and notes"
-                        : "集中管理科研项目、任务与笔记"}
+                    {isEn ? "Manage projects, tasks, and notes" : "集中管理科研项目、任务与笔记"}
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => navigate("/research?view=library")}
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
                 >
                   <div className="flex items-center justify-between text-[12px] text-ink-muted">
                     <span>{isEn ? "Library" : "文献库"}</span>
@@ -402,38 +513,20 @@ export function ResearchPage() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    navigate(
-                      activeProject
-                        ? `/lab?project=${encodeURIComponent(activeProject.id)}`
-                        : "/lab"
-                    )
-                  }
-                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-all hover:-translate-y-[1px] hover:border-button-line"
+                  onClick={() => navigate("/lab")}
+                  className="cursor-pointer rounded-[12px] border border-line bg-elevated p-4 text-left shadow-xs transition-[transform,border-color,background-color] hover:-translate-y-[1px] hover:border-button-line"
                 >
                   <div className="flex items-center justify-between text-[12px] text-ink-muted">
                     <span>
-                      {activeProject
-                        ? isEn
-                          ? "Knowledge Claims"
-                          : "项目知识主张"
-                        : isEn
-                          ? "AI Assistant"
-                          : "AI 助手"}
+                      {isEn ? "AI Assistant" : "AI 助手"}
                     </span>
                     <MessageSquare className="h-4 w-4 text-accent" strokeWidth={1.65} aria-hidden="true" />
                   </div>
                   <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink-strong tabular-nums">
-                    {activeProject ? claims.length : isEn ? "Chat" : "启动"}
+                    {isEn ? "Chat" : "启动"}
                   </div>
                   <div className="mt-1 text-[11.5px] text-ink-muted">
-                    {activeProject
-                      ? isEn
-                        ? "Source-grounded claims in project"
-                        : "实时核对源文件摘要健康度"
-                      : isEn
-                        ? "Chat & built-in Roundtable plugin"
-                        : "单人科研对话与内置圆桌插件"}
+                    {isEn ? "AI chat & built-in Roundtable tool" : "科研对话与圆桌讨论工具"}
                   </div>
                 </button>
               </div>
@@ -463,7 +556,7 @@ export function ResearchPage() {
                         type="button"
                         onClick={() => navigate(`/research?project=${encodeURIComponent(project.id)}`)}
                         className={cn(
-                          "cursor-pointer rounded-[10px] border p-4 text-left transition-all",
+                          "cursor-pointer rounded-[10px] border p-4 text-left transition-[transform,border-color,background-color]",
                           selected
                             ? "border-accent bg-elevated ring-2 ring-accent/20"
                             : "border-line bg-elevated hover:-translate-y-[1px] hover:border-button-line"
@@ -506,7 +599,7 @@ export function ResearchPage() {
           </div>
         )}
 
-        {(activeTab === "overview" || activeTab === "library") && (
+        {((activeTab === "overview" && !selectedProjectId) || activeTab === "library") && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="m-0 text-[15px] font-semibold text-ink-strong">
@@ -539,13 +632,41 @@ export function ResearchPage() {
               </div>
             </div>
 
+            {selectedPaperIds.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-subtle p-2">
+                <strong aria-live="polite">{isEn ? `${selectedPaperIds.size} ${selectedPaperIds.size === 1 ? "paper" : "papers"} selected` : `已选 ${selectedPaperIds.size} 篇文献`}</strong>
+                <select aria-label={isEn ? "Target project" : "目标项目"} value={targetProject}
+                  disabled={bulkBusy} onChange={(e) => setTargetProject(e.target.value)} className="rounded border border-line bg-surface p-1">
+                  <option value="">{isEn ? "Choose project" : "选择项目"}</option>
+                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <Button size="sm" disabled={bulkBusy || !targetProject} onClick={() => void bulkAction("assign")}>{isEn ? "Add to project" : "添加到项目"}</Button>
+                <a className="text-accent hover:underline" download="selected.bib"
+                  href={`/api/research/papers/bibtex?${new URLSearchParams(Array.from(selectedPaperIds, id => ["paper", id]))}`}>
+                  {isEn ? "Export selected BibTeX" : "导出所选 BibTeX"}
+                </a>
+                <Button size="sm" disabled={bulkBusy} onClick={() => void bulkAction("remove")}>{isEn ? "Remove from library…" : "从文献库移除…"}</Button>
+                <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelectedPaperIds(new Set())}>{isEn ? "Clear selection" : "清除选择"}</Button>
+              </div>
+            )}
             {filteredPapers.length > 0 ? (
               <div className="overflow-hidden rounded-[10px] border border-line bg-elevated shadow-xs">
                 <table className="w-full border-collapse text-left text-[13px]">
                   <thead>
                     <tr className="border-b border-line bg-canvas text-[11.5px] font-semibold text-ink-muted">
                       <th className="w-9 px-3 py-2.5">
-                        <span className="sr-only">{isEn ? "Select" : "选择"}</span>
+                        <input type="checkbox" data-checkbox-role="selection" disabled={bulkBusy}
+                          aria-label={isEn ? "Select all visible papers" : "全选可见文献"}
+                          checked={visibleSelected === filteredPapers.length}
+                          ref={el => { if (el) el.indeterminate = visibleSelected > 0 && visibleSelected < filteredPapers.length; }}
+                          onChange={e => {
+                            const next = new Set(selectedPaperIds);
+                            for (const paper of filteredPapers) {
+                              if (e.target.checked) next.add(paper.id);
+                              else next.delete(paper.id);
+                            }
+                            setSelectedPaperIds(next);
+                          }} />
                       </th>
                       <th className="px-3 py-2.5">{isEn ? "Title & Authors" : "文献标题与作者"}</th>
                       <th className="px-3 py-2.5">{isEn ? "Format" : "格式"}</th>
@@ -559,6 +680,7 @@ export function ResearchPage() {
                           <input
                             type="checkbox"
                             data-checkbox-role="selection"
+                            disabled={bulkBusy}
                             checked={selectedPaperIds.has(paper.id)}
                             onChange={() => togglePaperSelect(paper.id)}
                             aria-label={paper.title || paper.id}
@@ -575,7 +697,7 @@ export function ResearchPage() {
                               paper.year,
                             ]
                               .filter(Boolean)
-                              .join(" · ") || "Local Library"}
+                              .join(" · ") || (isEn ? "Local Library" : "本地文献库")}
                           </div>
                         </td>
                         <td className="px-3 py-2.5">
@@ -661,7 +783,8 @@ export function ResearchPage() {
                     key={task.id}
                     className="flex items-center justify-between rounded-[8px] border border-line bg-surface px-3.5 py-2.5"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <button type="button" aria-pressed={task.status === "done"} disabled={!!pendingTask || !task.revision || task.status === "cancelled"}
+                      onClick={() => void toggleTask(task)} className="flex items-center gap-2.5">
                       <CheckCircle2
                         className={cn(
                           "h-4 w-4",
@@ -673,9 +796,9 @@ export function ResearchPage() {
                       <span className="text-[13.5px] font-medium text-ink-strong">
                         {task.title}
                       </span>
-                    </div>
+                    </button>
                     <Badge variant={task.status === "done" ? "success" : "neutral"}>
-                      {task.status}
+                      {taskLabel(task.status, isEn)}
                     </Badge>
                   </div>
                 ))
@@ -698,8 +821,8 @@ export function ResearchPage() {
               {!activeProject ? (
                 <p className="text-[13px] text-ink-muted">
                   {isEn
-                    ? "Select a project from Overview to browse its notes and Knowledge V1 graph."
-                    : "请先在概览中选择一个项目以浏览笔记与 Knowledge V1 知识主张。"}
+                    ? "Select a project from Overview to browse its notes and Grounded Claims."
+                    : "请先在概览中选择一个项目以浏览笔记与 溯源知识主张。"}
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -731,7 +854,7 @@ export function ResearchPage() {
                     <div className="space-y-1.5 border-t border-line pt-3">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-ink-muted">
                         <Network className="h-3.5 w-3.5 text-accent" strokeWidth={1.65} aria-hidden="true" />
-                        <span>{isEn ? "Knowledge V1 Records" : "Knowledge V1 记录"}</span>
+                        <span>{isEn ? "Grounded Claims" : "溯源知识主张"}</span>
                       </div>
                       {claims.slice(0, 8).map((claim) => (
                         <div
@@ -742,8 +865,8 @@ export function ResearchPage() {
                             {claim.title || claim.statement || claim.id}
                           </div>
                           {claim.source_health && (
-                            <Badge variant="success" className="mt-1">
-                              {claim.source_health}
+                            <Badge variant={claimHealth(claim.source_health, isEn).variant} className="mt-1">
+                              {claimHealth(claim.source_health, isEn).label}
                             </Badge>
                           )}
                         </div>

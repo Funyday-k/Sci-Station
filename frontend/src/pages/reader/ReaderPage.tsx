@@ -25,7 +25,7 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
-import { useAppLocation } from "@/bridge/router";
+import { useAppLocation, withModernQuery } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -221,13 +221,13 @@ export function ReaderPage() {
               </p>
               <div className="flex justify-center gap-2">
                 <a
-                  href="/research?ui=modern"
+                  href={withModernQuery("/research?view=library")}
                   className="inline-flex h-8 items-center rounded-[6px] bg-accent px-3.5 text-[13px] font-medium text-accent-ink no-underline hover:bg-accent-hover"
                 >
                   {isEn ? "Open Workbench" : "前往科研工作台"}
                 </a>
                 <a
-                  href="/tools?ui=modern"
+                  href={withModernQuery("/tools")}
                   className="inline-flex h-8 items-center rounded-[6px] border border-button-line bg-elevated px-3.5 text-[13px] font-medium text-ink-strong no-underline hover:bg-subtle"
                 >
                   {isEn ? "Discover Papers" : "文献发现"}
@@ -245,11 +245,11 @@ export function ReaderPage() {
           ) : (
             <article className="mx-auto max-w-[74ch] rounded-[16px] border border-line bg-elevated px-9 py-9 shadow-sm">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold tracking-wide text-accent uppercase">
-                <span>{[paper.venue, paper.year, paper.arxiv_id].filter(Boolean).join(" · ") || "Research Paper"}</span>
+                <span>{[paper.venue, paper.year, paper.arxiv_id].filter(Boolean).join(" · ") || (isEn ? "Research Paper" : "科研论文")}</span>
                 {paper.file_sha256 && (
                   <Badge variant="success" className="normal-case">
                     <ShieldCheck className="h-3 w-3" strokeWidth={1.7} aria-hidden="true" />
-                    <span>SHA-256 Verified</span>
+                    <span>{isEn ? "SHA-256 Verified" : "SHA-256 已校验"}</span>
                   </Badge>
                 )}
               </div>
@@ -291,7 +291,7 @@ export function ReaderPage() {
                       </Button>
                     ) : (
                       <a
-                        href="/tools?ui=modern&tab=convert"
+                        href={withModernQuery("/tools?tab=convert")}
                         className="font-medium text-accent no-underline hover:underline"
                       >
                         {isEn ? "Convert PDF →" : "前往 PDF 转换 →"}
@@ -326,9 +326,7 @@ export function ReaderPage() {
                   <div className="flex flex-wrap gap-2">
                     <a
                       href={
-                        projectId
-                          ? `/lab?ui=modern&project=${encodeURIComponent(projectId)}`
-                          : "/lab?ui=modern"
+                        withModernQuery(`/lab?paper=${encodeURIComponent(paper.id)}${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`)
                       }
                       className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-accent px-2.5 text-[12px] font-medium text-accent-ink no-underline hover:bg-accent-hover"
                     >
