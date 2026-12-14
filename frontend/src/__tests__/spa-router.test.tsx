@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/AppShell";
@@ -133,6 +133,29 @@ describe("SPA client-side router", () => {
     expect(await screen.findByText(empty)).toBeInTheDocument();
     await user.clear(screen.getByRole("combobox"));
     expect(screen.getByText(home)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["zh-CN", "命令面板", "导航", "工具", "主题", "字体"],
+    ["en", "Command palette", "Navigate", "Tool", "Theme", "Font"],
+  ] as const)("labels command search and category hints in %s and restores keyboard focus", async (locale, title, ...hints) => {
+    const user = userEvent.setup();
+    renderProjectShell(locale);
+    const trigger = screen.getByRole("button", { name: locale === "en" ? "Search workspace" : "搜索工作区" });
+    await user.click(trigger);
+    const input = screen.getByRole("combobox", { name: title });
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveClass("outline-none");
+    const categories = Array.from(document.querySelectorAll("[cmdk-item] kbd"), e => e.textContent);
+    expect(categories).toEqual(expect.arrayContaining(hints));
+    expect(categories).not.toContain("iris");
+    if (locale === "zh-CN") {
+      expect(categories).not.toContain("Project");
+      expect(categories).not.toContain("Home");
+    }
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: title })).toBeNull();
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it.each(["sidebar", "shortcut", "palette", "settings", "plugins"])(

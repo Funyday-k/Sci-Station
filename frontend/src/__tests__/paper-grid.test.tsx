@@ -148,7 +148,8 @@ describe("PaperGrid", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(row).toHaveFocus());
     fireEvent.keyDown(row, { key: "ContextMenu" });
-    await screen.findByRole("menu");
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu).toContainElement(document.activeElement as HTMLElement));
     await user.keyboard("{Home}{Enter}");
     expect(actions.onOpen).toHaveBeenCalledWith("a");
   });

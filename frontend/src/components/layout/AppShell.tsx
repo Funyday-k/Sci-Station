@@ -51,6 +51,8 @@ export interface AppShellProps {
   topbarActions?: React.ReactNode;
   topbarEndActions?: React.ReactNode;
   onCreateProject?: () => void;
+  conversationSidebar?: React.ReactNode;
+  expandSidebarKey?: number;
   children: React.ReactNode;
 }
 
@@ -84,9 +86,17 @@ export function AppShell({
   topbarActions,
   topbarEndActions,
   onCreateProject,
+  conversationSidebar,
+  expandSidebarKey,
   children,
 }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(initiallyOpen);
+  React.useEffect(() => {
+    if (expandSidebarKey) {
+      rememberedSidebarOpen = true;
+      setSidebarOpen(true);
+    }
+  }, [expandSidebarKey]);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const library = !!libraryTextSize;
@@ -166,7 +176,7 @@ export function AppShell({
       {
         id: "go-home",
         label: isEn ? "Go to Home" : "前往 · 主页",
-        hint: "Home",
+        hint: isEn ? "Navigate" : "导航",
         keywords: ["home", "research", "主页", "首页", "工作台"],
         onSelect: () => {
           navigate("/research");
@@ -175,7 +185,7 @@ export function AppShell({
       {
         id: "go-projects",
         label: isEn ? "Go to Projects" : "前往 · 项目管理",
-        hint: "Projects",
+        hint: isEn ? "Navigate" : "导航",
         keywords: ["projects", "project", "项目", "项目管理"],
         onSelect: () => {
           navigate("/research?view=projects");
@@ -184,7 +194,7 @@ export function AppShell({
       {
         id: "go-library",
         label: isEn ? "Go to Library" : "前往 · 文献库",
-        hint: "Library",
+        hint: isEn ? "Navigate" : "导航",
         keywords: ["library", "papers", "文献", "文献库", "论文"],
         onSelect: () => {
           navigate("/research?view=library");
@@ -193,7 +203,7 @@ export function AppShell({
       {
         id: "go-lab",
         label: isEn ? "Go to AI Assistant" : "前往 · AI 助手",
-        hint: "AI",
+        hint: isEn ? "Navigate" : "导航",
         keywords: ["ai", "chat", "lab", "助手", "对话"],
         onSelect: () => {
           navigate("/lab");
@@ -202,7 +212,7 @@ export function AppShell({
       {
         id: "go-roundtable",
         label: isEn ? "Invoke Roundtable Discussion Tool" : "调用 · 圆桌讨论工具",
-        hint: "Tool",
+        hint: isEn ? "Tool" : "工具",
         keywords: ["studio", "roundtable", "圆桌", "群聊", "工具"],
         onSelect: () => {
           navigate("/lab?tool=roundtable");
@@ -211,7 +221,7 @@ export function AppShell({
       {
         id: "go-reader",
         label: isEn ? "Go to Paper Reader" : "打开 · 论文阅读",
-        hint: "PDF",
+        hint: isEn ? "Navigate" : "导航",
         keywords: ["reader", "pdf", "paper", "阅读"],
         onSelect: () => {
           navigate("/reader");
@@ -231,7 +241,7 @@ export function AppShell({
     const projectActions: CommandAction[] = projects.map((project) => ({
       id: `project-${project.id}`,
       label: isEn ? `Project · ${project.name}` : `项目 · ${project.name}`,
-      hint: "Project",
+      hint: isEn ? "Project" : "项目",
       keywords: ["project", "项目", project.name],
       onSelect: () => {
         navigate(`/research?project=${encodeURIComponent(project.id)}`);
@@ -244,7 +254,7 @@ export function AppShell({
         label: isEn
           ? `Switch to ${theme === "dark" ? "Light" : "Dark"} mode`
           : `切换至${theme === "dark" ? "浅色" : "深色"}模式`,
-        hint: "Theme",
+        hint: isEn ? "Theme" : "主题",
         keywords: ["theme", "dark", "light", "明暗", "深色", "浅色"],
         onSelect: onToggleTheme,
       },
@@ -253,7 +263,7 @@ export function AppShell({
         label: isEn
           ? `Switch reading font to ${readingFont === "serif" ? "Sans-serif" : "Serif"}`
           : `阅读字体切换为${readingFont === "serif" ? "无衬线体" : "衬线体"}`,
-        hint: "Font",
+        hint: isEn ? "Font" : "字体",
         keywords: ["font", "serif", "sans", "衬线", "字体"],
         onSelect: onToggleReadingFont,
       },
@@ -262,7 +272,7 @@ export function AppShell({
         label: isEn
           ? `Color Suite · ${suite.enLabel}`
           : `色彩主题 · ${suite.zhLabel} (${suite.subLabel})`,
-        hint: suite.id,
+        hint: isEn ? "Theme" : "主题",
         keywords: [suite.id, suite.zhLabel, suite.enLabel],
         onSelect: () => onSelectColorSuite(suite.id),
       })),
@@ -409,6 +419,7 @@ export function AppShell({
                   })}
                 </nav>
 
+                {conversationSidebar}
                 <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
                   <div className={mini ? "hidden" : "flex items-center justify-between px-2 pb-1"}>
                     <Button variant="ghost" size="sm" className="gap-1 px-0" aria-expanded={projectsOpen}
@@ -559,6 +570,7 @@ export function AppShell({
       </div>
 
       <CommandPalette
+        label={isEn ? "Command palette" : "命令面板"}
         open={cmdkOpen}
         onOpenChange={setCmdkOpen}
         actions={commands}

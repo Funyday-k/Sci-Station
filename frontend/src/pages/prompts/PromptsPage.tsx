@@ -503,4 +503,3 @@ export function PromptsPage() {
   const project = new URLSearchParams(search).get("project") || "";
   return <PromptWorkbench key={project} project={project} />;
 }
-

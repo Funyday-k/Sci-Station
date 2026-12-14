@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, Paperclip, Plus, Sparkles, Square, Users, X } from "lucide-react";
+import { ArrowUp, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import { ariaShortcut, handleComposerKey, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
+import { RoundtableIcon } from "./RoundtableIcon";
 import { ModelLogo } from "@/components/ai/ModelLogo";
 import { Button } from "@/components/ui/button";
 
@@ -20,7 +21,7 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
   const en = locale === "en";
   const shortcuts = useShortcuts();
   const commands = [
-    { id: "roundtable", label: en ? "Start roundtable" : "圆桌讨论", Icon: Users },
+    { id: "roundtable", label: en ? "Start roundtable" : "圆桌讨论", Icon: RoundtableIcon },
     { id: "discover", label: en ? "Discover papers" : "发现论文", Icon: Sparkles },
   ] as const;
   const contextMenuLabel = en ? "Add context or tools" : "添加资料或调用指令";

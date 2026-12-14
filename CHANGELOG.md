@@ -6,6 +6,10 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Use /roundtable or /圆桌 in Chat to review an AI-generated question, discussion method and expected result. Choose models, attach materials, suggest changes and approve the discussion before it starts.
+- Reopen linked conversations from the sidebar. Follow progress privately in the original chat, direct questions to participants, withdraw queued messages, pause or finish with a summary. Set the default sharing scope in Settings.
+- Protect unsaved settings during navigation, keep the selected project when reopening chats or converting papers, and restore keyboard focus after using the command palette.
+
 - The library now shares the home and project navigation. Paper details show metadata, abstract, projects with their own badges, tags and attachments before annotations and notes.
 - Drag column headings and tags to reorder them. The list fits as many tags as the column allows. Right-click a heading to arrange fields and sort by up to three columns. Only sorted headings show a direction arrow.
 

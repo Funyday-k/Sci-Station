@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, Users, X } from "lucide-react";
+import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, X } from "lucide-react";
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
 import type { ResearchProject } from "@/bridge/studio-api";
 import type { ModelOption } from "@/components/ai/FloatingComposer";
+import { RoundtableIcon } from "./RoundtableIcon";
 import { ModelLogo } from "@/components/ai/ModelLogo";
 import { fileKey, ProjectAttachmentDialog } from "@/components/ai/ProjectAttachmentDialog";
 import { Button } from "@/components/ui/button";
@@ -185,7 +186,7 @@ export function RoundtableToolCard(props: CardProps) {
     className="my-4 min-w-0 rounded-[14px] border border-line bg-elevated p-4 text-[13px] text-ink shadow-sm">
     <header className="mb-3 flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-semibold text-ink-strong">
-        <Users size={18} aria-hidden="true" className="text-accent" />
+        <RoundtableIcon size={18} />
         {en ? "Roundtable plan" : "圆桌方案"}
       </h2>
       <Button variant="ghost" size="icon" disabled={launching} onClick={onDismiss}

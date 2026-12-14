@@ -1,5 +1,5 @@
 import { requestJSON } from "@/bridge/api-client";
-import { fetchPaperDetail, fetchPapers, fetchProjectNotes, type ResearchPaper } from "@/bridge/research-api";
+import { fetchPaperBody, fetchPaperDetail, fetchPapers, fetchProjectNotes, type ResearchPaper } from "@/bridge/research-api";
 
 export interface LabSeat {
   seat: string;
@@ -22,6 +22,9 @@ export interface LabTurn {
 
 export interface LabRound {
   number: number;
+  phase?: string;
+  target?: string;
+  question_id?: string;
   note?: string;
   created_at?: string;
   turns?: LabTurn[];
@@ -40,6 +43,10 @@ export interface LabSessionSummary {
   topic: string;
   project_id?: string;
   conversation_mode?: string;
+  parent_session_id?: string;
+  parent_round?: number;
+  request_id?: string;
+  roundtable_plan?: { question: string; method: string; expected_result: string; roles: string[] };
   project?: string;
   status: string;
   seats?: LabSeat[];
@@ -53,6 +60,15 @@ export function isGroupSession(session: LabSessionSummary): boolean {
 
 export interface LabSession extends LabSessionSummary {
   rounds?: LabRound[];
+  pending_questions?: Array<{ id: string; note: string; target?: string; created_at: string }>;
+  continuous?: {
+    status?: string;
+    config?: { keep_discussing?: boolean };
+    finish_requested?: boolean;
+    last_result?: string;
+    reason?: string;
+    checkpoint?: { items?: Array<{ round: number; seat: string; text: string; quote: string }> };
+  };
   events?: Array<{ type: string; seat: string; round?: number; detail?: string }>;
   materials?: LabMaterial[];
 }
@@ -65,7 +81,9 @@ export interface RecordedSource {
   label: string;
 }
 
+export const PROGRESS_MARKER = "\n\nSci-Station · Roundtable evidence v1\n";
 const CONTEXT_MARKERS = [
+  PROGRESS_MARKER,
   "\n\n用户选用的项目技能 · ",
   "\n\n项目图谱资料（供核对）",
   "\n\n外部资源摘录（供核对）",
@@ -133,6 +151,7 @@ export function parseRecordedSources(
 }
 
 const statusLabels: Record<string, [string, string]> = {
+  paused: ["Paused", "已暂停"], completed: ["Completed", "已完成"], active: ["Running", "进行中"],
   idle: ["Idle", "空闲"], ready: ["Ready", "就绪"], running: ["Running", "进行中"],
   pending: ["Pending", "等待中"], done: ["Completed", "已完成"], failed: ["Failed", "失败"],
   error: ["Error", "出错"], cancelled: ["Cancelled", "已取消"], canceled: ["Cancelled", "已取消"],
@@ -252,6 +271,13 @@ export async function prepareChatAttachment(item: ChatAttachment, chatProject: s
   let kind: string = item.kind;
   if (item.kind === "paper") {
     const paper = await fetchPaperDetail(item.id);
+    if (!item.projectId) {
+      // The project citation API cannot issue a global material ID. Only attach
+      // the explicitly selected paper, never infer a project from its memberships.
+      const body = paper.markdown_source?.available ? await fetchPaperBody(item.id) : null;
+      const text = body?.markdown || body?.text || body?.content;
+      return { context: [paper.title || item.title, paper.doi, paper.abstract, text?.slice(0, 4000)].filter(Boolean).join("\n"), materialId: "" };
+    }
     if (!paper.project_ids?.includes(item.projectId)) throw new Error("Paper is no longer in the selected project");
     if (paper.markdown_source?.available) kind = "paper-markdown";
     else if (!paper.has_pdf) {

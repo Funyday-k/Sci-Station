@@ -337,7 +337,7 @@ func workspaceLocation(raw string) (*url.URL, error) {
 				err != nil || date.Year() < 1 || date.Format(time.DateOnly) != value {
 				q.Del(key)
 			}
-		case "project", "view", "section", "session", "paper", "page", "annotation", "fingerprint", "quote",
+		case "project", "view", "section", "session", "roundtable", "paper", "page", "annotation", "fingerprint", "quote",
 			"start", "end", "offset", "ocr", "note", "material", "task", "tab",
 			"citation", "ordinal", "line", "column", "endLine", "revision", "run", "review", "scope":
 		default:

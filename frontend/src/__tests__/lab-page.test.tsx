@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RoundtableToolCard, buildPrefilledRoundtableProposal } from "@/components/ai/RoundtableToolCard";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { LabPage } from "@/pages/lab/LabPage";
 import { navigate } from "@/bridge/router";
@@ -23,30 +22,6 @@ describe("ScientificMarkdown", () => {
     expect(container.querySelector("script")).toBeNull();
     const img = container.querySelector("img");
     expect(img?.getAttribute("onerror")).toBeNull();
-  });
-});
-
-describe("RoundtableToolCard", () => {
-  it("keeps edits when models arrive and resets fields when a new proposal opens", async () => {
-    const user = userEvent.setup();
-    const props = {
-      projects: [], locale: "en" as const, launching: false, onDismiss: vi.fn(), onLaunch: vi.fn(),
-    };
-    const proposal = buildPrefilledRoundtableProposal({ locale: "en", models: [] });
-    const models = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
-    const { rerender } = render(<RoundtableToolCard {...props} proposal={proposal} models={[]} />);
-    expect(screen.queryByText("AI Pre-filled")).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Discussion topic"), "My edits");
-    rerender(<RoundtableToolCard {...props} proposal={proposal} models={models} />);
-    expect(screen.getByLabelText("Discussion topic")).toHaveValue("My edits");
-    expect(screen.getAllByRole("combobox", { name: /Model for/ }).map((el) =>
-      (el as HTMLSelectElement).value)).toEqual(["a", "b", "a"]);
-    const suggested = buildPrefilledRoundtableProposal({
-      contextTopic: "Review the results", models, locale: "en", prefilledByAI: true,
-    });
-    rerender(<RoundtableToolCard {...props} proposal={suggested} models={models} />);
-    expect(screen.getByLabelText("Discussion topic")).toHaveValue("Review the results");
-    expect(screen.getByText("AI Pre-filled")).toBeVisible();
   });
 });
 
@@ -139,7 +114,7 @@ describe("LabPage", () => {
     ));
   });
 
-  it("loads model catalog, opens collapsed history drawer, and creates + runs a new chat thread", async () => {
+  it("loads model catalog, shows sidebar history, and creates + runs a new chat thread", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/research/projects") {
@@ -204,13 +179,10 @@ describe("LabPage", () => {
     const user = userEvent.setup();
     render(<LabPage />);
 
-    // History drawer starts collapsed by default per UI-DESIGN-SYSTEM.md.
+    expect(screen.getByRole("navigation", { name: "历史对话" })).toBeVisible();
     expect(screen.queryByRole("complementary", { name: "会话与讨论" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新建对话" })).toBeVisible();
     expect(screen.queryByRole("switch", { name: "自动检索原文" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "会话与讨论" }));
-    expect(screen.getByRole("complementary", { name: "会话与讨论" })).toBeInTheDocument();
 
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "选择模型" })).toHaveValue("claude-sonnet")
@@ -237,24 +209,38 @@ describe("LabPage", () => {
 
     // Invoke inline Roundtable tool card during conversation and verify the topic is carried over.
     await chooseComposerMenuItem(user, /\/roundtable/);
-    expect(screen.getByText("AI 工具 · 圆桌群聊配置")).toBeInTheDocument();
-    expect(screen.queryByText("AI 已预填")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("讨论议题")).toHaveValue("推导 OT-CFM 损失函数");
-    expect(screen.getByRole("button", { name: "启动圆桌群聊" })).toBeInTheDocument();
+    expect(screen.getByText("圆桌方案")).toBeInTheDocument();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/studio/roundtable-plan",
+      expect.objectContaining({ body: expect.stringContaining("推导 OT-CFM 损失函数") })));
+    expect(screen.getByRole("button", { name: "确认并开始" })).toBeDisabled();
   });
-  it("opens the slash menu, launches a roundtable and keeps the receipt separate from the live discussion", async () => {
-    const group = { id: "rt", topic: "讨论证据", seats: ["a", "b", "c"], status: "ready", rounds: [] };
-    const running = { ...group, status: "running", rounds: [{ number: 1, turns: [
+  it("plans before creating a pair and connects the organizer to published statements only", async () => {
+    const plan = { question: "讨论证据？", method: "交叉核查", expected_result: "判断可信度", roles: ["检查", "比较", "核对"] };
+    const parent = { id: "host", topic: plan.question, seats: ["a"], status: "ready", rounds: [] };
+    const group = { id: "rt", parent_session_id: "host", parent_round: 0, roundtable_plan: plan,
+      topic: plan.question, seats: ["a", "b", "c"], status: "ready", rounds: [] };
+    const running = { ...group, status: "running", continuous: {status: "active"}, rounds: [{ number: 1, turns: [
       { seat: "a", model_label: "Solar", status: "running" },
     ] }] };
+    const finished = { ...group, continuous: { status: "completed" }, rounds: [
+      { number: 1, phase: "synthesis", turns: [{ seat: "a", model_label: "Solar", status: "done",
+        text: "已检查观测结果", thinking: "私有推理" }] },
+    ] };
+    let created = false;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const path = String(input);
       if (path === "/api/studio/models") return Response.json({ models: [{ id: "a", label: "Solar" }] });
-      if (path === "/api/studio/sessions" && init?.method === "POST") return Response.json(group);
+      if (path === "/api/studio/roundtable-plan") return Response.json(plan);
+      if (path === "/api/studio/sessions" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        if (body.conversation_mode === "single") return Response.json(parent);
+        created = true;
+        return Response.json(group);
+      }
+      if (path === "/api/studio/sessions") return Response.json(created ? [parent, running] : []);
       if (path === "/api/studio/sessions/rt/run") return Response.json(running);
-      if (path === "/api/studio/sessions/rt") return Response.json({ ...running, status: "ready", rounds: [
-        { number: 1, turns: [{ seat: "a", model_label: "Solar", status: "done", text: "已检查观测结果" }] },
-      ] });
+      if (path === "/api/studio/sessions/rt") return Response.json(finished);
+      if (path === "/api/studio/sessions/host/run") return Response.json(parent);
       return Response.json([]);
     });
     const user = userEvent.setup();
@@ -265,21 +251,32 @@ describe("LabPage", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("option", { name: /\/discover/ })).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowUp}{Enter}");
-    await user.type(screen.getByLabelText("讨论议题"), "讨论证据");
-    await user.click(screen.getByRole("button", { name: "启动圆桌群聊" }));
-    const panel = await screen.findByRole("complementary", { name: "会话与讨论" });
-    expect(await within(panel).findByText("第 1 轮")).toBeVisible();
-    expect(within(panel).getByText("席位 1 · Solar")).toBeVisible();
-    expect(within(panel).getByRole("button", { name: "停止" })).toBeVisible();
-    expect(await within(panel).findByText("已检查观测结果", {}, { timeout: 3000 })).toBeVisible();
-    const receipt = screen.getByRole("button", { name: "查看右侧圆桌讨论 →" });
+    await user.type(screen.getByLabelText("讨论议题"), "讨论证据{Enter}");
+    expect(await screen.findByText("交叉核查")).toBeVisible();
+    expect(fetchSpy.mock.calls.filter(([url, init]) => url === "/api/studio/sessions" && init?.method === "POST")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "确认并开始" }));
+    const panel = await screen.findByRole("complementary", { name: "圆桌" });
+    expect(within(panel).getByRole("button", { name: "暂停讨论" })).toBeVisible();
+    const sidebar = within(screen.getByRole("navigation", { name: "历史对话" }));
+    expect(sidebar.getByRole("button", { name: /^对话 ·/ }).querySelector("svg")).toBeNull();
+    expect(sidebar.getByRole("button", { name: /^圆桌 ·/ }).querySelector("svg")).toBeTruthy();
+    expect(await within(panel).findByText("已检查观测结果", {}, { timeout: 3500 })).toBeVisible();
+    expect(screen.getByText("讨论结果")).toBeVisible();
+    const receipt = screen.getByRole("button", { name: "查看圆桌讨论" });
     expect(panel).not.toContainElement(receipt);
     expect(composer).toHaveValue("");
     expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/rt/run",
       expect.objectContaining({ body: expect.stringContaining('"expected_round":0') }));
-    await user.click(within(panel).getByRole("button", { name: "关闭侧栏" }));
+    await user.click(within(panel).getByRole("button", { name: "收起圆桌" }));
+    await user.type(composer, "现在进展如何？{Enter}");
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/host/run",
+      expect.objectContaining({ body: expect.stringContaining("已检查观测结果") })));
+    const note = fetchSpy.mock.calls.find(([url]) => url === "/api/studio/sessions/host/run")![1]?.body;
+    expect(note).not.toContain("私有推理");
     await user.click(receipt);
-    expect(await screen.findByRole("textbox", { name: "圆桌追问" })).toBeVisible();
+    const result = within(await screen.findByRole("complementary", { name: "圆桌" }));
+    expect(result.getByText("已检查观测结果")).toBeVisible();
+    expect(result.queryByLabelText("圆桌追问")).not.toBeInTheDocument();
   });
 
   it.each(["slash", "deeplink", "menu"])("discovers papers from %s and imports a result to the selected project", async entry => {
@@ -369,20 +366,18 @@ describe("LabPage", () => {
     });
     const user = userEvent.setup();
     render(<LabPage />);
-    const history = () => screen.getByRole("complementary", { name: "会话与讨论" });
-    const showPanel = () => user.click(screen.getByRole("button", { name: "会话与讨论" }));
-    await showPanel();
+    const history = () => screen.getByRole("navigation", { name: "历史对话" });
     await user.click(await within(history()).findByRole("button", { name: /单人会话/ }));
     expect(await screen.findByText("原对话消息")).toBeVisible();
-    await showPanel();
     await user.type(within(history()).getByLabelText("搜索会话"), "联合");
     expect(within(history()).queryByRole("button", { name: /单人会话/ })).not.toBeInTheDocument();
     await user.click(within(history()).getByRole("button", { name: /联合分析/ }));
-    expect(await within(history()).findByText("席位 1 · Solar")).toBeVisible();
-    await user.click(within(history()).getByText("思考与检索过程"));
-    expect(within(history()).getByText("读取观测笔记")).toBeVisible();
-    await user.click(within(history()).getByRole("button", { name: "停止" }));
-    expect(await within(history()).findByText("已停止")).toBeVisible();
+    const room = within(await screen.findByRole("complementary", { name: "圆桌" }));
+    expect(await room.findByText("席位 1 · Solar")).toBeVisible();
+    await user.click(room.getByText("思考与检索过程"));
+    expect(room.getByText("读取观测笔记")).toBeVisible();
+    await user.click(room.getByRole("button", { name: "停止" }));
+    expect(await room.findByText("已停止")).toBeVisible();
     expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/multi/cancel", expect.objectContaining({ method: "POST" }));
     expect(screen.getByText("原对话消息")).toBeVisible();
   });
@@ -472,9 +467,8 @@ describe("Lab conversation routing", () => {
     await user.click(dialog.getByRole("button", { name: "确认引用" }));
   }
 
-  const panel = () => within(screen.getByRole("complementary", { name: "会话与讨论" }));
+  const panel = () => within(screen.getByRole("navigation", { name: "历史对话" }));
   async function openFromHistory(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-    await user.click(screen.getByRole("button", { name: "会话与讨论" }));
     await user.click(await panel().findByRole("button", { name }));
   }
 
@@ -531,7 +525,7 @@ describe("Lab conversation routing", () => {
     render(<LabPage />);
     await screen.findByText("乙项目历史消息");
     await waitFor(() => expectScope("beta"));
-    expect(screen.getByLabelText("讨论议题")).toHaveValue(direct.topic);
+    expect(within(await screen.findByLabelText("圆桌讨论工具配置卡片")).getByText(direct.topic)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "收起圆桌配置卡片" }));
     await user.type(screen.getByLabelText("向 AI 提问"), "继续推导");
     act(() => { navigate("/lab?project=alpha&session=direct&extra=1"); });
@@ -550,7 +544,7 @@ describe("Lab conversation routing", () => {
     await attachSource(user);
     await user.type(screen.getByLabelText("向 AI 提问"), "乙项目草稿");
     await openFromHistory(user, /甲项目圆桌/);
-    expect(await panel().findByText("甲项目讨论结果")).toBeVisible();
+    expect(await screen.findByText("甲项目讨论结果")).toBeVisible();
     expect(screen.getByText("乙项目历史消息")).toBeVisible();
     expectScope("beta");
     expect(new URLSearchParams(window.location.search).get("session")).toBe("direct");
