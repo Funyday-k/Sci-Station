@@ -5,6 +5,7 @@ import { withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { useLibraryExport } from "./useLibraryExport";
 
 export type PaperAction = "assign" | "read" | "remove";
 
@@ -41,6 +42,7 @@ function bibHref(projectId: string, ids?: string[]) {
 
 export function LibraryToolbar({ en, projectId, projects, count, total, busy, batch, selected, infoOpen,
   toggleInfo, onGraph, onSearch, onImport, onBatch, onApply, exportIds, compactFilter, clearFilter }: LibraryToolbarProps) {
+  const { exportBibTeX, status } = useLibraryExport(en);
   const [target, setTarget] = useState("");
   const [more, setMore] = useState(false);
   const projectName = projects.find(p => p.id === projectId)?.name;
@@ -57,6 +59,7 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
   const add = en ? "Import files" : "导入文件";
   const bar = "flex h-[52px] shrink-0 items-center gap-1 border-b border-line px-4 max-[1000px]:h-12 max-[600px]:px-2";
   if (batch) return <header className={cn(bar, "bg-accent-soft")} aria-label={en ? "Bulk actions" : "批量操作"}>
+    {status}
     <strong className="mr-auto truncate text-sm tabular-nums" aria-live="polite">
       {en ? `${selected.length} / ${count} selected` : `已选 ${selected.length} / ${count} 篇`}
     </strong>
@@ -80,13 +83,14 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
       </Popover.Portal>
     </Popover.Root>
     <a className={buttonVariants({variant: "ghost", size: "icon", className: disabled ? "opacity-50" : ""})}
-      aria-label={download} title={download} aria-disabled={disabled} download="selected.bib"
+      aria-label={download} title={download} aria-disabled={disabled} download="selected.bib" onClick={exportBibTeX}
       href={disabled ? undefined : bibHref(projectId, selected)}><Download size={17} /></a>
     <Button size="icon" variant="ghost" disabled={disabled} aria-label={remove} title={remove} onClick={() => onApply("remove")}><Trash2 size={17} /></Button>
     <Button disabled={busy} onClick={() => onBatch(false)}>{en ? "Done" : "退出多选"}</Button>
   </header>;
 
   return <header className={cn(bar,"bg-surface")}>
+    {status}
     <h1 className="m-0 min-w-0 truncate font-semibold text-ink-strong" style={{fontSize:"calc(var(--library-font) + 2px)"}} title={scope}>{scope}</h1>
     <span className="ml-1 whitespace-nowrap text-sm text-ink-muted tabular-nums max-[540px]:hidden" aria-live="polite">
       {count === total ? total : `${count} / ${total}`}{en ? " papers" : " 篇"}
@@ -112,7 +116,7 @@ export function LibraryToolbar({ en, projectId, projects, count, total, busy, ba
             {projectId && <a className={menuItem} href={withModernQuery("/research?view=overview" + scopeQuery)}>
               <FolderKanban size={16} />{en ? "Project overview" : "项目概览"}</a>}
             <Button variant="ghost" className={menuItem} onClick={() => {setMore(false);onSearch()}}><Search size={16} />{en ? "Search workspace" : "搜索工作区"}</Button>
-            <a className={menuItem} aria-disabled={!count} download={projectId ? "project.bib" : "library.bib"}
+            <a className={menuItem} aria-disabled={!count} onClick={exportBibTeX} download={projectId ? "project.bib" : "library.bib"}
               href={count ? bibHref(projectId,exportIds) : undefined}><Download size={16} />
               {exportIds ? en ? "Filtered BibTeX" : "当前结果 BibTeX" : projectId ? en ? "Project BibTeX" : "项目 BibTeX" : en ? "All BibTeX" : "全部 BibTeX"}
             </a>

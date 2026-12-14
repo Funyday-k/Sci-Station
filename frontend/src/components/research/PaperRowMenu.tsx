@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { BookOpen, Check, Copy, Download, Highlighter, Link, PanelRight, Trash2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { useLibraryExport } from "./useLibraryExport";
 import type { PaperRow } from "./libraryDisplay";
 
 export type PaperRowAction = "read" | "inspect" | "annotate" | "remove";
@@ -26,16 +26,11 @@ const separator = "my-1 h-px bg-line";
 // never by the row index, bulk selection, or the previously inspected paper.
 export function PaperRowMenu({ en, rows, disabled, onOpen, onAction, children }: RowMenuProps) {
   const [target, setTarget] = useState<HTMLTableRowElement | null>(null);
-  const [notice, setNotice] = useState("");
+  const { exportBibTeX, status, setNotice } = useLibraryExport(en);
   const paper = target && !disabled ? rows.find(row => row.paper.id === target.dataset.paperId)?.paper : null;
   useEffect(() => {
     if (!paper) setTarget(null);
   }, [paper]);
-  useEffect(() => {
-    if (!notice) return;
-    const timeout = window.setTimeout(() => setNotice(""), 2300);
-    return () => window.clearTimeout(timeout);
-  }, [notice]);
 
   async function copy(value: string) {
     try {
@@ -90,7 +85,7 @@ export function PaperRowMenu({ en, rows, disabled, onOpen, onAction, children }:
             {paper.doi && <ContextMenu.Item className={item} onClick={() => void copy(paper.doi!)}>
               <Link size={15} aria-hidden="true" />{en ? "Copy DOI" : "复制 DOI"}
             </ContextMenu.Item>}
-            <ContextMenu.LinkItem className={item} closeOnClick download="paper.bib"
+            <ContextMenu.LinkItem className={item} closeOnClick download="paper.bib" onClick={exportBibTeX}
               href={"/api/research/papers/bibtex?" + new URLSearchParams({ paper: paper.id })}>
               <Download size={15} aria-hidden="true" />{en ? "Export BibTeX" : "导出 BibTeX"}
             </ContextMenu.LinkItem>
@@ -104,9 +99,6 @@ export function PaperRowMenu({ en, rows, disabled, onOpen, onAction, children }:
         </ContextMenu.Popup>
       </ContextMenu.Positioner>
     </ContextMenu.Portal>
-    {notice && createPortal(
-      <div role="status" className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-md bg-ink-strong px-3 py-2 text-sm text-surface shadow-md">
-        {notice}
-      </div>, document.body)}
+    {status}
   </ContextMenu.Root>;
 }
