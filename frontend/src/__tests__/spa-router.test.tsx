@@ -80,7 +80,7 @@ describe("SPA client-side router", () => {
     expect(screen.getAllByText("⌘K")).toHaveLength(1);
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "搜索工作区" })).toBeInTheDocument();
     expect(within(screen.getByLabelText("主导航")).getAllByRole("link").map(a => a.textContent))
-      .toEqual(["AI 助手", "主页", "项目管理", "文献库"]);
+      .toEqual(["首页", "项目管理", "文献库", "AI 助手"]);
     await user.click(within(sidebar).getByRole("button", { name: "我的项目" }));
     expect(within(sidebar).queryByRole("link", { name: "扩散模型" })).toBeNull();
     expect(within(sidebar).getByRole("button", { name: "新建项目" })).toBeVisible();
