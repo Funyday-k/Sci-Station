@@ -41,7 +41,8 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   const [storageFailed, setStorageFailed] = useState(false);
   const [rawFilter, setFilter] = useState(emptyLibraryFilter);
   const [inspected, setInspected] = useState("");
-  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  useEffect(() => { if (!frame.toolbarSlot) setAnchor(null); }, [frame.toolbarSlot]);
   const [annotationRequest, setAnnotationRequest] = useState(0);
   const [blocked, setBlocked] = useState<ResearchPaper | null>(null);
   const [batch, setBatch] = useState(false);
@@ -103,6 +104,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
 
   function applyFilter(next: LibraryFilter) {
     if (batch || busy) return;
+    setAnchor(null);
     setFilter(next);
     setDrawerOpen(false);
   }
@@ -114,15 +116,15 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   }
 
   function customizeColumns(event: React.SyntheticEvent) {
-    if (batch || !(event.target as Element).closest("thead")) return;
+    const header = (event.target as Element).closest<HTMLElement>("thead th[data-reorder-item]");
+    if (batch || !header) return;
     event.preventDefault();
-    showInfo();
-    setColumnsOpen(true);
+    setAnchor(header);
   }
 
   function toggleInfo() {
     cancelDrawer();
-    setColumnsOpen(false);
+    setAnchor(null);
     setAnnotationRequest(0);
     if (drawer) setDrawerOpen(!open);
     else frame.setPinned(!open);
@@ -131,6 +133,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
 
   function changeBatch(next: boolean, id?: string) {
     if (busy) return;
+    setAnchor(null);
     setBatch(next);
     setSelected(new Set(id ? [id] : []));
     setDrawerOpen(false);
@@ -172,7 +175,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     onContextMenuCapture={cancelDrawer}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
-          !event.currentTarget.contains(event.target as Node) ||
+          !(event.currentTarget.contains(event.target as Node) || frame.toolbarSlot?.contains(event.target as Node)) ||
           (event.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=dialog]")) return;
       cancelDrawer();
       // A pointer-opened popover can leave focus on its trigger in WebKit.
@@ -180,6 +183,8 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       if (batch) changeBatch(false);
       else if (open) toggleInfo();
     }}>
+    {anchor && frame.toolbarSlot && !batch && <LibraryColumns en={en} display={display} onChange={changeDisplay}
+      anchor={anchor} open onOpenChange={open => { if (!open) setAnchor(null); }} />}
     {leaveDialog}
     {blocked && <Dialog open onOpenChange={open => { if (!open) setBlocked(null); }}>
       <DialogContent title={en ? "Unsaved annotation" : "有未保存的批注"} closeLabel={en ? "Close" : "关闭"}
@@ -238,7 +243,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
       {open && <div className={cn("flex min-h-0 shrink-0 bg-surface", drawer && "absolute inset-y-0 right-0 z-20 shadow-lg")}>
         {split}
         <PaperDetailsPane en={en} width={width} onClose={toggleInfo} batch={batch} annotationRequest={annotationRequest}
-          record={current && { en, row: current, reader: readerHref(active), allTags: tags, drafts, busy, onBusy, onChange,
+          record={current && { en, projects, row: current, reader: readerHref(active), allTags: tags, drafts, busy, onBusy, onChange,
             onPage: page => navigate(readerHref(active) + "&page=" + page) }}
           navigation={<>
             {current && <span className="truncate text-xs max-[1150px]:hidden text-ink-muted tabular-nums">{index + 1} / {visible.length}</span>}
@@ -247,8 +252,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
               onClick={() => setInspected(visible[index+step].paper.id)}>
               {step < 0 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</Button>)}
           </>}
-          footer={<LibraryColumns en={en} display={display} onChange={changeDisplay}
-            open={columnsOpen} onOpenChange={setColumnsOpen} />} />
+          footer={frame.toolbarSlot && <LibraryColumns en={en} display={display} onChange={changeDisplay} />} />
       </div>}
     </div>
   </div>;

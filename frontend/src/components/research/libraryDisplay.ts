@@ -31,7 +31,9 @@ const fields = {
 
 export type Field = keyof typeof fields;
 export type Column = { id: Field; visible: boolean; width: number; fixed: boolean; label: string };
+export type SortRule = { id: Field; ascending: boolean };
 export interface Display {
+  secondary?: SortRule[];
   columns: Column[];
   density: "compact" | "standard" | "relaxed";
   sort: Field | null;
@@ -75,10 +77,21 @@ export function readDisplay(): Display {
     }
     columns.push(...remaining.values());
     if (!columns.some(c => c.visible)) return defaults;
+    const primary = columns.find(c => c.visible && c.id === saved.sort)?.id ?? null;
+    const secondary: SortRule[] = [];
+    if (primary && Array.isArray(saved.secondary)) {
+      for (const rule of saved.secondary) {
+        if (!rule || typeof rule.ascending !== "boolean" || rule.id === primary ||
+            secondary.some(s => s.id === rule.id) || !columns.some(c => c.visible && c.id === rule.id)) continue;
+        secondary.push({ id: rule.id, ascending: rule.ascending });
+        if (secondary.length === 2) break;
+      }
+    }
     return {
       columns,
       density: saved.density === "standard" || saved.density === "relaxed" ? saved.density : "compact",
-      sort: columns.some(c => c.visible && c.id === saved.sort) ? saved.sort : null,
+      sort: primary,
+      ...(secondary.length ? { secondary } : {}),
       ascending: saved.ascending !== false,
     };
   } catch {
@@ -112,22 +125,52 @@ export function paperFields(paper: ResearchPaper, projects: Map<string, string>,
 
 export type PaperRow = { paper: ResearchPaper; values: ReturnType<typeof paperFields> };
 
+export function sortRules(display: Display): SortRule[] {
+  if (!display.sort) return [];
+  return [{ id: display.sort, ascending: display.ascending }, ...(display.secondary ?? [])].slice(0, 3);
+}
+
+export function withRules(display: Display, rules: SortRule[]): Display {
+  const next = { ...display, sort: rules[0]?.id ?? null, ascending: rules[0]?.ascending ?? true };
+  if (rules.length > 1) next.secondary = rules.slice(1, 3);
+  else delete next.secondary;
+  return next;
+}
+
+export function setDirection(display: Display, id: Field, ascending: boolean) {
+  const rules = sortRules(display);
+  const index = rules.findIndex(rule => rule.id === id);
+  if (index === -1) {
+    if (rules.length === 3) return display;
+    rules.push({ id, ascending });
+  } else if (rules[index].ascending === ascending) rules.splice(index, 1);
+  else rules[index] = { id, ascending };
+  return withRules(display, rules);
+}
+
 export function sortRows(rows: PaperRow[], display: Display, en: boolean) {
-  const { sort, ascending } = display;
-  if (!sort) return rows;
+  // Empty values stay last in either direction. A tie falls through to the next rule.
+  const rules = sortRules(display);
+  if (!rules.length) return rows;
   const collator = new Intl.Collator(en ? "en" : "zh-CN", { numeric: true, sensitivity: "base" });
   function sortKey(row: PaperRow, id: Field) {
     if (id === "status") return Object.keys(statuses).indexOf(row.paper.status || "unread");
     const value = row.values[id];
-    if (id === "updated" || id === "created") return value ? Date.parse(String(value)) : "";
+    if (id === "updated" || id === "created") {
+      const time = Date.parse(String(value));
+      return Number.isFinite(time) ? time : "";
+    }
     return value ?? "";
   }
   return [...rows].sort((a, b) => {
-    const x = sortKey(a, sort);
-    const y = sortKey(b, sort);
-    // Missing bibliographic data stays at the bottom in either direction.
-    if (x === "" || y === "") return Number(x === "") - Number(y === "");
-    return (ascending ? 1 : -1) * collator.compare(String(x), String(y));
+    for (const { id, ascending } of rules) {
+      const x = sortKey(a, id);
+      const y = sortKey(b, id);
+      const diff = x === "" || y === "" ? Number(x === "") - Number(y === "")
+        : (ascending ? 1 : -1) * collator.compare(String(x), String(y));
+      if (diff) return diff;
+    }
+    return 0;
   });
 }
 

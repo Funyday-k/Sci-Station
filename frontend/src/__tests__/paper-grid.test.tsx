@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { FittedTags } from "@/components/research/FittedTags";
 import { LibraryColumns } from "@/components/research/LibraryColumns";
 import { defaultDisplay, paperFields, type Display } from "@/components/research/libraryDisplay";
 import { PaperGrid } from "@/components/research/PaperGrid";
@@ -53,6 +54,51 @@ describe("PaperGrid", () => {
     expect(actions.onOpen).toHaveBeenLastCalledWith("b");
     fireEvent.click(title, { metaKey: true });
     expect(actions.onStartBatch).toHaveBeenCalledWith("a");
+  });
+
+  it("observes the live tag width, counts overflow, and shows a sole remaining tag after edits", () => {
+    let measure!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const view = render(<FittedTags tags={["A", "B", "C"]} title="Tags" />);
+      const row = screen.getByTitle("Tags");
+      const probe = row.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+      for (const child of probe.children) {
+        vi.spyOn(child, "getBoundingClientRect").mockReturnValue({ width: child.tagName === "SMALL" ? 18 : 40 } as DOMRect);
+      }
+      const resize = (width: number) => {
+        vi.spyOn(row, "getBoundingClientRect").mockReturnValue({ width } as DOMRect);
+        act(() => measure());
+      };
+      resize(140);
+      expect(row.textContent).toBe("ABC");
+      resize(110);
+      expect(row.textContent).toBe("AB+1");
+      resize(35);
+      expect(row.textContent).toBe("+3");
+      view.rerender(<FittedTags tags={["A"]} title="Tags" />);
+      expect(row.textContent).toBe("A");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("uses the same maximum for an auto-filled last column and its resize handle", () => {
+    const size = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(3000);
+    try {
+      setup();
+      const grip = screen.getByRole("separator", { name: "Resize Tags" });
+      expect(grip).toHaveAttribute("aria-valuenow", "960");
+      expect(screen.getByRole("table").querySelectorAll("col")[4].style.width).toBe("960px");
+      fireEvent.keyDown(grip, { key: "ArrowRight" });
+      expect(grip).toHaveAttribute("aria-valuenow", "960");
+    } finally {
+      size.mockRestore();
+    }
   });
 
   it("selects visible IDs only and never opens a reader in batch mode", () => {
@@ -175,6 +221,31 @@ describe("PaperGrid", () => {
     expect(heading).toHaveAttribute("aria-sort", "ascending");
     fireEvent.click(within(heading).getByRole("button", { name: "Title" }));
     expect(heading).toHaveAttribute("aria-sort", "descending");
+  });
+
+  it("moves header labels directly, suppresses the drop click and cancels aborted gestures", () => {
+    const actions = setup();
+    const headers = () => screen.getAllByRole("columnheader");
+    headers().forEach((th, i) => vi.spyOn(th, "getBoundingClientRect").mockReturnValue({
+      left:i*100, right:(i+1)*100, top:0, bottom:32, width:100, height:32,
+    } as DOMRect));
+    const source = screen.getByRole("button", {name:"Title"});
+    fireEvent.pointerDown(source, {clientX:25, button:0});
+    fireEvent.pointerMove(source, {clientX:155});
+    fireEvent.pointerCancel(source);
+    expect(actions.onDisplay).not.toHaveBeenCalled();
+    fireEvent.pointerDown(source, {clientX:25, button:0});
+    fireEvent.pointerMove(source, {clientX:217});
+    fireEvent.pointerUp(source);
+    fireEvent.click(source, {detail:1});
+    expect(headers().map(th => th.textContent)).toEqual(["Authors","Year","Title","Journal / Venue","Tags"]);
+    expect(actions.onDisplay).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("thead svg")).toBeNull();
+    fireEvent.pointerDown(source, {clientX:218, button:0});
+    fireEvent.pointerUp(source);
+    fireEvent.click(source, {detail:1});
+    expect(document.querySelectorAll("thead svg")).toHaveLength(1);
+    expect(headers()[2]).toHaveAttribute("aria-sort","ascending");
   });
 
   it("keeps density out of the 18-column chooser and preserves it on reset", async () => {

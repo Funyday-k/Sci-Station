@@ -111,9 +111,9 @@ describe("Library list and paper details", () => {
     fireEvent.pointerDown(nav, {button:0, clientX:190});
     fireEvent.pointerMove(nav, {clientX:220});
     fireEvent.pointerUp(nav);
-    expect(nav).toHaveAttribute("aria-valuenow", "222");
+    expect(nav).toHaveAttribute("aria-valuenow", "266");
     fireEvent.doubleClick(nav);
-    expect(nav).toHaveAttribute("aria-valuenow", "192");
+    expect(nav).toHaveAttribute("aria-valuenow", "236");
     fireEvent.keyDown(sep("调整标签区高度"), {key:"ArrowUp"});
     expect(sep("调整标签区高度")).toHaveAttribute("aria-valuenow", "254");
     fireEvent.keyDown(sep("调整文献信息栏宽度"), {key:"ArrowLeft"});
@@ -193,6 +193,27 @@ describe("Library list and paper details", () => {
     await screen.findByRole("cell", {name:"Solar"});
     await menu();
     expect(await screen.findByRole("link", { name: "项目 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?project=atlas");
+  });
+
+  it("drags a sidebar tag without filtering, persists ordering and leaves papers unchanged", async () => {
+    const view = render(<ResearchPage />);
+    const labels = () => screen.getAllByRole("button", { name: /^(Cluster|Solar)，1 篇$/ });
+    await screen.findByRole("button", { name: "Solar，1 篇" });
+    const [source, target] = labels();
+    vi.spyOn(source, "getBoundingClientRect").mockReturnValue({ left: 5, right: 65, top: 10, bottom: 35 } as DOMRect);
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ left: 85, right: 145, top: 10, bottom: 35 } as DOMRect);
+    fireEvent.pointerDown(source, { button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(source, { clientX: 120, clientY: 20 });
+    fireEvent.pointerUp(source);
+    fireEvent.click(source, { detail: 1 });
+    expect(labels()).toEqual([target, source]);
+    expect(source).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(patches).toHaveLength(0);
+    view.unmount();
+    render(<ResearchPage />);
+    await screen.findByRole("button", { name: "Solar，1 篇" });
+    expect(labels()[0]).toHaveAccessibleName("Solar，1 篇");
   });
 
   it("edits tags and reading status at the latest revision, then filters and sorts the updated tags", async () => {
@@ -296,12 +317,12 @@ describe("Library list and paper details", () => {
     fireEvent.contextMenu(within(pane).getByText("A very long title"), {button:2});
     const menu = within(await screen.findByRole("dialog", {name:"自定义信息栏"}));
     await user.click(menu.getByRole("switch", {name:"批注"}));
-    await user.click(menu.getByRole("button", {name:"上移标签"}));
+    fireEvent.keyDown(menu.getByRole("button", {name:"拖动调整顺序 · 项目 & 标签"}), {altKey:true, key:"ArrowUp"});
     await user.keyboard("{Escape}");
     expect(within(pane).queryByRole("button",{name:"添加批注"})).toBeNull();
     const order = () => Array.from(document.querySelectorAll<HTMLElement>("[data-paper-section]"), el => el.dataset.paperSection);
-    expect(order().indexOf("tags")).toBeLessThan(order().indexOf("projects"));
-    await user.click(within(pane).getByRole("button",{name:"题录信息"}));
+    expect(order().slice(0, 4)).toEqual(["info", "projects", "abstract", "attachments"]);
+    await user.click(within(pane).getByRole("button",{name:"论文信息"}));
     expect(within(pane).getByText("PRD")).not.toBeVisible();
     fireEvent.contextMenu(title, {button:2});
     await user.click(await screen.findByRole("menuitem", {name:"批注"}));
@@ -309,11 +330,12 @@ describe("Library list and paper details", () => {
     view.unmount();
     render(<ResearchPage />);
     await screen.findByRole("cell", {name:"Solar"});
-    expect(screen.getByRole("button",{name:"题录信息"})).toHaveAttribute("aria-expanded","false");
-    expect(order().indexOf("tags")).toBeLessThan(order().indexOf("projects"));
+    expect(screen.getByRole("button",{name:"论文信息"})).toHaveAttribute("aria-expanded","false");
+    expect(order().slice(0, 4)).toEqual(["info", "projects", "abstract", "attachments"]);
     await user.click(screen.getByRole("button",{name:"文献信息"}));
     fireEvent.contextMenu(screen.getByRole("button", {name:"标题"}), {button:2});
     expect(await screen.findByRole("dialog",{name:"选择列"})).toBeVisible();
+    expect(screen.queryByRole("complementary", {name:"文献信息"})).toBeNull();
   });
 
   it("retains annotation drafts by paper when hiding the pane or changing the highlighted row", async () => {
@@ -467,18 +489,21 @@ describe("Library list and paper details", () => {
     expect(screen.queryByRole("button", { name: "标准" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "格式" }));
     await user.click(screen.getByRole("switch", { name: "期刊 / 会议" }));
-    await user.click(screen.getByRole("button", { name: "上移作者" }));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("button", {name:"清除排序"})).toBeNull();
+    fireEvent.keyDown(screen.getByRole("button", {name:"拖动调整顺序 · 作者"}), {altKey:true, key:"ArrowUp"});
     await user.type(screen.getByRole("textbox", { name: "作者列名" }), "撰稿人");
-    const width = screen.getByRole("spinbutton", { name: "作者列宽" });
-    await user.clear(width);
-    await user.keyboard("192{Enter}");
-    const titleWidth = screen.getByRole("spinbutton", { name: "标题列宽" });
-    await user.clear(titleWidth);
-    await user.keyboard("222");
-    expect(titleWidth).toHaveValue(222);
-    await user.keyboard("{Enter}");
-    expect(readDisplay().columns[1].width).toBe(222);
     await user.keyboard("{Escape}");
+    const resize = (name: string, delta: number) => {
+      const separator = screen.getByRole("separator", { name });
+      separator.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(separator, { button:0, clientX:300 });
+      fireEvent.pointerMove(separator, { clientX:300 + delta });
+      fireEvent.pointerUp(separator);
+    };
+    resize("调整撰稿人列宽", 56);
+    resize("调整标题列宽", -38);
+    expect(readDisplay().columns[1].width).toBe(222);
     view.unmount();
     render(<ResearchPage />);
     await screen.findByRole("cell", { name: "A very long title" });
@@ -493,6 +518,49 @@ describe("Library list and paper details", () => {
     await user.click(screen.getByRole("button", { name: "选择列" }));
     await user.click(await screen.findByRole("button", { name: "恢复默认" }));
     expect(readDisplay()).toEqual({...defaultDisplay(),density:"standard"});
+  });
+
+  it("exits bulk selection with Escape when focus is in the shared toolbar", async () => {
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    await screen.findByRole("cell", {name:"Solar"});
+    await user.click(screen.getByRole("button",{name:"多选"}));
+    const done = screen.getByRole("button",{name:"退出多选"});
+    done.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button",{name:"多选"})).toHaveFocus();
+  });
+
+  it("keeps the compact drawer closed and applies up to three ordered sort rules from a header", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const year = await screen.findByRole("button", {name:"年份"});
+    expect(document.querySelectorAll("thead svg")).toHaveLength(0);
+    fireEvent.keyDown(year, {key:"F10", shiftKey:true});
+    const menu = within(await screen.findByRole("dialog", {name:"选择列"}));
+    expect(screen.queryByRole("complementary", {name:"文献信息"})).toBeNull();
+    const button = (name: string) => menu.getByRole("button", {name});
+    await user.click(button("年份降序"));
+    await user.click(button("作者升序"));
+    await user.click(button("标题升序"));
+    expect(button("标签降序")).toBeDisabled();
+    expect(button("作者升序")).toHaveAttribute("aria-pressed", "true");
+    expect(readDisplay()).toMatchObject({sort:"year", ascending:false,
+      secondary:[{id:"authors", ascending:true}, {id:"title", ascending:true}]});
+    expect(document.querySelectorAll("thead svg")).toHaveLength(3);
+    expect(document.querySelectorAll("thead [aria-sort]")).toHaveLength(1);
+    await user.click(button("作者降序"));
+    expect(readDisplay().secondary?.[0]).toEqual({id:"authors",ascending:false});
+    await user.click(button("作者降序"));
+    expect(button("标签降序")).toBeEnabled();
+    await user.click(menu.getByRole("switch", {name:"年份"}));
+    expect(readDisplay().sort).toBe("title");
+    expect(document.querySelectorAll("thead svg")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("complementary", {name:"文献信息"})).toBeNull();
   });
 
   it("discards an old removal review after switching projects", async () => {

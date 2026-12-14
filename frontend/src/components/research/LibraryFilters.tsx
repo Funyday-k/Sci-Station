@@ -6,7 +6,7 @@ import type { ResearchPaper } from "@/bridge/research-api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { statuses, type PaperRow } from "./libraryDisplay";
-import { PaperTag } from "./PaperTag";
+import { PaperTag, tagKey } from "./PaperTag";
 
 const modes = {
   one: ["单选标签", "Single tag"],
@@ -93,12 +93,29 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
     };
   }, [papers, en]);
 
-  const [order, setOrder] = useState<string[]>([]);
+  // Keep the same local ordering across compact/expanded layouts without
+  // duplicating the workspace's tag names in browser preferences.
+  const orderKey = "sci-station.library.tag-order";
+  const [order, setOrder] = useState<number[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(orderKey) || "[]");
+      return Array.isArray(saved) ? saved.filter(Number.isInteger) : [];
+    } catch { return []; }
+  });
   const ordered = useMemo(() => {
-    const rank = new Map(order.map((name, index) => [name, index]));
-    return tags.slice().sort(([a], [b]) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+    const byKey = new Map(order.map((key, index) => [key, index]));
+    const rank = new Map(tags.map(([name]) => [name, byKey.get(tagKey(name)) ?? order.length]));
+    return tags.slice().sort(([a], [b]) => rank.get(a)! - rank.get(b)!);
   }, [tags, order]);
-  const reorder = useReorder(ordered.map(([name]) => name), setOrder, "wrap");
+  const reorder = useReorder(ordered.map(([name]) => name), names => {
+    // A project may only show some tags. Preserve the positions of the rest.
+    const visible = new Set(names.map(tagKey));
+    const previous = [...new Set([...order, ...visible])];
+    let index = 0;
+    const next = previous.map(key => visible.has(key) ? tagKey(names[index++]) : key);
+    setOrder(next);
+    try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch { /* Keep this session's order. */ }
+  }, "wrap");
   const lang = en ? 1 : 0;
   const active = hasLibraryFilter(value);
   const summary = [value.mode === "one" ? "" : modes[value.mode][lang],
@@ -128,12 +145,12 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
   }
 
   function cloud(inPanel: boolean) {
-    return <div className={cn("flex min-h-0 flex-wrap content-start items-start gap-x-1 gap-y-[5px] overflow-y-auto overscroll-contain py-[5px]",
+    return <div data-reorder-scroll className={cn("flex min-h-0 flex-wrap content-start items-start gap-x-1 gap-y-[5px] overflow-y-auto overscroll-contain py-[5px]",
       inPanel ? "max-h-[172px] px-1" : "px-3")}>
       {!tags.length && <span className="text-sm text-ink-muted">{en ? "No tags yet" : "暂无标签"}</span>}
       {ordered.map(([name, total]) => {
         const selected = value.tags.includes(name);
-        return <Button key={name} data-reorder-item={name} {...reorder.bind(name)} variant="ghost" disabled={disabled} aria-pressed={selected} title={name}
+        return <Button key={name} data-reorder-item={name} {...reorder.bind(name)} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" variant="ghost" disabled={disabled} aria-pressed={selected} title={name}
           aria-label={en ? `${name}, ${total} ${total === 1 ? "paper" : "papers"}` : `${name}，${total} 篇`}
           className={cn("relative h-auto min-h-[24px] min-w-0 max-w-full cursor-grab touch-none select-none border-0 p-0 active:cursor-grabbing",
             reorder.dragging === name && "opacity-50", reorder.target === name && "ring-2 ring-accent")}

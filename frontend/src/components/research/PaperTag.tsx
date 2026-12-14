@@ -19,7 +19,7 @@ function isCustom(color: TagColor): color is string {
 const prefix = "sci-station.library.tag-color.";
 const listeners = new Set<() => void>();
 const colors = new Map<number, TagColor>();
-function tagKey(name: string) {
+export function tagKey(name: string) {
   let hash = 2166136261;
   for (const c of name) hash = Math.imul(hash ^ c.codePointAt(0)!, 16777619);
   return hash >>> 0;

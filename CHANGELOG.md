@@ -6,6 +6,9 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- The library now shares the home and project navigation. Paper details show metadata, abstract, projects with their own badges, tags and attachments before annotations and notes.
+- Drag column headings and tags to reorder them. The list fits as many tags as the column allows. Right-click a heading to arrange fields and sort by up to three columns. Only sorted headings show a direction arrow.
+
 - Review removals and unsaved annotations in the desktop window. Keep a pending note when the details pane reopens and use the last page you jumped to when adding a note in continuous PDF view.
 - Double-click papers in compact windows without the details drawer intercepting the second click. Save BibTeX exports through the system file picker on desktop.
 

@@ -1,10 +1,11 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { defaultDisplay, displayValue, fieldName, type Column, type Display, type Field, type PaperRow } from "./libraryDisplay";
+import { defaultDisplay, displayValue, fieldName, sortRules, withRules, type Column, type Display, type Field, type PaperRow } from "./libraryDisplay";
+import { useReorder } from "./useReorder";
+import { FittedTags } from "./FittedTags";
 import { PaperRowMenu, type PaperRowAction } from "./PaperRowMenu";
-import { PaperTag } from "./PaperTag";
 
 interface GridProps {
   en: boolean;
@@ -35,6 +36,12 @@ interface SizedTableProps extends Pick<GridProps, "en" | "display" | "onDisplay"
 
 function SizedTable({ columns, en, display, onDisplay, selectAll, children }: SizedTableProps) {
   const tableId = useId();
+  const rules = sortRules(display);
+  const { bind, dragging, target } = useReorder(columns.map(c => c.id), order => {
+    let pos = 0;
+    const byId = new Map(columns.map(c => [c.id, c]));
+    onDisplay({ ...display, columns: display.columns.map(c => c.visible ? byId.get(order[pos++])! : c) });
+  }, "x");
   const container = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   const [preview, setPreview] = useState<{ id: Field; width: number } | null>(null);
@@ -52,14 +59,23 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
   // shrink the title by the same amount and leave the pointer's boundary stuck.
   const pickWidth = selectAll ? 40 : 0;
   const defaultTotal = columns.reduce((total, c) => total + defaults.get(c.id)!, pickWidth);
+  // An unfixed Tags column shares spare space with Title. Keep the division
+  // independent of which boundary is being dragged so the pointer never jumps.
+  const extra = Math.max(0, available - defaultTotal);
+  const share = columns.some(c => c.id === "tags") ? Math.round(extra / 2) : 0;
   const widths = columns.map(c => {
     if (preview?.id === c.id) return preview.width;
-    if (c.fixed || c.id !== "title") return c.width;
-    return clamp(c.width + Math.max(0, available - defaultTotal));
+    if (c.fixed) return c.width;
+    if (c.id === "tags") return clamp(c.width + share);
+    return c.id === "title" ? clamp(c.width + extra - share) : c.width;
   });
   const last = columns.length - 1;
-  const flexible = !columns[last].fixed;
-  const total = widths.reduce((n, width, index) => n + (flexible && index === last ? minWidth : width), pickWidth);
+  const flexible = !columns[last].fixed && preview?.id !== columns[last].id;
+  const preceding = widths.slice(0, last).reduce((n, width) => n + width, pickWidth);
+  const lastWidth = flexible ? clamp(available - preceding) : widths[last];
+  const total = preceding + lastWidth;
+  // Cap the automatic last column at the same maximum used by its drag handle.
+  const fill = flexible && lastWidth < maxWidth;
 
   function resize(id: Field, width?: number) {
     onDisplay({
@@ -78,33 +94,39 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
     if (commit && pending.next !== pending.width) resize(id, pending.next);
   }
 
-  return <div ref={container} className="relative h-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
+  return <div data-reorder-scroll ref={container} className="relative h-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
     <table id={tableId} aria-label={en ? "Papers" : "论文列表"}
       className="table-fixed border-separate border-spacing-0 text-left leading-snug tabular-nums"
-      style={{ minWidth: total, width: flexible ? "100%" : total, fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
+      style={{ minWidth: total, width: fill ? "100%" : total, fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
       <colgroup>
         {selectAll && <col style={{ width: pickWidth }} />}
-        {columns.map(({ id }, i) => <col key={id} style={{ width: flexible && i === last ? undefined : widths[i] }} />)}
+        {columns.map(({ id }, i) => <col key={id} style={{ width: i !== last ? widths[i] : fill ? undefined : lastWidth }} />)}
       </colgroup>
       <thead className="sticky top-0 z-10 bg-subtle text-ink-muted">
         <tr>
           {selectAll}
           {columns.map(({ id, label }, i) => {
             const name = label.trim() || fieldName(id, en);
-            const sorted = display.sort === id;
-            const SortIcon = !sorted ? ChevronsUpDown : display.ascending ? ArrowUp : ArrowDown;
-            return <th key={id} scope="col" className="relative border-b border-line"
-              aria-sort={sorted ? display.ascending ? "ascending" : "descending" : undefined}>
-              <Button variant="ghost" title={name}
-                onClick={() => onDisplay({ ...display, sort: id, ascending: !sorted || !display.ascending })}
-                className={cn("w-full justify-start gap-1 rounded-none px-2 pr-3", !selectAll && !i && "pl-4")}
+            const index = rules.findIndex(rule => rule.id === id);
+            const rule = rules[index];
+            const SortIcon = rule?.ascending ? ArrowUp : ArrowDown;
+            const mark = dragging && target === id && dragging !== id;
+            const order = rule && (en ? "Sort " + (index + 1) + (rule.ascending ? ", ascending" : ", descending")
+              : "第 " + (index + 1) + " 级" + (rule.ascending ? "升序" : "降序"));
+            return <th key={id} scope="col" data-reorder-item={id}
+              className={cn("relative border-b border-line", dragging === id && "opacity-60", mark && "bg-accent-soft")}
+              aria-sort={index === 0 ? rule.ascending ? "ascending" : "descending" : undefined}>
+              <Button variant="ghost" {...bind(id)} title={name} aria-description={order || undefined} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                onClick={() => onDisplay(withRules(display, [{ id, ascending: !rule?.ascending }]))}
+                className={cn("w-full touch-none cursor-grab justify-start gap-1 rounded-none px-2 pr-3 select-none active:cursor-grabbing",
+                  !selectAll && !i && "pl-4", rule && "text-ink-strong")}
                 style={{ height: 35, fontSize: "max(13px, calc(var(--library-font, 16px) - 2px))" }}>
                 <span className="truncate">{name}</span>
-                <SortIcon size={13} aria-hidden="true" className="shrink-0" />
+                {rule && <SortIcon size={14} aria-hidden="true" className="shrink-0 text-accent" />}
               </Button>
-              {i !== last && <span role="separator" aria-controls={tableId} aria-orientation="vertical" tabIndex={0}
+              <span role="separator" aria-controls={tableId} aria-orientation="vertical" tabIndex={0}
                 aria-label={en ? `Resize ${name}` : `调整${name}列宽`}
-                aria-valuemin={minWidth} aria-valuenow={widths[i]} aria-valuemax={maxWidth}
+                aria-valuemin={minWidth} aria-valuenow={i === last ? lastWidth : widths[i]} aria-valuemax={maxWidth}
                 title={en ? "Drag or use arrow keys to resize. Double-click to reset." : "拖动或按左右键调整列宽，双击恢复"}
                 className={cn("absolute inset-y-0 right-0 grid w-2.5 touch-none cursor-col-resize place-items-center select-none",
                   "after:h-1/2 after:w-px after:bg-control-line hover:after:bg-accent focus-visible:after:bg-accent",
@@ -114,7 +136,8 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
                   event.preventDefault();
                   event.currentTarget.focus({ preventScroll: true });
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  drag.current = { pointer: event.pointerId, start: event.clientX, width: widths[i], next: widths[i] };
+                  const width = event.currentTarget.parentElement?.offsetWidth || widths[i];
+                  drag.current = { pointer: event.pointerId, start: event.clientX, width, next: width };
                 }}
                 onPointerMove={event => {
                   const pending = drag.current;
@@ -129,16 +152,17 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
                 onKeyDown={event => {
                   if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
                   const step = event.shiftKey ? 1 : 8;
+                  const width = event.currentTarget.parentElement?.offsetWidth || widths[i];
                   switch (event.key) {
-                    case "ArrowLeft": resize(id, widths[i] - step); break;
-                    case "ArrowRight": resize(id, widths[i] + step); break;
+                    case "ArrowLeft": resize(id, width - step); break;
+                    case "ArrowRight": resize(id, width + step); break;
                     case "Home": resize(id, minWidth); break;
                     case "End": resize(id, maxWidth); break;
                     case "Enter": resize(id); break;
                     default: return;
                   }
                   event.preventDefault();
-                }} />}
+                }} />
             </th>;
           })}
         </tr>
@@ -155,10 +179,7 @@ const PaperCells = memo(function PaperCells({ row, columns, en }: { row: PaperRo
     return <td key={id} className={cn("overflow-hidden border-b border-line px-2 first:pl-4",
       id === "title" ? "font-medium text-ink-strong" : "text-ink-muted")}
       style={id === "title" ? { fontSize: "var(--library-font, 16px)" } : undefined}>
-      {tags && tags.length ? <div className="flex min-w-0 items-center gap-1" title={value}>
-        <PaperTag name={tags[0]} />
-        {tags.length > 1 && <small className="shrink-0">+{tags.length - 1}</small>}
-      </div> : <span className="block truncate" title={value}>{value}</span>}
+      {tags && tags.length ? <FittedTags tags={tags} title={value} /> : <span className="block truncate" title={value}>{value}</span>}
     </td>;
   });
 });

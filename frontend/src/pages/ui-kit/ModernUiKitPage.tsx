@@ -9,6 +9,10 @@ import {
 } from "lucide-react";
 import { COLOR_SUITES, useAppearance, useInterfaceLanguage } from "@/bridge/appearance";
 import { shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
+import { FittedTags } from "@/components/research/FittedTags";
+import { LibraryColumns } from "@/components/research/LibraryColumns";
+import { defaultDisplay } from "@/components/research/libraryDisplay";
+import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -34,6 +38,8 @@ export function ModernUiKitPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const isEn = locale === "en";
+  const [columns, setColumns] = useState(defaultDisplay);
+  const tags = isEn ? ["Solar", "Orbit", "Evaporation", "Review"] : ["太阳", "轨道", "蒸发", "综述"];
 
   const commands = useMemo<CommandAction[]>(
     () => [
@@ -315,6 +321,18 @@ export function ModernUiKitPage() {
             </div>
           </Card>
         </div>
+        <Card className="min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>{isEn ? "Paper library" : "文献库"}</CardTitle>
+            <LibraryColumns en={isEn} display={columns} onChange={setColumns} />
+          </div>
+          <div className="mt-3 flex items-center gap-2 text-sm font-medium">
+            <ProjectBadge badgeLabel="D" size={20} colorHex="#6c58c7" /> Dark Matter
+          </div>
+          <div className="mt-2 w-48 max-w-full resize-x overflow-hidden">
+            <FittedTags tags={tags} title={tags.join(" · ")} />
+          </div>
+        </Card>
       </main>
 
       <CommandPalette
