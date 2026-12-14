@@ -52,6 +52,7 @@ export interface WorkspaceModulesResponse {
 }
 
 export interface WorkspaceInfo {
+  folder?: string;
   root?: string;
   active?: boolean;
   name?: string;

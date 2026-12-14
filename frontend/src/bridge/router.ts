@@ -1,5 +1,6 @@
 import { installWebViewDocument } from "./webview-document";
 import type { SciStationNavGlobal } from "./native-nav";
+import { shortcutChord } from "./shortcuts";
 import { startTransition, useEffect, useState } from "react";
 
 const NAVIGATE_EVENT = "scistation:navigate";
@@ -65,10 +66,20 @@ function rememberHistoryEntry(position: number, route: string): void {
 
 function mayLeaveRoute(from: string, to: string, retry: () => void, documentLoad = false): boolean {
   if (from.split("#", 1)[0] === to.split("#", 1)[0]) return true;
+  return checkLeaveGuards(retry, documentLoad);
+}
+
+function checkLeaveGuards(retry: () => void, documentLoad = false): boolean {
   for (const [guard, includeDocumentLinks] of leaveGuards) {
     if ((!documentLoad || includeDocumentLinks) && !guard(retry)) return false;
   }
   return true;
+}
+
+// The desktop host replaces the current document after a workspace switch.
+// Ask editors before opening the native chooser and recheck on each retry.
+export function requestWorkspaceChange(action: () => void): void {
+  if (!restoringHistory && checkLeaveGuards(() => requestWorkspaceChange(action))) action();
 }
 
 // A WebView can silently reject window.confirm. An in-app dialog can veto the
@@ -183,36 +194,57 @@ export function useAppLocation(): AppLocation {
   return loc;
 }
 
+const desktopShortcuts: Record<string, string> = {
+  "Mod+O": "openWorkspace", "Mod+N": "newProject",
+  "Mod+F": "find", "Mod+G": "findNext", "Mod+Shift+G": "findPrevious",
+  "Mod+I": "inspector", "Mod+Backspace": "deletePaper",
+};
+
 // Native menu accelerators are delivered through the WebView command bridge.
 export function installShellMenuCommands(): () => void {
   const previous = window.SciStationNav;
-  const bridge: SciStationNavGlobal = {
-    ...previous,
-    command(id, payload) {
-      if (!window.dispatchEvent(new CustomEvent("scistation:command", { detail: id, cancelable: true }))) return;
-      if (id === "back" || id === "forward") {
-        window.history[id]();
-        return;
-      }
-      if (id === "settings" && window.location.pathname === "/settings") return;
-      const routes: Record<string, string> = {
-        home: "/research", projects: "/research?view=projects", library: "/research?view=library",
-        lab: "/lab", roundtable: "/lab?tool=roundtable", settings: "/settings",
-        plugins: "/settings?section=extensions", calendar: "/settings?section=storage#calendar",
-        newProject: "/research?view=projects&new=1",
-      };
-      if (!Object.hasOwn(routes, id)) {
-        previous?.command?.(id, payload);
-        return;
-      }
-      const url = new URL(routes[id], window.location.origin);
-      const project = new URLSearchParams(window.location.search).get("project");
-      if (project && (url.pathname === "/settings" || url.pathname === "/lab")) url.searchParams.set("project", project);
-      navigate(url.pathname + url.search + url.hash);
-    },
-  };
+  function command(id: string, payload?: unknown): boolean {
+    if (!window.dispatchEvent(new CustomEvent("scistation:command", { detail: id, cancelable: true }))) return true;
+    if (id === "back" || id === "forward") {
+      window.history[id]();
+      return true;
+    }
+    if (id === "settings" && window.location.pathname === "/settings") return true;
+    const routes: Record<string, string> = {
+      home: "/research", projects: "/research?view=projects", library: "/research?view=library",
+      lab: "/lab", roundtable: "/lab?tool=roundtable", settings: "/settings",
+      plugins: "/settings?section=extensions", calendar: "/settings?section=storage#calendar",
+      newProject: "/research?view=projects&new=1",
+    };
+    const libraryAction = id === "importPDF" || id === "importIdentifier" || id === "find";
+    if (!libraryAction && !Object.hasOwn(routes, id)) {
+      previous?.command?.(id, payload);
+      return Boolean(previous?.command);
+    }
+    const url = new URL(libraryAction ? routes.library : routes[id], window.location.origin);
+    const project = new URLSearchParams(window.location.search).get("project");
+    if (project && (libraryAction || url.pathname === "/settings" || url.pathname === "/lab")) url.searchParams.set("project", project);
+    if (libraryAction) url.searchParams.set("command", id);
+    navigate(url.pathname + url.search + url.hash);
+    return true;
+  }
+  // Native accelerators normally consume the key before it reaches the page.
+  // Browsers and WebViews without an active accelerator use the same command.
+  function keyDown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    const chord = shortcutChord(event);
+    if (!Object.hasOwn(desktopShortcuts, chord)) return;
+    if (chord !== "Mod+O" && chord !== "Mod+N" && event.target instanceof Element &&
+        event.target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")) return;
+    if (command(desktopShortcuts[chord])) event.preventDefault();
+  }
+  const bridge: SciStationNavGlobal = { ...previous, command };
   window.SciStationNav = bridge;
-  return () => { if (window.SciStationNav === bridge) window.SciStationNav = previous; };
+  window.addEventListener("keydown", keyDown);
+  return () => {
+    window.removeEventListener("keydown", keyDown);
+    if (window.SciStationNav === bridge) window.SciStationNav = previous;
+  };
 }
 
 export function installSpaLinkInterceptor(): () => void {

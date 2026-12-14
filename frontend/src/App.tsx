@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { defaultShortcuts, useShortcuts } from "@/bridge/shortcuts";
 import { requestJSON } from "@/bridge/api-client";
+import { WorkspaceCommands } from "@/components/layout/WorkspaceCommands";
 import { installShellMenuCommands, installSpaLinkInterceptor, useAppLocation } from "@/bridge/router";
 
 const loadResearchPage = () => import("@/pages/research/ResearchPage");
@@ -104,14 +105,17 @@ export function App() {
   }
 
   return (
-    <Suspense
-      fallback={
-        <div className="grid h-screen place-items-center bg-canvas text-[13px] text-ink-muted">
-          Sci-Station…
-        </div>
-      }
-    >
-      {page}
-    </Suspense>
+    <>
+      <WorkspaceCommands />
+      <Suspense
+        fallback={
+          <div className="grid h-screen place-items-center bg-canvas text-[13px] text-ink-muted">
+            Sci-Station…
+          </div>
+        }
+      >
+        {page}
+      </Suspense>
+    </>
   );
 }
