@@ -130,6 +130,52 @@ describe("Library list and paper details", () => {
     expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow","328");
   });
 
+  it("keeps the second click reachable when a compact drawer would cover the pointer", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    render(<ResearchPage />);
+    const tag = await screen.findByRole("cell", { name: "Cluster" });
+    const drawer = () => screen.queryByRole("complementary", { name: "文献信息" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(tag, {clientX:830, detail:1});
+      expect(tag.closest("tr")).toHaveAttribute("aria-selected", "true");
+      expect(drawer()).toBeNull();
+      fireEvent.click(tag, {clientX:830, detail:2});
+      await act(async () => { fireEvent.doubleClick(tag, {clientX:830}); });
+      expect(window.location.search).toContain("paper=p2");
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(drawer()).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reveals a compact drawer after a single covered click and keeps other clicks immediate", async () => {
+    vi.stubGlobal("innerWidth", 900);
+    render(<ResearchPage />);
+    const tag = await screen.findByRole("cell", { name: "Cluster" });
+    const drawer = () => screen.queryByRole("complementary", { name: "文献信息" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(tag, {clientX:830, detail:1});
+      expect(drawer()).toBeNull();
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(drawer()).toHaveTextContent("Second paper");
+      fireEvent.click(screen.getByRole("button", {name:"收起文献信息"}));
+      fireEvent.click(screen.getByRole("cell", {name:"A very long title"}), {clientX:120, detail:1});
+      expect(drawer()).toHaveTextContent("A very long title");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("closes a right-click customization menu on Escape without also closing paper details", async () => {
+    render(<ResearchPage />);
+    const pane = await screen.findByRole("complementary", {name:"文献信息"});
+    const heading = await within(pane).findByRole("heading", {name:"A very long title"});
+    fireEvent.contextMenu(heading, {button:2});
+    await screen.findByRole("dialog", {name:"自定义信息栏"});
+    fireEvent.keyDown(heading, {key:"Escape"});
+    expect(pane).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog", {name:"自定义信息栏"})).toBeNull());
+  });
+
   it("exports the generated bibliography for the active scope", async () => {
     const user = userEvent.setup();
     const view = render(<ResearchPage />);

@@ -15,7 +15,7 @@ interface GridProps {
   selected: Set<string>;
   onSelect: (ids: Set<string>) => void;
   active: string;
-  onInspect: (id: string, open: boolean) => void;
+  onInspect: (id: string, open: boolean, clientX?: number) => void;
   onOpen: (id: string) => void;
   onStartBatch: (id: string) => void;
   onPaperAction?: (action: PaperRowAction, id: string) => void;
@@ -214,7 +214,7 @@ export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSel
             if (busy) return;
             if (batch) toggle(id);
             else if (event.metaKey || event.ctrlKey) onStartBatch(id);
-            else onInspect(id, true);
+            else onInspect(id, true, event.clientX);
           }}
           onDoubleClick={event => {
             if (!batch && !busy && !event.metaKey && !event.ctrlKey) onOpen(id);

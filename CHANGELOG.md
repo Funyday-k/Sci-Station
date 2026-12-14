@@ -6,6 +6,9 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Review removals and unsaved annotations in the desktop window. Keep a pending note when the details pane reopens and use the last page you jumped to when adding a note in continuous PDF view.
+- Double-click papers in compact windows without the details drawer intercepting the second click. Save BibTeX exports through the system file picker on desktop.
+
 - Double-click a paper to read the original PDF. View and edit annotations from the same resizable details pane in the library and reader. Jump to annotated pages with PDFKit on macOS.
 - Right-click a paper for actions, including reviewed removal. Right-click a column heading to customize the list or the details pane to show, hide and reorder its sections. Choose a preset tag color or use the system color picker.
 - Browse papers in a single-row toolbar layout with a resizable sidebar, tag area, columns and fixed details pane. Drag a divider or use the arrow keys to resize it. Double-click to restore its default size.

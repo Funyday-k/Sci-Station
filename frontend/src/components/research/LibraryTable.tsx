@@ -55,6 +55,23 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   const minWidth = Math.min(280, maxWidth);
   const width = Math.max(minWidth, Math.min(maxWidth, drawer ? overlayWidth : wide));
   useEffect(() => { if (!drawer) setDrawerOpen(false); }, [drawer]);
+  const pendingDrawer = useRef<number | undefined>(undefined);
+  function cancelDrawer() {
+    window.clearTimeout(pendingDrawer.current);
+    pendingDrawer.current = undefined;
+  }
+  useEffect(() => cancelDrawer, [drawer, batch, busy, rawFilter, width]);
+
+  function inspect(id: string, show: boolean, clientX?: number) {
+    cancelDrawer();
+    setInspected(id);
+    if (!drawer || !show || open) return;
+    // Select immediately. Only delay the overlay when it would intercept
+    // the second click on the same cell (including the divider's 8px).
+    if (clientX !== undefined && clientX >= window.innerWidth - width - 8) {
+      pendingDrawer.current = window.setTimeout(() => setDrawerOpen(true), 500);
+    } else setDrawerOpen(true);
+  }
 
   // The keyed parent resets all transient state on a project change. A filter
   // remains valid even when a combination of multiple conditions matches zero.
@@ -91,6 +108,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   }
 
   function showInfo() {
+    cancelDrawer();
     if (drawer) setDrawerOpen(true);
     else if (!frame.pinned) frame.setPinned(true);
   }
@@ -103,6 +121,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   }
 
   function toggleInfo() {
+    cancelDrawer();
     setColumnsOpen(false);
     setAnnotationRequest(0);
     if (drawer) setDrawerOpen(!open);
@@ -148,10 +167,14 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     value={width} min={minWidth} max={maxWidth} initial={drawer ? 356 : 320} onResize={drawer ? setOverlayWidth : setWide} />;
 
   return <div ref={root} className="flex h-full min-h-0 min-w-0 flex-col bg-surface" style={{fontSize:"var(--library-font)"}}
+    onContextMenuCapture={cancelDrawer}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
           !event.currentTarget.contains(event.target as Node) ||
           (event.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=dialog]")) return;
+      cancelDrawer();
+      // A pointer-opened popover can leave focus on its trigger in WebKit.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       if (batch) changeBatch(false);
       else if (open) toggleInfo();
     }}>
@@ -188,7 +211,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
         onKeyDown={e => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) customizeColumns(e); }}
         className="flex min-h-0 min-w-0 flex-1 flex-col">
         {visible.length ? <PaperGrid key={JSON.stringify(filter)} en={en} rows={visible} display={display} onDisplay={changeDisplay}
-          active={active} onInspect={(id, show) => {setInspected(id);if (drawer && show) setDrawerOpen(true)}}
+          active={active} onInspect={inspect}
           onPaperAction={(action, id) => {
             const target = visible.find(row => row.paper.id === id);
             if (!target || batch || busy) return;
@@ -200,7 +223,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
             showInfo();
             setAnnotationRequest(prev => action === "annotate" ? prev + 1 : 0);
           }}
-          onOpen={id => navigate(readerHref(id))} batch={batch} selected={selected} onSelect={setSelected}
+          onOpen={id => { cancelDrawer(); navigate(readerHref(id)); }} batch={batch} selected={selected} onSelect={setSelected}
           onStartBatch={id => changeBatch(true,id)} busy={busy} /> :
           <div className="grid justify-items-center gap-3 p-8 text-center text-sm text-ink-muted">
             {busy ? (en ? "Loading…" : "正在加载…") : filtered
