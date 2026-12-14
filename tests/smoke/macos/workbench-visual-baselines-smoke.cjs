@@ -767,6 +767,12 @@ async function checkDesktopContrast(session, step) {
       ["diff addition gutter", ratio(token("--diff-add-gutter"), token("--diff-add-bg")), 4.5],
       ["diff removal gutter", ratio(token("--diff-remove-gutter"), token("--diff-remove-bg")), 4.5],
     ];
+    if (document.querySelector("#root")) {
+      for (const seat of ["blue", "green", "amber", "rose"]) {
+        const background = token("--seat-" + seat);
+        checks.push(["Roundtable avatar " + seat, background ? ratio(canvasBg, background) : 0, 4.5]);
+      }
+    }
     if (actionLink) {
       checks.push(["rendered .action-link", ratio(getComputedStyle(actionLink).color, surfaceBg), 4.5]);
     }
