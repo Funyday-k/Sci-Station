@@ -252,33 +252,13 @@ function normalizeSnapshot(raw: Record<string, unknown>): ProviderConfigSnapshot
   };
 }
 
-async function providerRequest<T>(session: string, payload?: unknown): Promise<T> {
-  const response = await fetch("/api/settings/provider-profiles?version=2", {
+function providerRequest<T>(session: string, payload?: unknown): Promise<T> {
+  return requestJSON<T>("/api/settings/provider-profiles?version=2", {
     method: payload ? "POST" : "GET",
-    headers: {
-      "X-Sci-Station-Credential-Session": session,
-      ...(payload ? { "Content-Type": "application/json" } : {}),
-    },
-    body: payload ? JSON.stringify(payload) : undefined,
-    credentials: "same-origin",
+    body: payload,
+    headers: { "X-Sci-Station-Credential-Session": session },
+    trusted: true,
   });
-  const text = await response.text();
-  let parsed: Record<string, unknown> = {};
-  if (text.trim()) {
-    try {
-      parsed = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      // Ignore non-JSON body.
-    }
-  }
-  if (!response.ok) {
-    const msg =
-      typeof parsed.error === "string" && parsed.error.trim()
-        ? parsed.error
-        : `HTTP ${response.status}`;
-    throw new Error(msg);
-  }
-  return parsed as T;
 }
 
 export async function fetchProviderSnapshot(session: string): Promise<ProviderConfigSnapshot> {

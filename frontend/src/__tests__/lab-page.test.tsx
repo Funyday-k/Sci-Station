@@ -5,6 +5,13 @@ import { RoundtableToolCard, buildPrefilledRoundtableProposal } from "@/componen
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { LabPage } from "@/pages/lab/LabPage";
 
+async function chooseComposerMenuItem(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
+  await user.click(screen.getByRole("button", { name: "添加资料或调用指令" }));
+  const menu = await screen.findByRole("menu", { name: "添加资料或调用指令" });
+  await user.click(within(menu).getByRole("menuitem", { name }));
+  await waitFor(() => expect(menu).not.toBeInTheDocument());
+}
+
 describe("ScientificMarkdown", () => {
   it("renders KaTeX equations and strips unsafe XSS scripts via DOMPurify", () => {
     const { container } = render(
@@ -215,8 +222,19 @@ describe("LabPage", () => {
     expect(screen.getByText("Claude Sonnet", { selector: "strong" })).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/sess-1/run", expect.anything());
 
+    const more = screen.getByRole("button", { name: "添加资料或调用指令" });
+    await user.click(more);
+    await waitFor(() => expect(more).toHaveAttribute("aria-expanded", "true"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(more).toHaveAttribute("aria-expanded", "false"));
+    await waitFor(() => expect(more).toHaveFocus());
+    await user.click(more);
+    await waitFor(() => expect(more).toHaveAttribute("aria-expanded", "true"));
+    await user.click(input);
+    await waitFor(() => expect(more).toHaveAttribute("aria-expanded", "false"));
+
     // Invoke inline Roundtable tool card during conversation and verify the topic is carried over.
-    await user.click(screen.getByRole("button", { name: "圆桌讨论" }));
+    await chooseComposerMenuItem(user, /\/roundtable/);
     expect(screen.getByText("AI 工具 · 圆桌群聊配置")).toBeInTheDocument();
     expect(screen.queryByText("AI 已预填")).not.toBeInTheDocument();
     expect(screen.getByLabelText("讨论议题")).toHaveValue("推导 OT-CFM 损失函数");
@@ -242,7 +260,9 @@ describe("LabPage", () => {
     const composer = screen.getByRole("textbox", { name: "向 AI 提问" });
     await user.type(composer, "/");
     expect(screen.getByRole("option", { name: /\/discover/ })).toBeVisible();
-    await user.click(screen.getByRole("option", { name: /\/roundtable/ }));
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("option", { name: /\/discover/ })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowUp}{Enter}");
     await user.type(screen.getByLabelText("讨论议题"), "讨论证据");
     await user.click(screen.getByRole("button", { name: "启动圆桌群聊" }));
     const panel = await screen.findByRole("complementary", { name: "会话与讨论" });
@@ -260,7 +280,7 @@ describe("LabPage", () => {
     expect(await screen.findByRole("textbox", { name: "圆桌追问" })).toBeVisible();
   });
 
-  it.each(["slash", "deeplink", "toolbar"])("discovers papers from %s and imports a result to the selected project", async entry => {
+  it.each(["slash", "deeplink", "menu"])("discovers papers from %s and imports a result to the selected project", async entry => {
     const paper = { title: "Solar transport", arxiv: "2401.12345", authors: ["A. Sun"], abstract: "A solar wind model." };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       if (input === "/api/research/projects") return Response.json([{ id: "p", name: "Solar" }]);
@@ -273,9 +293,11 @@ describe("LabPage", () => {
     const user = userEvent.setup();
     render(<LabPage />);
     if (entry === "slash") await user.type(screen.getByLabelText("向 AI 提问"), "/discover solar{Enter}");
-    if (entry === "toolbar") {
-      await user.type(screen.getByLabelText("向 AI 提问"), "solar");
-      await user.click(screen.getByRole("button", { name: "发现论文" }));
+    if (entry === "menu") {
+      const composer = screen.getByLabelText("向 AI 提问");
+      await user.type(composer, "solar");
+      await chooseComposerMenuItem(user, /\/discover/);
+      expect(composer).toHaveValue("solar");
     }
     expect(await screen.findByText("Solar transport")).toBeVisible();
     expect(screen.getByLabelText("检索主题")).toHaveValue("solar");
@@ -309,7 +331,7 @@ describe("LabPage", () => {
     window.history.replaceState({}, "", "/lab?project=p");
     const user = userEvent.setup();
     render(<LabPage />);
-    await user.click(screen.getByRole("button", { name: "引用资料" }));
+    await chooseComposerMenuItem(user, "引用项目文献与文档");
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(await dialog.findByLabelText("移除测试"));
     await user.click(dialog.getByRole("button", { name: "笔记" }));
@@ -383,7 +405,7 @@ describe("LabPage", () => {
     });
     const user = userEvent.setup();
     render(<LabPage />);
-    await user.click(screen.getByRole("button", { name: "引用资料" }));
+    await chooseComposerMenuItem(user, "引用项目文献与文档");
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(await dialog.findByLabelText(paper.title));
     await user.click(dialog.getByRole("button", { name: "确认引用" }));

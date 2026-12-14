@@ -350,9 +350,11 @@ export function LabPage() {
   }
 
   function invoke(command: ChatCommand, fromSlash: boolean) {
-    const topic = (fromSlash ? draft.replace(/^\/\S*\s*/, "") : draft).trim() ||
+    const input = draft.trim();
+    const consumesSlash = fromSlash && input.startsWith("/");
+    const topic = (consumesSlash ? input.replace(/^\/\S*\s*/, "") : input) ||
       cleanMessageText(activeSession?.topic, true) || currentPaper?.title || "";
-    if (fromSlash) setDraft("");
+    if (consumesSlash) setDraft("");
     if (command === "roundtable") openRoundtableToolCard(topic);
     else addDiscovery(topic);
   }
@@ -543,7 +545,7 @@ export function LabPage() {
       </>}
     >
       <div className="relative flex h-full min-h-0">
-        <div className="flex min-w-0 flex-1 flex-col bg-surface">
+        <div className="flex min-w-0 flex-1 flex-col bg-canvas">
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
             <div className="mx-auto max-w-[74ch]">
               <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
@@ -605,7 +607,7 @@ export function LabPage() {
                           key={idx}
                           type="button"
                           onClick={() => setDraft(prompt)}
-                          className="cursor-pointer rounded-[10px] border border-line bg-canvas p-3 text-left text-[12.5px] leading-relaxed text-ink transition-colors hover:border-accent/40 hover:bg-elevated hover:text-ink-strong"
+                          className="cursor-pointer rounded-[10px] border border-line bg-elevated p-3 text-left text-[12.5px] leading-relaxed text-ink transition-colors hover:border-accent/40 hover:bg-subtle hover:text-ink-strong"
                         >
                           {prompt}
                         </button>

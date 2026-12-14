@@ -10,6 +10,7 @@ import (
 
 	"scistation.local/desktop/internal/gateway"
 	"scistation.local/desktop/internal/meeting"
+	"scistation.local/desktop/web"
 )
 
 func TestPromptAuthorInterviewRequiresReviewedWrite(t *testing.T) {
@@ -159,24 +160,47 @@ func TestPromptAuthorInterviewRequiresReviewedWrite(t *testing.T) {
 }
 
 func TestPromptWorkbenchSurface(t *testing.T) {
-	h := openNavigationFixture(t, t.TempDir()).serve(8765)
+	t.Setenv("SCI_STATION_MODERN_UI", "")
+	api := openNavigationFixture(t, t.TempDir())
 	read := func(path string) string {
 		t.Helper()
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765"+path, nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("GET %s returned %d", path, w.Code)
-		}
-		return w.Body.String()
+		return navigationRequest(t, api, http.MethodGet, path, "", http.StatusOK).Body.String()
 	}
 	settings := read("/settings?section=ai&ui=classic")
 	if !strings.Contains(settings, `id="open-prompt-workbench"`) || strings.Contains(settings, `id="prompt-editor"`) {
 		t.Fatal("expected a compact AI settings entry")
 	}
-	workbench := read("/prompts")
-	for _, marker := range []string{`data-workspace-surface="prompts"`, `id="prompt-editor"`, `id="btn-ai-assist-prompts"`} {
-		if !strings.Contains(workbench, marker) {
-			t.Errorf("standalone prompt workbench is missing %s", marker)
+	assertClassic := func(path string) {
+		t.Helper()
+		page := read(path)
+		for _, marker := range []string{`data-workspace-surface="prompts"`, `id="prompt-editor"`, `id="btn-ai-assist-prompts"`} {
+			if !strings.Contains(page, marker) {
+				t.Errorf("%s classic prompt workbench is missing %s", path, marker)
+			}
 		}
 	}
+	if !wantsModernSurface("/prompts", httptest.NewRequest(http.MethodGet, "/prompts", nil)) {
+		t.Fatal("expected /prompts to select the modern frontend by default")
+	}
+	alias := navigationRequest(t, api, http.MethodGet, "/app/prompts?ui=modern", "", http.StatusTemporaryRedirect)
+	if alias.Header().Get("Location") != "/prompts?ui=modern" {
+		t.Fatal("prompt route alias lost its query on document navigation")
+	}
+	route, err := workspaceLocation("/app/prompts?project=example")
+	if err != nil || route.RequestURI() != "/prompts?project=example" {
+		t.Fatal("could not save the canonical prompt route for SPA navigation", err)
+	}
+	if _, err := web.ReadAsset("app/index.html"); err == nil {
+		page := read("/prompts")
+		for _, marker := range []string{`id="root"`, `name="sci-station-runtime"`, `data-version="` + api.settingsAbout().Version + `"`} {
+			if !strings.Contains(page, marker) {
+				t.Errorf("/prompts modern frontend is missing %s", marker)
+			}
+		}
+	} else {
+		assertClassic("/prompts")
+	}
+	assertClassic("/prompts?ui=classic")
+	t.Setenv("SCI_STATION_MODERN_UI", "0")
+	assertClassic("/prompts?ui=modern")
 }
