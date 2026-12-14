@@ -33,7 +33,8 @@ import { CliHealthPanel } from "@/components/settings/CliHealthPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { DiscardSettingsDialog, useSettingsLeaveGuard } from "@/components/settings/SettingsLeaveGuard";
+import { readRoundtablePreferences, saveRoundtablePreferences } from "@/bridge/roundtable-preferences";
 import { Switch } from "@/components/ui/switch";
 import { ExtensionsPanel } from "@/components/settings/ExtensionsPanel";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
@@ -44,7 +45,7 @@ const sections = [
   ["appearance", "外观与主题", "Appearance & Themes", Palette, "显示 模式 对比度 自定义 预设 阅读 字体 字号 font size contrast dark color"],
   ["shortcuts", "快捷键", "Shortcuts", Keyboard, "键盘 keyboard commands"],
   ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
-  ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 approval execution templates"],
+  ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 圆桌 共享 范围 背景 approval execution templates roundtable sharing scope"],
   ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 行距 密度 项目 模块 转换 日历 提醒 library density row spacing projects modules mineru pdf calendar reminders"],
   ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "连接器 MCP 扩展 插件 connectors plugins installed"],
   ["about", "关于", "About", Info, "api 文档 runtime"],
@@ -110,7 +111,11 @@ export function SettingsPage() {
   const projectQuery = settingsProjectQuery(search);
   const promptsHref = projectQuery ? `/prompts?${projectQuery}` : "/prompts";
   const apiDocsHref = projectQuery ? `/api-docs?${projectQuery}` : "/api-docs";
-  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(readRoundtablePreferences);
+  const [sharingDraft, setSharingDraft] = useState(sharing);
+  const [sharingStatus, setSharingStatus] = useState("");
+  const sharingDirty = sharingDraft.scope !== sharing.scope ||
+    (sharingDraft.scope === "custom" && sharingDraft.background !== sharing.background);
   useEffect(() => {
     if (section === "storage" && (hash === "#calendar" || hash === "#mineru" || hash === "#library")) {
       document.getElementById(hash.slice(1))?.scrollIntoView();
@@ -192,21 +197,21 @@ export function SettingsPage() {
     );
   }, [draftAutoRead, draftMaxChildren, draftMaxSteps, draftTimeout, settings]);
 
-  useEffect(() => {
-    if (!collabDirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [collabDirty]);
-
+  const { confirmLeave, cancelLeave } = useSettingsLeaveGuard(collabDirty || sharingDirty, savingCollab);
   const settingsSidebar = useSettingsSidebar(locale, section, (id, href) => {
-    if (id === section) return;
-    if (collabDirty && section === "cli") setPendingNavigation(href);
-    else navigate(href);
+    if (id !== section) navigate(href);
   });
+
+  function saveSharing() {
+    try {
+      const saved = saveRoundtablePreferences(sharingDraft);
+      setSharing(saved);
+      setSharingDraft(saved);
+      setSharingStatus(isEn ? "Saved on this device." : "已保存到本机。");
+    } catch {
+      setSharingStatus(isEn ? "Unable to save on this device." : "无法保存到本机。");
+    }
+  }
 
   async function saveInstantAppearance(
     patch: Partial<Pick<StudioSettings, "appearance" | "color_theme" | "text_size" | "reading_font">>,
@@ -596,6 +601,53 @@ export function SettingsPage() {
             <CliHealthPanel isEn={isEn} />
 
             <Card>
+              <CardTitle>{isEn ? "Roundtable · Sharing scope" : "圆桌 · 共享范围"}</CardTitle>
+              <CardDescription>
+                {isEn
+                  ? "Choose the context for new roundtables. This preference stays on this device. Materials you add are included. Later private messages stay private."
+                  : "仅对新圆桌生效，偏好保存在本机。你添加的讨论材料会随问题提供，后续私聊不会自动共享。"}
+              </CardDescription>
+              <fieldset className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-ink-strong">
+                <legend className="sr-only">{isEn ? "Shared context" : "共享范围"}</legend>
+                {([
+                  ["question", "仅本次提问", "This question only"],
+                  ["summary", "当前对话摘要", "Current conversation summary"],
+                  ["custom", "自定义背景", "Custom background"],
+                ] as const).map(([scope, zh, en]) => (
+                  <label key={scope} className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="roundtable-sharing" value={scope} checked={sharingDraft.scope === scope}
+                      onChange={() => {
+                        setSharingDraft({ ...sharingDraft, scope });
+                        setSharingStatus("");
+                      }}
+                    />
+                    {isEn ? en : zh}
+                  </label>
+                ))}
+              </fieldset>
+              {sharingDraft.scope === "custom" && (
+                <textarea
+                  rows={3}
+                  className="mt-3 w-full rounded-[6px] border border-control-line bg-surface px-3 py-2 text-[13px] text-ink-strong"
+                  aria-label={isEn ? "Background to share" : "要共享的背景"}
+                  placeholder={isEn ? "Enter only the context you want to share." : "仅填写希望共享给圆桌的背景信息。"}
+                  value={sharingDraft.background}
+                  onChange={(event) => {
+                    setSharingDraft({ ...sharingDraft, background: event.target.value });
+                    setSharingStatus("");
+                  }}
+                />
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+                {sharingStatus && <span className="text-xs text-ink-muted" role="status">{sharingStatus}</span>}
+                <Button variant="secondary" size="sm" disabled={!sharingDirty ||
+                  (sharingDraft.scope === "custom" && !sharingDraft.background.trim())} onClick={saveSharing}>
+                  {isEn ? "Save sharing preference" : "保存共享偏好"}
+                </Button>
+              </div>
+            </Card>
+
+            <Card>
               <form onSubmit={handleSaveCollaboration}>
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -708,12 +760,6 @@ export function SettingsPage() {
                 <a
                   href={withModernQuery(promptsHref)}
                   className={cn(buttonVariants(), "no-underline")}
-                  onClick={(event) => {
-                    if (!collabDirty || event.defaultPrevented || event.button !== 0 ||
-                        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    setPendingNavigation(promptsHref);
-                  }}
                 >
                   {isEn ? "Open Prompt Management" : "打开提示词管理"}
                   <ArrowRight size={14} aria-hidden="true" />
@@ -757,29 +803,18 @@ export function SettingsPage() {
           </Card>
         )}
       </div>
-      <Dialog open={pendingNavigation !== null} onOpenChange={(open) => { if (!open) setPendingNavigation(null); }}>
-        <DialogContent
-          title={isEn ? "Discard unsaved changes?" : "放弃未保存的修改？"}
-          closeLabel={isEn ? "Close" : "关闭"}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setPendingNavigation(null)}>
-                {isEn ? "Keep editing" : "继续编辑"}
-              </Button>
-              <Button variant="danger" onClick={() => {
-                if (!pendingNavigation) return;
-                resetCollaborationDraft();
-                navigate(pendingNavigation);
-                setPendingNavigation(null);
-              }}>
-                {isEn ? "Discard and leave" : "放弃修改并离开"}
-              </Button>
-            </>
-          }
-        >
-          {isEn ? "Leaving will discard your changes to collaboration settings." : "离开将放弃本次对协作设置的修改。"}
-        </DialogContent>
-      </Dialog>
+      <DiscardSettingsDialog
+        isEn={isEn}
+        open={confirmLeave}
+        saving={savingCollab}
+        description={isEn ? "Leaving will discard your unsaved settings." : "离开将放弃本次尚未保存的设置。"}
+        onCancel={cancelLeave}
+        onDiscard={() => {
+          if (collabDirty) resetCollaborationDraft();
+          setSharingDraft(sharing);
+          setSharingStatus("");
+        }}
+      />
     </AppShell>
   );
 }

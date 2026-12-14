@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProfileFromPreset, type ProviderConfigV2 } from "@/bridge/provider-api";
 import { displayKey, readDisplay } from "@/components/research/libraryDisplay";
 import { contrastRatio, useAppearance } from "@/bridge/appearance";
+import { installShellMenuCommands, installSpaLinkInterceptor, navigate } from "@/bridge/router";
+import { readRoundtablePreferences } from "@/bridge/roundtable-preferences";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 
 function mockSettingsFetch() {
@@ -229,6 +231,52 @@ describe("SettingsPage", () => {
     expect(window.location.search).toBe("?section=storage&project=p%2F1&ui=modern");
   });
 
+  it("shares only the question by default and saves roundtable context exclusively on this device", async () => {
+    const api = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli");
+    const page = render(<SettingsPage />);
+    expect(screen.getByRole("radio", { name: "仅本次提问" })).toBeChecked();
+    expect(readRoundtablePreferences()).toEqual({ scope: "question", background: "" });
+    await user.click(screen.getByRole("radio", { name: "自定义背景" }));
+    const save = screen.getByRole("button", { name: "保存共享偏好" });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText("要共享的背景"), "只分析图二");
+    expect(readRoundtablePreferences().scope).toBe("question");
+    await user.click(save);
+    expect(readRoundtablePreferences()).toEqual({ scope: "custom", background: "只分析图二" });
+    page.unmount();
+    render(<SettingsPage />);
+    expect(screen.getByLabelText("要共享的背景")).toHaveValue("只分析图二");
+    await user.click(screen.getByRole("radio", { name: "当前对话摘要" }));
+    await user.click(screen.getByRole("button", { name: "保存共享偏好" }));
+    expect(readRoundtablePreferences()).toEqual({ scope: "summary", background: "" });
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it("protects a roundtable draft if local storage is unavailable and discards it on request", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli");
+    render(<SettingsPage />);
+    await user.click(screen.getByRole("radio", { name: "当前对话摘要" }));
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
+    await user.click(screen.getByRole("button", { name: "保存共享偏好" }));
+    expect(screen.getByText("无法保存到本机。")).toBeVisible();
+    expect(readRoundtablePreferences().scope).toBe("question");
+    act(() => { navigate("/settings?section=about"); });
+    await user.click(screen.getByRole("button", { name: /放弃.*离开/ }));
+    await user.click(screen.getByRole("button", { name: "AI、CLI 与提示词" }));
+    expect(screen.getByRole("radio", { name: "仅本次提问" })).toBeChecked();
+  });
+
+  it("ignores invalid stored context instead of sharing a stale background", () => {
+    for (const raw of ["malformed", '{"scope":"all","background":"old"}', '{"scope":"custom","background":1}']) {
+      vi.spyOn(localStorage, "getItem").mockReturnValueOnce(raw);
+      expect(readRoundtablePreferences()).toEqual({ scope: "question", background: "" });
+    }
+  });
+
   it("keeps unsaved collaboration edits when the user cancels a section switch", async () => {
     mockSettingsFetch();
     const user = userEvent.setup();
@@ -251,6 +299,213 @@ describe("SettingsPage", () => {
     expect(screen.getByLabelText("单次超时（秒）")).toHaveValue(180);
   });
 
+  it("keeps collaboration drafts on cancelled Back, then retries the original history entry", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=about");
+    const stop = installSpaLinkInterceptor();
+    try {
+      navigate("/settings?section=cli");
+      render(<SettingsPage />);
+      const timeout = screen.getByLabelText("单次超时（秒）");
+      await waitFor(() => expect(timeout).toBeEnabled());
+      fireEvent.change(timeout, { target: { value: "210" } });
+      for (const discard of [false, true]) {
+        window.history.back();
+        const warning = await screen.findByRole("dialog", { name: /未保存/ });
+        await waitFor(() => expect(location.search).toBe("?section=cli"));
+        await user.click(within(warning).getByRole("button", { name: discard ? /放弃.*离开/ : "继续编辑" }));
+        if (!discard) expect(timeout).toHaveValue(210);
+      }
+      await waitFor(() => expect(location.search).toBe("?section=about"));
+      window.history.forward();
+      expect(await screen.findByLabelText("单次超时（秒）")).toHaveValue(180);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally { stop(); }
+  });
+
+  it("guards direct, prompt and native settings exits without losing their project scope", async () => {
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli&project=proj%2F1");
+    const stop = installSpaLinkInterceptor();
+    const stopMenu = installShellMenuCommands();
+    try {
+      render(<SettingsPage />);
+      const timeout = screen.getByLabelText("单次超时（秒）");
+      await waitFor(() => expect(timeout).toBeEnabled());
+      fireEvent.change(timeout, { target: { value: "210" } });
+      for (const name of ["返回", "打开提示词管理"]) {
+        await user.click(screen.getByRole("link", { name }));
+        expect(location.pathname).toBe("/settings");
+        expect(screen.getByRole("dialog", { name: /未保存/ })).toBeVisible();
+        await user.keyboard("{Escape}");
+        expect(timeout).toHaveValue(210);
+      }
+      act(() => window.SciStationNav?.command?.("calendar"));
+      expect(location.search).toBe("?section=cli&project=proj%2F1");
+      await user.click(screen.getByRole("button", { name: /放弃.*离开/ }));
+      expect(location.search + location.hash).toBe("?section=storage&project=proj%2F1#calendar");
+    } finally { stopMenu(); stop(); }
+  });
+
+  it.each([true, false])("waits for collaboration writes before retrying navigation (success=%s)", async succeeds => {
+    const api = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=cli");
+    render(<SettingsPage />);
+    const input = screen.getByLabelText("单次超时（秒）");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "270" } });
+    const normal = api.getMockImplementation()!;
+    let finish!: () => void;
+    api.mockImplementationOnce((url, init) => new Promise(resolve => {
+      finish = () => resolve(succeeds ? normal(url, init) : Response.json({ error: "fixture failure" }, { status: 409 }));
+    }));
+    await user.click(screen.getByRole("button", { name: "保存设置" }));
+    act(() => { navigate("/settings?section=about"); });
+    expect(location.search).toBe("?section=cli");
+    expect(screen.queryByRole("button", { name: /放弃.*离开/ })).toBeNull();
+    await act(async () => finish());
+    if (succeeds) {
+      await waitFor(() => expect(location.search).toBe("?section=about"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } else {
+      await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+      expect(input).toHaveValue(270);
+      expect(screen.getByRole("button", { name: "保存设置" })).toBeEnabled();
+    }
+  });
+
+  it("keeps a visible, guarded bridge draft when collapsed and restores native focus styling", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const api = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    const port = await screen.findByRole("spinbutton", { name: "Magpie 端口" });
+    fireEvent.change(port, { target: { value: "4567" } });
+    await user.click(screen.getByRole("button", { name: "收起" }));
+    expect(screen.getByText("未保存")).toBeVisible();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "通用" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Magpie");
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    await user.click(screen.getByRole("button", { name: "展开配置" }));
+    const restored = screen.getByRole("spinbutton", { name: "Magpie 端口" });
+    expect(restored).toHaveValue(4567);
+    expect(restored).not.toHaveClass("outline-none");
+    act(() => { navigate("/settings?section=about"); });
+    await user.click(screen.getByRole("button", { name: /放弃.*离开/ }));
+    expect(location.search).toBe("?section=about");
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+  });
+
+  it("guards provider Escape separately from the bridge, including pending key-only drafts", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const api = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    const port = await screen.findByRole("spinbutton", { name: "Magpie 端口" });
+    fireEvent.change(port, { target: { value: "4567" } });
+    await user.click(screen.getByRole("button", { name: "添加服务商" }));
+    const key = screen.getByPlaceholderText(/粘贴 API Key/);
+    await user.type(key, "test-fixture");
+    await user.keyboard("{Escape}");
+    const warning = await screen.findByRole("dialog", { name: /未保存/ });
+    expect(warning).not.toHaveTextContent("test-fixture");
+    expect(warning).not.toHaveTextContent("Magpie");
+    await user.click(within(warning).getByRole("button", { name: "继续编辑" }));
+    expect(key).toHaveValue("test-fixture");
+    await user.click(screen.getAllByRole("button", { name: "关闭" })[0]);
+    await user.click(screen.getByRole("button", { name: /放弃.*关闭/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(port).toHaveValue(4567);
+    expect(screen.getByText("未保存")).toBeVisible();
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it("never carries a pending key across provider presets and requires a desktop session to write", async () => {
+    const api = mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: /单独添加模型/ }));
+    const key = screen.getByPlaceholderText(/粘贴 API Key/);
+    await user.type(key, "test-fixture");
+    const deepseek = screen.getByRole("button", { name: "DeepSeek" });
+    await user.click(deepseek);
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(key).toHaveValue("test-fixture");
+    await user.click(deepseek);
+    await user.click(screen.getByRole("button", { name: /放弃.*切换/ }));
+    expect(screen.getByLabelText("显示名称")).toHaveValue("DeepSeek");
+    expect(screen.getByPlaceholderText(/粘贴 API Key/)).toHaveValue("");
+    expect(screen.getByRole("button", { name: "保存服务商" })).toBeDisabled();
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it("keeps a failed key write editable and retries the slot without duplicating the saved profile", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const api = mockSettingsFetch();
+    const normal = api.getMockImplementation()!;
+    const writes: string[] = [];
+    let failKey!: () => void;
+    api.mockImplementation((url, init) => {
+      if (init?.method === "POST") {
+        const { action } = JSON.parse(String(init.body));
+        writes.push(action);
+        if (action === "set_slot" && writes.length === 2) {
+          return new Promise(resolve => {
+            failKey = () => resolve(Response.json({ error: "fixture failure" }, { status: 409 }));
+          });
+        }
+      }
+      return normal(url, init);
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "添加服务商" }));
+    await user.type(screen.getByPlaceholderText(/粘贴 API Key/), "test-fixture");
+    await user.click(screen.getByRole("button", { name: "保存服务商" }));
+    await waitFor(() => expect(writes).toEqual(["save_config", "set_slot"]));
+    act(() => { navigate("/settings?section=about"); });
+    expect(screen.queryByRole("button", { name: /放弃.*离开/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "留在此页" }));
+    await act(async () => failKey());
+    expect(screen.getByPlaceholderText("输入 API 密钥…")).toHaveValue("test-fixture");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "保存密钥" }));
+    await screen.findByText("API 密钥已安全保存至系统凭据库。");
+    expect(writes).toEqual(["save_config", "set_slot", "set_slot"]);
+    expect(location.search).toBe("?section=models");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+  });
+
+  it("protects provider changes during navigation and stops prompting after a successful save", async () => {
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    mockSettingsFetch();
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/settings?section=models");
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
+    const name = screen.getByLabelText("显示名称");
+    fireEvent.change(name, { target: { value: "Updated provider" } });
+    act(() => { navigate("/settings?section=about"); });
+    expect(location.search).toBe("?section=models");
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(name).toHaveValue("Updated provider");
+    await user.click(screen.getByRole("button", { name: "保存服务商" }));
+    await screen.findByText("服务商配置已保存。");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => { navigate("/settings?section=about"); });
+    expect(location.search).toBe("?section=about");
+  });
+
   it.each([
     ["清除", ["clear_slot"]],
     ["移除服务商", ["clear_slot", "save_config"]],
@@ -261,11 +516,19 @@ describe("SettingsPage", () => {
     window.history.replaceState({}, "", "/settings?section=models");
     render(<SettingsPage />);
     await user.click(await screen.findByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "Uncommitted" } });
+    fireEvent.change(screen.getByLabelText("API 地址"), { target: { value: "https://example.invalid/v1" } });
     const actions = () => fetchSpy.mock.calls
       .filter(([url, init]) => url === "/api/settings/provider-profiles?version=2" && init?.method === "POST")
       .map(([, init]) => JSON.parse(String(init?.body)).action);
     await user.click(screen.getByRole("button", { name: action }));
     const confirmation = await screen.findByRole("dialog", { name: new RegExp(action) });
+    expect(confirmation).toHaveTextContent("OpenAI");
+    expect(confirmation).not.toHaveTextContent("Uncommitted");
+    if (action === "清除") {
+      expect(confirmation).toHaveTextContent("主密钥");
+      expect(confirmation).not.toHaveTextContent("default");
+    }
     expect(actions()).toEqual([]);
     await user.click(within(confirmation).getByRole("button", { name: "取消" }));
     expect(actions()).toEqual([]);
@@ -273,6 +536,8 @@ describe("SettingsPage", () => {
     const reopened = await screen.findByRole("dialog", { name: new RegExp(action) });
     await user.click(within(reopened).getByRole("button", { name: new RegExp(action) }));
     await waitFor(() => expect(actions()).toEqual(writes));
+    const clear = fetchSpy.mock.calls.find(([,init]) => init?.method === "POST" && JSON.parse(String(init.body)).action === "clear_slot");
+    expect(JSON.parse(String(clear?.[1]?.body))).toMatchObject({ slot_id: "default", expected_base_url: "https://api.openai.com/v1" });
   });
 
   it("applies color suite and reading font immediately and posts to /api/studio/settings", async () => {

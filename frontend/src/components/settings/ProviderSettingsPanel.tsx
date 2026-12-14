@@ -32,6 +32,7 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
+import { DiscardSettingsDialog, useSettingsLeaveGuard } from "./SettingsLeaveGuard";
 
 type SourceFilter = "all" | "direct" | "magpie";
 
@@ -48,8 +49,8 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   // External Magpie Bridge state
   const bridgeHeader = useRef<HTMLDivElement>(null);
   const [bridgeOpen, setBridgeOpen] = useState(false);
-  const [bridgeEnabled, setBridgeEnabled] = useState(false);
-  const [bridgePort, setBridgePort] = useState("3425");
+  const [draftEnabled, setDraftEnabled] = useState<boolean>();
+  const [draftPort, setDraftPort] = useState<string>();
   const [bridgeStatus, setBridgeStatus] = useState("");
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const [magpieAgent, setMagpieAgent] = useState<MagpieAgentStatus | null>(null);
@@ -60,6 +61,8 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   const [editingExisting, setEditingExisting] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState("openai");
   const [draft, setDraft] = useState<ProviderProfileConfig>(() => createProfileFromPreset("openai"));
+  const [originalProfile, setOriginalProfile] = useState(draft);
+  const [editorAction, setEditorAction] = useState<"close" | { vendor: string } | null>(null);
   const [initialApiKey, setInitialApiKey] = useState("");
   const [slotInputs, setSlotInputs] = useState<Record<string, string>>({});
   const [editorStatus, setEditorStatus] = useState("");
@@ -76,6 +79,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
 
   useEffect(() => {
     const syncSession = () => {
+      setConfirmation(null);
       setCredSession(getCredentialSession());
       setSnapshotRevision(revision => revision + 1);
       refreshBridge();
@@ -109,8 +113,6 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
     void fetchProviderSnapshot(credSession).then(snap => {
       if (!active) return;
       setSnapshot(snap);
-      setBridgeEnabled(snap.config.external_magpie.enabled);
-      setBridgePort(String(snap.config.external_magpie.port || 3425));
       if (snap.config.external_magpie.enabled) setBridgeOpen(true);
     }).catch(err => {
       if (active) setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -129,8 +131,16 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   );
 
   const savedBridge = snapshot?.config.external_magpie;
+  const bridgeEnabled = draftEnabled ?? savedBridge?.enabled ?? false;
+  const bridgePort = draftPort ?? String(savedBridge?.port || 3425);
   const bridgeDirty = bridgeEnabled !== (savedBridge?.enabled ?? false)
     || Number(bridgePort) !== (savedBridge?.port ?? 3425);
+  const savedProfile = editingExisting ? directProfiles.find(p => p.id === draft.id) : undefined;
+  const editorDirty = editorOpen && (JSON.stringify(draft) !== JSON.stringify(originalProfile)
+    || Boolean(initialApiKey) || Object.values(slotInputs).some(Boolean));
+  const { confirmLeave, cancelLeave } = useSettingsLeaveGuard(editorDirty || bridgeDirty, editorBusy || bridgeBusy);
+  const slotLabel = (slot: string) => slot === "default" ? (isEn ? "Primary key" : "主密钥") : slot;
+
   // The Agents page lives in a separate app. Returning after selecting a
   // model should update both status and catalog without losing unsaved edits.
   useEffect(() => {
@@ -148,7 +158,9 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   function openNewProvider(vendor = "openai") {
     setEditingExisting(false);
     setSelectedVendor(vendor);
-    setDraft(createProfileFromPreset(vendor));
+    const profile = createProfileFromPreset(vendor);
+    setDraft(profile);
+    setOriginalProfile(profile);
     setInitialApiKey("");
     setSlotInputs({});
     setEditorStatus("");
@@ -159,11 +171,8 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   function openEditProvider(profile: ProviderProfileConfig) {
     setEditingExisting(true);
     setSelectedVendor(profile.kind);
-    setDraft({
-      ...profile,
-      key_slots: [...profile.key_slots],
-      models: profile.models.map((m) => ({ ...m, protocols: [...m.protocols] })),
-    });
+    setDraft(profile);
+    setOriginalProfile(profile);
     setInitialApiKey("");
     setSlotInputs({});
     setEditorStatus("");
@@ -171,14 +180,18 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
     setEditorOpen(true);
   }
 
+  function closeEditor() {
+    setEditorOpen(false);
+    setInitialApiKey("");
+    setSlotInputs({});
+    setEditorAction(null);
+    setConfirmation(null);
+  }
+
   function selectPreset(vendor: string) {
-    setSelectedVendor(vendor);
-    const fresh = createProfileFromPreset(vendor);
-    setDraft((prev) => ({
-      ...fresh,
-      id: editingExisting ? prev.id : fresh.id,
-    }));
-    setEditorError("");
+    if (vendor === selectedVendor) return;
+    if (editorDirty) setEditorAction({ vendor });
+    else openNewProvider(vendor);
   }
 
   function isSlotConfigured(profileId: string, slotId: string): boolean {
@@ -189,7 +202,8 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
 
   async function handleSaveProvider(event?: React.FormEvent) {
     event?.preventDefault();
-    if (!credSession || !snapshot) {
+    if (editorBusy) return;
+    if (!credSession || !snapshot || (editingExisting && !savedProfile)) {
       setEditorError(
         isEn
           ? "Open this page inside the Sci-Station desktop app to save provider credentials."
@@ -229,21 +243,28 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
     setEditorError("");
     setEditorStatus(isEn ? "Saving provider…" : "正在保存服务商…");
     try {
-      let updated = await saveProviderConfig(credSession, nextConfig, snapshot.revision);
-      const pendingKey = initialApiKey.trim();
-      if (!editingExisting && pendingKey && nextProfile.key_slots.length > 0) {
-        await setProviderKeySlot(
-          credSession,
-          nextProfile.id,
-          nextProfile.key_slots[0],
-          nextProfile.base_url,
-          pendingKey
-        );
-        updated = await fetchProviderSnapshot(credSession);
-        setInitialApiKey("");
-      }
+      const updated = await saveProviderConfig(credSession, nextConfig, snapshot.revision);
+      const saved = updated.config.profiles.find(p => p.id === nextProfile.id);
       setSnapshot(updated);
+      if (!saved) {
+        setEditorError(isEn ? "The saved provider could not be verified." : "无法确认服务商已保存。");
+        setEditorStatus("");
+        return;
+      }
+      setDraft(saved);
+      setOriginalProfile(saved);
       setEditingExisting(true);
+      // Saving the profile and storing a credential are separate writes. Keep a
+      // failed key as a slot draft so a retry cannot create a duplicate profile.
+      const pendingKey = initialApiKey.trim();
+      setInitialApiKey("");
+      if (!editingExisting && pendingKey && saved.key_slots.length > 0) {
+        const slot = saved.key_slots[0];
+        setSlotInputs({ [slot]: pendingKey });
+        await setProviderKeySlot(credSession, saved.id, slot, nextProfile.base_url, pendingKey);
+        setSlotInputs({});
+        setSnapshot(await fetchProviderSnapshot(credSession));
+      }
       setEditorStatus(isEn ? "Provider saved." : "服务商配置已保存。");
       setStatusMessage(
         isEn ? `Saved provider: ${nextProfile.name}` : `已保存服务商：${nextProfile.name}`
@@ -258,28 +279,31 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   }
 
   async function handleRemoveProvider() {
-    if (!credSession || !snapshot || !editingExisting) return;
+    if (!credSession || !snapshot || !savedProfile) return;
     setEditorBusy(true);
     setEditorError("");
     try {
       // Clear any configured keys first so backend allows removing the profile cleanly.
-      const saved = snapshot.config.profiles.find((p) => p.id === draft.id);
-      if (saved) {
-        for (const slot of saved.key_slots) {
-          if (isSlotConfigured(saved.id, slot)) {
-            await clearProviderKeySlot(credSession, saved.id, slot, saved.base_url);
-          }
+      for (const slot of savedProfile.key_slots) {
+        if (isSlotConfigured(savedProfile.id, slot)) {
+          await clearProviderKeySlot(credSession, savedProfile.id, slot, savedProfile.base_url);
         }
       }
       const freshSnap = await fetchProviderSnapshot(credSession);
+      const current = freshSnap.config.profiles.find(profile => profile.id === savedProfile.id);
+      if (current?.base_url !== savedProfile.base_url || current.name !== savedProfile.name) {
+        setSnapshot(freshSnap);
+        setEditorError(isEn ? "The provider changed. Review it again before removing." : "服务商已变更，请重新核对后再移除。");
+        return;
+      }
       const nextConfig = {
         ...freshSnap.config,
-        profiles: freshSnap.config.profiles.filter((p) => p.id !== draft.id),
+        profiles: freshSnap.config.profiles.filter((p) => p.id !== savedProfile.id),
       };
       const updated = await saveProviderConfig(credSession, nextConfig, freshSnap.revision);
       setSnapshot(updated);
-      setEditorOpen(false);
-      setStatusMessage(isEn ? `Removed provider: ${draft.name}` : `已移除服务商：${draft.name}`);
+      closeEditor();
+      setStatusMessage(isEn ? `Removed provider: ${savedProfile.name}` : `已移除服务商：${savedProfile.name}`);
       refreshCatalog();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : isEn ? "Remove failed." : "移除失败。");
@@ -289,16 +313,16 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   }
 
   async function handleSaveSlotKey(slotId: string) {
-    if (!credSession || !snapshot) return;
+    if (!credSession || !savedProfile?.key_slots.includes(slotId) || savedProfile.base_url !== draft.base_url.trim()) return;
     const key = (slotInputs[slotId] ?? "").trim();
     if (!key) return;
     setEditorBusy(true);
     setEditorError("");
     try {
-      await setProviderKeySlot(credSession, draft.id, slotId, draft.base_url.trim(), key);
+      await setProviderKeySlot(credSession, savedProfile.id, slotId, savedProfile.base_url, key);
+      setSlotInputs((prev) => ({ ...prev, [slotId]: "" }));
       const updated = await fetchProviderSnapshot(credSession);
       setSnapshot(updated);
-      setSlotInputs((prev) => ({ ...prev, [slotId]: "" }));
       setEditorStatus(isEn ? "API key saved to OS Keychain." : "API 密钥已安全保存至系统凭据库。");
       refreshCatalog();
     } catch (err) {
@@ -309,11 +333,11 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   }
 
   async function handleClearSlotKey(slotId: string) {
-    if (!credSession || !snapshot) return;
+    if (!credSession || !savedProfile?.key_slots.includes(slotId)) return;
     setEditorBusy(true);
     setEditorError("");
     try {
-      await clearProviderKeySlot(credSession, draft.id, slotId, draft.base_url.trim());
+      await clearProviderKeySlot(credSession, savedProfile.id, slotId, savedProfile.base_url);
       const updated = await fetchProviderSnapshot(credSession);
       setSnapshot(updated);
       setEditorStatus(isEn ? "API key cleared." : "密钥已清除。");
@@ -390,6 +414,8 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
       };
       const updated = await saveProviderConfig(credSession, nextConfig, snapshot.revision);
       setSnapshot(updated);
+      setDraftEnabled(undefined);
+      setDraftPort(undefined);
       setBridgeStatus(isEn ? "Bridge settings saved." : "桥接设置已保存。");
       refreshBridge();
     } catch (err) {
@@ -413,6 +439,35 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
       setBridgeBusy(false);
     }
   }
+
+  const changes = [
+    editorDirty && (isEn ? "provider settings" : "服务商设置"),
+    confirmLeave && bridgeDirty && (isEn ? "Magpie bridge" : "Magpie 桥接"),
+  ].filter(Boolean).join(isEn ? " and " : "和");
+  const discardDialog = (
+    <DiscardSettingsDialog
+      isEn={isEn}
+      open={confirmLeave || editorAction !== null}
+      saving={editorBusy || bridgeBusy}
+      action={confirmLeave ? "leave" : editorAction === "close" ? "close" : "switch"}
+      description={isEn ? `Discard changes to ${changes}?` : `将放弃对${changes}的修改。`}
+      onCancel={() => {
+        cancelLeave();
+        setEditorAction(null);
+      }}
+      onDiscard={() => {
+        if (confirmLeave) {
+          setDraftEnabled(undefined);
+          setDraftPort(undefined);
+          setBridgeStatus("");
+          closeEditor();
+        } else if (editorAction && editorAction !== "close") {
+          openNewProvider(editorAction.vendor);
+          setEditorAction(null);
+        } else closeEditor();
+      }}
+    />
+  );
 
   return (
     <div className="space-y-5">
@@ -495,7 +550,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
               type="button"
               onClick={() => {
                 setBridgeOpen(true);
-                setBridgeEnabled(true);
+                setDraftEnabled(true);
                 setBridgeStatus("");
                 requestAnimationFrame(() => {
                   bridgeHeader.current?.focus({ preventScroll: true });
@@ -671,6 +726,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
               </CardDescription>
             </div>
           </div>
+          {bridgeDirty && <Badge role="status" className="ml-auto shrink-0" variant="warning">{isEn ? "Unsaved" : "未保存"}</Badge>}
           <Button variant="ghost" size="sm" aria-expanded={bridgeOpen} onClick={() => setBridgeOpen((open) => !open)}>
             {bridgeOpen ? (isEn ? "Collapse" : "收起") : isEn ? "Configure" : "展开配置"}
           </Button>
@@ -694,7 +750,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                 disabled={bridgeBusy || loading}
                 onCheckedChange={(enabled) => {
                   setBridgeStatus("");
-                  setBridgeEnabled(enabled);
+                  setDraftEnabled(enabled === (savedBridge?.enabled ?? false) ? undefined : enabled);
                 }}
                 aria-label={isEn ? "Enable local bridge" : "启用本机桥接"}
               />
@@ -712,10 +768,10 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   disabled={bridgeBusy || loading}
                   onChange={(e) => {
                     setBridgeStatus("");
-                    setBridgePort(e.target.value);
+                    setDraftPort(e.target.value === String(savedBridge?.port ?? 3425) ? undefined : e.target.value);
                   }}
                   aria-label={isEn ? "Magpie port" : "Magpie 端口"}
-                  className="w-16 border-0 bg-transparent pl-0.5 font-mono text-[12.5px] text-ink-strong outline-none tabular-nums"
+                  className="w-16 border-0 bg-transparent pl-0.5 font-mono text-[12.5px] text-ink-strong tabular-nums"
                 />
               </span>
             </label>
@@ -739,7 +795,6 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {bridgeDirty && <Badge role="status" variant="warning">{isEn ? "Unsaved" : "未保存"}</Badge>}
               {savedBridge?.enabled && bridgeEnabled && !bridgeDirty && magpieAgent?.can_install && (
                 <Button
                   variant="secondary"
@@ -770,7 +825,11 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
       </Card>
 
       {/* Provider Editor Dialog */}
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+      <Dialog open={editorOpen} onOpenChange={open => {
+        if (open || editorBusy) return;
+        if (editorDirty) setEditorAction("close");
+        else closeEditor();
+      }}>
         <DialogContent
           className="w-[min(560px,calc(100vw-32px))]"
           title={
@@ -790,7 +849,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   <Button
                     variant="danger"
                     size="sm"
-                    disabled={editorBusy}
+                    disabled={editorBusy || !credSession || !savedProfile}
                     onClick={() => setConfirmation({ kind: "remove" })}
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
@@ -809,12 +868,12 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   <span>{isEn ? "Test" : "测试连接"}</span>
                 </Button>
                 <DialogClose
-                  render={<Button variant="secondary" size="sm">{isEn ? "Close" : "关闭"}</Button>}
+                  render={<Button variant="secondary" size="sm" disabled={editorBusy}>{isEn ? "Close" : "关闭"}</Button>}
                 />
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={editorBusy || !credSession}
+                  disabled={editorBusy || !credSession || !snapshot || (editingExisting && !savedProfile)}
                   onClick={() => void handleSaveProvider()}
                 >
                   {isEn ? "Save Provider" : "保存服务商"}
@@ -839,6 +898,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                           <button
                             key={vendor}
                             type="button"
+                            disabled={editorBusy}
                             aria-pressed={active}
                             onClick={() => selectPreset(vendor)}
                             className={cn(
@@ -869,6 +929,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   type="text"
                   required
                   maxLength={80}
+                  disabled={editorBusy}
                   value={draft.name}
                   onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="OpenAI"
@@ -881,6 +942,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   {isEn ? "Enabled" : "启用此服务商"}
                 </span>
                 <Switch
+                  disabled={editorBusy}
                   checked={draft.enabled}
                   onCheckedChange={(checked) => setDraft((prev) => ({ ...prev, enabled: checked }))}
                   aria-label={isEn ? "Enabled" : "启用此服务商"}
@@ -894,6 +956,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                 type="url"
                 required
                 spellCheck={false}
+                disabled={editorBusy}
                 value={draft.base_url}
                 onChange={(e) => setDraft((prev) => ({ ...prev, base_url: e.target.value }))}
                 placeholder="https://api.openai.com/v1"
@@ -909,6 +972,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={editorBusy}
                   onClick={() =>
                     setDraft((prev) => ({
                       ...prev,
@@ -925,6 +989,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   <div key={m.id} className="flex items-center gap-2">
                     <input
                       type="text"
+                      disabled={editorBusy}
                       value={m.model}
                       onChange={(e) =>
                         setDraft((prev) => ({
@@ -941,6 +1006,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                       <Button
                         variant="ghost"
                         size="icon"
+                        disabled={editorBusy}
                         aria-label={isEn ? "Remove model" : "移除模型"}
                         onClick={() =>
                           setDraft((prev) => ({
@@ -968,6 +1034,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                   <input
                     type="password"
                     autoComplete="off"
+                    disabled={editorBusy}
                     value={initialApiKey}
                     onChange={(e) => setInitialApiKey(e.target.value)}
                     placeholder={
@@ -985,7 +1052,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                           className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-canvas p-2.5"
                         >
                           <span className="text-[12px] font-medium text-ink-strong">
-                            {slot === "default" ? (isEn ? "Primary key" : "主密钥") : slot}
+                            {slotLabel(slot)}
                           </span>
                           {configured ? (
                             <>
@@ -997,7 +1064,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                                 variant="ghost"
                                 size="sm"
                                 className="ml-auto"
-                                disabled={editorBusy}
+                                disabled={editorBusy || !credSession || !savedProfile}
                                 onClick={() => setConfirmation({ kind: "clear", slot })}
                               >
                                 {isEn ? "Clear" : "清除"}
@@ -1008,6 +1075,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                               <input
                                 type="password"
                                 autoComplete="off"
+                                disabled={editorBusy}
                                 value={slotInputs[slot] ?? ""}
                                 onChange={(e) =>
                                   setSlotInputs((prev) => ({ ...prev, [slot]: e.target.value }))
@@ -1018,7 +1086,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                               <Button
                                 variant="secondary"
                                 size="sm"
-                                disabled={editorBusy || !(slotInputs[slot] ?? "").trim()}
+                                disabled={editorBusy || !credSession || savedProfile?.base_url !== draft.base_url.trim() || !(slotInputs[slot] ?? "").trim()}
                                 onClick={() => void handleSaveSlotKey(slot)}
                               >
                                 {isEn ? "Save key" : "保存密钥"}
@@ -1054,7 +1122,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
                 <Button variant="secondary" onClick={() => setConfirmation(null)}>
                   {isEn ? "Cancel" : "取消"}
                 </Button>
-                <Button variant="danger" disabled={editorBusy} onClick={() => {
+                <Button variant="danger" disabled={editorBusy || !credSession || !savedProfile} onClick={() => {
                   if (confirmation?.kind === "remove") void handleRemoveProvider();
                   if (confirmation?.kind === "clear") void handleClearSlotKey(confirmation.slot);
                   setConfirmation(null);
@@ -1066,14 +1134,16 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
           >
             {removingProvider
               ? (isEn
-                  ? `Remove ${draft.name} and delete all its saved API keys from the system credential store?`
-                  : `移除 ${draft.name}，并从系统凭据库删除其所有已保存的 API 密钥？`)
+                  ? `Remove ${savedProfile?.name} and delete all its saved API keys from the system credential store?`
+                  : `移除 ${savedProfile?.name}，并从系统凭据库删除其所有已保存的 API 密钥？`)
               : (isEn
-                  ? `Delete the saved API key for ${draft.name} (${confirmation?.kind === "clear" ? confirmation.slot : ""})?`
-                  : `删除 ${draft.name} 的已保存 API 密钥（${confirmation?.kind === "clear" ? confirmation.slot : ""}）？`)}
+                  ? `Delete the saved API key for ${savedProfile?.name} (${confirmation?.kind === "clear" ? slotLabel(confirmation.slot) : ""})?`
+                  : `删除 ${savedProfile?.name} 的已保存 API 密钥（${confirmation?.kind === "clear" ? slotLabel(confirmation.slot) : ""}）？`)}
           </DialogContent>
         </Dialog>
+        {editorOpen && discardDialog}
       </Dialog>
+      {!editorOpen && discardDialog}
     </div>
   );
 }
