@@ -21,6 +21,15 @@ export interface ResearchPaper {
   arxiv?: string;
   publication_title?: string;
   abstract?: string;
+  tags?: string[];
+  status?: "unread" | "reading" | "read";
+  url?: string;
+  citekey?: string;
+  notes?: string;
+  rating?: number;
+  priority?: number;
+  publisher?: string;
+  created_at?: string;
   project_ids?: string[];
   has_pdf?: boolean;
   file_sha256?: string;
@@ -103,6 +112,17 @@ export function fetchPapers(projectId?: string): Promise<ResearchPaper[]> {
 
 export function fetchPaperDetail(paperId: string): Promise<ResearchPaper> {
   return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`).then(normalizePaper);
+}
+
+export function updatePaperReading(paper: ResearchPaper, changes: { tags: string[] } | { status: NonNullable<ResearchPaper["status"]> }) {
+  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paper.id)}`, {
+    method: "PATCH",
+    body: { revision: paper.revision, ...changes },
+  }).then(normalizePaper);
+}
+
+export function fetchPaperBibTeX(paperId: string) {
+  return requestJSON<string>(`/api/research/papers/${encodeURIComponent(paperId)}/bibtex`);
 }
 
 export function addPaperToProject(paper: ResearchPaper, projectId: string): Promise<ResearchPaper> {

@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
   CheckCircle2,
   Compass,
-  Download,
   ChevronRight,
   FileText,
   FileUp,
@@ -11,7 +9,6 @@ import {
   MessageSquare,
   Network,
   Plus,
-  Search,
   SlidersHorizontal,
 } from "lucide-react";
 import {
@@ -45,6 +42,7 @@ import {
 } from "@/bridge/studio-api";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ApiError, requestJSON } from "@/bridge/api-client";
+import { LibraryTable } from "@/components/research/LibraryTable";
 import { ClaimHealthBadge, LibraryGraphPanel } from "@/components/research/LibraryGraphPanel";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
@@ -232,6 +230,18 @@ export function ResearchPage() {
     if (!switching) lastView.current = { activeTab, graph, graphProject };
   }, [activeTab, graph, graphProject, switching]);
 
+  function updatePaper(updated: ResearchPaper) {
+    function replace(data: ProjectData) {
+      return { ...data, papers: data.papers.map(paper => paper.id === updated.id &&
+        (paper.revision ?? 0) <= (updated.revision ?? 0) ? updated : paper) };
+    }
+    // A tag or reading-status write is shared across all cached project views.
+    for (const [id, data] of projectCache) {
+      if (data.papers.some(paper => paper.id === updated.id)) projectCache.set(id, replace(data));
+    }
+    setLastLoaded(previous => previous && { ...previous, data: replace(previous.data) });
+  }
+
   function updateTasks(id: string, task: ResearchTask) {
     acknowledgedTasks.current.set(task.id, task);
     function replace(rows: ResearchTask[]) {
@@ -388,7 +398,7 @@ export function ResearchPage() {
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
           locale={locale} data={data} busy={busy} loadError={loadError}
           created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
-          loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} />}
+          loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} updatePaper={updatePaper} />}
       </div>
     </AppShell>
   );
@@ -410,14 +420,14 @@ interface WorkspaceContentProps {
   onCreate: () => void;
   loadWorkspaceData: (id: string) => Promise<void>;
   updateTasks: (id: string, task: ResearchTask) => void;
+  updatePaper: (paper: ResearchPaper) => void;
 }
 
 function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
-  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks }: WorkspaceContentProps) {
+  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper }: WorkspaceContentProps) {
   const isEn = locale === "en";
   const { papers, tasks, notes, claims } = data;
   const [importPaperOpen, setImportPaperOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
 
@@ -429,22 +439,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   const [bulkBusy, setBulkBusy] = useState(false);
   const [targetProject, setTargetProject] = useState("");
   const [pendingTask, setPendingTask] = useState("");
-  const filteredPapers = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    if (!needle) return papers;
-    return papers.filter((paper) => {
-      const haystack = [
-        paper.title || "",
-        (paper.authors || []).join(" "),
-        paper.venue || "",
-        paper.arxiv_id || "",
-        paper.doi || "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [papers, searchQuery]);
 
   async function handleAddTask(event: React.FormEvent) {
     event.preventDefault();
@@ -461,15 +455,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     } finally {
       setPendingTask("");
     }
-  }
-
-  function togglePaperSelect(id: string) {
-    setSelectedPaperIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   }
 
   async function toggleTask(task: ResearchTask) {
@@ -489,8 +474,8 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     }
   }
 
-  async function bulkAction(action: "assign" | "remove") {
-    const selected = papers.filter((paper) => selectedPaperIds.has(paper.id));
+  async function bulkAction(action: "assign" | "remove", single?: ResearchPaper) {
+    const selected = single ? [single] : papers.filter((paper) => selectedPaperIds.has(paper.id));
     if (bulkBusy || !selected.length || (action === "assign" && !targetProject)) return;
     setBulkBusy(true);
     setActionError("");
@@ -520,7 +505,13 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           errors.push(`${paper.title || paper.id}: ${err instanceof Error ? err.message : (isEn ? "Failed" : "操作失败")}`);
         }
       }
-      setSelectedPaperIds(remaining);
+      if (single) {
+        if (!remaining.size) setSelectedPaperIds(previous => {
+          const next = new Set(previous);
+          next.delete(single.id);
+          return next;
+        });
+      } else setSelectedPaperIds(remaining);
       const count = selected.length - remaining.size;
       setStatusMessage(isEn ? `${count} papers updated` : `已处理 ${count} 篇文献`);
       setActionError(errors.join(" · "));
@@ -541,8 +532,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   const overview = activeTab === "overview";
   const showGraph = activeTab === "library" && graph;
   const graphScope = activeProject?.id || projects.find(p => p.id === graphProject)?.id || projects[0]?.id || "";
-  const visiblePapers = filteredPapers;
-  const visibleSelected = visiblePapers.filter(paper => selectedPaperIds.has(paper.id)).length;
   const recentNotes = notes.slice(0, 2);
   const recentClaims = useMemo(() => [...claims].sort((a, b) =>
     (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 2), [claims]);
@@ -621,7 +610,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
   );
 
   return (
-      <div className="mx-auto max-w-[980px] space-y-6 px-8 py-7">
+      <div className={activeTab === "library" ? "min-w-0 space-y-4 px-5 py-4" : "mx-auto max-w-[980px] space-y-6 px-8 py-7"}>
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             {activeProject && <ProjectBadge size={36} colorHex={activeProject.colorHex || activeProject.color}
@@ -727,37 +716,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
 
         {activeTab === "library" && (
           <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="m-0 text-[15px] font-semibold text-ink-strong">
-                {isEn ? "Paper Library" : "文献库"}
-              </h2>
-              {!showGraph && <div className="flex flex-wrap items-center gap-2">
-                <label className="relative inline-flex items-center">
-                  <Search
-                    className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-                    strokeWidth={1.65}
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isEn ? "Filter papers…" : "搜索标题、作者或 DOI…"}
-                    aria-label={isEn ? "Search papers" : "搜索文献"}
-                    className="h-8 w-56 rounded-[7px] border border-line bg-elevated pr-3 pl-8 text-[12.5px] text-ink-strong outline-none focus:border-accent"
-                  />
-                </label>
-                <a
-                  href="/api/research/papers/bibliography"
-                  download="library.bib"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-button-line bg-elevated px-2.5 text-[12px] font-medium text-ink-strong no-underline hover:bg-subtle"
-                >
-                  <Download className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                  <span>BibTeX</span>
-                </a>
-              </div>}
-            </div>
-
             {activeTab === "library" && <div role="tablist" aria-label={isEn ? "Library views" : "文献库视图"} className="flex gap-1 border-b border-line pb-2">
               {([["papers", isEn ? "Papers" : "文献列表"], ["graph", isEn ? "Knowledge Graph" : "知识图谱"]] as const).map(([sub, label]) =>
                 <Button key={sub} size="sm" role="tab" id={`library-tab-${sub}`} aria-controls="library-panel"
@@ -775,120 +733,28 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
               aria-labelledby={overview ? undefined : `library-tab-${showGraph ? "graph" : "papers"}`}>
             {showGraph ? <LibraryGraphPanel en={isEn} projects={projects} papers={papers} projectId={graphScope}
               projectRecords={selectedProjectId === graphScope ? claims : undefined}
-              onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} /> : <>
-            {selectedPaperIds.size > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-subtle p-2">
-                <strong aria-live="polite">{isEn ? `${selectedPaperIds.size} ${selectedPaperIds.size === 1 ? "paper" : "papers"} selected` : `已选 ${selectedPaperIds.size} 篇文献`}</strong>
-                <select aria-label={isEn ? "Target project" : "目标项目"} value={targetProject}
-                  disabled={bulkBusy} onChange={(e) => setTargetProject(e.target.value)} className="rounded border border-line bg-surface p-1">
-                  <option value="">{isEn ? "Choose project" : "选择项目"}</option>
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-                <Button size="sm" disabled={bulkBusy || !targetProject} onClick={() => void bulkAction("assign")}>{isEn ? "Add to project" : "添加到项目"}</Button>
-                <a className="text-accent hover:underline" download="selected.bib"
-                  href={`/api/research/papers/bibtex?${new URLSearchParams(Array.from(selectedPaperIds, id => ["paper", id]))}`}>
-                  {isEn ? "Export selected BibTeX" : "导出所选 BibTeX"}
-                </a>
-                <Button size="sm" disabled={bulkBusy} onClick={() => void bulkAction("remove")}>{isEn ? "Remove from library…" : "从文献库移除…"}</Button>
-                <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelectedPaperIds(new Set())}>{isEn ? "Clear selection" : "清除选择"}</Button>
-              </div>
-            )}
-            {visiblePapers.length > 0 ? (
-              <div className="overflow-hidden rounded-[10px] border border-line bg-elevated shadow-xs">
-                <table className="w-full border-collapse text-left text-[13px]">
-                  <thead>
-                    <tr className="border-b border-line bg-canvas text-[11.5px] font-semibold text-ink-muted">
-                      <th className="w-9 px-3 py-2.5">
-                        <input type="checkbox" data-checkbox-role="selection" disabled={bulkBusy}
-                          aria-label={isEn ? "Select all visible papers" : "全选可见文献"}
-                          checked={visibleSelected === visiblePapers.length}
-                          ref={el => { if (el) el.indeterminate = visibleSelected > 0 && visibleSelected < visiblePapers.length; }}
-                          onChange={e => {
-                            const next = new Set(selectedPaperIds);
-                            for (const paper of visiblePapers) {
-                              if (e.target.checked) next.add(paper.id);
-                              else next.delete(paper.id);
-                            }
-                            setSelectedPaperIds(next);
-                          }} />
-                      </th>
-                      <th className="px-3 py-2.5">{isEn ? "Title & Authors" : "文献标题与作者"}</th>
-                      <th className="px-3 py-2.5">{isEn ? "Format" : "格式"}</th>
-                      <th className="px-3 py-2.5 text-right">{isEn ? "Action" : "操作"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {visiblePapers.map((paper) => (
-                      <tr key={paper.id} className="transition-colors hover:bg-surface">
-                        <td className="px-3 py-2.5">
-                          <input
-                            type="checkbox"
-                            data-checkbox-role="selection"
-                            disabled={bulkBusy}
-                            checked={selectedPaperIds.has(paper.id)}
-                            onChange={() => togglePaperSelect(paper.id)}
-                            aria-label={paper.title || paper.id}
-                          />
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-medium text-ink-strong">
-                            {paper.title || paper.id}
-                          </div>
-                          <div className="mt-0.5 text-[11.5px] text-ink-muted">
-                            {[
-                              (paper.authors || []).slice(0, 3).join(", "),
-                              paper.venue,
-                              paper.year,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || (isEn ? "Local Library" : "本地文献库")}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap gap-1">
-                            {paper.has_pdf && <Badge variant="success">PDF</Badge>}
-                            {paper.markdown_source?.available && (
-                              <Badge variant="accent">Markdown</Badge>
-                            )}
-                            {!paper.has_pdf && !paper.markdown_source?.available && (
-                              <Badge variant="neutral">Metadata</Badge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <a
-                            href={readerHref(paper.id)}
-                            className="inline-flex items-center gap-1 text-[12.5px] font-medium text-accent no-underline hover:underline"
-                          >
-                            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-                            <span>{isEn ? "Read" : "精读"}</span>
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="flex h-13 items-center justify-between rounded-[10px] border border-dashed border-button-line bg-canvas px-4 text-[13px] text-ink-muted">
-                <span>
-                  {searchQuery
-                    ? isEn
-                      ? "No matching papers found."
-                      : "未找到匹配的文献。"
-                    : isEn
-                      ? "Library is empty — discover or import PDFs via Literature Discovery."
-                      : "文献库暂空，可通过文献发现检索或导入本地 PDF。"}
-                </span>
-                <a
-                  href="/lab?skill=discover"
-                  className="font-medium text-accent no-underline hover:underline"
-                >
-                  {isEn ? "Discover Literature →" : "前往文献发现 →"}
-                </a>
-              </div>
-            )}
-            </>}
+              onProjectChange={id => openTab(selectedProjectId ? id : "", "library", "graph", selectedProjectId ? undefined : id)} /> :
+            <LibraryTable en={isEn} papers={papers} projects={projects} selected={selectedPaperIds} onSelect={setSelectedPaperIds}
+              busy={busy || bulkBusy} onBusy={setBulkBusy} onChange={updatePaper}
+              onRemove={paper => void bulkAction("remove", paper)} readerHref={readerHref}>
+              {selectedPaperIds.size > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-line bg-subtle p-2">
+                  <strong aria-live="polite">{isEn ? `${selectedPaperIds.size} ${selectedPaperIds.size === 1 ? "paper" : "papers"} selected` : `已选 ${selectedPaperIds.size} 篇文献`}</strong>
+                  <select aria-label={isEn ? "Target project" : "目标项目"} value={targetProject}
+                    disabled={bulkBusy} onChange={(e) => setTargetProject(e.target.value)} className="rounded border border-line bg-surface p-1">
+                    <option value="">{isEn ? "Choose project" : "选择项目"}</option>
+                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <Button size="sm" disabled={bulkBusy || !targetProject} onClick={() => void bulkAction("assign")}>{isEn ? "Add to project" : "添加到项目"}</Button>
+                  <a className="text-accent hover:underline" download="selected.bib"
+                    href={`/api/research/papers/bibtex?${new URLSearchParams(Array.from(selectedPaperIds, id => ["paper", id]))}`}>
+                    {isEn ? "Export selected BibTeX" : "导出所选 BibTeX"}
+                  </a>
+                  <Button size="sm" disabled={bulkBusy} onClick={() => void bulkAction("remove")}>{isEn ? "Remove from library…" : "从文献库移除…"}</Button>
+                  <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelectedPaperIds(new Set())}>{isEn ? "Clear selection" : "清除选择"}</Button>
+                </div>
+              )}
+            </LibraryTable>}
             </div>
           </section>
         )}
