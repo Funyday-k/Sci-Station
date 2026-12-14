@@ -9,7 +9,7 @@ const base = "/api/research/papers/bibtex";
 function toolbar(projectId = "", exportIds?: string[], selected?: string[]) {
   render(<LibraryToolbar en projectId={projectId} projects={[]} count={exportIds?.length ?? 3}
     total={3} busy={false} batch={!!selected} selected={selected ?? []} infoOpen
-    toggleInfo={vi.fn()} onGraph={vi.fn()} onSearch={vi.fn()} onImport={vi.fn()}
+    toggleInfo={vi.fn()} onGraph={vi.fn()} onImport={vi.fn()}
     onBatch={vi.fn()} onApply={vi.fn()} exportIds={exportIds} />);
 }
 

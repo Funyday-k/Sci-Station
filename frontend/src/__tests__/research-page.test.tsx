@@ -89,7 +89,10 @@ describe("ResearchPage", () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await screen.findByRole("cell",{name:"Paper A"});
-    expect(screen.getByRole("button", { name: "导入文件" })).toHaveClass("bg-accent");
+    const bar = within(screen.getByRole("banner"));
+    expect(bar.getByRole("heading", { name: "文献库" })).toBeVisible();
+    expect(bar.getByText("2 篇")).toBeVisible();
+    expect(bar.getByRole("button", { name: "导入文件" })).toHaveClass("bg-accent");
     expect(screen.queryByRole("checkbox")).toBeNull();
     await user.click(screen.getByRole("button",{name:"多选"}));
     const firstPaper = await screen.findByRole("checkbox", { name: "Paper A" });
@@ -101,8 +104,51 @@ describe("ResearchPage", () => {
     expect(screen.getByText("已选 2 / 2 篇")).toBeVisible();
     expect(selectAll).toBeChecked();
     await user.click(screen.getByRole("button", { name: "退出多选" }));
+    expect(bar.getByRole("button", { name: "多选" })).toHaveFocus();
     expect(screen.queryByText(/已选.*篇/)).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("detaches library portals, including an open menu, while a different project is loading", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/research?view=library");
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (url === "/api/research/projects") return Response.json([{ id: "shell-test", name: "Sun" }]);
+      if (url === "/api/research/papers") return Response.json([{ id: "old", title: "Earlier data", tags: ["Local"] }]);
+      if (url === "/api/research/papers?project=shell-test") return pending;
+      return Response.json([]);
+    });
+    vi.stubGlobal("innerWidth", 1380);
+    try {
+      render(<ResearchPage />);
+      const oldCell = await screen.findByRole("cell", { name: "Earlier data" });
+      const bar = within(screen.getByRole("banner"));
+      await user.click(bar.getByRole("button", { name: "更多文献操作" }));
+      expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toBeVisible();
+      expect(screen.getAllByRole("button", { name: "搜索工作区" })).toHaveLength(1);
+      await act(async () => navigate("/research?view=library&project=shell-test"));
+      expect(oldCell.closest("[inert]")).toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByRole("button", { name: "Local，1 篇" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "全部 BibTeX" })).toBeNull();
+      expect(bar.queryByRole("button", { name: "导入文件" })).toBeNull();
+      expect(bar.queryByText("1 篇")).toBeNull();
+      await act(async () => finish(Response.json([{ id: "new", title: "Fresh data" }])));
+      expect(await screen.findByRole("cell", { name: "Fresh data" })).toBeVisible();
+      expect(bar.getByRole("button", { name: "导入文件" })).toBeEnabled();
+      expect(bar.getByRole("button", { name: "文献" })).toHaveAttribute("aria-pressed", "true");
+      expect(bar.getByRole("heading", { name: "Sun / 文献" })).toBeVisible();
+
+      vi.stubGlobal("innerWidth", 900);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(bar.queryByRole("button", { name: "文献" })).toBeNull();
+      await user.click(bar.getByRole("button", { name: "更多文献操作" }));
+      await user.click(await screen.findByRole("button", { name: "任务" }));
+      expect(new URLSearchParams(location.search).get("view")).toBe("tasks");
+      expect(new URLSearchParams(location.search).get("project")).toBe("shell-test");
+      expect(bar.queryByRole("button", { name: "更多文献操作" })).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("routes project cards and toggles a task with the last acknowledged revision", async () => {

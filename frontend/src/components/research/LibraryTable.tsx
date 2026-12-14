@@ -126,7 +126,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     setAnnotationRequest(0);
     if (drawer) setDrawerOpen(!open);
     else frame.setPinned(!open);
-    if (open) root.current?.querySelector<HTMLButtonElement>("[data-library-details]")?.focus();
+    if (open) frame.toolbarSlot?.querySelector<HTMLButtonElement>("[data-library-details]")?.focus();
   }
 
   function changeBatch(next: boolean, id?: string) {
@@ -139,8 +139,10 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   useEffect(() => {
     if (wasBatch.current === batch) return;
     wasBatch.current = batch;
-    root.current?.querySelector<HTMLElement>(batch ? "th input" : "[data-library-select]")?.focus({preventScroll:true});
-  }, [batch]);
+    const field = batch ? root.current?.querySelector<HTMLElement>("th input")
+      : frame.toolbarSlot?.querySelector<HTMLElement>("[data-library-select]");
+    field?.focus({ preventScroll: true });
+  }, [batch, frame.toolbarSlot]);
 
   function runAction(action: PaperAction, records: ResearchPaper[], target?: string) {
     if (action === "remove") {
@@ -198,7 +200,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     {frame.slot && createPortal(filters, frame.slot)}
     <LibraryToolbar en={en} projectId={projectId} projects={projects} count={visible.length} total={papers.length}
       busy={busy} batch={batch} selected={picked.map(row => row.id)} infoOpen={open} toggleInfo={toggleInfo}
-      onGraph={onGraph} onSearch={frame.searchWorkspace} onImport={onImport} onBatch={changeBatch} onApply={apply}
+      onGraph={onGraph} onImport={onImport} onBatch={changeBatch} onApply={apply}
       exportIds={filtered ? visible.map(row => row.paper.id) : undefined}
       compactFilter={!frame.slot ? filters : undefined}
       clearFilter={filtered && frame.compact ? () => applyFilter(emptyLibraryFilter()) : undefined} />

@@ -96,6 +96,33 @@ describe("SPA client-side router", () => {
   });
 
   it.each([
+    [192, undefined, 236],
+    [222, undefined, 222],
+    [192, 192, 192],
+  ] as const)("uses the shared sidebar width while preserving custom sizes (legacy %d, current %s)", (old, saved, expected) => {
+    const storage = new Map([["studio.library-sidebar-width", String(old)]]);
+    if (saved) storage.set("studio.library-navigation-width", String(saved));
+    vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: vi.fn() });
+    vi.stubGlobal("innerWidth", 1380);
+    try {
+      window.history.replaceState({}, "", "/research?view=library");
+      render(<AppShell title="Library" locale="en" theme="light" readingFont="serif" libraryTextSize="standard"
+        onToggleTheme={vi.fn()} onToggleReadingFont={vi.fn()} onSelectColorSuite={vi.fn()}>
+        Papers
+      </AppShell>);
+      const sidebar = screen.getByLabelText("Workspace navigation");
+      expect(sidebar).toHaveClass("bg-surface");
+      expect(sidebar).toHaveStyle({ width: expected + "px" });
+      expect(within(sidebar).getByText("Workspace")).toBeVisible();
+      expect(within(sidebar).getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+      const bar = within(screen.getByRole("banner"));
+      for (const name of ["Back", "Forward", "Search workspace"]) {
+        expect(bar.getByRole("button", { name })).toBeVisible();
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each([
     ["zh-CN", "前往 · 主页", "未找到匹配的命令"],
     ["en", "Go to Home", "No matching commands."],
   ] as const)("shows localized commands and empty results in %s", async (locale, home, empty) => {

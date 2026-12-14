@@ -361,6 +361,7 @@ export function ResearchPage() {
       locale={locale}
       mode="workspace"
       libraryTextSize={showingLibrary ? textSize : undefined}
+      librarySwitching={switching}
       projects={projects}
       theme={theme}
       readingFont={readingFont}

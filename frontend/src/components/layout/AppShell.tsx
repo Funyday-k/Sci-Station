@@ -20,7 +20,7 @@ import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandAction } from "@/components/ui/command-palette";
 import { PaneDivider } from "./PaneDivider";
-import { LibraryLayout, useLibraryLayout } from "./libraryLayout";
+import { defaultNavigationWidth, LibraryLayout, useLibraryLayout } from "./libraryLayout";
 import { cn } from "@/lib/cn";
 
 export interface SidebarItem {
@@ -47,6 +47,7 @@ export interface AppShellProps {
   onSelectColorSuite: (suite: ColorSuite) => void;
   onToggleReadingFont: () => void;
   libraryTextSize?: TextSize;
+  librarySwitching?: boolean;
   topbarActions?: React.ReactNode;
   topbarEndActions?: React.ReactNode;
   onCreateProject?: () => void;
@@ -79,6 +80,7 @@ export function AppShell({
   onSelectColorSuite,
   onToggleReadingFont,
   libraryTextSize,
+  librarySwitching = false,
   topbarActions,
   topbarEndActions,
   onCreateProject,
@@ -88,7 +90,7 @@ export function AppShell({
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const library = !!libraryTextSize;
-  const panes = useLibraryLayout(libraryTextSize, sidebarOpen);
+  const panes = useLibraryLayout(libraryTextSize, sidebarOpen, librarySwitching);
   const mini = library && panes.frame.compact;
   const shortcuts = useShortcuts();
   const isEn = locale === "en";
@@ -96,6 +98,10 @@ export function AppShell({
   const { pathname: currentPathname, search: currentSearch } = useAppLocation();
   const currentParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
   const project = currentParams.get("project");
+  const available = panes.frame.available;
+  const moveProjectActions = library && !!project && available < 960;
+  const searchIconOnly = library && available < (project ? 1100 : 800);
+  const hideParent = library && available < 640;
   const settingsHref = project ? `/settings?project=${encodeURIComponent(project)}` : "/settings";
   const activeNavKey = useMemo(() => {
     if (project) return `project:${project}`;
@@ -299,7 +305,7 @@ export function AppShell({
           id="workspace-navigation"
           style={library ? { width: panes.navWidth } : undefined}
           className={cn("relative flex shrink-0 flex-col bg-surface select-none",
-            library ? "bg-subtle" : "w-[clamp(185px,23vw,236px)] border-r border-line", mini && "border-r border-line")}
+            !library && "w-[clamp(185px,23vw,236px)]", (!library || mini) && "border-r border-line")}
         >
           <div className={cn("flex h-12 shrink-0 items-center justify-between px-3", mini && "justify-center px-0")}>
             {mini ? null : mode === "settings" ? (
@@ -354,7 +360,7 @@ export function AppShell({
             ) : (
               <div className="space-y-4">
                 <nav aria-label={isEn ? "Primary destinations" : "主导航"} className="space-y-0.5">
-                  <div hidden={library} className="px-2 pb-1 text-[11px] font-semibold text-ink-muted">
+                  <div hidden={mini} className="px-2 pb-1 text-[11px] font-semibold text-ink-muted">
                     {isEn ? "Workspace" : "工作台"}
                   </div>
                   {[
@@ -466,7 +472,7 @@ export function AppShell({
               style={{ height: mini ? 44 : panes.tags }} />
             {!mini && <PaneDivider label={isEn ? "Resize navigation" : "调整导航栏宽度"} controls="workspace-navigation"
               className="absolute top-0 -right-1" min={172} max={panes.maxNav} value={panes.navWidth}
-              initial={192} onResize={panes.setNav} />}
+              initial={defaultNavigationWidth} onResize={panes.setNav} />}
           </>}
           {mode !== "settings" && (
             <div className="border-t border-line px-2.5 py-2.5">
@@ -484,10 +490,11 @@ export function AppShell({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col bg-canvas">
-        {!library && <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4">
+        <header className={cn("flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4",
+          library && available < 640 && "gap-1 px-2")}>
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            {!sidebarOpen && sidebarToggle}
-            <div className="inline-flex shrink-0 items-center">
+            {!library && !sidebarOpen && sidebarToggle}
+            <div className={cn("inline-flex shrink-0 items-center", library && available < 460 && "hidden")}>
               <Button
                 variant="ghost"
                 size="icon"
@@ -506,34 +513,46 @@ export function AppShell({
               </Button>
             </div>
             <div className="flex min-w-0 items-center gap-1.5 truncate text-[13px] text-ink-muted">
-              <span className="truncate">{breadcrumbParent}</span>
-              <span className="shrink-0">/</span>
-              <strong className="truncate font-semibold text-ink-strong">{title}</strong>
+              {!hideParent && <>
+                <span className="truncate">{breadcrumbParent}</span>
+                <span className="shrink-0">/</span>
+              </>}
+              {library
+                ? <h1 className="m-0 truncate font-semibold text-ink-strong" title={title}
+                    aria-label={project ? `${title} / ${isEn ? "Papers" : "文献"}` : undefined}>{title}</h1>
+                : <strong className="truncate font-semibold text-ink-strong">{title}</strong>}
             </div>
+            {library && <div ref={panes.setCountSlot} className="flex shrink-0 items-center gap-1 empty:hidden" />}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            {topbarActions}
+          <div className={cn("flex shrink-0 items-center gap-2 whitespace-nowrap", searchIconOnly && "gap-1")}>
+            {!moveProjectActions && topbarActions}
             <Button
               variant="ghost"
-              size="sm"
+              size={searchIconOnly ? "icon" : "sm"}
               className="shrink-0"
+              title={isEn ? "Search workspace" : "搜索工作区"}
               onClick={() => setCmdkOpen(true)}
               aria-label={isEn ? "Search workspace" : "搜索工作区"}
               aria-keyshortcuts={ariaShortcut(shortcuts.search)}
             >
               <Search className="h-3.5 w-3.5" strokeWidth={1.65} aria-hidden="true" />
-              <span className="max-[760px]:sr-only">{isEn ? "Search workspace" : "搜索工作区"}</span>
-              <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                {shortcutLabel(shortcuts.search)}
-              </kbd>
+              {!searchIconOnly && <>
+                <span className="max-[760px]:sr-only">{isEn ? "Search workspace" : "搜索工作区"}</span>
+                <kbd className="rounded border border-line bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                  {shortcutLabel(shortcuts.search)}
+                </kbd>
+              </>}
             </Button>
             {topbarEndActions}
+            {library && <div ref={panes.setToolbarSlot} className="flex items-center" />}
           </div>
-        </header>}
+        </header>
 
         <main id="main-content" tabIndex={-1} className={cn("min-h-0 flex-1", library ? "overflow-hidden" : "overflow-y-auto")}>
-          <LibraryLayout.Provider value={library ? { ...panes.frame, searchWorkspace: () => setCmdkOpen(true) } : null}>
+          <LibraryLayout.Provider value={library ? {
+            ...panes.frame, projectActions: moveProjectActions ? topbarActions : undefined,
+          } : null}>
             {children}
           </LibraryLayout.Provider>
         </main>
