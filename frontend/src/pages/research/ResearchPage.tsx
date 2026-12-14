@@ -129,8 +129,14 @@ export function ResearchPage() {
   const needsProjectTasks = !selectedProjectId && (activeTab === "overview" || activeTab === "projects");
   const isEn = locale === "en";
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const newProject = params.get("new") === "1";
-  useEffect(() => { if (newProject) setCreateDialogOpen(true); }, [newProject]);
+  useEffect(() => {
+    // Consume the one-shot command so that cancelling and pressing Cmd/Ctrl+N again works.
+    const url = new URL(window.location.href);
+    if (url.search !== search || url.searchParams.get("new") !== "1") return;
+    url.searchParams.delete("new");
+    navigate(url.pathname + url.search + url.hash, { replace: true });
+    setCreateDialogOpen(true);
+  }, [search]);
 
   useEffect(() => {
     let active = true;

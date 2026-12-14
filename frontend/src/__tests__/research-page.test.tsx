@@ -1,4 +1,4 @@
-import { installSpaLinkInterceptor, navigate } from "@/bridge/router";
+import { installShellMenuCommands, installSpaLinkInterceptor, navigate } from "@/bridge/router";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +76,32 @@ describe("ResearchPage", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("分子采样")
     );
+  });
+
+  it("consumes only the new-project flag and reopens after cancelling repeated native commands", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/app/research?view=projects&new=1&ui=modern&keep=a&keep=b#projects");
+    const historyLength = window.history.length;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json([]));
+    const uninstall = installShellMenuCommands();
+    try {
+      render(<ResearchPage />);
+      const cancelProject = async () => {
+        const dialog = await screen.findByRole("dialog", { name: "新建项目" });
+        await user.click(within(dialog).getByRole("button", { name: "取消" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      };
+      await cancelProject();
+      expect(window.location.pathname + window.location.search + window.location.hash)
+        .toBe("/app/research?view=projects&ui=modern&keep=a&keep=b#projects");
+      expect(window.history.length).toBe(historyLength);
+
+      for (let i = 0; i < 2; i++) {
+        act(() => { window.SciStationNav?.command?.("newProject"); });
+        await cancelProject();
+        expect(new URLSearchParams(window.location.search).has("new")).toBe(false);
+      }
+    } finally { uninstall(); }
   });
 
   it("prioritizes import and keeps selection, select-all and clear in sync", async () => {
