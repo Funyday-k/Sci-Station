@@ -657,6 +657,70 @@ describe("Lab conversation routing", () => {
     expect(screen.getByLabelText("向 AI 提问")).toBeEnabled();
   });
 
+  it.each([false, true])("stops attachment preparation and keeps the draft in an existing chat: %s", async existing => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    let prepares = 0;
+    const fetch = mockLab((url, init) => {
+      if (url === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (url === "/api/research/papers/paper") return ++prepares === 1 ? delayed : Response.json(source);
+      if (init?.method === "POST" && (url === "/api/studio/sessions" || url.endsWith("/run"))) return Response.json(direct);
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta" + (existing ? "&session=direct" : ""));
+    render(<LabPage />);
+    if (existing) await screen.findByText("乙项目历史消息");
+    await waitFor(() => expect(screen.getByLabelText("选择模型")).toHaveValue("a"));
+    await attachSource(user);
+    await user.type(screen.getByLabelText("向 AI 提问"), "保留原稿{Enter}");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/research/papers/paper", expect.anything()));
+
+    await user.click(screen.getByRole("button", { name: "停止生成" }));
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("保留原稿");
+    expect(screen.getByRole("button", { name: "移除 乙项目资料" })).toBeVisible();
+    await act(async () => { finish(Response.json(source)); });
+    const writes = (suffix: string) => fetch.mock.calls.filter(([url, init]) =>
+      init?.method === "POST" && String(url).endsWith(suffix));
+    expect(writes("/run")).toHaveLength(0);
+    expect(writes("/cancel")).toHaveLength(0);
+    expect(writes("/api/studio/sessions")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(writes("/run")).toHaveLength(1));
+    expect(prepares).toBe(2);
+  });
+
+  it.each([false, true])("applies queued Stop only while the original submission owns the chat; navigated away: %s", async navigateAway => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const fetch = mockLab((url, init) => {
+      if (url === "/api/studio/models") return Response.json({ models: [{ id: "a" }] });
+      if (init?.method === "POST" && url.endsWith("/run")) return delayed;
+      if (init?.method === "POST" && url.endsWith("/cancel")) return Response.json({ ...direct, status: "stopped" });
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta&session=direct");
+    render(<LabPage />);
+    await screen.findByText("乙项目历史消息");
+    await user.type(screen.getByLabelText("向 AI 提问"), "追问{Enter}");
+    const path = "/api/studio/sessions/direct";
+    const request = expect.objectContaining({ method: "POST" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(path + "/run", request));
+    await user.click(screen.getByRole("button", { name: "停止生成" }));
+    expect(fetch).not.toHaveBeenCalledWith(path + "/cancel", request);
+    if (navigateAway) {
+      act(() => { navigate("/lab?session=global"); });
+      await screen.findByText("全局历史消息");
+    }
+    await act(async () => { finish(Response.json({ ...direct, status: "running" })); });
+    if (navigateAway) {
+      expect(fetch).not.toHaveBeenCalledWith(path + "/cancel", request);
+    } else {
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith(path + "/cancel", request));
+    }
+    expect(screen.queryByRole("button", { name: "停止生成" })).not.toBeInTheDocument();
+  });
+
   it.each(["create", "run"])("ignores a late %s response after switching chats", async stage => {
     let finish!: (value: Response) => void;
     const delayed = new Promise<Response>(resolve => { finish = resolve; });

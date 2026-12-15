@@ -57,7 +57,13 @@ func TestWaitReleasesJobAndStopsEarlyDescendant(t *testing.T) {
 			}
 			break
 		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+		// The runner can briefly hold the newly renamed PID file open.
+		// Treat a sharing violation like a not-yet-published PID, but
+		// still fail on unexpected errors or after the existing deadline.
+		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			t.Fatalf("read fixture child PID: %v", err)
+		}
+		if time.Now().After(deadline) {
 			t.Fatalf("fixture did not publish its child PID: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
