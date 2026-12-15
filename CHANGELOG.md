@@ -6,6 +6,8 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+- Fix Chat Stop during attachment preparation so the draft remains available without starting a model run.
+
 - Use /roundtable or /圆桌 in Chat to review an AI-generated question, discussion method and expected result. Choose models, attach materials, suggest changes and approve the discussion before it starts.
 - Reopen linked conversations from the sidebar. Follow progress privately in the original chat, direct questions to participants, withdraw queued messages, pause or finish with a summary. Set the default sharing scope in Settings.
 - Protect unsaved settings during navigation, keep the selected project when reopening chats or converting papers, and restore keyboard focus after using the command palette.

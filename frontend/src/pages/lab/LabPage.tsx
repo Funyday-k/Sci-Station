@@ -179,10 +179,12 @@ export function LabPage() {
   }, []);
 
   const conversationEpoch = useRef(0);
+  const pendingSend = useRef<{ draft: string; started: boolean; stopRequested: boolean } | null>(null);
   const groupRequest = useRef(0);
   const resetConversation = useCallback(() => {
     ++conversationEpoch.current;
     ++groupRequest.current;
+    pendingSend.current = null;
     setRouteSession(null);
     setAttachments([]);
     setAttachOpen(false);
@@ -531,7 +533,7 @@ export function LabPage() {
 
   async function handleSend() {
     const text = draft.trim();
-    if (!text || waitingForPaper || openingSession || changingModel || running || launchingRoundtable) return;
+    if (!text || waitingForPaper || openingSession || changingModel || running || launchingRoundtable || pendingSend.current) return;
     const command = /^\/(roundtable|discover|圆桌)(?:\s|$)/i.exec(text);
     if (command) {
       invoke(command[1].toLowerCase() === "discover" ? "discover" : "roundtable", true);
@@ -539,13 +541,15 @@ export function LabPage() {
     }
     if (!selectedModel) return;
     setErrorText("");
+    const submission = { draft, started: false, stopRequested: false };
+    pendingSend.current = submission;
     setSubmitting(true);
     setDraft("");
     const epoch = conversationEpoch.current;
     let owner = requestedSession;
     const stillCurrent = () => {
       const params = new URLSearchParams(window.location.search);
-      return epoch === conversationEpoch.current && pathname === window.location.pathname &&
+      return pendingSend.current === submission && epoch === conversationEpoch.current && pathname === window.location.pathname &&
         sessionFromQuery(params) === owner && (!!owner || (params.get("project") || "") === activeProjectId);
     };
 
@@ -593,27 +597,49 @@ export function LabPage() {
         setRouteSession(target);
         replaceLabQuery({ session: owner, run: "", panel: "", ...projectQuery(activeProjectId) });
       }
+      submission.started = true;
       const updated = await runLabRound(target.id, target.rounds?.length || 0, note || undefined, undefined,
         materialIds.length ? materialIds : undefined, selectedModel);
-      if (!stillCurrent()) return;
-      setRouteSession(updated);
-      setAttachments([]);
-      void refreshSessions().catch(() => {});
-      transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      if (stillCurrent()) {
+        setRouteSession(updated);
+        setAttachments([]);
+        void refreshSessions().catch(() => {});
+        transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }
+      if (submission.stopRequested && updated.status === "running") {
+        await stopChatTurn(target.id, epoch);
+      }
     } catch (err) {
       if (!stillCurrent()) return;
       setErrorText(err instanceof Error ? err.message : isEn ? "Request failed" : "发送失败");
       setDraft(text);
     } finally {
-      if (epoch === conversationEpoch.current) setSubmitting(false);
+      if (pendingSend.current === submission) {
+        pendingSend.current = null;
+        if (epoch === conversationEpoch.current) setSubmitting(false);
+      }
     }
   }
 
   async function handleCancel() {
-    if (!activeSession) return;
-    const epoch = conversationEpoch.current;
+    const submission = pendingSend.current;
+    if (submission) {
+      if (submission.started) {
+        // Wait for the run to be accepted before cancelling it on the server.
+        submission.stopRequested = true;
+      } else {
+        pendingSend.current = null;
+        setDraft(submission.draft);
+        setSubmitting(false);
+      }
+      return;
+    }
+    if (activeSession) await stopChatTurn(activeSession.id, conversationEpoch.current);
+  }
+
+  async function stopChatTurn(sessionId: string, epoch: number) {
     try {
-      const fresh = await cancelLabSession(activeSession.id);
+      const fresh = await cancelLabSession(sessionId);
       if (epoch === conversationEpoch.current) setRouteSession(prev => prev?.id === fresh.id ? fresh : prev);
     } catch (err) {
       if (epoch !== conversationEpoch.current) return;
