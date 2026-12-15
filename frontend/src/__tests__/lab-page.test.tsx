@@ -690,7 +690,7 @@ describe("Lab conversation routing", () => {
     expect(prepares).toBe(2);
   });
 
-  it("cancels a submitted Chat turn after the server acknowledges its run", async () => {
+  it.each([false, true])("applies queued Stop only while the original submission owns the chat; navigated away: %s", async navigateAway => {
     let finish!: (value: Response) => void;
     const delayed = new Promise<Response>(resolve => { finish = resolve; });
     const fetch = mockLab((url, init) => {
@@ -708,8 +708,16 @@ describe("Lab conversation routing", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(path + "/run", request));
     await user.click(screen.getByRole("button", { name: "停止生成" }));
     expect(fetch).not.toHaveBeenCalledWith(path + "/cancel", request);
+    if (navigateAway) {
+      act(() => { navigate("/lab?session=global"); });
+      await screen.findByText("全局历史消息");
+    }
     await act(async () => { finish(Response.json({ ...direct, status: "running" })); });
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(path + "/cancel", request));
+    if (navigateAway) {
+      expect(fetch).not.toHaveBeenCalledWith(path + "/cancel", request);
+    } else {
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith(path + "/cancel", request));
+    }
     expect(screen.queryByRole("button", { name: "停止生成" })).not.toBeInTheDocument();
   });
 

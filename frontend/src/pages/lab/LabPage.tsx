@@ -600,12 +600,11 @@ export function LabPage() {
       submission.started = true;
       const updated = await runLabRound(target.id, target.rounds?.length || 0, note || undefined, undefined,
         materialIds.length ? materialIds : undefined, selectedModel);
-      if (stillCurrent()) {
-        setRouteSession(updated);
-        setAttachments([]);
-        void refreshSessions().catch(() => {});
-        transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      }
+      if (!stillCurrent()) return;
+      setRouteSession(updated);
+      setAttachments([]);
+      void refreshSessions().catch(() => {});
+      transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
       if (submission.stopRequested && updated.status === "running") {
         await stopChatTurn(target.id, epoch);
       }
