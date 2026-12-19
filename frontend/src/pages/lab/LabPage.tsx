@@ -163,13 +163,15 @@ export function LabPage() {
   const [copiedKey, setCopiedKey] = useState("");
 
   const [roundtableProposal, setRoundtableProposal] = useState<RoundtableToolProposal | null>(null);
+  const [roundtableDirty, setRoundtableDirty] = useState(false);
   // Freeze the approved sharing policy for retries, including creation of a
   // previously empty organizer, which must not change the material digest.
   const proposalBackground = useMemo(() => roundtableProposal ? sharedBackground(activeSession) : "", [roundtableProposal]);
   const [launchingRoundtable, setLaunchingRoundtable] = useState(false);
   const unsent = Object.values(groupDrafts).some(value => value.trim()) ||
     Object.values(chatDrafts).some(value => value.trim()) ||
-    (!submitting && !launchingRoundtable && (attachments.length > 0 || externalFiles.length > 0 || !!roundtableProposal));
+    (!!roundtableProposal && roundtableDirty && !launchingRoundtable) ||
+    (!submitting && !launchingRoundtable && (attachments.length > 0 || externalFiles.length > 0));
   const {confirmLeave, cancelLeave} = useUnsavedChanges(unsent, false, staysInChat);
 
 
@@ -1132,6 +1134,7 @@ export function LabPage() {
               {roundtableProposal && (
                 <RoundtableToolCard
                   proposal={roundtableProposal}
+                  onDirtyChange={setRoundtableDirty}
                   hasBackground={!!proposalBackground.trim()}
                   models={planningModels}
                   locale={locale}

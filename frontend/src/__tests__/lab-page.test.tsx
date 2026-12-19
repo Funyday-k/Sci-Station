@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { LabPage } from "@/pages/lab/LabPage";
-import { navigate } from "@/bridge/router";
+import { installShellMenuCommands, navigate } from "@/bridge/router";
 import { ATTACHMENT_MARKER, PROGRESS_MARKER, cleanMessageText } from "@/bridge/lab-api";
 import { latestQuestion, linkedTo, organizerContext, sharedBackground } from "@/pages/lab/linked-discussions";
 
@@ -96,6 +96,56 @@ describe("LabPage", () => {
     expect(query.get("ui")).toBe("modern");
     expect(query.get("project")).toBe("p1");
     expect(window.history.length).toBe(historyLength);
+  });
+
+  it("lets the native Settings command leave an untouched roundtable without configured models", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json([]));
+    window.history.replaceState({}, "", "/lab");
+    vi.stubGlobal("sciStationCredentialSession", "fixture-session");
+    const dispose = installShellMenuCommands();
+    try {
+      render(<LabPage />);
+      act(() => { window.SciStationNav?.command?.("roundtable"); });
+      expect(await screen.findByRole("button", { name: "确认并开始" })).toBeDisabled();
+      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+      act(() => { window.SciStationNav?.command?.("settings"); });
+      expect(window.location.pathname).toBe("/settings");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("protects roundtable edits until the topic, seats and discussion mode are back to their defaults", async () => {
+    let deliver!: (response: Response) => void;
+    const catalog = new Promise<Response>(resolve => { deliver = resolve; });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+      String(url) === "/api/studio/models" ? catalog : Response.json([]));
+    window.history.replaceState({}, "", "/lab?tool=roundtable");
+    const user = userEvent.setup();
+    render(<LabPage />);
+    const topic = await screen.findByLabelText("讨论议题");
+    const canLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await act(async () => deliver(Response.json({ models: [{ id: "a" }, { id: "b" }, { id: "c" }] })));
+    expect(canLeave()).toBe(true);
+    await user.click(screen.getByLabelText("减少模型"));
+    expect(canLeave()).toBe(false);
+    await user.click(screen.getByLabelText("增加模型"));
+    expect(canLeave()).toBe(true);
+    const mode = screen.getByRole("switch", { name: "持续讨论" });
+    await user.click(mode);
+    expect(canLeave()).toBe(false);
+    await user.click(mode);
+    expect(canLeave()).toBe(true);
+    await user.type(topic, "Keep this question");
+    act(() => { navigate("/research"); });
+    expect(window.location.pathname).toBe("/lab");
+    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(topic).toHaveValue("Keep this question");
+    await user.clear(topic);
+    act(() => { navigate("/research"); });
+    expect(window.location.pathname).toBe("/research");
   });
 
   it("displays a Reader paper and sends its title with the question in the selected project", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, X } from "lucide-react";
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
@@ -42,6 +42,7 @@ interface CardProps {
   hasBackground?: boolean;
   launching?: boolean;
   disabled?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   onDismiss: () => void;
   onLaunch: (config: RoundtableToolProposal) => void;
   onPlan?: (topic: string, modelIds: string[], suggestion: string, previous?: RoundtablePlan,
@@ -79,7 +80,7 @@ export function buildPrefilledRoundtableProposal({ contextTopic, prefilledByAI =
 function initialDraft({ proposal, initialAttachments, models, onPlan }: CardProps) {
   const ids = proposal.seats.map((seat, i) => seat.model || models[i % models.length]?.id || "");
   return {
-    proposal, topic: proposal.topic, continuous: proposal.continuous, modelIds: ids,
+    proposal, topic: proposal.topic, continuous: proposal.continuous, modelIds: ids, initialModelIds: ids,
     attachments: proposal.attachments ?? initialAttachments ?? [], files: proposal.files ?? [],
     plan: proposal.plan, feedback: "", error: "", choosingMaterials: false,
     editing: !proposal.plan && (!proposal.topic || !onPlan),
@@ -115,17 +116,30 @@ export function RoundtableToolCard(props: CardProps) {
   const revision = useRef<HTMLTextAreaElement>(null);
   const canGenerate = !!topic.trim() && !invalid && !locked && !planning;
   const canStart = canGenerate && (!onPlan || (!!plan && !error && !request));
+  const dirty = Boolean(topic.trim() || feedback.trim() || plan || attachments.length || files.length ||
+    continuous !== proposal.continuous || modelIds.length !== draft.initialModelIds.length ||
+    modelIds.some((id, i) => id !== draft.initialModelIds[i]));
+  const { onDirtyChange } = props;
+  useLayoutEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   useEffect(() => { planner.current = onPlan; }, [onPlan]);
   useEffect(() => { if (!launching) launched.current = false; }, [launching, proposal]);
   useEffect(() => {
-    if (models.length && modelIds.includes("")) {
-      const filled = modelIds.map((id, i) => id || models[i % models.length].id);
-      if (filled.some((id, i) => id !== modelIds[i])) {
-        setDraft(current => ({ ...current, modelIds: filled }));
-      }
+    if (models.length && (modelIds.includes("") || draft.initialModelIds.includes(""))) {
+      // The catalog may arrive after the native shortcut opens an empty card.
+      // Filling its default seats is not an edit, even after a catalog refresh.
+      const fill = (ids: string[]) => {
+        const filled = ids.map((id, i) => id || models[i % models.length].id);
+        return filled.some((id, i) => id !== ids[i]) ? filled : ids;
+      };
+      setDraft(current => {
+        const modelIds = fill(current.modelIds);
+        const initialModelIds = fill(current.initialModelIds);
+        if (modelIds === current.modelIds && initialModelIds === current.initialModelIds) return current;
+        return { ...current, modelIds, initialModelIds };
+      });
     }
-  }, [models, modelIds]);
+  }, [models, modelIds, draft.initialModelIds]);
 
   useEffect(() => {
     if (!planning || !request) return;
