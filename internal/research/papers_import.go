@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -26,11 +27,14 @@ const maxPaperPDF int64 = 256 << 20
 
 type paperImport struct {
 	PaperMetadata
-	ImportCollection *string   `json:"collection_id,omitempty"`
-	Identifier       string    `json:"identifier,omitempty"`
-	FetchPDF         bool      `json:"fetch_pdf"`
-	AllowLinkOnly    bool      `json:"allow_link_only"`
-	SkipLookup       bool      `json:"skip_metadata_lookup"`
+	ImportCollection *string `json:"collection_id,omitempty"`
+	Identifier       string  `json:"identifier,omitempty"`
+	FetchPDF         bool    `json:"fetch_pdf"`
+	AllowLinkOnly    bool    `json:"allow_link_only"`
+	SkipLookup       bool    `json:"skip_metadata_lookup"`
+	CitekeyMode      string  `json:"citekey_mode,omitempty"`
+	providerKey      string
+	requireIdentity  bool
 	PrimaryCategory  string    `json:"-"`
 	PublishedAt      time.Time `json:"-"`
 }
@@ -121,22 +125,54 @@ var errInvalidPaperPDF = fmt.Errorf("%w：请选择有效 PDF", errInvalidPaper)
 var errRemotePDF = errors.New("在线 PDF 无法下载")
 var errPDFReaderUnavailable = errors.New("当前构建缺少 PDF 阅读支持")
 
-func (s *PaperLibrary) downloadPDF(ctx context.Context, from string) (string, string, error) {
+func compatiblePDFVersion(expected, actual string) bool {
+	return expected == "" || actual == "" || expected == actual ||
+		(expected == ArxivWorkID(expected) && expected == ArxivWorkID(actual))
+}
+
+func arxivPDFLink(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.HasPrefix(strings.ToLower(path.Clean(u.Path)), "/pdf/") {
+		return ""
+	}
+	if id := normalizeArxiv(raw); arxivPattern.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+func (s *PaperLibrary) downloadPDF(ctx context.Context, from, expected string) (string, string, string, error) {
+	requested := arxivPDFLink(from)
+	if !compatiblePDFVersion(expected, requested) {
+		return "", "", "", fmt.Errorf("%w：PDF 链接与所选 arXiv 版本不符", errInvalidPaper)
+	}
 	response, err := fetchPaperURL(ctx, from, "application/pdf")
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", "", ctx.Err()
+			return "", "", "", ctx.Err()
 		}
-		return "", "", errRemotePDF
+		return "", "", "", errRemotePDF
 	}
 	defer response.Body.Close()
 	if raw := response.Header.Get("Content-Type"); raw != "" {
 		kind, _, err := mime.ParseMediaType(raw)
 		if err != nil || (kind != "application/pdf" && kind != "application/octet-stream" && kind != "application/x-pdf" && kind != "binary/octet-stream") {
-			return "", "", fmt.Errorf("%w：远端响应不是 PDF", errInvalidPaper)
+			return "", "", "", fmt.Errorf("%w：远端响应不是 PDF", errInvalidPaper)
 		}
 	}
-	return s.stagePDF(ctx, response.Body)
+	// Only a versioned final response URL identifies the downloaded bytes.
+	var version string
+	if response.Request != nil && response.Request.URL != nil {
+		id := arxivPDFLink(response.Request.URL.String())
+		if !compatiblePDFVersion(expected, id) || !compatiblePDFVersion(requested, id) {
+			return "", "", "", fmt.Errorf("%w：下载的 PDF 与 arXiv 版本不符", errInvalidPaper)
+		}
+		if id != ArxivWorkID(id) {
+			version = id
+		}
+	}
+	temp, digest, err := s.stagePDF(ctx, response.Body)
+	return temp, digest, version, err
 }
 
 func (s *PaperLibrary) stagePDF(ctx context.Context, reader io.Reader) (temp, digest string, err error) {
@@ -189,6 +225,7 @@ type paperFeed struct {
 		Title     string    `xml:"title"`
 		Summary   string    `xml:"summary"`
 		Published time.Time `xml:"published"`
+		Updated   string    `xml:"updated"`
 		Authors   []struct {
 			Name string `xml:"name"`
 		} `xml:"author"`
@@ -215,6 +252,8 @@ func (f paperFeed) metadata() []paperImport {
 		}}
 		m.PrimaryCategory = strings.TrimSpace(e.Primary.Term)
 		m.PublishedAt = e.Published
+		// Atom published is the first submission, not the latest revision.
+		m.SourceUpdatedDate = providerUpdateDate(e.Updated)
 		// arXiv feed tags preserve the primary category first, followed by cross-lists.
 		for _, category := range append([]arxivCategory{e.Primary}, e.Categories...) {
 			term := strings.TrimSpace(category.Term)
@@ -345,7 +384,7 @@ func (s *PaperLibrary) findImportLocked(incoming Paper) (Paper, error) {
 
 // Hold the record lock before publishing a staged file so an outdated writer
 // cannot replace or remove a PDF committed by another instance.
-func (s *PaperLibrary) saveImportLocked(p *Paper, tempFile, digest string, collectionExplicit bool) (resultErr error) {
+func (s *PaperLibrary) saveImportLocked(p *Paper, tempFile, digest string, collectionExplicit bool, keyStem string) (resultErr error) {
 	unlock, err := s.lockRecords()
 	if err != nil {
 		return err
@@ -368,7 +407,7 @@ func (s *PaperLibrary) saveImportLocked(p *Paper, tempFile, digest string, colle
 				return fmt.Errorf("%w：文献集合不存在", errInvalidPaper)
 			}
 		}
-		finish, err := s.appendLibraryBibliography(*p)
+		finish, err := s.appendLibraryBibliography(p, keyStem)
 		if err != nil {
 			return err
 		}

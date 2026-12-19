@@ -11,6 +11,7 @@ function Candidate({ paper, rank, scope, projects, en }: {
 }) {
   const [project, setProject] = useState(scope);
   const [imports, setImports] = useState<Record<string, string>>({});
+  const [fallbacks, setFallbacks] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const imported = imports[project];
@@ -23,6 +24,7 @@ function Candidate({ paper, rank, scope, projects, en }: {
     try {
       const saved = await importDiscoveryPaper(paper, project);
       setImports(prev => ({ ...prev, [project]: saved.id }));
+      setFallbacks(prev => ({ ...prev, [project]: !!saved.citekey_fallback }));
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setPending(false); }
   }
@@ -32,6 +34,9 @@ function Candidate({ paper, rank, scope, projects, en }: {
       {(paper.arxiv || paper.doi) && <Badge variant="neutral">{paper.arxiv ? `arXiv · ${paper.arxiv}` : `DOI · ${paper.doi}`}</Badge>}
     </div>
     <h3 className="font-reading text-base font-semibold break-words text-ink-strong">{paper.title}</h3>
+    {imported && fallbacks[project] && <p role="status" className="text-xs text-ink-muted">
+      {en ? "No website key available. Generated a citation key from the metadata." : "来源未提供引用键，已根据元数据生成。"}
+    </p>}
     {paper.authors?.length ? <p className="text-xs text-ink-muted">{paper.authors.join(", ")}</p> : null}
     {paper.abstract && <p className="line-clamp-3 text-sm leading-relaxed text-ink">{paper.abstract}</p>}
     <div className="flex flex-wrap items-center gap-2">

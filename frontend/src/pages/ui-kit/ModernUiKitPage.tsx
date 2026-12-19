@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { COLOR_SUITES, useAppearance, useInterfaceLanguage } from "@/bridge/appearance";
 import { shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
+import { ModelPicker } from "@/components/ai/ModelPicker";
+import type { ModelFavorites } from "@/bridge/model-favorites";
 import { FittedTags } from "@/components/research/FittedTags";
 import { LibraryColumns } from "@/components/research/LibraryColumns";
 import { defaultDisplay } from "@/components/research/libraryDisplay";
@@ -20,6 +22,13 @@ import { CommandPalette, type CommandAction } from "@/components/ui/command-pale
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { ThemeSuitePicker } from "@/components/ui/theme-suite-picker";
+
+const sampleModels = [
+  { id: "external-magpie/codex/gpt-5.4", label: "GPT-5.4" },
+  { id: "external-magpie/openrouter/openai/gpt-5.4", label: "GPT-5.4" },
+  { id: "external-magpie/claude/claude-sonnet", label: "Claude Sonnet" },
+  { id: "deepseek", label: "DeepSeek Chat", source: "deepseek" },
+];
 
 export function ModernUiKitPage() {
   const {
@@ -39,6 +48,17 @@ export function ModernUiKitPage() {
 
   const isEn = locale === "en";
   const [columns, setColumns] = useState(defaultDisplay);
+  const [sampleModel, setSampleModel] = useState(sampleModels[0].id);
+  const sampleFavorites = useMemo<ModelFavorites>(() => {
+    const ids = new Set([sampleModels[1].id]);
+    return async change => {
+      if (change) {
+        if (change.favorite) ids.add(change.model_id);
+        else ids.delete(change.model_id);
+      }
+      return [...ids];
+    };
+  }, []);
   const tags = isEn ? ["Solar", "Orbit", "Evaporation", "Review"] : ["太阳", "轨道", "蒸发", "综述"];
 
   const commands = useMemo<CommandAction[]>(
@@ -311,6 +331,8 @@ export function ModernUiKitPage() {
               <Button variant="secondary">{isEn ? "Secondary" : "次操作"}</Button>
               <Button variant="ghost">{isEn ? "Ghost" : "轻量"}</Button>
               <Button variant="danger">{isEn ? "Danger" : "高风险"}</Button>
+              <ModelPicker models={sampleModels} selectedId={sampleModel} onSelect={setSampleModel}
+                en={isEn} label={isEn ? "Select model" : "选择模型"} placeholder="" favorites={sampleFavorites} />
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <Badge variant="neutral">Neutral</Badge>

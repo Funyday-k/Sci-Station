@@ -1372,10 +1372,11 @@ try {
     Invoke-Element (Wait-NamedElement $window @('Workspace & Storage', '工作区与存储') 'Modern storage' -ControlType 'ControlType.Button')
     # Only an authenticated read of credential status can produce these labels.
     [void](Wait-NamedElement $window @('No token configured', '尚未配置令牌', 'Token configured', '已配置令牌') 'Modern credential access' -IncludeOffscreen)
-    $calendar = Wait-NamedElement $window @('Check calendar access', '检查日历与提醒权限') 'Modern Windows calendar' -ControlType 'ControlType.Button' -IncludeOffscreen
+    $calendar = Wait-NamedElement $window @('Connect Apple Calendar', '连接 Apple 日历') 'Modern Windows calendar' -ControlType 'ControlType.Button' -IncludeOffscreen
     if ($calendar.Current.IsEnabled -ne $false) {
         Write-SmokeFailure 'The modern interface enabled Apple Calendar on Windows.'
     }
+    [void](Wait-NamedElement $window @('Requires the macOS desktop app', '需要 macOS 桌面应用') 'Modern calendar platform requirement' -IncludeOffscreen)
     Close-PackagedWindow $modern.Process 'default modern window'
     Write-Output 'PASS default WebView2 Home, Library, Chat, Roundtable setup, Settings and clean shutdown.'
 

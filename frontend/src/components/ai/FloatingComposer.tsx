@@ -1,21 +1,25 @@
 import { useId, useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
-import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
+import { ArrowUp, BookOpen, FileText, FolderKanban, Notebook, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { attachmentKey, fileKey, type ChatAttachment } from "@/bridge/lab-api";
+import type { ResearchProject } from "@/bridge/studio-api";
 import { ariaShortcut, handleComposerKey, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import { RoundtableIcon } from "./RoundtableIcon";
-import { ModelLogo } from "@/components/ai/ModelLogo";
+import { ModelPicker } from "./ModelPicker";
+import type { ModelOption } from "./model-picker-options";
 import { Button } from "@/components/ui/button";
 
-export interface ModelOption { id: string; label: string; provider?: string; source?: string }
+export type { ModelOption } from "./model-picker-options";
 export type ChatCommand = "roundtable" | "discover";
 
 export function FloatingComposer({ value, onChange, onSubmit, onCancel, running, disabled, models,
-  selectedModel, onSelectModel, onCommand, onAttach, attachments, onRemove, locale }: {
+  selectedModel, onSelectModel, onCommand, onAttach, attachments, onRemove, projects, scope, locale }: {
   value: string; onChange: (next: string) => void; onSubmit: () => void; onCancel: () => void;
   running: boolean; disabled: boolean; models: readonly ModelOption[]; selectedModel: string;
   onSelectModel: (id: string) => void; onCommand: (command: ChatCommand, fromSlash: boolean) => void;
-  onAttach: () => void; attachments: ChatAttachment[]; onRemove: (item: ChatAttachment) => void;
+  onAttach: (from: "project" | "external") => void;
+  attachments: (ChatAttachment | File)[]; onRemove: (item: ChatAttachment | File) => void;
+  projects?: ResearchProject[]; scope?: string;
   locale: "zh-CN" | "en";
 }) {
   const en = locale === "en";
@@ -24,13 +28,13 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
     { id: "roundtable", label: en ? "Start roundtable" : "圆桌讨论", Icon: RoundtableIcon },
     { id: "discover", label: en ? "Discover papers" : "发现论文", Icon: Sparkles },
   ] as const;
-  const contextMenuLabel = en ? "Add context or tools" : "添加资料或调用指令";
-  const menuItemClass = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs data-highlighted:bg-subtle";
+  const contextMenuLabel = en ? "Add attachments" : "添加附件";
+  const menuItemClass = "flex min-h-[34px] cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] data-highlighted:bg-subtle";
+  const addButton = useRef<HTMLButtonElement>(null);
   const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const menuId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
-  const model = models.find(item => item.id === selectedModel);
   const prefix = value.trimStart().toLowerCase();
   const matches = !dismissed && !running && !disabled && /^\/\S*$/.test(prefix)
     ? commands.filter(c => (`/${c.id}`).startsWith(prefix) || (c.id === "roundtable" && "/圆桌".startsWith(prefix))) : [];
@@ -53,11 +57,28 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
 
   return <div className="shrink-0 bg-canvas px-3 pt-2 pb-4 sm:px-6">
     <div className="mx-auto max-w-[74ch] space-y-2 rounded-[18px] border border-line bg-elevated px-3 py-2 shadow-sm focus-within:border-accent/50">
-      {attachments.length > 0 && <ul className="flex max-h-20 flex-wrap gap-1.5 overflow-auto">
-        {attachments.map(item => <li key={attachmentKey(item)} className="flex max-w-full items-center gap-1 rounded-md bg-subtle px-2 text-xs">
-          <span className="truncate">{item.title}</span>
-          <button type="button" disabled={running} onClick={() => onRemove(item)} aria-label={`${en ? "Remove" : "移除"} ${item.title}`}>
-            <X size={14} /></button></li>)}
+      {attachments.length > 0 && <ul aria-label={en ? "Attachments" : "已添加的附件"}
+        className="flex max-h-[74px] flex-wrap gap-1.5 overflow-auto">
+        {attachments.map(item => {
+          const external = item instanceof File;
+          const title = external ? item.name : item.title;
+          const Icon = external ? Paperclip : item.kind === "paper" ? BookOpen : item.kind === "note" ? Notebook : FileText;
+          const owner = !external && item.projectId !== scope &&
+            (projects?.find(p => p.id === item.projectId)?.name || item.projectId);
+          const label = owner ? `${owner} · ${title}` : title;
+          return <li key={external ? fileKey(item) : attachmentKey(item)}
+            className="flex min-h-[27px] max-w-full items-center gap-1 rounded-md bg-subtle pr-0.5 pl-2 text-xs">
+            <Icon size={13} aria-hidden="true" className="shrink-0 text-ink-muted" />
+            <span className="truncate" title={label}>{label}</span>
+            <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" disabled={running || disabled}
+              aria-label={`${en ? "Remove" : "移除"} ${title}`} title={label} onClick={event => {
+                const row = event.currentTarget.parentElement;
+                const next = row?.nextElementSibling ?? row?.previousElementSibling;
+                onRemove(item);
+                (next?.querySelector("button") ?? addButton.current)?.focus();
+              }}><X size={13} aria-hidden="true" /></Button>
+          </li>;
+        })}
       </ul>}
       {!!matches.length && <div role="listbox" id={menuId} aria-label={en ? "Chat commands" : "聊天命令"} className="border-b border-line pb-1">
         {matches.map(({ id, label, Icon }, i) => <button type="button" role="option" id={`${menuId}-${i}`} key={id}
@@ -85,43 +106,30 @@ export function FloatingComposer({ value, onChange, onSubmit, onCancel, running,
         className="block w-full resize-none bg-transparent px-1 text-sm leading-relaxed text-ink-strong outline-none" />
       <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
         <Menu.Root modal={false} disabled={running || disabled}>
-          <Menu.Trigger render={<Button size="icon" variant="ghost" />} aria-label={contextMenuLabel}>
+          <Menu.Trigger ref={addButton} render={<Button size="icon" variant="ghost" />} aria-label={contextMenuLabel}>
             <Plus size={16} aria-hidden="true" />
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner side="top" align="start" sideOffset={6} className="z-20">
               <Menu.Popup aria-label={contextMenuLabel}
                 className="min-w-48 rounded-md border border-line bg-elevated p-1 text-ink shadow-md">
-                <Menu.Item className={menuItemClass} onClick={onAttach}>
-                  <Paperclip size={14} aria-hidden="true" />
-                  {en ? "Attach project papers & docs" : "引用项目文献与文档"}
+                <Menu.Item className={menuItemClass} onClick={() => onAttach("external")}>
+                  <Paperclip size={15} aria-hidden="true" />
+                  {en ? "Upload external files" : "上传外部文件"}
                 </Menu.Item>
-                <Menu.Separator className="my-1 h-px bg-line" />
-                <Menu.Group>
-                  <Menu.GroupLabel className="px-2 py-1 text-xs font-medium text-ink-muted">
-                    {en ? "Slash commands" : "快捷指令"}
-                  </Menu.GroupLabel>
-                  {[...commands].reverse().map(({ id, label, Icon }) => (
-                    <Menu.Item key={id} className={menuItemClass} onClick={() => invoke(id)}>
-                      <Icon size={14} aria-hidden="true" />
-                      <code className="font-mono font-medium">/{id}</code> {label}
-                    </Menu.Item>
-                  ))}
-                </Menu.Group>
+                <Menu.Item className={menuItemClass} onClick={() => onAttach("project")}>
+                  <FolderKanban size={15} aria-hidden="true" />
+                  {en ? "Choose from a project" : "从项目中选择"}
+                </Menu.Item>
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>
         </Menu.Root>
-        <label className="flex min-w-0 items-center gap-1 rounded-md bg-subtle px-1.5">
-          {model && <ModelLogo model={model.id} label={model.label} source={model.source} provider={model.provider} size={14} />}
-          <select aria-label={en ? "Select model" : "选择模型"} value={selectedModel}
-            onChange={e => onSelectModel(e.target.value)} disabled={!models.length || running || disabled}
-            className="h-7 min-w-0 max-w-36 truncate rounded-md bg-subtle text-xs text-ink">
-            {!!models.length && !selectedModel && <option value="" disabled>{en ? "Model unavailable · choose another" : "原模型不可用，请重新选择"}</option>}
-            {!models.length && <option value="">{en ? "No models" : "暂无模型"}</option>}
-            {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-        </label>
+        <ModelPicker models={models} selectedId={selectedModel} onSelect={onSelectModel} en={en}
+          label={en ? "Select model" : "选择模型"} disabled={running || disabled}
+          placeholder={models.length
+            ? (en ? "Model unavailable · choose another" : "原模型不可用，请重新选择")
+            : (en ? "No models" : "暂无模型")} />
         <Button className="ml-auto" variant={running ? "danger" : "primary"} size="icon" disabled={!running && !canSend}
           aria-label={running ? (en ? "Stop generation" : "停止生成") : (en ? "Send message" : "发送消息")}
           aria-keyshortcuts={running ? undefined : ariaShortcut(shortcuts.send)}

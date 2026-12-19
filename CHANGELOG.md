@@ -6,13 +6,28 @@ Development, validation, versioning, and release conventions are maintained in `
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### AI and research workflows
+
+- Filter models by vendor or favorites in Chat, Roundtable and prompt interviews. Star individual routes independently, even when two sources offer the same model. The current workspace remembers favorites when you reopen it.
+- Return to an unsent question by switching back to its project or conversation. Attachment selections clear when switching scope. Choosing the current model again leaves discussion plans and reasoning preferences intact.
+- Open projects by clicking their cards. Right-click or use the keyboard context menu to edit, archive or remove one. Project sections stay centered, including Papers.
+- Schedule tasks from the list or calendar, filter by project, type and tags, and link papers. Home shows scheduled and unscheduled work. Connect Apple Calendar and Reminders in Workspace & Storage.
+- Keep several papers open across trips to the library. Reopen a PDF at the saved position. On macOS, highlight, underline or strike out selected text, add comments beside a passage and move text boxes on the page.
+- Edit paper metadata or review changes from its source. Choose a citation source and format below the abstract, edit the citation key and configure naming rules in Settings.
+- Browse AI history in its own sidebar and find conversations with workspace search. Choose a model by vendor and route. Attach local files or select project materials from the composer.
+
 - Fix Chat Stop during attachment preparation so the draft remains available without starting a model run.
 
 - Use /roundtable or /圆桌 in Chat to review an AI-generated question, discussion method and expected result. Choose models, attach materials, suggest changes and approve the discussion before it starts.
 - Reopen linked conversations from the sidebar. Follow progress privately in the original chat, direct questions to participants, withdraw queued messages, pause or finish with a summary. Set the default sharing scope in Settings.
 - Protect unsaved settings during navigation, keep the selected project when reopening chats or converting papers, and restore keyboard focus after using the command palette.
 
-- The library now shares the home and project navigation. Paper details show metadata, abstract, projects with their own badges, tags and attachments before annotations and notes.
+### Library and reading
+
+- The library shares home and project navigation. A single tag row sits above the collapsible paper details. Project membership appears with the metadata.
+- Review unsaved metadata before navigating away. Save or cancel pending annotations before removing a paper from the current project. Imports reject contradictory arXiv revisions and preserve existing publication details until you review an update.
 - Drag column headings and tags to reorder them. The list fits as many tags as the column allows. Right-click a heading to arrange fields and sort by up to three columns. Only sorted headings show a direction arrow.
 
 - Review removals and unsaved annotations in the desktop window. Keep a pending note when the details pane reopens and use the last page you jumped to when adding a note in continuous PDF view.
@@ -20,17 +35,23 @@ Development, validation, versioning, and release conventions are maintained in `
 
 - Double-click a paper to read the original PDF. View and edit annotations from the same resizable details pane in the library and reader. Jump to annotated pages with PDFKit on macOS.
 - Right-click a paper for actions, including reviewed removal. Right-click a column heading to customize the list or the details pane to show, hide and reorder its sections. Choose a preset tag color or use the system color picker.
-- Browse papers in a single-row toolbar layout with a resizable sidebar, tag area, columns and fixed details pane. Drag a divider or use the arrow keys to resize it. Double-click to restore its default size.
+- Use the same filters in the expanded sidebar and the icon rail. Resize columns with their internal dividers. The last column fills the list up to the details pane.
 - Filter by any, all or none of the selected tags, find untagged papers, or combine tags with title, author, DOI, reading status, year and journal. Edit each paper’s tags, assign local colors and export only the visible or selected papers.
-- Enter selection mode for bulk reading status, project assignment, BibTeX export and reviewed removal. Changing projects cancels pending confirmations and unsent requests.
+- Use Shift for ranges or Command/Ctrl for individual papers and right-click the selection for bulk actions. Changing projects cancels pending confirmations and unsent requests.
+### Workspace and settings
+
 - Adjust interface fonts and size in Appearance and set library row spacing in Settings. Keep existing per-column names, visibility, widths, ordering and sorting.
 - Review and complete pending tasks on project cards, with edit and archive actions in the project menu.
 - Customize keyboard shortcuts in Settings, review extension permissions, and manage public MCP resources for each project.
 - Recognize Magpie models identified by the gateway, refresh the catalog after registration, and show connection errors. Settings now checks the full CLI inventory, including standalone Antigravity CLI.
 - Keep API documentation and read-only conversation archives in the shared desktop interface. Search published operations by path, method, parameter or response status and download the OpenAPI specification.
 
-- Introduce five lighter, fully harmonized Warm Editorial paper themes (`terracotta` Warm Clay default, plus `iris` Mist Iris, `teal` Celadon, `amber` Parchment, and `blue` Nordic Blue) coordinating canvas, reading surface, elevated surfaces, inks, and translucent hairline borders across light and dark modes, alongside an instant-apply serif/sans reading font preference (`reading_font`) for AI transcripts, paper bodies, and scientific notes.
-- Deliver the complete Phase 1–5 modern frontend architecture under `frontend/` (`pnpm`, Vite 6, React 19, TypeScript, Tailwind CSS v4, Base UI / shadcn primitives, `cmdk` command palette, offline Latin variable woff2 fonts, and offline `marked` + `katex` + `DOMPurify` scientific Markdown) embedded via `web/app/` with route-level code splitting across all six desktop surfaces (`/research`, `/reader`, `/lab`, `/studio`, `/tools`, `/settings`) plus `/dev/ui-kit-modern`, controlled via `?ui=modern`, `SCI_STATION_MODERN_UI=1`, and instant `?ui=classic` fallback (`RFC-0007`, `ADR-0010`).
+- Choose among five light and dark color themes and switch between serif and sans-serif reading fonts. The modern desktop uses bundled fonts and renders scientific Markdown and equations offline. The classic interface remains available with `?ui=classic`.
+- Connect supported model providers or a local Magpie bridge, edit reusable prompts and review recorded or estimated costs. Project knowledge supports evidence review, revision history and recovery. Windows improvements cover native dialogs, file operations and startup.
+
+### Upgrading from v0.1.0-beta
+
+Back up the workspace before upgrading. Projects and papers require `schema_version: 1` and providers require version 2 of `provider-profiles.json`. Local API clients must send `X-Sci-Station: 1` for writes and protected reads. Favorites are optional interface settings. Source refreshes preserve the original PDF. Use this version to edit new strikeouts and text boxes. Restore a matching backup if an older client cannot read a record. See the [workspace recovery guide](https://github.com/Funyday-k/Sci-Station/blob/v0.2.0/docs/workspaces.md).
 
 ## [0.2.0-beta] - 2026-12-08
 
@@ -187,7 +208,7 @@ Choose the macOS or Windows package on the release page. On macOS, download the 
 
 </details>
 
-## [0.2.0] - 2026-10-16
+## Swift preview [0.2.0] - 2026-10-16
 
 ### Fixed
 

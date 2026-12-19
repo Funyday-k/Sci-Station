@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, Cpu, FolderKanban, Info, Keyboard, Monitor, Moon, Palette, Puzzle, Settings, Sun, Terminal,
+  ArrowRight, CalendarDays, Cpu, FolderKanban, Info, Keyboard, Monitor, Moon, Palette, Puzzle, Settings, Sun, Terminal,
 } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
 import {
@@ -24,16 +24,17 @@ import {
   type WorkspaceModule,
 } from "@/bridge/studio-api";
 import { getCredentialSession } from "@/bridge/provider-api";
-import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { navigate, settingsReturnPath, useAppLocation, withModernQuery } from "@/bridge/router";
 import { displayKey, readDisplay, type Display } from "@/components/research/libraryDisplay";
 import { ShortcutsPanel } from "@/components/settings/ShortcutsPanel";
+import { CitationKeySettings } from "@/components/settings/CitationKeySettings";
 import { ProviderSettingsPanel } from "@/components/settings/ProviderSettingsPanel";
 import { AppShell, type AppShellProps, type SidebarItem } from "@/components/layout/AppShell";
 import { CliHealthPanel } from "@/components/settings/CliHealthPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { DiscardSettingsDialog, useSettingsLeaveGuard } from "@/components/settings/SettingsLeaveGuard";
+import { DiscardChangesDialog, useUnsavedChanges } from "@/components/ui/unsaved-changes";
 import { readRoundtablePreferences, saveRoundtablePreferences } from "@/bridge/roundtable-preferences";
 import { Switch } from "@/components/ui/switch";
 import { ExtensionsPanel } from "@/components/settings/ExtensionsPanel";
@@ -46,7 +47,7 @@ const sections = [
   ["shortcuts", "快捷键", "Shortcuts", Keyboard, "键盘 keyboard commands"],
   ["models", "模型与服务商", "Models & Providers", Cpu, "provider magpie api"],
   ["cli", "AI、CLI 与提示词", "AI, CLI & Prompts", Terminal, "审批 运行 模板 圆桌 共享 范围 背景 approval execution templates roundtable sharing scope"],
-  ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 行距 密度 项目 模块 转换 日历 提醒 library density row spacing projects modules mineru pdf calendar reminders"],
+  ["storage", "工作区与存储", "Workspace & Storage", FolderKanban, "目录 文件夹 文献库 引用 引用键 格式 行距 密度 项目 模块 转换 日历 提醒 Apple library citations citekey BibTeX RIS density row spacing projects modules mineru pdf calendar reminders"],
   ["extensions", "扩展与插件", "Extensions & Plugins", Puzzle, "连接器 MCP 扩展 插件 connectors plugins installed"],
   ["about", "关于", "About", Info, "api 文档 runtime"],
 ] as const;
@@ -86,7 +87,7 @@ export function useSettingsSidebar(
 
   return {
     mode: "settings",
-    backHref: projectQuery ? `/research?${projectQuery}` : "/research",
+    backHref: settingsReturnPath(projectQuery ? `/research?${projectQuery}` : "/research"),
     settingsNavItems: items,
     settingsSearch: <div className="mb-3">
       <input type="search" value={filter} onChange={event => setFilter(event.target.value)}
@@ -117,7 +118,7 @@ export function SettingsPage() {
   const sharingDirty = sharingDraft.scope !== sharing.scope ||
     (sharingDraft.scope === "custom" && sharingDraft.background !== sharing.background);
   useEffect(() => {
-    if (section === "storage" && (hash === "#calendar" || hash === "#mineru" || hash === "#library")) {
+    if (section === "storage" && (hash === "#calendar" || hash === "#mineru" || hash === "#library" || hash === "#citations")) {
       document.getElementById(hash.slice(1))?.scrollIntoView();
     }
   }, [hash, section]);
@@ -197,7 +198,7 @@ export function SettingsPage() {
     );
   }, [draftAutoRead, draftMaxChildren, draftMaxSteps, draftTimeout, settings]);
 
-  const { confirmLeave, cancelLeave } = useSettingsLeaveGuard(collabDirty || sharingDirty, savingCollab);
+  const { confirmLeave, cancelLeave } = useUnsavedChanges(collabDirty || sharingDirty, savingCollab);
   const settingsSidebar = useSettingsSidebar(locale, section, (id, href) => {
     if (id !== section) navigate(href);
   });
@@ -552,10 +553,11 @@ export function SettingsPage() {
               )}
 
               <a href="/api/research/papers/bibliography" download="library.bib" className="mt-3 inline-block text-accent">
-                {isEn ? "Export library bibliography" : "导出文献库 BibTeX"}
+                {isEn ? "Download workspace bibliography (library.bib)" : "下载工作区书目原文件（library.bib）"}
               </a>
             </Card>
             <LibraryDensity isEn={isEn} />
+            <CitationKeySettings en={isEn} />
             <ModuleSettings projects={projects} isEn={isEn} />
             <MinerSettings isEn={isEn} />
             <Card id="calendar">
@@ -585,7 +587,7 @@ export function SettingsPage() {
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[12px] text-success" role="status" aria-live="polite">
-                    {reminderStatus}
+                    {reminderStatus || <span className="text-ink-muted">{isEn ? "Check calendar and reminder access" : "检查日历与提醒事项权限"}</span>}
                   </span>
                   <CalendarStatus isEn={isEn} desktop={appleAvailable} />
                 </div>
@@ -803,7 +805,7 @@ export function SettingsPage() {
           </Card>
         )}
       </div>
-      <DiscardSettingsDialog
+      <DiscardChangesDialog
         isEn={isEn}
         open={confirmLeave}
         saving={savingCollab}
@@ -1069,7 +1071,7 @@ function CalendarStatus({ isEn, desktop }: { isEn: boolean; desktop: boolean }) 
     finally { setBusy(false); }
   }
   return <div className="space-y-2">
-    <Button size="sm" disabled={!desktop || busy} onClick={() => void check()}>{isEn ? "Check calendar access" : "检查日历与提醒权限"}</Button>
+    <Button size="sm" disabled={!desktop || busy} onClick={() => void check()}><CalendarDays size={14} aria-hidden="true" />{isEn ? "Connect Apple Calendar" : "连接 Apple 日历"}</Button>
     <p role="status">{desktop ? status : (isEn ? "Requires the macOS desktop app" : "需要 macOS 桌面应用")}</p>
   </div>;
 }

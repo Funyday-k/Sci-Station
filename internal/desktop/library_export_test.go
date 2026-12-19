@@ -148,3 +148,160 @@ func TestRejectLinkedAncestorsAcceptsRegularPath(t *testing.T) {
 		t.Fatal("rejectLinkedAncestors accepted missing path")
 	}
 }
+
+func TestPaperCitationExportPreservesPreviewAndRequiresPicker(t *testing.T) {
+	lib, err := research.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &apiServer{research: lib, desktop: true}
+	handler := host.serve(9881)
+	request := func(suffix, body, agent string, code int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "http://127.0.0.1:9881/api/research/papers"+suffix, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(localRequestHeader, "1")
+		r.Header.Set("User-Agent", agent)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	created := request("", `{"title":"Fixture 引文","bibtex":"@misc{Orig, title={Stored}}\n"}`, "", 201)
+	var p research.Paper
+	if err := json.Unmarshal([]byte(created), &p); err != nil {
+		t.Fatal(err)
+	}
+	path := "/" + p.ID + "/citation/save"
+	var preview struct {
+		Formats       map[string]string
+		Confirmations map[string]string
+	}
+	if err := json.Unmarshal([]byte(request("/"+p.ID+"/citation", `{"revision":1,"source":"library"}`, "", 200)), &preview); err != nil {
+		t.Fatal(err)
+	}
+	payload := func(format, text string) string {
+		data, _ := json.Marshal(map[string]any{"revision": 1, "format": format, "text": text, "confirmation": preview.Confirmations[format]})
+		return string(data)
+	}
+	input := payload("ris", preview.Formats["ris"])
+	calls, target := 0, ""
+	host.setSavePicker(func(name, ext string) (string, error) {
+		calls++
+		if name != "references."+ext {
+			t.Fatalf("unexpected picker name %s", name)
+		}
+		return target, nil
+	})
+	request(path, `{"revision":1,"format":"ris","text":"bad","path":"outside.ris"}`, desktopUserAgent, 400)
+	request(path, `{"revision":1,"format":"html","text":"bad"}`, desktopUserAgent, 400)
+	request(path, `{"revision":1,"format":"bibtex","text":" "}`, desktopUserAgent, 400)
+	request(path, `{"revision":2,"format":"ris","text":"old"}`, desktopUserAgent, 409)
+	request(path, payload("ris", "changed text"), desktopUserAgent, 409)
+	request(path, strings.Replace(input, `"format":"ris"`, `"format":"apa"`, 1), desktopUserAgent, 409)
+	var other research.Paper
+	if err := json.Unmarshal([]byte(request("", `{"title":"Other"}`, "", 201)), &other); err != nil {
+		t.Fatal(err)
+	}
+	request("/"+other.ID+"/citation/save", input, desktopUserAgent, 409)
+	request("/unknown/citation/save", input, desktopUserAgent, 404)
+	if !strings.Contains(request(path, input, "", 200), "browser_download") || calls != 0 {
+		t.Fatal("invalid request or browser export opened the native picker")
+	}
+	if !strings.Contains(request(path, input, desktopUserAgent, 200), `"saved":false`) {
+		t.Fatal("cancel did not propagate")
+	}
+	target = filepath.Join(t.TempDir(), "previous.txt")
+	if err := os.WriteFile(target, []byte("previous"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	request(path, input, desktopUserAgent, 400)
+	if prior, err := os.ReadFile(target); err != nil || string(prior) != "previous" {
+		t.Fatal("incompatible extension overwrote an existing file")
+	}
+	for format, ext := range map[string]string{"bibtex": "bib", "original": "bib", "ris": "ris", "apa": "txt", "chicago": "txt", "ieee": "txt", "mla": "txt", "gb7714": "txt"} {
+		target = filepath.Join(t.TempDir(), "preview."+ext)
+		text := preview.Formats[format]
+		if !strings.Contains(request(path, payload(format, text), desktopUserAgent, 200), `"saved":true`) {
+			t.Fatal("save did not propagate")
+		}
+		if data, err := os.ReadFile(target); err != nil || string(data) != text {
+			t.Fatalf("%s: %q %v", format, data, err)
+		}
+	}
+}
+
+func TestCurrentBibtexMatchesPreviewAfterMetadataRefresh(t *testing.T) {
+	library, err := research.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &apiServer{research: library, desktop: true}
+	handler := host.serve(9881)
+	call := func(method, suffix, body string, native bool, code int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://127.0.0.1:9881/api/research/papers"+suffix, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(localRequestHeader, "1")
+		if native {
+			r.Header.Set("User-Agent", desktopUserAgent)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("%s %s: %d, %s", method, suffix, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	data := call("POST", "", `{"title":"First version","arxiv":"2401.12345v1","citekey":"Edited","bibtex":"@misc{Original,title={First version},eprint={2401.12345v1}}","skip_metadata_lookup":true}`, false, 201)
+	var p research.Paper
+	if err = json.Unmarshal([]byte(data), &p); err != nil {
+		t.Fatal(err)
+	}
+	path := "/" + p.ID
+	// Changing the identifier alone would leave the original v1 PDF URL.
+	call("PATCH", path, `{"revision":1,"title":"Second version","arxiv":"2401.12345v2","year":2026}`, false, 400)
+	call("PATCH", path, `{"revision":1,"title":"Second version","arxiv":"2401.12345v2","url":"https://arxiv.org/abs/2401.12345v2","pdf_url":"https://arxiv.org/pdf/2401.12345v2","year":2026}`, false, 200)
+	var preview struct{ Formats map[string]string }
+	if err = json.Unmarshal([]byte(call("POST", path+"/citation", `{"revision":2,"source":"library"}`, false, 200)), &preview); err != nil {
+		t.Fatal(err)
+	}
+	want := preview.Formats["bibtex"]
+	if !strings.Contains(want, "Second version") || !strings.Contains(want, "2401.12345v2") || !strings.Contains(want, "{Edited,") || preview.Formats["original"] != p.BibTeX {
+		t.Fatal(preview.Formats)
+	}
+	var batch struct{ Text string }
+	if err = json.Unmarshal([]byte(call("POST", "/citations/export", `{"format":"bibtex","papers":[{"id":"`+p.ID+`","revision":2}]}`, false, 200)), &batch); err != nil || batch.Text != want {
+		t.Fatal(batch, err)
+	}
+	for _, suffix := range []string{"/bibtex?current=true", "/bibtex?current=true&paper=" + p.ID, path + "/bibtex?current=true"} {
+		if text := call("GET", suffix, "", false, 200); text != want {
+			t.Fatalf("inconsistent %s: %s", suffix, text)
+		}
+	}
+	for _, suffix := range []string{"/bibtex", path + "/bibtex", "/bibtex?current=false"} {
+		if text := call("GET", suffix, "", false, 200); !strings.Contains(text, "2401.12345v1") {
+			t.Fatalf("legacy export lost original: %s", text)
+		}
+	}
+	output := filepath.Join(t.TempDir(), "current.bib")
+	count := 0
+	host.setSavePicker(func(name, ext string) (string, error) { count++; return output, nil })
+	query := "?current=true&paper=" + p.ID
+	if fallback := call("POST", "/bibtex/save"+query, "{}", false, 200); !strings.Contains(fallback, "browser_download") || count != 0 {
+		t.Fatal(fallback, count)
+	}
+	call("POST", "/bibtex/save"+query, "{}", true, 200)
+	if content, err := os.ReadFile(output); err != nil || string(content) != want {
+		t.Fatal(string(content), err)
+	}
+	for _, changed := range []string{query + "&paper=" + strings.Repeat("1", 32), query + "&project=elsewhere"} {
+		call("GET", "/bibtex"+changed, "", false, 409)
+		call("POST", "/bibtex/save"+changed, "{}", true, 409)
+	}
+	if count != 1 {
+		t.Fatal("stale selection reached picker", count)
+	}
+}

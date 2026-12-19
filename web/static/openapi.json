@@ -575,9 +575,9 @@
     "/api/research/papers/preview": {
       "post": {
         "operationId": "previewResearchPaperImport",
-        "summary": "预览文献导入",
+        "summary": "预览文献导入或核对已存文献的来源",
         "tags": ["共享文献"],
-        "description": "预览不保存文献。JSON 请求在此步骤不下载 PDF。",
+        "description": "预览不保存文献。JSON 请求在此步骤不下载 PDF。同时传 paper、revision 及请求体的 identifier 可核对已有公开来源，成功时返回短期凭据与差异字段。",
         "requestBody": {
           "required": true,
           "content": {
@@ -599,8 +599,8 @@
         },
         "responses": {
           "200": {
-            "description": "解析后的元数据和可能匹配的已有文献。",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchPaperImportPreview"}}}
+            "description": "导入时返回元数据和已有匹配项。来源核对时只返回可复核的差异及本次预览凭据。",
+            "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/ResearchPaperImportPreview"}, {"$ref": "#/components/schemas/ResearchSourcePreview"}]}}}
           },
           "403": {"$ref": "#/components/responses/Research403"},
           "400": {"$ref": "#/components/responses/Research400"},
@@ -608,9 +608,15 @@
           "408": {"$ref": "#/components/responses/Research408"},
           "409": {"$ref": "#/components/responses/Research409"},
           "422": {"$ref": "#/components/responses/Research422"},
+          "502": {"$ref": "#/components/responses/Research502"},
           "500": {"$ref": "#/components/responses/Research500"}
         },
-        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}]
+        "parameters": [
+          {"$ref": "#/components/parameters/LocalRequestMarker"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"name": "paper", "in": "query", "schema": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "description": "核对来源时，与 revision 一起提供。"},
+          {"name": "revision", "in": "query", "schema": {"type": "integer", "minimum": 1}, "description": "本地文献当前修订号。"}
+        ]
       }
     },
     "/api/research/papers/{paper}": {
@@ -699,6 +705,7 @@
         "summary": "导出筛选文献的 BibTeX",
         "tags": ["共享文献"],
         "parameters": [
+          {"name": "current", "in": "query", "description": "设为 true 时由当前元数据与库内引用键生成。默认保留已有来源条目并替换引用键。", "schema": {"type": "boolean", "default": false}},
           {"$ref": "#/components/parameters/ResearchProjectQuery"},
           {"name": "q", "in": "query", "description": "检索词。", "schema": {"type": "string"}},
           {"name": "status", "in": "query", "description": "阅读状态。", "schema": {"type": "string"}},
@@ -721,6 +728,7 @@
           "403": {"$ref": "#/components/responses/Research403"},
           "400": {"$ref": "#/components/responses/Research400"},
           "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"},
           "422": {"$ref": "#/components/responses/Research422"},
           "500": {"$ref": "#/components/responses/Research500"}
         }
@@ -731,9 +739,11 @@
       "get": {
         "operationId": "exportResearchPaperBibtex",
         "summary": "导出单篇文献的 BibTeX",
+        "parameters": [{"name": "current", "in": "query", "description": "设为 true 时由当前元数据与库内引用键生成。默认保留已有来源条目并替换引用键。", "schema": {"type": "boolean", "default": false}}],
         "tags": ["共享文献"],
         "responses": {
           "200": {"description": "BibTeX 文件。", "content": {"application/x-bibtex": {"schema": {"type": "string"}}}},
+          "422": {"$ref": "#/components/responses/Research422"},
           "403": {"$ref": "#/components/responses/Research403"},
           "404": {"$ref": "#/components/responses/Research404"}
         }
@@ -741,6 +751,47 @@
     },
     "/api/research/papers/{paper}/citation": {
       "parameters": [{"$ref": "#/components/parameters/ResearchPaper"}],
+      "post": {
+        "operationId": "previewResearchPaperCitation",
+        "summary": "按来源预览单篇文献的引文格式",
+        "description": "library 仅使用本地记录。选择其他来源时，只向所选网站查询本条文献已保存的对应标识符。引文由本地格式化，BibTeX 使用库内引用键。来源键和推荐键仅供核对，不更新文献。",
+        "tags": ["共享文献"],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "revision": {"type": "integer", "minimum": 1},
+              "source": {"type": "string", "enum": ["library", "inspire", "arxiv", "crossref"]},
+              "citekey_mode": {"$ref": "#/components/schemas/ResearchCitekeyMode"}
+            },
+            "required": ["revision", "source"]
+          }}}
+        },
+        "responses": {
+          "200": {
+            "description": "所选来源的引文预览。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "revision": {"type": "integer", "minimum": 1},
+                "source": {"type": "string"},
+                "source_key": {"type": "string"},
+                "suggested_key": {"type": "string", "description": "工作区书目无法读取时为空，仍可使用当前键。"},
+                "formats": {"type": "object", "description": "bibtex 由当前元数据生成。original 仅在本地记录保留来源 BibTeX 时提供原始文本，可能与当前记录不同。", "additionalProperties": {"type": "string"}, "required": ["apa", "mla", "chicago", "ieee", "ris", "gb7714"]},
+                "confirmations": {"type": "object", "description": "按引文格式索引的保存确认值。", "additionalProperties": {"type": "string"}}
+              },
+              "required": ["revision", "source", "suggested_key", "formats", "confirmations"]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"},
+          "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"},
+          "502": {"$ref": "#/components/responses/Research502"}
+        }
+      },
       "get": {
         "operationId": "getResearchPaperCitation",
         "summary": "获取单篇文献的引文文本",
@@ -769,6 +820,109 @@
           "403": {"$ref": "#/components/responses/Research403"},
           "400": {"$ref": "#/components/responses/Research400"},
           "404": {"$ref": "#/components/responses/Research404"}
+        }
+      }
+    },
+    "/api/research/papers/citations/export": {
+      "post": {
+        "operationId": "exportSelectedCitations",
+        "summary": "按所选顺序导出当前库内引用",
+        "description": "使用当前元数据与库内引用键，不使用保留的来源 BibTeX。若任何记录已修改或已移除，整批导出停止。",
+        "tags": ["共享文献"],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "format": {"type": "string", "enum": ["bibtex", "apa", "mla", "chicago", "ieee", "ris", "gb7714"]},
+              "papers": {"type": "array", "minItems": 1, "items": {
+                "type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}},
+                "required": ["id", "revision"], "additionalProperties": false
+              }}
+            },
+            "required": ["papers", "format"], "additionalProperties": false
+          }}}
+        },
+        "responses": {
+          "200": {"description": "保存结果或供客户端下载的文本。", "content": {"application/json": {"schema": {
+            "type": "object", "properties": {"saved": {"type": "boolean"}, "browser_download": {"type": "boolean"}, "text": {"type": "string"}},
+            "oneOf": [{"required": ["saved"]}, {"required": ["browser_download", "text"]}]
+          }}}},
+          "400": {"$ref": "#/components/responses/Research400"},
+          "422": {"$ref": "#/components/responses/Research422"},
+          "403": {"$ref": "#/components/responses/Research403"},
+          "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"}
+        }
+      }
+    },
+    "/api/research/papers/{paper}/citation/save": {
+      "parameters": [{"$ref": "#/components/parameters/ResearchPaper"}],
+      "post": {
+        "operationId": "saveResearchPaperCitation",
+        "summary": "在原生保存窗口导出引文预览",
+        "description": "仅保存已预览的文本，不再请求来源网站。BibTeX 使用 .bib，RIS 使用 .ris，其余格式使用 .txt。浏览器客户端按返回标记自行下载。",
+        "tags": ["共享文献"],
+        "parameters": [{"$ref": "#/components/parameters/LocalRequestMarker"}, {"$ref": "#/components/parameters/Origin"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "revision": {"type": "integer", "minimum": 1},
+              "format": {"type": "string", "enum": ["bibtex", "original", "apa", "mla", "chicago", "ieee", "ris", "gb7714"]},
+              "confirmation": {"type": "string", "description": "同一论文、版本、格式和文本在预览中返回的确认值。"},
+              "text": {"type": "string", "minLength": 1}
+            },
+            "required": ["revision", "format", "text", "confirmation"],
+            "additionalProperties": false
+          }}}
+        },
+        "responses": {
+          "200": {
+            "description": "保存结果或浏览器下载标记。",
+            "content": {"application/json": {"schema": {
+              "type": "object", "properties": {"saved": {"type": "boolean"}, "browser_download": {"type": "boolean"}},
+              "oneOf": [{"required": ["saved"]}, {"required": ["browser_download"]}]
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/Research400"},
+          "403": {"$ref": "#/components/responses/Research403"},
+          "404": {"$ref": "#/components/responses/Research404"},
+          "409": {"$ref": "#/components/responses/Research409"}
+        }
+      }
+    },
+    "/api/research/papers/{paper}/pages": {
+      "parameters": [{"$ref": "#/components/parameters/ResearchPaper"}],
+      "get": {
+        "operationId": "getResearchPaperPages",
+        "summary": "读取文献页数和可用的目录",
+        "tags": ["共享文献"],
+        "responses": {
+          "200": {
+            "description": "原生 PDFKit 返回页数和可选书签。浏览器渲染模式返回 pages 为 0。",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["pages"],
+              "properties": {
+                "pages": {"type": "integer", "minimum": 0},
+                "renderer": {"type": "string"},
+                "outline": {"type": "array", "items": {
+                  "type": "object",
+                  "required": ["title", "page", "depth"],
+                  "properties": {
+                    "title": {"type": "string"},
+                    "page": {"type": "integer", "minimum": 1},
+                    "depth": {"type": "integer", "minimum": 0}
+                  }
+                }}
+              }
+            }}}
+          },
+          "404": {"$ref": "#/components/responses/Research404"},
+          "422": {"$ref": "#/components/responses/Research422"}
         }
       }
     },
@@ -1522,6 +1676,47 @@
         }
       }
     },
+    "/api/studio/model-favorites": {
+      "parameters": [
+        {"$ref": "#/components/parameters/LocalRequestMarker"},
+        {"$ref": "#/components/parameters/Origin"}
+      ],
+      "get": {
+        "operationId": "getModelFavorites",
+        "summary": "读取工作区的模型收藏",
+        "tags": ["设置"],
+        "description": "读取当前工作区保存的模型 ID，包括暂时不在目录中的 ID。没有收藏时返回空数组。",
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModelFavorites"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Research500"}
+        }
+      },
+      "post": {
+        "operationId": "setModelFavorite",
+        "summary": "更新工作区的一条模型收藏",
+        "tags": ["设置"],
+        "description": "按目录的精确模型 ID 收藏或取消收藏。重复提交同一状态不会再次修改偏好。最多收藏 1024 个模型。无需连接模型提供方。",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModelFavoriteChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModelFavorites"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Research500"}
+        }
+      }
+    },
     "/api/studio/open-rules": {
       "post": {
         "operationId": "openStudioDiscussionRules",
@@ -1692,11 +1887,16 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "expected_round": {"type":"integer","minimum":1,"description":"目标轮次的一基轮号。"},
+                  "request_id": {"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$","description":"同一次 run 提交的请求标识。"}
+                },
+                "anyOf": [{"maxProperties":0},{"required":["expected_round"]}],
+                "additionalProperties": false
               }
             }
           },
-          "description": "请求体不被读取；建议仍传空 JSON 对象 {}。Content-Type 与 X-Sci-Station 请求头始终必需。"
+          "description": "省略请求体或提交 {} 保留停止当前轮的旧行为。已观察到正在运行的轮次时可指定 expected_round。等待 run 回复期间请同时提交原 request_id 和目标轮号，即 run 的 expected_round 加一。仅当该服务实例仍在执行匹配请求时才会停止，否则返回 409。Content-Type 与 X-Sci-Station 请求头始终必需。"
         }
       }
     },
@@ -4716,12 +4916,18 @@
         },
         "additionalProperties": false
       },
+      "ResearchPaperDate": {
+        "type": "string",
+        "description": "保留原始来源的日期精度，允许 YYYY、YYYY-MM、YYYY-MM-DD 或空字符串。缺少时不会使用本地编辑时间。"
+      },
       "ResearchPaperMetadata": {
         "type": "object",
         "properties": {
           "title": {"type": "string"},
           "authors": {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]},
           "year": {"type": "integer", "minimum": 0},
+          "published_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
+          "source_updated_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
           "doi": {"type": "string"},
           "arxiv": {"type": "string"},
           "url": {"type": "string"},
@@ -4775,10 +4981,16 @@
       "ResearchPaperPatch": {
         "type": "object",
         "properties": {
+          "source_preview": {"type": "string", "description": "与 source_update 和审核通过的原样候选字段一起提交。过期或发生并发修改时应重新预览。"},
+          "source_update": {"type": "string", "description": "用户核对并接受来源记录时，传本篇文献的已有公开标识符。不可降版或覆盖个人笔记、项目、标签和引用键。"},
+          "inspire_id": {"type": "string"},
+          "pdf_url": {"type": "string"},
           "revision": {"type": "integer", "minimum": 1},
           "title": {"type": "string"},
           "authors": {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]},
           "year": {"type": "integer", "minimum": 0},
+          "published_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
+          "source_updated_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
           "doi": {"type": "string"},
           "arxiv": {"type": "string"},
           "url": {"type": "string"},
@@ -4810,12 +5022,20 @@
         "required": ["revision"],
         "additionalProperties": false
       },
+      "ResearchCitekeyMode": {
+        "type": "string",
+        "maxLength": 40,
+        "description": "留空默认用 {author}{year}{title}。source 优先采用有效的原始 BibTeX 键或网站提供的键。自定义规则中 {author}、{year}、{shorttitle}（同 {title}）、{journal} 各至多出现一次，字段间可选一个分隔符 . _ : -。缺少的字段跳过，全部缺少时使用默认规则，重名自动添加数字。已有文献和显式填写的键保持优先。"
+      },
       "ResearchPaperImport": {
         "type": "object",
         "properties": {
+          "citekey_mode": {"$ref": "#/components/schemas/ResearchCitekeyMode"},
           "title": {"type": "string"},
           "authors": {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]},
           "year": {"type": "integer", "minimum": 0},
+          "published_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
+          "source_updated_date": {"$ref": "#/components/schemas/ResearchPaperDate"},
           "doi": {"type": "string"},
           "arxiv": {"type": "string"},
           "url": {"type": "string"},
@@ -4863,6 +5083,7 @@
               "created_at": {"type": "string", "format": "date-time"},
               "updated_at": {"type": "string", "format": "date-time"},
               "has_pdf": {"type": "boolean"},
+              "pdf_arxiv": {"type": "string", "description": "附件自身有明确依据的 arXiv 版本，可能不同于题录。缺失时版本未知。"},
               "file_sha256": {"type": "string"},
               "annotations": {
                 "anyOf": [
@@ -4873,11 +5094,12 @@
                       "properties": {
                         "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                         "page": {"type": "integer", "minimum": 1},
-                        "kind": {"type": "string"},
+                        "kind": {"type": "string", "description": "highlight、underline、strikeout、note 或 text。text 表示可移动文本框。"},
                         "selected_text": {"type": "string"},
                         "note": {"type": "string"},
-                        "color": {"type": "string"},
+                        "color": {"type": "string", "description": "文本框默认使用黑色 #000000，其他标记的默认色为 #ffdd55。"},
                         "rects": {
+                          "description": "按页面左上原点记录归一化坐标。文本框使用一个矩形。",
                           "anyOf": [
                             {
                               "type": "array",
@@ -4935,6 +5157,18 @@
           }
         ]
       },
+      "ResearchSourcePreview": {
+        "type": "object",
+        "required": ["source", "source_update", "source_preview", "fields"],
+        "properties": {
+          "source": {"type": "string"},
+          "source_update": {"type": "string"},
+          "source_preview": {"type": "string", "description": "短期、仅限本篇文献和本次候选差异。"},
+          "fields": {"type": "object", "description": "可用于更新题录的候选字段。"},
+          "required": {"type": "array", "items": {"type": "string"}, "description": "必须一并核对的字段名。"},
+          "publication_group": {"type": "array", "items": {"type": "string"}, "description": "有依赖关系的出版信息，接受时整组提交。"}
+        }
+      },
       "ResearchPaperImportPreview": {
         "allOf": [
           {"$ref": "#/components/schemas/ResearchPaperMetadata"},
@@ -4954,7 +5188,7 @@
           {"$ref": "#/components/schemas/ResearchPaper"},
           {
             "type": "object",
-            "properties": {"import_warning": {"type": "string"}, "metadata_warning": {"type": "string"}}
+            "properties": {"import_warning": {"type": "string"}, "metadata_warning": {"type": "string"}, "citekey_fallback": {"type": "boolean"}}
           }
         ]
       },
@@ -6561,6 +6795,7 @@
       "RunRequest": {
         "type": "object",
         "properties": {
+          "request_id": {"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$","description":"本次运行的唯一标识，供 cancel 精确匹配。仅在本机服务的运行期间保存在内存中，不作为重试去重凭据。"},
           "expected_model": {"type":"string","description":"单聊发送前检查模型标识。若与当前席位不符，返回 409 并保留原会话。"},
           "note": {
             "type": "string",
@@ -7275,6 +7510,34 @@
           "default_model"
         ],
         "additionalProperties": false
+      },
+      "ModelFavorites": {
+        "type": "object",
+        "required": ["model_ids"],
+        "additionalProperties": false,
+        "properties": {
+          "model_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 1024,
+            "items": {"$ref": "#/components/schemas/FavoriteModelID"}
+          }
+        }
+      },
+      "ModelFavoriteChange": {
+        "type": "object",
+        "required": ["model_id", "favorite"],
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {"$ref": "#/components/schemas/FavoriteModelID"},
+          "favorite": {"type": "boolean"}
+        }
+      },
+      "FavoriteModelID": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 528,
+        "description": "GET /api/studio/models 返回的精确 ID。工作区本地 ID 最长 128 字节，外部 Magpie ID 保留 external-magpie/ 前缀，后缀最长 512 字节。"
       },
       "CLIHealthEntry": {
         "type": "object",

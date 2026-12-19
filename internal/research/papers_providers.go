@@ -57,8 +57,8 @@ type crossrefRecord struct {
 		Author         []struct{ Given, Family, Name string } `json:"author"`
 		Print          crossrefDate                           `json:"published-print"`
 		Online         crossrefDate                           `json:"published-online"`
+		Published      crossrefDate                           `json:"published"`
 		Issued         crossrefDate                           `json:"issued"`
-		Created        crossrefDate                           `json:"created"`
 		DOI            string                                 `json:"DOI"`
 		Abstract       string                                 `json:"abstract"`
 		Links          []struct {
@@ -72,6 +72,10 @@ type crossrefRecord struct {
 }
 
 func lookupCrossref(ctx context.Context, doi string) (PaperMetadata, error) {
+	return crossrefMetadata(ctx, doi, true)
+}
+
+func crossrefMetadata(ctx context.Context, doi string, requireIdentity bool) (PaperMetadata, error) {
 	var record crossrefRecord
 	address := "https://api.crossref.org/works/" + url.PathEscape(doi)
 	if err := decodeProviderRecord(ctx, address, &record); err != nil {
@@ -79,7 +83,7 @@ func lookupCrossref(ctx context.Context, doi string) (PaperMetadata, error) {
 	}
 	m := record.Message
 	resolved := normalizeDOI(m.DOI)
-	if (resolved != "" && resolved != doi) || len(m.Title) == 0 || strings.TrimSpace(m.Title[0]) == "" {
+	if ((requireIdentity || resolved != "") && resolved != doi) || len(m.Title) == 0 || strings.TrimSpace(m.Title[0]) == "" {
 		return PaperMetadata{}, errors.New("Crossref record did not identify the requested paper")
 	}
 	result := PaperMetadata{
@@ -96,11 +100,19 @@ func lookupCrossref(ctx context.Context, doi string) (PaperMetadata, error) {
 			result.Authors = append(result.Authors, name)
 		}
 	}
-	for _, date := range []crossrefDate{m.Print, m.Online, m.Issued, m.Created} {
-		if len(date.Parts) > 0 && len(date.Parts[0]) > 0 {
-			result.Year = date.Parts[0][0]
-			break
+	// The DOI registration date is not a publication or source update.
+	for _, date := range []crossrefDate{m.Print, m.Online, m.Published, m.Issued} {
+		value := date.publicationDate()
+		if value == "" {
+			continue
 		}
+		result.Year = date.Parts[0][0]
+		switch strings.ToLower(strings.TrimSpace(m.ItemType)) {
+		case "preprint", "posted-content", "pending-publication":
+		default:
+			result.PublishedDate = value
+		}
+		break
 	}
 	for _, l := range m.Links {
 		if strings.EqualFold(l.Type, "application/pdf") && paperHTTPURL(l.URL) {
@@ -117,9 +129,12 @@ func lookupCrossref(ctx context.Context, doi string) (PaperMetadata, error) {
 }
 
 type inspireRecord struct {
+	ID       json.RawMessage `json:"id"`
+	Updated  string          `json:"updated"`
 	Metadata struct {
-		ID            int `json:"control_number"`
-		CitationCount int `json:"citation_count"`
+		ID            int      `json:"control_number"`
+		TexKeys       []string `json:"texkeys"`
+		CitationCount int      `json:"citation_count"`
 		References    []struct {
 			Record struct {
 				Ref string `json:"$ref"`
@@ -156,10 +171,14 @@ func lookupInspire(ctx context.Context, id string) (PaperMetadata, error) {
 		return PaperMetadata{}, err
 	}
 	m := record.Metadata
-	if (m.ID != 0 && strconv.Itoa(m.ID) != id) || len(m.Titles) == 0 || strings.TrimSpace(m.Titles[0].Title) == "" {
+	topID := providerLabel(record.ID)
+	if (m.ID == 0 && topID == "") || (len(record.ID) > 0 && topID != id) ||
+		(m.ID != 0 && strconv.Itoa(m.ID) != id) || len(m.Titles) == 0 || strings.TrimSpace(m.Titles[0].Title) == "" {
 		return PaperMetadata{}, errors.New("INSPIRE record did not identify the requested paper")
 	}
 	result := PaperMetadata{Title: m.Titles[0].Title, InspireID: id, ItemType: "preprint"}
+	result.Citekey = firstPaperValue(m.TexKeys...)
+	result.SourceUpdatedDate = providerUpdateDate(record.Updated)
 	for _, author := range m.Authors {
 		result.Authors = append(result.Authors, author.Name)
 	}
@@ -167,14 +186,12 @@ func lookupInspire(ctx context.Context, id string) (PaperMetadata, error) {
 		result.Abstract = cleanProviderAbstract(m.Abstracts[0].Value)
 	}
 	for _, publication := range m.Publication {
-		if result.Year == 0 {
-			result.Year = publication.Year
-		}
 		if strings.TrimSpace(publication.Journal) == "" {
 			continue
 		}
-		if publication.Year > 0 {
+		if publication.Year > 0 && publication.Year <= 9999 {
 			result.Year = publication.Year
+			result.PublishedDate = fmt.Sprintf("%04d", publication.Year)
 		}
 		result.PublicationTitle = publication.Journal
 		result.ItemType = "journal-article"
@@ -190,7 +207,7 @@ func lookupInspire(ctx context.Context, id string) (PaperMetadata, error) {
 		}
 		break
 	}
-	if result.Year == 0 && len(m.EarliestDate) >= 4 {
+	if result.PublicationTitle == "" && len(m.EarliestDate) >= 4 {
 		result.Year, _ = strconv.Atoi(m.EarliestDate[:4])
 	}
 	for _, doi := range m.DOIs {
@@ -257,6 +274,13 @@ func (p *paperImport) lookupTarget() (string, string, func(context.Context, stri
 	case p.Arxiv != "":
 		return "arXiv", p.Arxiv, lookupArxiv
 	case p.DOI != "":
+		// Legacy import responses sometimes omitted the DOI. An explicit
+		// source preview or citation must always verify the returned identity.
+		if !p.requireIdentity {
+			return "Crossref", p.DOI, func(ctx context.Context, doi string) (PaperMetadata, error) {
+				return crossrefMetadata(ctx, doi, false)
+			}
+		}
 		return "Crossref", p.DOI, lookupCrossref
 	default:
 		return "", "", nil
@@ -336,6 +360,7 @@ func firstPaperValue(values ...string) string {
 }
 
 func (p *paperImport) mergeProviderMetadata(m PaperMetadata) {
+	p.providerKey = m.Citekey
 	p.Title = firstPaperValue(p.Title, m.Title)
 	p.Abstract = firstPaperValue(p.Abstract, m.Abstract)
 	p.URL = firstPaperValue(p.URL, m.URL)
@@ -369,6 +394,8 @@ func mergeProviderBibliography(p *PaperMetadata, learned PaperMetadata) bool {
 		{&p.PublicationTitle, learned.PublicationTitle}, {&p.Publisher, learned.Publisher},
 		{&p.Volume, learned.Volume}, {&p.Issue, learned.Issue}, {&p.Pages, learned.Pages},
 		{&p.ItemType, learned.ItemType},
+		{&p.PublishedDate, learned.PublishedDate},
+		{&p.SourceUpdatedDate, learned.SourceUpdatedDate},
 	} {
 		if *field.destination == "" && field.source != "" {
 			*field.destination = field.source
@@ -382,11 +409,66 @@ func mergeProviderBibliography(p *PaperMetadata, learned PaperMetadata) bool {
 	return changed
 }
 
-// A successful retry can fill the fields of an offline entry. Keep any title
-// or metadata the researcher added in the meantime.
+func publicationMetadataConflicts(current, learned PaperMetadata) bool {
+	if current.Year != 0 && learned.Year != 0 && current.Year != learned.Year {
+		return true
+	}
+	if current.ItemType != "" && learned.ItemType != "" && !strings.EqualFold(current.ItemType, learned.ItemType) {
+		return true
+	}
+	// A year or month agrees with a more precise date sharing that prefix.
+	return !strings.HasPrefix(current.PublishedDate, learned.PublishedDate) &&
+		!strings.HasPrefix(learned.PublishedDate, current.PublishedDate)
+}
+
+// A successful retry can fill gaps in an offline entry. Conflicting
+// publication details must go through the grouped source preview.
 func recoverPaperMetadata(p *Paper, learned PaperMetadata) bool {
-	if (p.MetadataSource != "" && p.MetadataSource != "PDF") || learned.MetadataSource == "" || learned.MetadataSource == "PDF" {
+	if learned.MetadataSource == "PDF" || conflictingArxivRevisions(p.Arxiv, learned.Arxiv) ||
+		publicationMetadataConflicts(p.PaperMetadata, learned) {
 		return false
+	}
+	if (p.MetadataSource != "" && p.MetadataSource != "PDF") || learned.MetadataSource == "" {
+		// Older records may already be attributed to the provider. A discovery
+		// import may supply the date without repeating the provider lookup.
+		sameArxiv := p.Arxiv != "" && p.Arxiv == learned.Arxiv
+		if learned.MetadataSource == "" {
+			if !sameArxiv || p.SourceUpdatedDate != "" || learned.SourceUpdatedDate == "" ||
+				(p.MetadataSource != "" && !strings.EqualFold(p.MetadataSource, "arxiv")) {
+				return false
+			}
+			p.SourceUpdatedDate = learned.SourceUpdatedDate
+			return true
+		}
+		if !strings.EqualFold(p.MetadataSource, learned.MetadataSource) {
+			return false
+		}
+		switch strings.ToLower(p.MetadataSource) {
+		case "arxiv":
+			if !sameArxiv {
+				return false
+			}
+		case "crossref":
+			if p.DOI == "" || p.DOI != learned.DOI {
+				return false
+			}
+		case "inspire":
+			if p.InspireID == "" || p.InspireID != learned.InspireID {
+				return false
+			}
+		default:
+			return false
+		}
+		changed := false
+		if p.PublishedDate == "" && learned.PublishedDate != "" {
+			p.PublishedDate = learned.PublishedDate
+			changed = true
+		}
+		if p.SourceUpdatedDate == "" && learned.SourceUpdatedDate != "" {
+			p.SourceUpdatedDate = learned.SourceUpdatedDate
+			changed = true
+		}
+		return changed
 	}
 	changed := mergeProviderBibliography(&p.PaperMetadata, learned)
 	switch p.Title {

@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,86 @@ func calendarRequest(t *testing.T, handler http.Handler, method, route, input st
 		t.Fatalf("%s %s returned %d, expected %d: %s", method, route, w.Code, status, w.Body.String())
 	}
 	return w.Body.Bytes()
+}
+
+func TestCalendarSchedulePreservesAllDay(t *testing.T) {
+	lab, err := research.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nativeResult = `{"items":[
+		{"kind":"event","title":"All-day event","start":"2026-11-25T00:00:00+08:00","end":"2026-11-26T00:00:00+08:00","allDay":true},
+		{"kind":"event","title":"Midnight event","start":"2026-11-26T00:00:00+08:00","allDay":false},
+		{"kind":"reminder","title":"Dated reminder","start":"2026-11-27T00:00:00+08:00"}
+	]}`
+	api := (&apiServer{research: lab, desktop: true, calendar: calendarBridge{
+		read: func(_, _ time.Time, _, _ bool) (systemSchedule, error) {
+			var result systemSchedule
+			err := json.Unmarshal([]byte(nativeResult), &result)
+			return result, err
+		},
+	}}).serve(18765)
+	body := calendarRequest(t, api, "POST", "tools/schedule", `{"reference":"2026-11-25"}`, 200)
+	result := scienceWorkflowDecode[struct{ Items []map[string]any }](t, body)
+	if len(result.Items) != 3 || result.Items[0]["allDay"] != true || result.Items[1]["allDay"] != false {
+		t.Fatalf("all-day and midnight event flags were not preserved: %s", body)
+	}
+	if _, ok := result.Items[2]["allDay"]; ok {
+		t.Fatalf("unexpected all-day flag on a reminder: %s", body)
+	}
+	if result.Items[0]["start"] != "2026-11-25T00:00:00+08:00" || result.Items[0]["end"] != "2026-11-26T00:00:00+08:00" {
+		t.Fatalf("all-day event boundaries were changed: %s", body)
+	}
+}
+
+func TestReminderPublicationChecksConfirmedRevision(t *testing.T) {
+	lab, err := research.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sentTitles []string
+	var duringPublish func()
+	api := (&apiServer{research: lab, desktop: true, calendar: calendarBridge{
+		publish: func(_, title, _, _, _ string, _ bool) (string, error) {
+			sentTitles = append(sentTitles, title)
+			if duringPublish != nil {
+				duringPublish()
+			}
+			return "fixture-reminder", nil
+		},
+	}}).serve(18765)
+	request := func(method, route, input string, status int) []byte {
+		return calendarRequest(t, api, method, route, input, status)
+	}
+	initial := scienceWorkflowDecode[research.Task](t, request("POST", "tasks", `{"title":"First title"}`, 201))
+	path := "tasks/" + initial.ID
+	editTitle := func(task research.Task, title string) research.Task {
+		input := fmt.Sprintf(`{"revision":%d,"title":%q}`, task.Revision, title)
+		return scienceWorkflowDecode[research.Task](t, request("PATCH", path, input, 200))
+	}
+	publish := func(revision string, status int) []byte {
+		input := fmt.Sprintf(`{"task":%q,"revision":%s}`, initial.ID, revision)
+		return request("POST", "tools/reminder", input, status)
+	}
+	changed := editTitle(initial, "Second title")
+	for _, invalid := range []string{`null`, `0`, `-1`, `1.5`, `"1"`} {
+		publish(invalid, http.StatusBadRequest)
+	}
+	stale := scienceWorkflowDecode[map[string]string](t, publish(fmt.Sprint(initial.Revision), http.StatusConflict))
+	if !strings.Contains(stale["error"], "重新确认") || len(sentTitles) != 0 {
+		t.Fatalf("stale confirmation reached the publisher: %v, %v", stale, sentTitles)
+	}
+	publish(fmt.Sprint(changed.Revision), http.StatusOK)
+	linked := scienceWorkflowDecode[research.Task](t, request("GET", path, "", 200))
+	if linked.AppleReminderID != "fixture-reminder" || linked.ReminderRevision != linked.Revision || len(sentTitles) != 1 || sentTitles[0] != changed.Title {
+		t.Fatalf("publication did not link the confirmed revision: %+v, %v", linked, sentTitles)
+	}
+	duringPublish = func() { editTitle(linked, "Edited while publishing") }
+	publish(fmt.Sprint(linked.Revision), http.StatusConflict)
+	latest := scienceWorkflowDecode[research.Task](t, request("GET", path, "", 200))
+	if latest.Title != "Edited while publishing" || latest.ReminderRevision != linked.Revision || len(sentTitles) != 2 || sentTitles[1] != linked.Title {
+		t.Fatalf("publication incorporated an unconfirmed edit: %+v, %v", latest, sentTitles)
+	}
 }
 
 func TestCalendarScopeAndReminderConflictSafety(t *testing.T) {

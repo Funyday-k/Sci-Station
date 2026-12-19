@@ -1,0 +1,5 @@
+# Source builds can use locally supplied marks. Public builds use this allowlist.
+*.png
+*.svg
+!deepseek.svg
+!mistral.png

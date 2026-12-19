@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, X } from "lucide-react";
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
 import type { ResearchProject } from "@/bridge/studio-api";
-import type { ModelOption } from "@/components/ai/FloatingComposer";
+import type { ModelOption } from "./model-picker-options";
 import { RoundtableIcon } from "./RoundtableIcon";
-import { ModelLogo } from "@/components/ai/ModelLogo";
+import { ModelPicker } from "./ModelPicker";
 import { fileKey, ProjectAttachmentDialog } from "@/components/ai/ProjectAttachmentDialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -39,8 +39,10 @@ interface CardProps {
   locale: "zh-CN" | "en";
   projects?: ResearchProject[];
   initialAttachments?: ChatAttachment[];
+  hasBackground?: boolean;
   launching?: boolean;
   disabled?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   onDismiss: () => void;
   onLaunch: (config: RoundtableToolProposal) => void;
   onPlan?: (topic: string, modelIds: string[], suggestion: string, previous?: RoundtablePlan,
@@ -78,7 +80,7 @@ export function buildPrefilledRoundtableProposal({ contextTopic, prefilledByAI =
 function initialDraft({ proposal, initialAttachments, models, onPlan }: CardProps) {
   const ids = proposal.seats.map((seat, i) => seat.model || models[i % models.length]?.id || "");
   return {
-    proposal, topic: proposal.topic, continuous: proposal.continuous, modelIds: ids,
+    proposal, topic: proposal.topic, continuous: proposal.continuous, modelIds: ids, initialModelIds: ids,
     attachments: proposal.attachments ?? initialAttachments ?? [], files: proposal.files ?? [],
     plan: proposal.plan, feedback: "", error: "", choosingMaterials: false,
     editing: !proposal.plan && (!proposal.topic || !onPlan),
@@ -114,17 +116,30 @@ export function RoundtableToolCard(props: CardProps) {
   const revision = useRef<HTMLTextAreaElement>(null);
   const canGenerate = !!topic.trim() && !invalid && !locked && !planning;
   const canStart = canGenerate && (!onPlan || (!!plan && !error && !request));
+  const dirty = Boolean(topic.trim() || feedback.trim() || plan || attachments.length || files.length ||
+    continuous !== proposal.continuous || modelIds.length !== draft.initialModelIds.length ||
+    modelIds.some((id, i) => id !== draft.initialModelIds[i]));
+  const { onDirtyChange } = props;
+  useLayoutEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   useEffect(() => { planner.current = onPlan; }, [onPlan]);
   useEffect(() => { if (!launching) launched.current = false; }, [launching, proposal]);
   useEffect(() => {
-    if (models.length && modelIds.includes("")) {
-      const filled = modelIds.map((id, i) => id || models[i % models.length].id);
-      if (filled.some((id, i) => id !== modelIds[i])) {
-        setDraft(current => ({ ...current, modelIds: filled }));
-      }
+    if (models.length && (modelIds.includes("") || draft.initialModelIds.includes(""))) {
+      // The catalog may arrive after the native shortcut opens an empty card.
+      // Filling its default seats is not an edit, even after a catalog refresh.
+      const fill = (ids: string[]) => {
+        const filled = ids.map((id, i) => id || models[i % models.length].id);
+        return filled.some((id, i) => id !== ids[i]) ? filled : ids;
+      };
+      setDraft(current => {
+        const modelIds = fill(current.modelIds);
+        const initialModelIds = fill(current.initialModelIds);
+        if (modelIds === current.modelIds && initialModelIds === current.initialModelIds) return current;
+        return { ...current, modelIds, initialModelIds };
+      });
     }
-  }, [models, modelIds]);
+  }, [models, modelIds, draft.initialModelIds]);
 
   useEffect(() => {
     if (!planning || !request) return;
@@ -253,19 +268,13 @@ export function RoundtableToolCard(props: CardProps) {
         </label>
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,145px),1fr))] gap-2">
-        {modelIds.map((id, i) => {
-          const model = models.find(m => m.id === id);
-          return <label key={i} className="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface px-2">
-            <ModelLogo model={id} label={model?.label} provider={model?.provider} source={model?.source} />
-            <select disabled={locked || !models.length} value={model?.id ?? ""} aria-invalid={!model}
-              aria-label={`${en ? "Model" : "模型"} ${i + 1}`} title={model?.label ?? id}
-              className="h-8 min-w-0 flex-1 truncate bg-surface text-xs text-ink-strong"
-              onChange={e => changeSelection({ modelIds: modelIds.map((old, n) => n === i ? e.target.value : old) })}>
-              {!model && <option value="" disabled>{en ? "Select a model" : "选择模型"}</option>}
-              {models.map(m => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
-            </select>
-          </label>;
-        })}
+        {modelIds.map((id, i) => <ModelPicker key={i} models={models} selectedId={id} en={en}
+          disabled={locked} invalid={!models.some(model => model.id === id)}
+          label={`${en ? "Model" : "模型"} ${i + 1}`}
+          placeholder={en ? "Select a model" : "选择模型"}
+          className="h-8 w-full max-w-full border border-line bg-surface"
+          onSelect={model => changeSelection({ modelIds: modelIds.map((old, n) => n === i ? model : old) })}
+        />)}
       </div>
       {invalid && <p role="alert" className="text-xs text-danger">
         {!models.length ? (en ? "Configure a model in Settings first." : "请先在设置中配置模型。")
@@ -317,7 +326,8 @@ export function RoundtableToolCard(props: CardProps) {
         onClick={revise}><ArrowUp size={16} aria-hidden="true" /></Button>
     </div>}
     {draft.choosingMaterials && <ProjectAttachmentDialog projects={projects} scope={proposal.projectId} locale={locale}
-      selected={attachments} localFiles={files} onClose={() => setDraft({ ...draft, choosingMaterials: false })}
+      selected={attachments} localFiles={files} reservedCount={Number(!!props.hasBackground)}
+      onClose={() => setDraft({ ...draft, choosingMaterials: false })}
       onApply={(items, local) => {
         if (items === attachments && files === local) setDraft({ ...draft, choosingMaterials: false });
         else changeSelection({ attachments: items, files: local });

@@ -134,7 +134,15 @@ func ManagedAtomicWrite(path string, data []byte) error {
 		return err
 	}
 	defer root.Close()
-	if err = validManagedEntry(root, name, true); err != nil {
+	return ManagedAtomicWriteAt(root, name, data)
+}
+
+// ManagedAtomicWriteAt publishes a direct child of an already verified root.
+func ManagedAtomicWriteAt(root *os.Root, name string, data []byte) error {
+	if !platformfs.ValidName(name) {
+		return fs.ErrInvalid
+	}
+	if err := validManagedEntry(root, name, true); err != nil {
 		return err
 	}
 	f, err := managedTemp(root, ".write-")

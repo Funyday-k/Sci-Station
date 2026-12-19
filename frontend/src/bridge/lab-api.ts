@@ -1,4 +1,5 @@
 import { requestJSON } from "@/bridge/api-client";
+import { citekeyMode } from "@/bridge/paper-citations";
 import { fetchPaperBody, fetchPaperDetail, fetchPapers, fetchProjectNotes, type ResearchPaper } from "@/bridge/research-api";
 
 export interface LabSeat {
@@ -23,6 +24,7 @@ export interface LabTurn {
 
 export interface LabRound {
   number: number;
+  material_ids?: string[];
   phase?: string;
   target?: string;
   question_id?: string;
@@ -35,6 +37,8 @@ export interface LabMaterial {
   id: string;
   name?: string;
   excerpt?: string;
+  mime?: string;
+  read_status?: string;
   added_round?: number;
 }
 
@@ -104,6 +108,24 @@ export function cleanMessageText(value: string | undefined, initial = false): st
   return (ends.length ? body.slice(0, Math.min(...ends)) : body).trim();
 }
 
+function isRecordedSource(excerpt: string) {
+  return excerpt.startsWith("Sci-Station · 论文原文摘录 v1\n") ||
+    excerpt.startsWith("Sci-Station · 项目原文摘录 v1\n");
+}
+
+// Project excerpts already have links in CitationPanel. Only identify files
+// on the message they accompanied, without rendering their contents or paths.
+export function roundFileNames(round: LabRound | undefined, materials?: LabMaterial[]): string[] {
+  if (!round || !materials?.length) return [];
+  const ids = round.material_ids && new Set(round.material_ids);
+  return materials.flatMap(item => {
+    if (!(ids ? ids.has(item.id) : item.added_round === round.number) ||
+        isRecordedSource(item.excerpt || "")) return [];
+    const name = item.name?.split(/[\\/]/).at(-1)?.trim();
+    return name ? [name] : [];
+  });
+}
+
 export function parseRecordedSources(
   materials: readonly LabMaterial[] | undefined,
   projectId: string | undefined,
@@ -115,11 +137,7 @@ export function parseRecordedSources(
     const excerpt = material.excerpt || "";
     const split = excerpt.indexOf("\n\n");
     const headerEnd = excerpt.indexOf("\n");
-    if (
-      (!excerpt.startsWith("Sci-Station · 论文原文摘录 v1\n") &&
-        !excerpt.startsWith("Sci-Station · 项目原文摘录 v1\n")) ||
-      split < 0
-    ) {
+    if (!isRecordedSource(excerpt) || split < 0) {
       return;
     }
     try {
@@ -194,8 +212,8 @@ export function requestSession(url: string, options?: Parameters<typeof requestJ
   return requestJSON<SessionResponse>(url, options).then(normalizeSession);
 }
 
-export function fetchLabSession(id: string): Promise<LabSession> {
-  return requestSession(`/api/studio/sessions/${encodeURIComponent(id)}`);
+export function fetchLabSession(id: string, signal?: AbortSignal): Promise<LabSession> {
+  return requestSession(`/api/studio/sessions/${encodeURIComponent(id)}`, { signal });
 }
 
 export function createLabSession(input: {
@@ -203,12 +221,13 @@ export function createLabSession(input: {
   model: string;
   projectId?: string;
   conversationGeneration?: number;
-}): Promise<LabSession> {
+}, signal?: AbortSignal): Promise<LabSession> {
   const scope = input.projectId
     ? { projectId: input.projectId, conversationGeneration: input.conversationGeneration }
     : { scope: "global" };
   return requestSession("/api/studio/sessions", {
     method: "POST",
+    signal,
     body: {
       ...scope,
       topic: input.topic,
@@ -233,60 +252,125 @@ export function runLabRound(
   note?: string,
   continuous?: { max_rounds: number },
   materialIds?: string[],
-  expectedModel?: string
+  expectedModel?: string,
+  requestId?: string
 ): Promise<LabSession> {
   return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/run`, {
     method: "POST",
-    body: { expected_round: expectedRound, note, continuous, material_ids: materialIds, expected_model: expectedModel },
+    body: { expected_round: expectedRound, note, continuous, material_ids: materialIds, expected_model: expectedModel, request_id: requestId },
   });
 }
 
-export function cancelLabSession(sessionId: string): Promise<LabSession> {
+export function cancelLabSession(sessionId: string, round?: number, requestId?: string): Promise<LabSession> {
   return requestSession(`/api/studio/sessions/${encodeURIComponent(sessionId)}/cancel`, {
     method: "POST",
-    body: {},
+    body: { expected_round: round, request_id: requestId },
+    keepalive: !!requestId,
   });
 }
 
 export interface ChatAttachment {
   projectId: string;
-  kind: "paper" | "note" | "file";
+  kind: "paper" | "note" | "file" | "material";
   id: string;
   title: string;
+  meta?: string;
+}
+
+// Keep the draft within the meeting engine's upload and per-request limits.
+export const MAX_MATERIAL_BYTES = 12 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 12;
+
+// File metadata can collide across directories. Keep distinct user selections
+// separate without reading any file bytes before Send.
+const fileKeys = new WeakMap<File, string>();
+export function fileKey(file: File) {
+  const key = fileKeys.get(file) ?? crypto.randomUUID();
+  fileKeys.set(file, key);
+  return key;
+}
+
+export async function uploadLabMaterial(file: File, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const body = new FormData();
+  body.append("file", file);
+  const material = await requestJSON<LabMaterial>("/api/studio/materials", { body, signal });
+  if (!material?.id) throw new Error("Missing uploaded material");
+  return material;
+}
+
+// Use the desktop's existing scope check even for metadata-only papers.
+// Those come from the shared library and do not require a source preview.
+export async function checkAttachmentScopes(projectId: string, sessionId: string, items: ChatAttachment[], signal: AbortSignal) {
+  const projects = new Set([projectId, ...items.map(item => item.projectId)]);
+  for (const id of projects) {
+    if (!id && !sessionId) continue;
+    signal.throwIfAborted();
+    await requestJSON("/api/studio/materials/transfer-check", {
+      body: { projectId: id, sessionId: id === projectId ? sessionId : "", materialIds: [] }, signal,
+    });
+  }
 }
 
 export function attachmentKey(item: ChatAttachment): string {
   return JSON.stringify([item.projectId, item.kind, item.id]);
 }
 
-export async function listChatAttachments(projectId: string, kind: ChatAttachment["kind"]): Promise<ChatAttachment[]> {
-  if (kind === "paper") {
-    const papers = await fetchPapers(projectId);
-    return papers.map(p => ({ projectId, kind, id: p.id, title: p.title || p.id }));
-  }
-  if (kind === "note") {
-    const notes = await fetchProjectNotes(projectId);
-    return notes.map(n => ({ projectId, kind, id: n.id, title: n.title }));
-  }
-  const paths = await requestJSON<string[] | null>(`/api/research/projects/${encodeURIComponent(projectId)}/files`);
-  return (paths ?? []).map(path => ({ projectId, kind, id: path, title: path }));
+function safeId(id: string) {
+  return !!id && id !== "." && id !== ".." && !/[\\/\0\r\n]/.test(id);
 }
 
-export async function prepareChatAttachment(item: ChatAttachment, chatProject: string) {
+function projectPath(path: string) {
+  return !/^[A-Za-z]:/.test(path) && path.split("/").every(part => safeId(part) && !part.startsWith("."));
+}
+
+export async function listChatAttachments(projectId: string, kind: ChatAttachment["kind"], signal?: AbortSignal): Promise<ChatAttachment[]> {
+  if ((!projectId && kind !== "paper") || (projectId && !safeId(projectId))) throw new Error("Invalid project");
+  if (kind === "paper") {
+    const papers = await fetchPapers(projectId, signal);
+    return papers.filter(p => safeId(p.id) && (!projectId || !p.project_ids || p.project_ids.includes(projectId)))
+      .map(p => ({ projectId, kind, id: p.id, title: p.title || p.id,
+        meta: [p.venue, p.year, p.markdown_source?.available ? "Markdown" : p.has_pdf ? "PDF" : p.doi].filter(Boolean).join(" · ") || undefined }));
+  }
+  if (kind === "note") {
+    const notes = await fetchProjectNotes(projectId, signal);
+    return notes.filter(n => safeId(n.id) && (!n.projectId || n.projectId === projectId))
+      .map(n => ({ projectId, kind, id: n.id, title: n.title || n.id, meta: n.updatedAt?.slice(0, 10) }));
+  }
+  const base = `/api/research/projects/${encodeURIComponent(projectId)}`;
+  if (kind === "material") {
+    type Document = { id: string; name: string; projectId: string; mediaType: string; size: number };
+    const docs = await requestJSON<Document[] | null>(base + "/materials", { signal });
+    // WorkflowSource only accepts project uploads with bounded UTF-8 text.
+    return (docs ?? []).filter(m => safeId(m.id) && m.projectId === projectId &&
+      m.mediaType?.startsWith("text/plain") && m.size <= 4 * 1024 * 1024)
+      .map(m => ({ projectId, kind, id: m.id, title: m.name, meta: Math.ceil(m.size / 1024) + " KiB" }));
+  }
+  const paths = await requestJSON<string[] | null>(base + "/files", { signal });
+  return (paths ?? []).filter(projectPath).map(path => ({ projectId, kind, id: path, title: path }));
+}
+
+export async function prepareChatAttachment(item: ChatAttachment, chatProject: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if ((!item.projectId && item.kind !== "paper") || (item.projectId && !safeId(item.projectId)) ||
+      !(item.kind === "file" ? projectPath(item.id) : safeId(item.id))) throw new Error("Invalid source");
   const project = encodeURIComponent(item.projectId);
   if (item.kind === "file") {
-    const file = await requestJSON<{ text: string }>(
-      `/api/research/projects/${project}/files?path=${encodeURIComponent(item.id)}`
+    const file = await requestJSON<{ path?: string; text: string }>(
+      `/api/research/projects/${project}/files?path=${encodeURIComponent(item.id)}`, { signal }
     );
-    return { context: `${item.title} [${item.projectId}]\n${file.text.slice(0, 4000)}`, materialId: "" };
+    if ((file.path && file.path !== item.id) || !file.text?.trim()) throw new Error("Project document unavailable");
+    return { context: `${item.title} [${item.projectId}]\n${Array.from(file.text).slice(0, 4000).join("")}`, materialId: "" };
   }
   let kind: string = item.kind;
   if (item.kind === "paper") {
-    const paper = await fetchPaperDetail(item.id);
+    const paper = await fetchPaperDetail(item.id, signal);
+    signal?.throwIfAborted();
+    if (paper.id !== item.id) throw new Error("Paper ID mismatch");
     if (!item.projectId) {
       // The project citation API cannot issue a global material ID. Only attach
       // the explicitly selected paper, never infer a project from its memberships.
-      const body = paper.markdown_source?.available ? await fetchPaperBody(item.id) : null;
+      const body = paper.markdown_source?.available ? await fetchPaperBody(item.id, signal) : null;
       const text = body?.markdown || body?.text || body?.content;
       return { context: [paper.title || item.title, paper.doi, paper.abstract, text?.slice(0, 4000)].filter(Boolean).join("\n"), materialId: "" };
     }
@@ -297,9 +381,12 @@ export async function prepareChatAttachment(item: ChatAttachment, chatProject: s
     }
   }
   const location = { kind, id: item.id, page: kind === "paper" ? 1 : undefined };
-  const preview = await requestJSON<{ text: string; hash: string; offset?: number }>(
-    "/api/research/lab/sources/preview", { body: { projectId: item.projectId, location } }
+  const preview = await requestJSON<{ id?: string; kind?: string; text: string; hash: string; offset?: number }>(
+    "/api/research/lab/sources/preview", { body: { projectId: item.projectId, location }, signal }
   );
+  signal?.throwIfAborted();
+  if (!preview.hash || !preview.text?.trim() || (preview.id && preview.id !== item.id) ||
+      (preview.kind && preview.kind !== kind)) throw new Error("Source unavailable");
   const quote = Array.from(preview.text).slice(0, 1000).join("");
   // Citation material IDs are bound to their owning project. A source explicitly
   // selected in another project is shared as a labelled quotation in the message.
@@ -307,13 +394,16 @@ export async function prepareChatAttachment(item: ChatAttachment, chatProject: s
     return { context: `${item.title} [${item.projectId}]\n${quote}`, materialId: "" };
   }
   const [material] = await requestJSON<LabMaterial[]>("/api/research/lab/sources/prepare", {
-    body: { projectId: item.projectId, citations: [{ ...location, offset: preview.offset, hash: preview.hash, quote }] },
+    body: { projectId: item.projectId, citations: [{ ...location, offset: preview.offset, hash: preview.hash, quote }] }, signal,
   });
   if (!material?.id) throw new Error("Missing prepared material");
   return { context: "", materialId: material.id };
 }
 
 export interface DiscoveryCandidate {
+  published_date?: string;
+  source_updated_date?: string;
+  item_type?: string;
   title: string;
   authors?: string[];
   abstract?: string;
@@ -340,9 +430,10 @@ export function discoverPapers(projectId: string, search?: { query: string; cate
 }
 
 export async function importDiscoveryPaper(paper: DiscoveryCandidate, projectId: string) {
-  const { title, authors, abstract, arxiv, doi, url, year } = paper;
-  return requestJSON<ResearchPaper>("/api/research/papers", {
+  const { title, authors, abstract, arxiv, doi, url, year, published_date, source_updated_date, item_type } = paper;
+  return requestJSON<ResearchPaper & { citekey_fallback?: boolean }>("/api/research/papers", {
     body: { title, authors, abstract, arxiv, doi, url, year, project_ids: projectId ? [projectId] : [],
+      published_date, source_updated_date, item_type, citekey_mode: citekeyMode(),
       skip_metadata_lookup: true, fetch_pdf: !!arxiv, allow_link_only: true },
   });
 }

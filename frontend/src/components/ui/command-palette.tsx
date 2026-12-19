@@ -8,6 +8,7 @@ export interface CommandAction {
   id: string;
   label: string;
   hint?: string;
+  disabled?: boolean;
   keywords?: string[];
   onSelect: () => void;
 }
@@ -83,16 +84,18 @@ export function CommandPalette({
               {actions.map((action) => (
                 <Command.Item
                   key={action.id}
-                  value={[action.label, action.hint ?? "", ...(action.keywords ?? [])].join(" ")}
+                  value={action.id}
+                  disabled={action.disabled}
+                  keywords={[action.label, action.hint ?? "", ...(action.keywords ?? [])]}
                   onSelect={() => {
                     action.onSelect();
                     onOpenChange(false);
                   }}
-                  className="flex cursor-pointer items-center justify-between rounded-[7px] px-3 py-2 text-[13px] text-ink data-[selected=true]:bg-accent-soft data-[selected=true]:text-ink-strong"
+                  className="flex cursor-pointer items-center justify-between rounded-[7px] px-3 py-2 text-[13px] text-ink aria-disabled:cursor-default aria-disabled:opacity-50 data-[selected=true]:bg-accent-soft data-[selected=true]:text-ink-strong"
                 >
-                  <span>{action.label}</span>
+                  <span className="min-w-0 truncate">{action.label}</span>
                   {action.hint && (
-                    <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] text-ink-muted">
+                    <kbd className="ml-2 max-w-[35%] shrink-0 truncate rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] text-ink-muted">
                       {action.hint}
                     </kbd>
                   )}

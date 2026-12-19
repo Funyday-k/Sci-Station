@@ -56,7 +56,12 @@ fi
 passed=0
 for smoke in "${SMOKES[@]}"; do
   printf '==> %s\n' "$smoke"
-  node "$smoke" "$BIN"
+  # The built-in scripts exercise classic HTML routes. Keep an explicit
+  # caller override and the default shell for other, user-supplied scripts.
+  case "$smoke" in
+    tests/smoke/browser/*) SCI_STATION_MODERN_UI="${SCI_STATION_MODERN_UI:-0}" node "$smoke" "$BIN" ;;
+    *) node "$smoke" "$BIN" ;;
+  esac
   passed=$((passed + 1))
 done
 printf 'Passed %d/%d standalone browser smokes.\n' "$passed" "${#SMOKES[@]}"

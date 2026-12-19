@@ -4,7 +4,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { installShellMenuCommands } from "@/bridge/router";
 import { WorkspaceCommands } from "@/components/layout/WorkspaceCommands";
-import { DiscardSettingsDialog, useSettingsLeaveGuard } from "@/components/settings/SettingsLeaveGuard";
+import { DiscardChangesDialog, useUnsavedChanges } from "@/components/ui/unsaved-changes";
 
 let uninstall: () => void;
 beforeEach(() => {
@@ -25,8 +25,8 @@ function command(id: string) {
 
 function Draft() {
   const [dirty, setDirty] = useState(true);
-  const { confirmLeave, cancelLeave } = useSettingsLeaveGuard(dirty, false);
-  return <DiscardSettingsDialog isEn open={confirmLeave} description="Draft settings" onCancel={cancelLeave} onDiscard={() => setDirty(false)} />;
+  const { confirmLeave, cancelLeave } = useUnsavedChanges(dirty, false);
+  return <DiscardChangesDialog isEn open={confirmLeave} description="Draft settings" onCancel={cancelLeave} onDiscard={() => setDirty(false)} />;
 }
 
 it("guards workspace switches, keeps the current draft on cancel and resumes a confirmed ⌘O exactly once", async () => {

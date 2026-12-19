@@ -1,4 +1,5 @@
 import type { ResearchPaper } from "@/bridge/research-api";
+import { paperDate } from "./paperDates";
 
 // Only display preferences live here. Tags and reading progress belong to each paper.
 export const displayKey = "sci-station.library.display";
@@ -11,7 +12,7 @@ export const statuses = {
 const fields = {
   title: ["标题", "Title", 260],
   authors: ["作者", "Authors", 136],
-  year: ["年份", "Year", 76],
+  year: ["日期", "Date", 112],
   venue: ["期刊 / 会议", "Journal / Venue", 128],
   tags: ["标签", "Tags", 108],
   status: ["阅读状态", "Reading status", 118],
@@ -20,7 +21,7 @@ const fields = {
   annotations: ["批注数", "Annotations", 112],
   identifier: ["DOI / arXiv", "DOI / arXiv", 180],
   citekey: ["引用键", "Citekey", 140],
-  updated: ["更新时间", "Updated", 162],
+  updated: ["本地修改时间", "Library edit", 162],
   created: ["添加时间", "Added", 162],
   publisher: ["出版方", "Publisher", 150],
   rating: ["评分", "Rating", 84],
@@ -66,7 +67,8 @@ export function readDisplay(): Display {
       const base = remaining.get(column?.id);
       if (!base) continue;
       remaining.delete(base.id);
-      const width = Number.isInteger(column.width) && column.width >= 64 && column.width <= 960 ? column.width : base.width;
+      const formerlyDefaultDate = base.id === "year" && column.width === 76 && column.fixed === false;
+      const width = !formerlyDefaultDate && Number.isInteger(column.width) && column.width >= 64 && column.width <= 960 ? column.width : base.width;
       columns.push({
         ...base,
         visible: typeof column.visible === "boolean" ? column.visible : base.visible,
@@ -104,7 +106,7 @@ export function paperFields(paper: ResearchPaper, projects: Map<string, string>,
   return {
     title: paper.title || paper.id,
     authors: paper.authors?.join(", "),
-    year: paper.year || "",
+    year: paperDate(paper).value,
     venue: paper.venue,
     tags: paper.tags?.join(" · "),
     status: statuses[paper.status || "unread"]?.[en ? 1 : 0],
@@ -148,10 +150,21 @@ export function setDirection(display: Display, id: Field, ascending: boolean) {
   return withRules(display, rules);
 }
 
-export function sortRows(rows: PaperRow[], display: Display, en: boolean) {
+export function sortRows(rows: PaperRow[], display: Display, en: boolean, projectId = "") {
   // Empty values stay last in either direction. A tie falls through to the next rule.
   const rules = sortRules(display);
-  if (!rules.length) return rows;
+  if (!rules.length) {
+    // The service returns the most recently edited record first. A tag or
+    // project edit must not move a row under the pointer between two clicks.
+    return rows.map(row => {
+      const link = projectId ? row.paper.project_links?.[projectId] : undefined;
+      const created = Date.parse(row.paper.created_at ?? "");
+      return { row, pinned: Number(!!link?.is_pinned), order: link?.sort_order ?? Infinity,
+        added: Number.isFinite(created) ? created : -Infinity };
+    }).sort((a, b) => b.pinned - a.pinned || a.order - b.order || b.added - a.added ||
+      (Number.isFinite(a.added) ? a.row.paper.id.localeCompare(b.row.paper.id) : 0))
+      .map(item => item.row);
+  }
   const collator = new Intl.Collator(en ? "en" : "zh-CN", { numeric: true, sensitivity: "base" });
   function sortKey(row: PaperRow, id: Field) {
     if (id === "status") return Object.keys(statuses).indexOf(row.paper.status || "unread");

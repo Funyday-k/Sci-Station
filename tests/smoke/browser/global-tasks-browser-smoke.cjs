@@ -73,6 +73,9 @@ async function smoke(binary) {
       const response = await saved;
       assert.ok(response.ok(), await response.text());
       await modal.waitFor({state: "hidden"});
+      // Closing the modal starts a refresh. The old scope select is inert
+      // until the refreshed task list has replaced it.
+      await page.locator('#main[aria-busy="false"]').waitFor();
       return response.json();
     }
 
@@ -146,6 +149,7 @@ async function smoke(binary) {
       assert.deepEqual(associated.projectIds, [project.id]);
 
       await page.getByRole("combobox", {name: "项目", exact: true}).selectOption(project.id);
+      await page.waitForURL(url => url.searchParams.get("project") === project.id);
       await taskRow.click();
       await modal.getByRole("checkbox", {name: projectName}).uncheck();
       const unassigned = await saveTask();

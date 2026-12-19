@@ -151,11 +151,13 @@ async function smoke(binary) {
 
     await checkSettingsDeepLinks(page, origin);
     await changeLanguage(page, origin);
+    // saveAppearance selects the blue palette, including its tinted
+    // canvas, surface and inset colors (web/static/tokens.css, Suite 5).
     for (const theme of [
       {mode: "dark", size: "extra-large", system: "light", text: "18px", small: "17px",
-        paper: "rgb(27, 29, 33)", surface: "rgb(32, 35, 40)", inset: "rgb(40, 44, 50)", accent: "rgb(146, 197, 246)"},
+        paper: "rgb(25, 30, 36)", surface: "rgb(32, 38, 46)", inset: "rgb(41, 49, 59)", accent: "rgb(156, 203, 248)"},
       {mode: "light", size: "standard", system: "dark", text: "14px", small: "13px",
-        paper: "rgb(247, 247, 248)", surface: "rgb(255, 255, 255)", inset: "rgb(241, 242, 244)", accent: "rgb(34, 95, 152)"}
+        paper: "rgb(243, 246, 250)", surface: "rgb(251, 253, 255)", inset: "rgb(234, 240, 246)", accent: "rgb(35, 95, 152)"}
     ]) {
       await saveAppearance(page, origin, theme);
       if (theme.mode === "dark") await rollbackAppearance(page, theme.mode);

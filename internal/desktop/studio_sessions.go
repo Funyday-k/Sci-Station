@@ -288,6 +288,7 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 			Note, Target, Preset, Phase string
 			Expected                    *int                      `json:"expected_round"`
 			ExpectedModel               string                    `json:"expected_model,omitempty"`
+			RequestID                   string                    `json:"request_id,omitempty"`
 			AgendaVersion               *int                      `json:"agenda_version"`
 			RequireSubagent             bool                      `json:"require_subagent"`
 			Continuous                  *meeting.ContinuousConfig `json:"continuous"`
@@ -302,7 +303,7 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 		}
 		next, e := a.meetings.StartRound(id, b.Note, b.Target, *b.Expected, meeting.RoundOptions{
 			Continuous: b.Continuous, Preset: b.Preset, Phase: b.Phase, AgendaVersion: b.AgendaVersion,
-			ExpectedModel: b.ExpectedModel, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
+			ExpectedModel: b.ExpectedModel, RequestID: b.RequestID, MaterialIDs: b.MaterialIDs, RequireSubagent: b.RequireSubagent,
 		})
 		if e != nil {
 			fail(w, e)
@@ -339,7 +340,32 @@ func (a *apiServer) studioSessions(w http.ResponseWriter, r *http.Request, path 
 		}
 		reply(w, http.StatusAccepted, next)
 	case "POST cancel":
-		next, e := a.meetings.Cancel(id)
+		b := &struct {
+			Expected  json.RawMessage `json:"expected_round"`
+			RequestID json.RawMessage `json:"request_id"`
+		}{}
+		if r.ContentLength != 0 {
+			if !jsonBody(w, r, &b) {
+				return
+			}
+			if b == nil {
+				reject(w, 400, "请提交取消请求对象")
+				return
+			}
+		}
+		var next *meeting.Session
+		if b.Expected == nil && b.RequestID == nil {
+			next, e = a.meetings.Cancel(id)
+		} else {
+			var round int
+			var requestID string
+			if json.Unmarshal(b.Expected, &round) != nil || round < 1 ||
+				(b.RequestID != nil && (json.Unmarshal(b.RequestID, &requestID) != nil || requestID == "")) {
+				reject(w, 400, "请提供有效的运行轮次和请求标识")
+				return
+			}
+			next, e = a.meetings.CancelSubmission(id, round, requestID)
+		}
 		if e != nil {
 			fail(w, e)
 			return

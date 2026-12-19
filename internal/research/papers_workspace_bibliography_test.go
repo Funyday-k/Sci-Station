@@ -115,7 +115,7 @@ func TestWorkspaceBibliographyRollsBackAndRejectsUnmanagedPaths(t *testing.T) {
 	if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("failed import left a bibliography entry", err)
 	}
-	finish, err := lib.appendLibraryBibliography(paper)
+	finish, err := lib.appendLibraryBibliography(&paper, "")
 	if err != nil {
 		t.Fatal(err)
 	}

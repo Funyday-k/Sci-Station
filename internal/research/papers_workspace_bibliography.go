@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 
 	"scistation.local/desktop/internal/platformfs"
 	"scistation.local/desktop/internal/workspace"
@@ -128,7 +129,7 @@ func replaceLibraryBibliography(dir *os.Root, before, after bibliographySnapshot
 
 // Cooperating imports are serialized by the paper-record lock. If a user
 // changes the file after this append, rollback leaves their bytes intact.
-func (s *PaperLibrary) appendLibraryBibliography(p Paper) (finish func(bool) error, err error) {
+func (s *PaperLibrary) appendLibraryBibliography(p *Paper, keyStem string) (finish func(bool) error, err error) {
 	dir, err := s.bibliographyDirectory(true)
 	if err != nil {
 		return nil, err
@@ -144,19 +145,29 @@ func (s *PaperLibrary) appendLibraryBibliography(p Paper) (finish func(bool) err
 		return nil, err
 	}
 	source := string(before.body)
-	found := false
-	if err = walkBibtexKeys(source, func(start, end int) { found = found || source[start:end] == p.Citekey }); err != nil {
-		return nil, errUnreadableBibliography
-	}
-	if found {
-		return nil, nil
+	if keyStem != "" {
+		p.Citekey, err = availablePaperKey(*p, s.records, keyStem, source)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Explicit keys may intentionally refer to a user-maintained entry.
+		found := false
+		if err = walkBibtexKeys(source, func(start, end int) {
+			found = found || strings.EqualFold(source[start:end], p.Citekey)
+		}); err != nil {
+			return nil, errUnreadableBibliography
+		}
+		if found {
+			return nil, nil
+		}
 	}
 	mode := before.mode
 	if !before.existed {
 		mode = 0600
 		source = "% Sci-Station bibliography\n"
 	}
-	content := source + "\n" + paperBibtex(p)
+	content := source + "\n" + paperBibtex(*p)
 	if len(content) > maxLibraryBibliography {
 		return nil, errUnreadableBibliography
 	}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResearchPage } from "@/pages/research/ResearchPage";
@@ -53,7 +53,7 @@ describe("Project management", () => {
     expect(await first.findByText("2 项待办")).toBeVisible();
     expect(first.getByText("统一图例")).toBeVisible();
     expect(second.getByText("0 项待办")).toBeVisible();
-    expect(second.getByText("暂无待办事项。")).toBeVisible();
+    expect(second.queryByText("暂无待办事项。")).toBeNull();
   });
 
   it("distinguishes failed reads from an empty task list, and supports retry in English", async () => {
@@ -68,10 +68,10 @@ describe("Project management", () => {
     render(<ResearchPage />);
     const retry = await screen.findByRole("button", {name: "Retry"});
     expect(screen.getByText("— open tasks")).toBeVisible();
-    expect(screen.queryByText("No pending tasks.")).toBeNull();
+    expect(screen.queryByText("0 open tasks")).toBeNull();
     fail = false;
     await userEvent.setup().click(retry);
-    expect(await screen.findByText("No pending tasks.")).toBeVisible();
+    expect(await screen.findByText("0 open tasks")).toBeVisible();
   });
 
   it("refreshes after an edit conflict without replacing the draft or replaying it", async () => {
@@ -87,7 +87,7 @@ describe("Project management", () => {
       return Response.json([]);
     });
     render(<ResearchPage />);
-    await user.click(await screen.findByRole("button", {name: "管理项目 Original"}));
+    fireEvent.contextMenu(await screen.findByRole("region", {name: "Original"}));
     await user.click(await screen.findByRole("menuitem", {name: "编辑"}));
     const dialog = within(await screen.findByRole("dialog", {name: "编辑项目"}));
     await user.type(dialog.getByLabelText("项目名称"), " draft");
@@ -96,7 +96,7 @@ describe("Project management", () => {
     expect(dialog.getByLabelText("项目名称")).toHaveValue("Original draft");
     expect(dialog.getByRole("button", {name: "保存更改"})).toBeDisabled();
     await user.click(dialog.getByRole("button", {name: "取消"}));
-    await user.click(await screen.findByRole("button", {name: "管理项目 Updated"}));
+    fireEvent.contextMenu(await screen.findByRole("region", {name: "Updated"}));
     await user.click(await screen.findByRole("menuitem", {name: "编辑"}));
     expect(await screen.findByLabelText("项目名称")).toHaveValue("Updated");
     expect(writes).toBe(1);
@@ -119,7 +119,7 @@ describe("Project management", () => {
     });
     render(<ResearchPage />);
     if (archive) {
-      await user.click(await screen.findByRole("button", {name: "管理项目 Original"}));
+      fireEvent.contextMenu(await screen.findByRole("region", {name: "Original"}));
       await user.click(await screen.findByRole("menuitem", {name: "归档"}));
       await user.click(await screen.findByRole("button", {name: "归档"}));
     } else {
@@ -157,7 +157,7 @@ describe("Project management", () => {
     });
     const user = userEvent.setup();
     render(<ResearchPage />);
-    await user.click(await screen.findByRole("button", {name: "管理项目 Atlas"}));
+    fireEvent.contextMenu(await screen.findByRole("region", {name: "Atlas"}));
     await user.click(await screen.findByRole("menuitem", {name: "编辑"}));
     const dialog = within(await screen.findByRole("dialog", {name: "编辑项目"}));
     expect(dialog.getByLabelText("项目名称")).toHaveValue("Atlas");
@@ -168,7 +168,7 @@ describe("Project management", () => {
     expect(JSON.parse(String(saveRequest?.body))).toEqual({
       name: "Atlas II", description: "原说明", colorHex: "#123456", revision: 3, badgeShape: "hex", badgeLabel: "",
     });
-    await user.click(await screen.findByRole("button", {name: "管理项目 Atlas II"}));
+    fireEvent.contextMenu(await screen.findByRole("region", {name: "Atlas II"}));
     await user.click(await screen.findByRole("menuitem", {name: "归档"}));
     const confirm = within(await screen.findByRole("dialog", {name: "归档项目"}));
     expect(archived).toBe(false);
@@ -180,5 +180,42 @@ describe("Project management", () => {
     expect(calls).toHaveBeenCalledWith(endpoint + "/atlas/restore", expect.objectContaining({
       method: "POST", body: JSON.stringify({revision: 5}),
     }));
+  });
+
+  it("opens the card directly and trashes only after a revision-checked review", async () => {
+    window.history.replaceState({}, "", "/research?view=projects");
+    let trashed = false;
+    const record = { id: "card", name: "Solar", revision: 3 };
+    const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (url === endpoint) return Response.json(trashed ? [] : [record]);
+      if (url === endpoint + "?trashed=1") return Response.json(trashed ? [{...record, revision: 4}] : []);
+      if (url === endpoint + "/card/trash" && init?.method === "POST") {
+        trashed = true;
+        return new Response(null, {status: 204});
+      }
+      if (url === endpoint + "/card/restore") {
+        trashed = false;
+        return Response.json({...record, revision: 5});
+      }
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const card = await screen.findByRole("region", {name:"Solar"});
+    expect(card.querySelector("footer")).toBeNull();
+    const title = within(card).getByRole("link", {name:"Solar"});
+    title.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(await screen.findByRole("menuitem", {name:"删除"}));
+    await user.click(await screen.findByRole("button", {name:"取消"}));
+    expect(trashed).toBe(false);
+    fireEvent.contextMenu(card);
+    await user.click(await screen.findByRole("menuitem", {name:"删除"}));
+    await user.click(await screen.findByRole("button", {name:"移入回收站"}));
+    await user.click(await screen.findByText(/项目回收站/));
+    expect(calls).toHaveBeenCalledWith(endpoint+"/card/trash", expect.objectContaining({method:"POST",body:'{"revision":3}'}));
+    await user.click(screen.getByRole("button", {name:"恢复项目"}));
+    await user.click(await screen.findByRole("region", {name:"Solar"}));
+    expect(new URLSearchParams(location.search).get("project")).toBe("card");
   });
 });

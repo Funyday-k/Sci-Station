@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Globe,
+  Paperclip,
   Plus,
   X,
 } from "lucide-react";
@@ -22,11 +23,18 @@ import {
   fetchConversationHistory,
   sessionStatusLabel,
   parseRecordedSources,
+  roundFileNames,
   runLabRound,
   attachmentKey,
+  checkAttachmentScopes,
+  fileKey,
   isGroupSession,
+  MAX_ATTACHMENTS,
+  MAX_MATERIAL_BYTES,
   prepareChatAttachment,
+  uploadLabMaterial,
   type ChatAttachment,
+  type LabRound,
   type LabSession,
   type LabSessionSummary,
 } from "@/bridge/lab-api";
@@ -61,11 +69,20 @@ import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DiscardChangesDialog, useUnsavedChanges } from "@/components/ui/unsaved-changes";
 
 type ChatCard = { key: number; afterRound: number; query: string; project: string };
+type SubmittedRun = { id: string; round: number; requestId: string; response: Promise<LabSession> };
+type ChatSubmission = { draft: string; controller: AbortController; run?: SubmittedRun; stopping?: boolean };
 
 function sessionFromQuery(params: URLSearchParams) {
   return params.get("session") || params.get("run") || "";
+}
+
+// The chat owns conversation switching and route normalization. Other
+// workspaces unmount it, including a document load for secure settings.
+function staysInChat(route: string) {
+  return /^\/(?:app\/)?lab(?:[?#]|$)/.test(route);
 }
 
 function projectQuery(project: string) {
@@ -96,20 +113,24 @@ export function LabPage() {
   const [snapshots, setSnapshots] = useState<Record<string, LabSession>>({});
   const launch = useRef<{ proposal: RoundtableToolProposal; fingerprint: string; files: File[]; requestId: string; ids: string[] } | null>(null);
   const [group, setGroup] = useState<LabSession | null>(null);
+  const launchController = useRef<AbortController | null>(null);
   const [cards, setCards] = useState<ChatCard[]>([]);
   const cardSequence = useRef(0);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [externalFiles, setExternalFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const filePickerOwner = useRef<number | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projects, setProjects] = useState<ResearchProject[]>(getCachedProjects);
   const [sessions, setSessions] = useState<LabSessionSummary[]>([]);
-  // A standalone roundtable can own the route. Opening a side discussion
-  // from history never changes that route or the direct chat's draft.
+  // History can show a comparison beside a chat without replacing its draft.
+  // A workspace search outside the current scope opens the destination's route.
   const [routeSession, setRouteSession] = useState<LabSession | null>(null);
   const activeSession = routeSession && !isGroupSession(routeSession) ? routeSession : null;
   const { catalog, error: catalogError, loading: loadingModels, refresh: refreshModels } = useModelCatalog();
   const models = useMemo<ModelOption[]>(() => (catalog?.models ?? []).map(m => ({
-    id: m.id, label: m.label || m.id, source: m.source, provider: m.provider,
+    ...m, label: m.label || m.id,
   })), [catalog]);
   const [chosenModel, setSelectedModel] = useState("");
   const [changingModel, setChangingModel] = useState(false);
@@ -121,24 +142,39 @@ export function LabPage() {
     Number(b.id === selectedModel) - Number(a.id === selectedModel)), [models, selectedModel]);
   const [paper, setPaper] = useState<ResearchPaper | null>(null);
   const [failedPaperId, setFailedPaperId] = useState("");
-  const [draft, setDraft] = useState("");
-  const chatDrafts = useRef(new Map<string, string>());
-  useEffect(() => {
-    if (activeSession) chatDrafts.current.set(activeSession.id, draft);
-  }, [activeSession?.id, draft]);
+  const params = new URLSearchParams(search);
+  const requestedSession = sessionFromQuery(params);
+  const draftProject = requestedSession ? "" : params.get("project") || "";
+  // New conversations have no session yet. Give each scope a separate text
+  // draft while leaving file selections tied to the live conversation.
+  const [chatDrafts, setChatDrafts] = useState<Record<string, string>>({});
+  const draftKey = requestedSession ? "session:" + requestedSession : "new:" + draftProject;
+  const draft = chatDrafts[draftKey] ?? "";
+  function setDraft(value: string, key = draftKey) {
+    setChatDrafts(current => {
+      const updated = { ...current };
+      if (value) updated[key] = value;
+      else delete updated[key];
+      return updated;
+    });
+  }
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
   const [roundtableProposal, setRoundtableProposal] = useState<RoundtableToolProposal | null>(null);
+  const [roundtableDirty, setRoundtableDirty] = useState(false);
   // Freeze the approved sharing policy for retries, including creation of a
   // previously empty organizer, which must not change the material digest.
   const proposalBackground = useMemo(() => roundtableProposal ? sharedBackground(activeSession) : "", [roundtableProposal]);
   const [launchingRoundtable, setLaunchingRoundtable] = useState(false);
+  const unsent = Object.values(groupDrafts).some(value => value.trim()) ||
+    Object.values(chatDrafts).some(value => value.trim()) ||
+    (!!roundtableProposal && roundtableDirty && !launchingRoundtable) ||
+    (!submitting && !launchingRoundtable && (attachments.length > 0 || externalFiles.length > 0));
+  const {confirmLeave, cancelLeave} = useUnsavedChanges(unsent, false, staysInChat);
 
 
-  const params = new URLSearchParams(search);
-  const requestedSession = sessionFromQuery(params);
   const requestedChild = params.get("roundtable") || "";
   const requestedGroupPanel = params.get("panel") === "roundtable";
   const loaded = routeSession?.id === requestedSession;
@@ -148,6 +184,13 @@ export function LabPage() {
   const paperId = params.get("paper") || "";
   const currentPaper = paperId && paper?.id === paperId ? paper : null;
   const waitingForPaper = Boolean(paperId && !currentPaper);
+  useEffect(() => {
+    const picker = fileInput.current;
+    const cancel = () => { filePickerOwner.current = null; };
+    picker?.addEventListener("cancel", cancel);
+    return () => picker?.removeEventListener("cancel", cancel);
+  }, [requestedSession, activeProjectId]);
+
   useEffect(() => {
     let current = true;
     setPaper(null);
@@ -179,18 +222,22 @@ export function LabPage() {
   }, []);
 
   const conversationEpoch = useRef(0);
-  const pendingSend = useRef<{ draft: string; started: boolean; stopRequested: boolean } | null>(null);
+  const pendingSend = useRef<ChatSubmission | null>(null);
+  const lastRun = useRef<Pick<SubmittedRun, "id" | "round" | "requestId"> | null>(null);
   const groupRequest = useRef(0);
   const resetConversation = useCallback(() => {
     ++conversationEpoch.current;
     ++groupRequest.current;
+    pendingSend.current?.controller.abort();
     pendingSend.current = null;
+    lastRun.current = null;
+    filePickerOwner.current = null;
     setRouteSession(null);
     setAttachments([]);
+    setExternalFiles([]);
     setAttachOpen(false);
     setCards([]);
     setRoundtableProposal(null);
-    setDraft("");
     setErrorText("");
     setSubmitting(false);
     setChangingModel(false);
@@ -199,6 +246,7 @@ export function LabPage() {
     setFocusTurn("");
     setSide("chat");
     launch.current = null;
+    launchController.current?.abort();
   }, []);
 
   const discussionRevision = useRef(new Map<string, number>());
@@ -220,7 +268,7 @@ export function LabPage() {
     if (turn) window.requestAnimationFrame(() => document.getElementById(turn)?.scrollIntoView({ block: "center" }));
   }
 
-  async function openGroup(id: string, turn = "") {
+  async function openGroup(id: string, turn = "", fromSearch = false) {
     const request = ++groupRequest.current;
     try {
       const fresh = await fetchLabSession(id);
@@ -228,6 +276,12 @@ export function LabPage() {
       if (fresh.id !== id || !isGroupSession(fresh)) throw new Error("Invalid roundtable");
       if (fresh.project && !fresh.project_id) {
         window.location.assign(withModernQuery("/studio?session=" + encodeURIComponent(id)));
+        return;
+      }
+      if (!fresh.parent_session_id && ((!activeSession && routeSession?.id !== id) ||
+          (fromSearch && (fresh.project_id || "") !== activeProjectId))) {
+        replaceLabQuery({ session: id, roundtable: "", paper: "", panel: "", run: "", skill: "", tool: "",
+          ...projectQuery(fresh.project_id || "") });
         return;
       }
       if (fresh.parent_session_id && !linkedTo(fresh, activeSession)) {
@@ -275,12 +329,11 @@ export function LabPage() {
         showGroup(fresh);
         setRouteSession({ ...fresh, conversation_mode: "roundtable" });
       } else {
-        setDraft(chatDrafts.current.get(fresh.id) || "");
         setRouteSession(fresh);
       }
     }).catch(err => { if (current) setErrorText(String(err.message || err)); });
     return () => { current = false; };
-  }, [requestedSession, requestedGroupPanel, loaded, resetConversation]);
+  }, [requestedSession, requestedGroupPanel, draftProject, loaded, resetConversation]);
 
   // The shell also reads the URL. Repair a stale scope without reopening the
   // transcript, changing browser history, or replaying a deep-linked tool.
@@ -349,6 +402,8 @@ export function LabPage() {
 
     return () => {
       active = false;
+      pendingSend.current?.controller.abort();
+      launchController.current?.abort();
       ++conversationEpoch.current;
       ++groupRequest.current;
     };
@@ -427,6 +482,8 @@ export function LabPage() {
     if (!config.plan || launchingRoundtable || !roundtableProposal || running) return;
     setErrorText("");
     setLaunchingRoundtable(true);
+    const controller = new AbortController();
+    launchController.current = controller;
     const epoch = conversationEpoch.current;
     const request = ++groupRequest.current;
     let owner = requestedSession;
@@ -446,7 +503,7 @@ export function LabPage() {
       const previous = launch.current;
       if (!previous || previous.proposal !== roundtableProposal || fingerprint !== previous.fingerprint ||
         files.length !== previous.files.length || files.some((file, i) => file !== previous.files[i])) {
-        const ids = await prepareRoundtableMaterials(activeProjectId, config.attachments ?? [], files, background);
+        const ids = await prepareRoundtableMaterials(activeProjectId, config.attachments ?? [], files, background, controller.signal, locale);
         if (!stillHere()) return;
         launch.current = { proposal: roundtableProposal, fingerprint, files, ids, requestId: crypto.randomUUID() };
       }
@@ -457,6 +514,15 @@ export function LabPage() {
         if (!stillHere()) return;
         if (isGroupSession(parent) || (parent.project_id || "") !== activeProjectId) throw new Error("Invalid organizer");
         owner = parent.id;
+        // The researcher can still type while the organizer is being created.
+        // Move the latest draft in one update, never the value at launch time.
+        const organizerKey = "session:" + owner;
+        setChatDrafts(current => {
+          if (!current[draftKey]) return current;
+          const next = { ...current, [organizerKey]: current[draftKey] };
+          delete next[draftKey];
+          return next;
+        });
         setRouteSession(parent);
         replaceLabQuery({ session: parent.id, run: "", panel: "", roundtable: "", ...projectQuery(activeProjectId) });
       }
@@ -467,7 +533,7 @@ export function LabPage() {
       if (!stillHere()) return;
       if (!linkedTo(created, parent)) throw new Error("Invalid roundtable link");
       setRoundtableProposal(null);
-      setAttachments([]);
+      setAttachments(current => current.filter(item => !config.attachments?.includes(item)));
       launch.current = null;
       replaceLabQuery({ roundtable: created.id });
       showGroup(created);
@@ -480,6 +546,7 @@ export function LabPage() {
       if (epoch === conversationEpoch.current) setErrorText(err instanceof Error ? err.message :
         isEn ? "Could not start the discussion" : "无法启动圆桌");
     } finally {
+      if (launchController.current === controller) launchController.current = null;
       if (epoch === conversationEpoch.current) setLaunchingRoundtable(false);
       void refreshSessions().catch(() => {});
     }
@@ -531,6 +598,26 @@ export function LabPage() {
     }
   }
 
+  function attachFiles(files: File[]) {
+    const owner = filePickerOwner.current;
+    filePickerOwner.current = null;
+    if (owner !== conversationEpoch.current || !files.length || openingSession || running || launchingRoundtable) return;
+    const next = new Map(externalFiles.map(file => [fileKey(file), file]));
+    for (const file of files) {
+      if (!file.size || file.size > MAX_MATERIAL_BYTES) {
+        setErrorText(file.name + (isEn ? " — choose a nonempty file up to 12 MiB." : " — 请选择非空且不超过 12 MiB 的文件。"));
+        return;
+      }
+      if (!next.has(fileKey(file))) next.set(fileKey(file), file);
+    }
+    if (next.size + attachments.length > MAX_ATTACHMENTS) {
+      setErrorText(isEn ? "Select up to 12 attachments at a time." : "每次最多添加 12 项附件。");
+      return;
+    }
+    setErrorText("");
+    setExternalFiles([...next.values()]);
+  }
+
   async function handleSend() {
     const text = draft.trim();
     if (!text || waitingForPaper || openingSession || changingModel || running || launchingRoundtable || pendingSend.current) return;
@@ -541,7 +628,8 @@ export function LabPage() {
     }
     if (!selectedModel) return;
     setErrorText("");
-    const submission = { draft, started: false, stopRequested: false };
+    const submission: ChatSubmission = { draft, controller: new AbortController() };
+    const { signal } = submission.controller;
     pendingSend.current = submission;
     setSubmitting(true);
     setDraft("");
@@ -549,13 +637,21 @@ export function LabPage() {
     let owner = requestedSession;
     const stillCurrent = () => {
       const params = new URLSearchParams(window.location.search);
-      return pendingSend.current === submission && epoch === conversationEpoch.current && pathname === window.location.pathname &&
-        sessionFromQuery(params) === owner && (!!owner || (params.get("project") || "") === activeProjectId);
+      return !signal.aborted && pendingSend.current === submission && epoch === conversationEpoch.current &&
+        pathname === window.location.pathname && sessionFromQuery(params) === owner &&
+        (params.get("project") || "") === activeProjectId;
     };
 
     try {
-      const prepared = await Promise.all(attachments.map(item => prepareChatAttachment(item, activeProjectId)));
-      if (!stillCurrent()) return;
+      const prepared = [];
+      if (attachments.length || externalFiles.length) {
+        await checkAttachmentScopes(activeProjectId, activeSession?.id || "", attachments, signal);
+        if (!stillCurrent()) return;
+      }
+      for (const item of attachments) {
+        prepared.push(await prepareChatAttachment(item, activeProjectId, signal));
+        if (!stillCurrent()) return;
+      }
       const materialIds = prepared.map(item => item.materialId).filter(Boolean);
       const context = [paperContext, ...prepared.map(item => item.context)].filter(Boolean);
       const question = activeSession && (activeSession.topic !== text || activeSession.rounds?.length) ? text : "";
@@ -572,7 +668,7 @@ export function LabPage() {
       if (activeSession && linked.length) {
         const ids = linked.map(s => s.id);
         if (group && ids.includes(group.id)) ids.unshift(...ids.splice(ids.indexOf(group.id), 1));
-        const records = await Promise.allSettled(ids.map(id => fetchLabSession(id)));
+        const records = await Promise.allSettled(ids.map(id => fetchLabSession(id, signal)));
         if (!stillCurrent()) return;
         const allowed = records.flatMap((result, index) => result.status === "fulfilled" &&
           result.value.id === ids[index] && linkedTo(result.value, activeSession) ? [result.value] : []);
@@ -583,37 +679,55 @@ export function LabPage() {
         for (const item of allowed) updateGroup(item);
         note += organizerContext(allowed, 12000 - Array.from(note).length);
       }
+      // Stage one file at a time only after Send. Stopping a pending upload
+      // must not continue with the rest of the batch or create a conversation.
+      for (const file of externalFiles) {
+        const material = await uploadLabMaterial(file, signal);
+        if (!stillCurrent()) return;
+        if (material.read_status && material.read_status !== "text" &&
+            material.mime !== "image/png" && material.mime !== "image/jpeg") {
+          throw new Error(file.name + (isEn ? " — no readable content. Remove the file or choose a text version."
+            : " — 未提取到可读内容，请移除或改选文本版本。"));
+        }
+        materialIds.push(material.id);
+      }
+      if (!stillCurrent()) return;
       let target = activeSession;
       if (!target) {
         target = await createLabSession({
           topic: text, model: selectedModel, projectId: activeProjectId || undefined,
           conversationGeneration: selectedProject?.conversationGeneration,
-        });
+        }, signal);
         if (!stillCurrent()) return;
-        if ((target.project_id || "") !== activeProjectId || isGroupSession(target)) {
+        if (!target.id || (target.project_id || "") !== activeProjectId || (target.project && !target.project_id) || isGroupSession(target)) {
           throw new Error(isEn ? "Conversation scope changed." : "对话范围已变更。");
         }
         owner = target.id;
         setRouteSession(target);
         replaceLabQuery({ session: owner, run: "", panel: "", ...projectQuery(activeProjectId) });
       }
-      submission.started = true;
-      const updated = await runLabRound(target.id, target.rounds?.length || 0, note || undefined, undefined,
-        materialIds.length ? materialIds : undefined, selectedModel);
-      if (!stillCurrent()) return;
+      const round = (target.rounds?.length || 0) + 1;
+      const requestId = crypto.randomUUID();
+      const response = runLabRound(target.id, round - 1, note || undefined, undefined,
+        materialIds.length ? materialIds : undefined, selectedModel, requestId);
+      submission.run = { id: target.id, round, requestId, response };
+      const updated = await response;
+      if (submission.stopping || !stillCurrent()) return;
+      if (updated.id !== target.id || (updated.project_id || "") !== activeProjectId || isGroupSession(updated)) {
+        throw new Error(isEn ? "Conversation scope changed." : "对话范围已变更。");
+      }
+      lastRun.current = { id: target.id, round, requestId };
       setRouteSession(updated);
       setAttachments([]);
+      setExternalFiles([]);
       void refreshSessions().catch(() => {});
       transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      if (submission.stopRequested && updated.status === "running") {
-        await stopChatTurn(target.id, epoch);
-      }
     } catch (err) {
-      if (!stillCurrent()) return;
+      if (submission.stopping || !stillCurrent()) return;
       setErrorText(err instanceof Error ? err.message : isEn ? "Request failed" : "发送失败");
-      setDraft(text);
+      setDraft(submission.draft, owner ? "session:" + owner : draftKey);
     } finally {
-      if (pendingSend.current === submission) {
+      if (!submission.stopping && pendingSend.current === submission) {
         pendingSend.current = null;
         if (epoch === conversationEpoch.current) setSubmitting(false);
       }
@@ -623,23 +737,54 @@ export function LabPage() {
   async function handleCancel() {
     const submission = pendingSend.current;
     if (submission) {
-      if (submission.started) {
-        // Wait for the run to be accepted before cancelling it on the server.
-        submission.stopRequested = true;
+      if (submission.run) {
+        if (submission.stopping) return;
+        submission.stopping = true;
+        const { id, round, requestId, response } = submission.run;
+        try {
+          // Stop is independent of route lifetime. A lost 202 cannot strand the
+          // run, and a late Stop cannot cancel a new turn in the same chat.
+          const fresh = await cancelLabSession(id, round, requestId).catch(async () => {
+            // A Stop can reach the desktop before its run acquires the lock.
+            await response.catch(() => {});
+            return cancelLabSession(id, round, requestId);
+          });
+          if (pendingSend.current !== submission || submission.controller.signal.aborted || fresh.id !== id) return;
+          setRouteSession(fresh);
+          setAttachments([]);
+          setExternalFiles([]);
+          void refreshSessions().catch(() => {});
+        } catch (err) {
+          if (pendingSend.current !== submission || submission.controller.signal.aborted) return;
+          const fresh = await fetchLabSession(id).catch(() => null);
+          if (pendingSend.current !== submission || submission.controller.signal.aborted) return;
+          if (fresh?.id === id) setRouteSession(fresh);
+          setErrorText(err instanceof Error ? err.message : isEn ? "Cancel failed" : "停止失败");
+          if (!fresh || (fresh.rounds?.length || 0) < round) setDraft(submission.draft, "session:" + id);
+        } finally {
+          if (pendingSend.current === submission) {
+            pendingSend.current = null;
+            setSubmitting(false);
+          }
+        }
       } else {
+        submission.controller.abort();
         pendingSend.current = null;
         setDraft(submission.draft);
         setSubmitting(false);
       }
       return;
     }
-    if (activeSession) await stopChatTurn(activeSession.id, conversationEpoch.current);
-  }
-
-  async function stopChatTurn(sessionId: string, epoch: number) {
+    if (!activeSession) return;
+    const epoch = conversationEpoch.current;
+    const round = activeSession.rounds?.at(-1)?.number;
+    const run = lastRun.current;
     try {
-      const fresh = await cancelLabSession(sessionId);
-      if (epoch === conversationEpoch.current) setRouteSession(prev => prev?.id === fresh.id ? fresh : prev);
+      if (!round) throw new Error(isEn ? "Refresh to check the running round." : "请刷新以确认当前轮次。");
+      const fresh = await cancelLabSession(activeSession.id, round,
+        run?.id === activeSession.id && run.round === round ? run.requestId : undefined);
+      if (epoch === conversationEpoch.current) setRouteSession(prev =>
+        prev?.id === fresh.id && prev.rounds?.at(-1)?.number === round ? fresh : prev);
     } catch (err) {
       if (epoch !== conversationEpoch.current) return;
       setErrorText(err instanceof Error ? err.message : isEn ? "Cancel failed" : "停止失败");
@@ -690,9 +835,9 @@ export function LabPage() {
     setGroup(null);
   }
 
-  function openHistorySession(session: LabSessionSummary) {
+  function openHistorySession(session: LabSessionSummary, fromSearch = false) {
     if (submitting || launchingRoundtable) return;
-    if (isGroupSession(session)) { void openGroup(session.id); return; }
+    if (isGroupSession(session)) { void openGroup(session.id, "", fromSearch); return; }
     ++groupRequest.current;
     setErrorText("");
     setGroup(null);
@@ -717,10 +862,21 @@ export function LabPage() {
     window.requestAnimationFrame(() => document.getElementById("roundtable-follow-up")?.focus());
   }
 
-  function userMessage(value: string, canForward = true) {
+  function userMessage(value: string, round?: LabRound) {
+    const files = roundFileNames(round, activeSession?.materials);
+    // Cross-project excerpts are embedded in the private context, not
+    // stored as file IDs. Acknowledge them without rendering raw passages.
+    const note = round?.note ?? "";
+    const excerpts = note.includes(ATTACHMENT_MARKER) || note.startsWith(ATTACHMENT_MARKER.trimStart());
+    const names = [excerpts && (isEn ? "Source excerpts" : "资料摘录"), ...files].filter(Boolean).join(" · ");
     return <div className="flex flex-col items-end gap-1">
       <article className="max-w-[84%] whitespace-pre-wrap rounded-[18px] rounded-br-[4px] border border-line bg-subtle px-4 py-3 text-sm leading-relaxed text-ink-strong [overflow-wrap:anywhere]">{value}</article>
-      {target && canForward && <Button variant="ghost" size="sm" onClick={() => forward(value)}>
+      {!!names && <div className="flex max-w-[84%] items-center gap-1.5 text-xs text-ink-muted">
+        <Paperclip size={13} className="shrink-0" aria-hidden="true" />
+        <span className="sr-only">{isEn ? "Attachments" : "附件"}</span>
+        <span className="truncate" title={names}>{names}</span>
+      </div>}
+      {target && <Button variant="ghost" size="sm" onClick={() => forward(value)}>
         <RoundtableIcon size={14} />{isEn ? "Bring to roundtable" : "带到圆桌"}
       </Button>}
     </div>;
@@ -800,9 +956,9 @@ export function LabPage() {
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={<label className="flex min-w-0 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-xs">
         <Globe size={14} aria-hidden="true" />
-        <select aria-label={isEn ? "Conversation scope" : "对话范围"} value={activeProjectId}
+        <select aria-label={isEn ? "Conversation scope" : "对话范围"} value={activeProjectId} title={activeProjectName}
           disabled={!!routeSession || openingSession || submitting || launchingRoundtable || !!roundtableProposal}
-          className="h-7 max-w-28 truncate bg-transparent text-ink"
+          className="h-7 min-w-0 max-w-[clamp(112px,16vw,200px)] truncate bg-transparent text-ink"
           onChange={e => replaceLabQuery(projectQuery(e.target.value))}>
           <option value="">{isEn ? "Global" : "全局"}</option>
           {activeProjectId && !projects.some(p => p.id === activeProjectId) && <option value={activeProjectId}>{activeProjectId}</option>}
@@ -810,7 +966,8 @@ export function LabPage() {
         </select>
       </label>}
       conversationSidebar={<ConversationHistory sessions={sessions} onOpen={openHistorySession}
-        current={activeSession?.id} discussion={group?.id} locale={locale} expandKey={expandKey} />}
+        current={activeSession?.id} discussion={group?.id} locale={locale} onNew={newConversation} busy={submitting || launchingRoundtable} />}
+      conversationSearch={{sessions, busy: submitting || launchingRoundtable, open: session => openHistorySession(session, true)}}
       expandSidebarKey={expandKey}
       topbarEndActions={
         <Button variant="ghost" size="sm" disabled={submitting || launchingRoundtable} onClick={newConversation}>
@@ -834,6 +991,7 @@ export function LabPage() {
                         ? (isEn ? "Could not load paper" : "无法加载伴读文献")
                         : (isEn ? "Loading paper…" : "正在加载伴读文献…")}</span>
                     <Button variant="ghost" size="icon" aria-label={isEn ? "Dismiss paper" : "移除伴读文献"}
+                      disabled={submitting || launchingRoundtable}
                       onClick={() => replaceLabQuery({ paper: "" })}><X className="h-3.5 w-3.5" /></Button>
                   </div>
                 )}
@@ -868,13 +1026,7 @@ export function LabPage() {
               )}
 
               {!activeSession && !openingSession && !cards.length && !roundtableProposal && (
-                <div className="space-y-6 py-8">
-                  <div>
-                    <h1 className="m-0 font-reading text-[26px] font-semibold tracking-tight text-ink-strong">
-                      {isEn ? "AI Assistant" : "AI 助手"}
-                    </h1>
-                  </div>
-
+                <div className="py-8">
                   <section aria-label={isEn ? "Starter prompts" : "快捷提问"} className="space-y-2.5">
                     <div className="text-[12px] font-semibold text-ink-muted">
                       {isEn ? "Quick Start" : "快捷开始"}
@@ -896,11 +1048,12 @@ export function LabPage() {
                 </div>
               )}
               <div className="space-y-6">
-                  {activeSession && cleanMessageText(activeSession.topic, true) && userMessage(cleanMessageText(activeSession.topic, true))}
+                  {activeSession && cleanMessageText(activeSession.topic, true) && userMessage(cleanMessageText(activeSession.topic, true),
+                    questionText(activeSession.rounds?.[0]?.note, true) ? undefined : activeSession.rounds?.[0])}
                   {renderCards(0)}
                   {(activeSession?.rounds || []).map((round, roundIndex) => (
                     <div key={round.number} className="space-y-5">
-                      {round.note && cleanMessageText(round.note) && userMessage(cleanMessageText(round.note), !!questionText(round.note, roundIndex === 0))}
+                      {questionText(round.note, roundIndex === 0) && userMessage(questionText(round.note, roundIndex === 0), round)}
 
                       {(round.turns || []).map((turn, turnIdx) => {
                         const turnKey = `${round.number}-${turn.seat}-${turnIdx}`;
@@ -981,6 +1134,8 @@ export function LabPage() {
               {roundtableProposal && (
                 <RoundtableToolCard
                   proposal={roundtableProposal}
+                  onDirtyChange={setRoundtableDirty}
+                  hasBackground={!!proposalBackground.trim()}
                   models={planningModels}
                   locale={locale}
                   launching={launchingRoundtable}
@@ -1002,6 +1157,13 @@ export function LabPage() {
             </div>
           </div>
 
+          <input key={JSON.stringify([requestedSession, activeProjectId])} hidden multiple type="file"
+            ref={fileInput} aria-label={isEn ? "Choose external files" : "选择外部文件"}
+            onChange={event => {
+              const files = Array.from(event.currentTarget.files || []);
+              event.currentTarget.value = "";
+              attachFiles(files);
+            }} />
           <FloatingComposer
             value={draft}
             onChange={setDraft}
@@ -1013,14 +1175,35 @@ export function LabPage() {
             selectedModel={selectedModel}
             onSelectModel={id => void selectModel(id)}
             onCommand={invoke}
-            onAttach={() => setAttachOpen(true)}
-            attachments={attachments}
-            onRemove={item => setAttachments(prev => prev.filter(a => attachmentKey(a) !== attachmentKey(item)))}
+            onAttach={from => {
+              if (from === "project") setAttachOpen(true);
+              else {
+                filePickerOwner.current = conversationEpoch.current;
+                fileInput.current?.click();
+              }
+            }}
+            attachments={[...attachments, ...externalFiles]}
+            projects={projects}
+            scope={activeProjectId}
+            onRemove={item => {
+              if (item instanceof File) setExternalFiles(prev => prev.filter(file => file !== item));
+              else setAttachments(prev => prev.filter(a => attachmentKey(a) !== attachmentKey(item)));
+            }}
             locale={locale}
           />
       </ConversationSplit>
-      {attachOpen && <ProjectAttachmentDialog projects={projects} scope={activeProjectId} selected={attachments}
+      {attachOpen && <ProjectAttachmentDialog projects={projects} scope={activeProjectId} selected={attachments} reservedCount={externalFiles.length}
         onClose={() => setAttachOpen(false)} onApply={items => { setAttachments(items); setAttachOpen(false); }} locale={locale} />}
+      <DiscardChangesDialog isEn={isEn} open={confirmLeave} onCancel={cancelLeave}
+        description={isEn ? "Leaving chat will discard unsent drafts and attachment selections. Your files stay intact."
+          : "离开 AI 助手会丢弃未发送的草稿和附件选择。原文件会保留。"}
+        onDiscard={() => {
+          setChatDrafts({});
+          setGroupDrafts({});
+          setAttachments([]);
+          setExternalFiles([]);
+          setRoundtableProposal(null);
+        }} />
     </AppShell>
   );
 }

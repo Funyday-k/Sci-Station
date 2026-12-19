@@ -101,8 +101,10 @@ describe("Magpie catalog", () => {
     render(<LabPage />);
     expect(await screen.findByText("Gateway failed")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "刷新" }));
-    expect(await screen.findByRole("option", { name: "direct" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "选择模型" })).toHaveValue(gatewayModel.id);
+    const picker = screen.getByRole("combobox", { name: "选择模型" });
+    await waitFor(() => expect(picker).toHaveTextContent(gatewayModel.label));
+    await user.click(picker);
+    expect(await screen.findByRole("button", { name: "direct" })).toBeInTheDocument();
   });
 });
 

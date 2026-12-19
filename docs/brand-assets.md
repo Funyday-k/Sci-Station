@@ -4,6 +4,8 @@ These local assets identify their corresponding products. No remote requests are
 
 ## Roundtable
 
+The modern model chooser uses the [model artwork inventory](../web/static/model-brands/SOURCES.md). It displays the vendor name even when a build has no matching mark. Catalog routes and favorites always use the full model ID.
+
 The workbench, reading room and API page use the same pale Möbius ribbon. The original generated artwork is in `packaging/macos/roundtable-mark-source.png`. The web mark is stored in `web/static/roundtable-mark.png` and the macOS icon in `packaging/macos/roundtable.icns`.
 
 ## Codex

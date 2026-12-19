@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileUp, Plus } from "lucide-react";
 import { requestJSON } from "@/bridge/api-client";
+import { citekeyMode } from "@/bridge/paper-citations";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -51,45 +52,49 @@ export function ImportPaperDialog({
 
     setBusy(true);
     setErrorText("");
+    const citekey_mode = citekeyMode();
+    const fallback = isEn ? " Generated a citation key from local metadata." : " 已根据本地元数据生成引用键。";
     try {
       if (mode === "pdf" && pdfFile) {
         const meta: Record<string, unknown> = {
-          skip_metadata_lookup: !lookupMetadata,
+          citekey_mode,
+          skip_metadata_lookup: true,
           ...(pdfIdentifier.trim() ? { identifier: pdfIdentifier.trim() } : {}),
           ...(projectId ? { project_ids: [projectId] } : {}),
         };
         const form = new FormData();
         form.append("file", pdfFile);
         form.append("metadata", JSON.stringify(meta));
-        await requestJSON("/api/research/papers", { method: "POST", body: form });
+        const saved = await requestJSON<{citekey_fallback?: boolean}>("/api/research/papers", { method: "POST", body: form });
         setPdfIdentifier("");
         setPdfFile(null);
         onOpenChange(false);
-        onImported(isEn ? `Imported PDF: ${pdfFile.name}` : `已导入本地 PDF：${pdfFile.name}`);
+        onImported((isEn ? `Imported PDF: ${pdfFile.name}` : `已导入本地 PDF：${pdfFile.name}`) + (saved?.citekey_fallback ? fallback : ""));
         return;
       }
 
       let importedCount = 0;
+      let generated = 0;
       for (const item of ids) {
-        await requestJSON("/api/research/papers", {
+        const saved = await requestJSON<{citekey_fallback?: boolean}>("/api/research/papers", {
           method: "POST",
           body: {
-            identifier: item, fetch_pdf: fetchPdf, allow_link_only: fetchPdf,
+            identifier: item, fetch_pdf: fetchPdf, allow_link_only: fetchPdf, citekey_mode,
             skip_metadata_lookup: !lookupMetadata,
             ...(projectId ? { project_ids: [projectId] } : {}),
           },
         });
         importedCount++;
+        if (saved?.citekey_fallback) generated++;
         setIdentifierText(ids.slice(importedCount).join("\n"));
       }
 
       setIdentifierText("");
       onOpenChange(false);
-      onImported(
-        isEn
+      onImported((isEn
           ? `Imported ${importedCount} paper(s) into library.`
-          : `已成功导入 ${importedCount} 篇文献至文献库。`
-      );
+          : `已成功导入 ${importedCount} 篇文献至文献库。`) +
+        (generated ? isEn ? ` Generated ${generated} citation key(s) from metadata.` : `其中 ${generated} 篇已根据元数据生成引用键。` : ""));
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : isEn ? "Import failed." : "导入失败。");
     } finally {
@@ -180,15 +185,15 @@ export function ImportPaperDialog({
                 </label>
               </div>)}
 
-            <div className="space-y-2.5 border-t border-line pt-3">
-              {mode === "identifier" && <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-ink">
+            {mode === "identifier" && <div className="space-y-2.5 border-t border-line pt-3">
+              <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-ink">
                 <span>{isEn ? "Fetch open-access PDF automatically" : "自动获取开放获取 PDF 原文"}</span>
                 <Switch
                   checked={fetchPdf}
                   onCheckedChange={setFetchPdf}
                   aria-label={isEn ? "Fetch PDF automatically" : "自动获取 PDF 原文"}
                 />
-              </label>}
+              </label>
               <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-ink">
                 <span>{isEn ? "Look up bibliographic metadata" : "自动补全作者、期刊与年份元数据"}</span>
                 <Switch
@@ -197,7 +202,7 @@ export function ImportPaperDialog({
                   aria-label={isEn ? "Look up metadata" : "自动补全元数据"}
                 />
               </label>
-            </div>
+            </div>}
 
             {errorText && (
               <p className="m-0 text-[12px] text-danger" role="alert">

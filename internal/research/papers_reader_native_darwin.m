@@ -11,6 +11,48 @@ static NSData *jsonData(id object) {
     return [NSJSONSerialization dataWithJSONObject:object options:0 error:nil];
 }
 
+// Walk only local destinations. An outline can be cyclic, very deep, or
+// contain actions such as external URLs that the reader must never run.
+static void appendOutline(PDFDocument *doc, PDFOutline *parent, NSUInteger depth,
+                          NSHashTable *visited, NSMutableArray *entries, NSUInteger *remaining) {
+    if (!parent || depth >= 12 || !*remaining || [visited containsObject:parent])
+        return;
+    [visited addObject:parent];
+    NSUInteger children = parent.numberOfChildren;
+    for (NSUInteger i = 0; i < children && *remaining; ++i) {
+        --*remaining;
+        PDFOutline *child = [parent childAtIndex:i];
+        if (!child || [visited containsObject:child])
+            continue;
+        PDFDestination *destination = child.destination;
+        if (!destination && [child.action isKindOfClass:[PDFActionGoTo class]])
+            destination = ((PDFActionGoTo *)child.action).destination;
+        NSUInteger page = destination.page ? [doc indexForPage:destination.page] : NSNotFound;
+        NSString *title = [child.label stringByTrimmingCharactersInSet:
+                                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (title.length > 256)
+            title = [title substringToIndex:[title rangeOfComposedCharacterSequenceAtIndex:255].location];
+        if (title.length && page < doc.pageCount)
+            [entries addObject:@{@"title" : title, @"page" : @(page + 1), @"depth" : @(depth)}];
+        appendOutline(doc, child, depth + 1, visited, entries, remaining);
+    }
+}
+
+static NSData *readerInfo(PDFDocument *doc) {
+    NSDictionary *basic = @{@"pages" : @(doc.pageCount)};
+    @try {
+        NSMutableArray *entries = [NSMutableArray array];
+        NSHashTable *visited = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+        NSUInteger remaining = 512;
+        appendOutline(doc, doc.outlineRoot, 0, visited, entries, &remaining);
+        if (entries.count)
+            return jsonData(@{@"pages" : @(doc.pageCount), @"outline" : entries}) ?: jsonData(basic);
+    } @catch (NSException *exception) {
+        // An invalid optional bookmark must not prevent reading the pages.
+    }
+    return jsonData(basic);
+}
+
 // Use the very same PDF-to-display transform for raster and all text geometry.
 // Display coordinates have top-left origin and include the PDF crop/rotation.
 static NSDictionary *normalizedBounds(CGRect rect, CGAffineTransform transform, CGSize size) {
@@ -24,6 +66,35 @@ static NSDictionary *normalizedBounds(CGRect rect, CGAffineTransform transform, 
         @"width" : @(bounded.size.width / size.width),
         @"height" : @(bounded.size.height / size.height)
     };
+}
+
+// Each run stores its exclusive UTF-16 end within the word and the same
+// normalized display bounds used for the page image. Keep composed characters
+// and shared ligature boxes together. Missing glyph geometry falls back to
+// the word layer without losing the rest of the page.
+static NSArray *wordGlyphs(PDFPage *page, NSString *text, NSRange word,
+                           CGAffineTransform transform, CGSize display) {
+    NSMutableArray *runs = [NSMutableArray array];
+    NSDictionary *previous = nil;
+    for (NSUInteger i = word.location; i < NSMaxRange(word);) {
+        NSRange cluster = [text rangeOfComposedCharacterSequenceAtIndex:i];
+        if (cluster.location != i || !cluster.length || NSMaxRange(cluster) > NSMaxRange(word))
+            return nil;
+        // PDFKit's character index can diverge from page.string after a line
+        // break. Use the same UTF-16 ranges as the enclosing word and quote.
+        PDFSelection *selection = [page selectionForRange:cluster];
+        if (!selection)
+            return nil;
+        NSDictionary *box = normalizedBounds([selection boundsForPage:page], transform, display);
+        if (!box)
+            return nil;
+        if ([previous isEqual:box])
+            [runs removeLastObject];
+        previous = box;
+        i = NSMaxRange(cluster);
+        [runs addObject:@[ @(i - word.location), box[@"x"], box[@"y"], box[@"width"], box[@"height"] ]];
+    }
+    return runs.count ? runs : nil;
 }
 
 static NSData *rasterPage(CGPDFPageRef page, CGSize display) {
@@ -187,7 +258,7 @@ void *sci_reader_page(const char *path, const void *pdf, size_t pdf_length, cons
             if (!doc || doc.isLocked || doc.pageCount == 0 || ![doc pageAtIndex:0].pageRef)
                 issue = @"无法访问 PDF 页面，文件可能损坏或已加密。";
             else if ([op isEqualToString:@"info"])
-                data = jsonData(@{@"pages" : @(doc.pageCount)});
+                data = readerInfo(doc);
             else if ([op isEqualToString:@"import-metadata"])
                 data = importMetadata(doc);
             else if ([op isEqualToString:@"search"])
@@ -216,6 +287,8 @@ void *sci_reader_page(const char *path, const void *pdf, size_t pdf_length, cons
                         CGPDFPageGetDrawingTransform(pg, kCGPDFCropBox, (CGRect){CGPointZero, size}, 0, true);
                     NSString *body = p.string ?: @"";
                     NSMutableArray *words = [NSMutableArray array];
+                    // Bound the extra geometry on exceptionally dense pages.
+                    __block NSUInteger glyphBudget = 12000;
                     NSRegularExpression *token = [NSRegularExpression regularExpressionWithPattern:@"\\S+"
                                                                                            options:0
                                                                                              error:nil];
@@ -234,16 +307,27 @@ void *sci_reader_page(const char *path, const void *pdf, size_t pdf_length, cons
                                                return;
                                            NSDictionary *box =
                                                normalizedBounds([selection boundsForPage:p], t, size);
-                                           if (box)
-                                               [words addObject:@{
+                                           if (box) {
+                                               NSMutableDictionary *word = [@{
                                                    @"text" : [body substringWithRange:r],
                                                    @"start" : @(r.location),
                                                    @"end" : @(NSMaxRange(r)),
                                                    @"box" : box
-                                               }];
+                                               } mutableCopy];
+                                               if (r.length > 1 && r.length <= glyphBudget) {
+                                                   glyphBudget -= r.length;
+                                                   @try {
+                                                       word[@"glyphs"] = wordGlyphs(p, body, r, t, size);
+                                                   } @catch (NSException *exception) {
+                                                       // Some malformed character maps only support word selections.
+                                                   }
+                                               }
+                                               [words addObject:word];
+                                           }
                                          }];
                     data = jsonData(@{
                         @"page" : @(page),
+                        @"rotation" : @(rot),
                         @"label" : p.label ?: @"",
                         @"width" : @(size.width),
                         @"height" : @(size.height),

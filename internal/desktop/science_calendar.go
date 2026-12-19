@@ -3,9 +3,11 @@ package desktop
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"scistation.local/desktop/internal/research"
@@ -18,8 +20,9 @@ type systemSchedule struct {
 }
 
 type calendarBridge struct {
-	read    func(start, end time.Time, prompt, remindersOnly bool) (systemSchedule, error)
-	publish func(key, title, notes, due, expected string, automatic bool) (string, error)
+	read            func(start, end time.Time, prompt, remindersOnly bool) (systemSchedule, error)
+	publish         func(key, title, notes, due, expected string, automatic bool) (string, error)
+	manualPublishMu sync.Mutex
 }
 
 func reminderKey(task research.Task) string { return task.ProjectID + "/" + task.ID }
@@ -128,15 +131,34 @@ func (a *apiServer) serveCalendarTools(lab *research.Service, w http.ResponseWri
 
 func (a *apiServer) publishCalendarTask(lab *research.Service, w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Project string `json:"project"`
-		Task    string `json:"task"`
+		Project  string          `json:"project"`
+		Task     string          `json:"task"`
+		Revision json.RawMessage `json:"revision"`
 	}
 	if !jsonBody(w, r, &input) {
+		return
+	}
+	var revision int
+	if input.Revision != nil {
+		if err := json.Unmarshal(input.Revision, &revision); err != nil || revision < 1 {
+			reject(w, http.StatusBadRequest, "请选择有效的任务版本")
+			return
+		}
+	}
+	// Check each manual publication after earlier ones finish so a queued
+	// confirmation cannot overwrite a reminder published from a newer revision.
+	a.calendar.manualPublishMu.Lock()
+	defer a.calendar.manualPublishMu.Unlock()
+	if r.Context().Err() != nil {
 		return
 	}
 	task, exists := lab.Task(input.Project, input.Task)
 	if !exists {
 		reject(w, 404, "任务不存在")
+		return
+	}
+	if input.Revision != nil && revision != task.Revision {
+		reject(w, http.StatusConflict, "任务已变更，请刷新并重新确认后再发布提醒事项")
 		return
 	}
 	id, err := a.sendReminder(task, false)

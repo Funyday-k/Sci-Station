@@ -47,12 +47,16 @@ func (p *paperImport) readLocalMetadata(ctx context.Context, stagedPath, filenam
 			p.DOI = normalizeDOI(strings.TrimRight(match[1], ".,;"))
 		}
 	}
-	if p.Arxiv == "" {
-		if match := localArxivLine.FindStringSubmatch(local.FirstPage); len(match) > 1 {
-			p.Arxiv = normalizeArxiv(match[1])
-		} else if candidate := normalizeArxiv(base); arxivPattern.MatchString(candidate) {
-			p.Arxiv = candidate
+	if match := localArxivLine.FindStringSubmatch(local.FirstPage); len(match) > 1 {
+		id := normalizeArxiv(match[1])
+		if p.Arxiv == "" {
+			p.Arxiv = id
 		}
+		if id != ArxivWorkID(id) {
+			p.attachmentArxiv = id
+		}
+	} else if candidate := normalizeArxiv(base); p.Arxiv == "" && arxivPattern.MatchString(candidate) {
+		p.Arxiv = candidate
 	}
 	if p.MetadataSource == "" {
 		p.MetadataSource = "PDF"

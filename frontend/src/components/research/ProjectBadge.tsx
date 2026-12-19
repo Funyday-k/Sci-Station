@@ -52,7 +52,7 @@ export function normalizeProjectBadgeLabel(value?: string): string {
   return Array.from((value || "").trim())[0] || "";
 }
 
-function textColorForHex(hex: string): string {
+export function textColorForHex(hex: string): string {
   const lum = [0.2126, 0.7152, 0.0722].reduce((sum, weight, idx) => {
     const channel = parseInt(hex.slice(1 + 2 * idx, 3 + 2 * idx), 16) / 255;
     return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);

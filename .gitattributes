@@ -2,3 +2,5 @@
 # by exact SHA-256 digests in internal/plugins/builtin/catalog.json. Keep
 # canonical LF line endings across Windows and Unix checkouts.
 internal/plugins/builtin/*.json text eol=lf
+web/static/model-brands/*.svg text eol=lf
+web/static/model-brands/*.txt text eol=lf

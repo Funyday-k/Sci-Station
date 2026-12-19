@@ -6,20 +6,26 @@ import { defaultDisplay, displayValue, fieldName, sortRules, withRules, type Col
 import { useReorder } from "./useReorder";
 import { FittedTags } from "./FittedTags";
 import { PaperRowMenu, type PaperRowAction } from "./PaperRowMenu";
+import type { ResearchPaper } from "@/bridge/research-api";
+
+export interface RowSelection {
+  extend: boolean;
+  toggle: boolean;
+  showDetails: boolean;
+  clientX?: number;
+}
 
 interface GridProps {
   en: boolean;
   rows: PaperRow[];
   display: Display;
   onDisplay: (next: Display) => void;
-  batch: boolean;
-  selected: Set<string>;
-  onSelect: (ids: Set<string>) => void;
+  selected: ReadonlySet<string>;
   active: string;
-  onInspect: (id: string, open: boolean, clientX?: number) => void;
+  onSelect: (id: string, selection: RowSelection) => void;
+  onContextTarget: (id: string) => void;
   onOpen: (id: string) => void;
-  onStartBatch: (id: string) => void;
-  onPaperAction?: (action: PaperRowAction, id: string) => void;
+  onPaperAction: (action: PaperRowAction, records: ResearchPaper[]) => void;
   busy: boolean;
 }
 
@@ -30,11 +36,10 @@ const clamp = (width: number) => Math.min(maxWidth, Math.max(minWidth, Math.roun
 
 interface SizedTableProps extends Pick<GridProps, "en" | "display" | "onDisplay"> {
   columns: Column[];
-  selectAll: ReactNode;
   children: ReactNode;
 }
 
-function SizedTable({ columns, en, display, onDisplay, selectAll, children }: SizedTableProps) {
+function SizedTable({ columns, en, display, onDisplay, children }: SizedTableProps) {
   const tableId = useId();
   const rules = sortRules(display);
   const { bind, dragging, target } = useReorder(columns.map(c => c.id), order => {
@@ -55,27 +60,32 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
     return () => observer.disconnect();
   }, []);
 
-  // Allocate the title from *default* widths. Dragging another column must not
-  // shrink the title by the same amount and leave the pointer's boundary stuck.
-  const pickWidth = selectAll ? 40 : 0;
-  const defaultTotal = columns.reduce((total, c) => total + defaults.get(c.id)!, pickWidth);
-  // An unfixed Tags column shares spare space with Title. Keep the division
-  // independent of which boundary is being dragged so the pointer never jumps.
+  // The outer edge follows the viewport. Only internal boundaries have
+  // persisted widths; an old width takes effect again if its column is moved inward.
+  const defaultTotal = columns.reduce((total, c) => total + defaults.get(c.id)!, 0);
   const extra = Math.max(0, available - defaultTotal);
-  const share = columns.some(c => c.id === "tags") ? Math.round(extra / 2) : 0;
-  const widths = columns.map(c => {
+  const last = columns.length - 1;
+  const share = columns.slice(0, last).some(c => c.id === "tags") ? Math.round(extra / 2) : 0;
+  const widths = columns.slice(0, last).map(c => {
     if (preview?.id === c.id) return preview.width;
     if (c.fixed) return c.width;
     if (c.id === "tags") return clamp(c.width + share);
     return c.id === "title" ? clamp(c.width + extra - share) : c.width;
   });
-  const last = columns.length - 1;
-  const flexible = !columns[last].fixed && preview?.id !== columns[last].id;
-  const preceding = widths.slice(0, last).reduce((n, width) => n + width, pickWidth);
-  const lastWidth = flexible ? clamp(available - preceding) : widths[last];
-  const total = preceding + lastWidth;
-  // Cap the automatic last column at the same maximum used by its drag handle.
-  const fill = flexible && lastWidth < maxWidth;
+  // At compact project widths, reserve room for the trailing column before
+  // resorting to horizontal scrolling. An explicit user width always wins.
+  if (available > 0 && available < defaultTotal) {
+    let remaining = defaultTotal - available;
+    const flexible = [["title", 148], ["authors", 96], ["venue", 104]] as const;
+    for (const [field, floor] of flexible) {
+      const i = columns.findIndex(column => column.id === field);
+      if (i < 0 || i >= last || columns[i].fixed || preview?.id === field) continue;
+      const reduction = Math.min(remaining, Math.max(0, widths[i] - floor));
+      widths[i] -= reduction;
+      remaining -= reduction;
+    }
+  }
+  const minimum = widths.reduce((total, width) => total + width, minWidth);
 
   function resize(id: Field, width?: number) {
     onDisplay({
@@ -97,14 +107,12 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
   return <div data-reorder-scroll ref={container} className="relative h-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
     <table id={tableId} aria-label={en ? "Papers" : "论文列表"}
       className="table-fixed border-separate border-spacing-0 text-left leading-snug tabular-nums"
-      style={{ minWidth: total, width: fill ? "100%" : total, fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
+      style={{ minWidth: minimum, width: "100%", fontSize: "calc(var(--library-font, 16px) - 1px)" }}>
       <colgroup>
-        {selectAll && <col style={{ width: pickWidth }} />}
-        {columns.map(({ id }, i) => <col key={id} style={{ width: i !== last ? widths[i] : fill ? undefined : lastWidth }} />)}
+        {columns.map(({ id }, i) => <col key={id} style={{ width: widths[i] }} />)}
       </colgroup>
       <thead className="sticky top-0 z-10 bg-subtle text-ink-muted">
         <tr>
-          {selectAll}
           {columns.map(({ id, label }, i) => {
             const name = label.trim() || fieldName(id, en);
             const index = rules.findIndex(rule => rule.id === id);
@@ -119,14 +127,14 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
               <Button variant="ghost" {...bind(id)} title={name} aria-description={order || undefined} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
                 onClick={() => onDisplay(withRules(display, [{ id, ascending: !rule?.ascending }]))}
                 className={cn("w-full touch-none cursor-grab justify-start gap-1 rounded-none px-2 pr-3 select-none active:cursor-grabbing",
-                  !selectAll && !i && "pl-4", rule && "text-ink-strong")}
+                  !i && "pl-4", rule && "text-ink-strong")}
                 style={{ height: 35, fontSize: "max(13px, calc(var(--library-font, 16px) - 2px))" }}>
                 <span className="truncate">{name}</span>
                 {rule && <SortIcon size={14} aria-hidden="true" className="shrink-0 text-accent" />}
               </Button>
-              <span role="separator" aria-controls={tableId} aria-orientation="vertical" tabIndex={0}
+              {i < last && <span role="separator" aria-controls={tableId} aria-orientation="vertical" tabIndex={0}
                 aria-label={en ? `Resize ${name}` : `调整${name}列宽`}
-                aria-valuemin={minWidth} aria-valuenow={i === last ? lastWidth : widths[i]} aria-valuemax={maxWidth}
+                aria-valuemin={minWidth} aria-valuenow={widths[i]} aria-valuemax={maxWidth}
                 title={en ? "Drag or use arrow keys to resize. Double-click to reset." : "拖动或按左右键调整列宽，双击恢复"}
                 className={cn("absolute inset-y-0 right-0 grid w-2.5 touch-none cursor-col-resize place-items-center select-none",
                   "after:h-1/2 after:w-px after:bg-control-line hover:after:bg-accent focus-visible:after:bg-accent",
@@ -162,7 +170,7 @@ function SizedTable({ columns, en, display, onDisplay, selectAll, children }: Si
                     default: return;
                   }
                   event.preventDefault();
-                }} />
+                }} />}
             </th>;
           })}
         </tr>
@@ -184,11 +192,10 @@ const PaperCells = memo(function PaperCells({ row, columns, en }: { row: PaperRo
   });
 });
 
-export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSelect,
-  active, onInspect, onOpen, onStartBatch, onPaperAction, busy }: GridProps) {
+export function PaperGrid({ en, rows, display, onDisplay, selected, active, onSelect,
+  onContextTarget, onOpen, onPaperAction, busy }: GridProps) {
   const columns = useMemo(() => display.columns.filter(c => c.visible), [display.columns]);
   const activeRow = useRef<HTMLTableRowElement>(null);
-  const checked = batch ? rows.filter(({ paper }) => selected.has(paper.id)).length : 0;
   const rowHeight = { compact: 36, standard: 42, relaxed: 48 }[display.density];
   const current = rows.some(row => row.paper.id === active) ? active : rows[0]?.paper.id;
 
@@ -205,63 +212,47 @@ export function PaperGrid({ en, rows, display, onDisplay, batch, selected, onSel
     else if (bounds.top < top) viewport.scrollTop -= top - bounds.top;
   }, [current]);
 
-  function toggle(id: string) {
-    if (busy) return;
-    const next = new Set(rows.filter(row => selected.has(row.paper.id)).map(row => row.paper.id));
-    if (!next.delete(id)) next.add(id);
-    onSelect(next);
-  }
-
-  const selectAll = batch && <th scope="col" className="border-b border-line text-center">
-    <input type="checkbox" data-checkbox-role="selection" disabled={busy || !rows.length}
-      aria-label={en ? "Select all visible papers" : "全选可见文献"}
-      checked={!!rows.length && checked === rows.length}
-      ref={el => { if (el) el.indeterminate = checked > 0 && checked < rows.length; }}
-      onChange={event => onSelect(new Set(event.target.checked ? rows.map(row => row.paper.id) : []))} />
-  </th>;
-
-  return <SizedTable columns={columns} en={en} display={display} onDisplay={onDisplay} selectAll={selectAll}>
-    <PaperRowMenu rows={rows} en={en} disabled={batch || busy} onOpen={onOpen} onAction={onPaperAction}>
+  return <SizedTable columns={columns} en={en} display={display} onDisplay={onDisplay}>
+    <PaperRowMenu rows={rows} en={en} disabled={busy} selected={selected} onTarget={onContextTarget}
+      onOpen={onOpen} onAction={onPaperAction}>
       {rows.map((row, index) => {
         const { id } = row.paper;
-        const inspected = current === id;
-        const highlighted = batch ? selected.has(id) : inspected;
-        return <tr key={id} data-paper-id={id} aria-haspopup={batch || busy ? undefined : "menu"} ref={inspected ? activeRow : null} tabIndex={inspected ? 0 : -1}
-          aria-selected={highlighted}
+        const focused = current === id;
+        const highlighted = selected.has(id);
+        return <tr key={id} data-paper-id={id} aria-haspopup={busy ? undefined : "menu"} ref={focused ? activeRow : null}
+          tabIndex={focused ? 0 : -1} aria-selected={highlighted}
           style={{ height: `calc(${rowHeight}px + max(0px, var(--library-font, 16px) - 16px))` }}
-          className={cn("cursor-pointer hover:bg-subtle focus-visible:-outline-offset-2",
+          className={cn("cursor-pointer select-none hover:bg-subtle focus-visible:-outline-offset-2",
             highlighted && "bg-accent-soft hover:bg-accent-soft [&>td:first-child]:shadow-[inset_3px_0_var(--accent)]")}
           onClick={event => {
-            if (busy) return;
-            if (batch) toggle(id);
-            else if (event.metaKey || event.ctrlKey) onStartBatch(id);
-            else onInspect(id, true, event.clientX);
+            // macOS Ctrl+click is a native context-menu gesture.
+            if (busy || (event.ctrlKey && /Mac/i.test(navigator.platform))) return;
+            const toggle = event.metaKey || event.ctrlKey;
+            event.currentTarget.focus({ preventScroll: true });
+            onSelect(id, { extend: event.shiftKey, toggle, showDetails: !toggle && !event.shiftKey, clientX: event.clientX });
           }}
           onDoubleClick={event => {
-            if (!batch && !busy && !event.metaKey && !event.ctrlKey) onOpen(id);
+            if (!busy && !event.metaKey && !event.ctrlKey && !event.shiftKey) onOpen(id);
           }}
           onKeyDown={event => {
-            if (event.currentTarget !== event.target || event.ctrlKey || event.metaKey || event.altKey ||
-              event.nativeEvent.isComposing || busy) return;
-            if (event.key === "Enter" || event.key === " ") {
+            if (event.currentTarget !== event.target || event.altKey || event.nativeEvent.isComposing || busy) return;
+            const toggle = event.ctrlKey || event.metaKey;
+            if (event.key === "Enter" && !toggle && !event.shiftKey) {
               event.preventDefault();
-              if (batch) toggle(id);
-              else if (event.key === "Enter") onOpen(id);
-              else onInspect(id, true);
+              onOpen(id);
+            } else if (event.key === " ") {
+              event.preventDefault();
+              onSelect(id, { extend: event.shiftKey, toggle, showDetails: !toggle && !event.shiftKey });
             } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
               const direction = event.key === "ArrowDown" ? 1 : -1;
               const next = rows[index + direction];
               if (!next) return;
-              if (!batch) onInspect(next.paper.id, false);
+              event.preventDefault();
+              if (!toggle || event.shiftKey) onSelect(next.paper.id, { extend: event.shiftKey, toggle, showDetails: false });
               const sibling = direction > 0 ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
-              if (sibling instanceof HTMLElement) sibling.focus({ preventScroll: !batch });
+              if (sibling instanceof HTMLElement) sibling.focus({ preventScroll: !toggle || event.shiftKey });
             }
           }}>
-          {batch && <td className="border-b border-line text-center" onClick={e => e.stopPropagation()}>
-            <input type="checkbox" data-checkbox-role="selection" checked={selected.has(id)} disabled={busy}
-              aria-label={row.values.title} onChange={() => toggle(id)} />
-          </td>}
           <PaperCells row={row} columns={columns} en={en} />
         </tr>;
       })}

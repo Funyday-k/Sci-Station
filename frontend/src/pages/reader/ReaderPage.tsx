@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   Ellipsis,
   FileText,
   MessageSquare,
   PanelRight,
-  ShieldCheck,
 } from "lucide-react";
 import {
   useAppearance,
@@ -15,7 +14,6 @@ import {
 } from "@/bridge/appearance";
 import {
   fetchPaperBody,
-  fetchPaperDetail,
   fetchPapers,
   type ResearchPaper,
 } from "@/bridge/research-api";
@@ -26,30 +24,35 @@ import {
   type ResearchProject,
 } from "@/bridge/studio-api";
 import { ApiError } from "@/bridge/api-client";
-import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
+import { useAppLocation, withModernQuery } from "@/bridge/router";
 import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
-import { Badge } from "@/components/ui/badge";
 import { Popover } from "@base-ui/react/popover";
 import { useAnnotationDrafts } from "@/components/research/annotationDrafts";
 import { PaperDetailsPane } from "@/components/research/PaperDetailsPane";
 import { paperFields } from "@/components/research/libraryDisplay";
 import { usePaneSize } from "@/components/layout/libraryLayout";
 import { PaneDivider } from "@/components/layout/PaneDivider";
-import { PaperPdf } from "./PaperPdf";
+import { PaperTabs } from "@/components/research/PaperTabs";
+import { ReadingDocument, type PageRequest } from "./ReadingDocument";
+import { fetchReadingPaper, reconcilePositionSource, type Position } from "./readingPosition";
+import { PdfMarkupProvider } from "./PdfMarkup";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
 export function ReaderPage() {
   const { search } = useAppLocation();
   const params = new URLSearchParams(search);
-  const page = Number(params.get("page"));
+  const page = window.history.state?.readerJump === search ? 0 : Number(params.get("page"));
   // Give each route its own record, drafts and pending requests.
   return <ReaderWorkspace key={search} projectId={params.get("project") || ""} requestedId={params.get("paper") || ""}
+    annotation={params.get("annotation") || ""}
     initialPage={Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 0} />;
 }
 
-function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: string; requestedId: string; initialPage: number}) {
+function ReaderWorkspace({ projectId, requestedId, initialPage, annotation }: {
+  projectId: string; requestedId: string; initialPage: number; annotation: string;
+}) {
   const { theme, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
@@ -65,23 +68,30 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
   const [loading, setLoading] = useState(!!requestedId);
   const [body, setBody] = useState<{ markdown: string } | "error" | null>(null);
   const [showText, setShowText] = useState(false);
-  // The embedded original does not report scroll position. Keep the last
-  // explicit page as both its resume hint and the editable default for notes.
-  const [{ page, continuous }, setPosition] = useState({ page: initialPage, continuous: !initialPage });
+  const [original, setOriginal] = useState(false);
+  const [visiblePage, setVisiblePage] = useState(initialPage);
+  const [target, setTarget] = useState<PageRequest>({page: initialPage, continuous: !initialPage, annotation});
+  const reading = useRef<Position | null>(null);
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [navigation, setNavigation] = useState(false);
+  const [annotationRequest, setAnnotationRequest] = useState(0);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const [more, setMore] = useState(false);
-  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 960);
+  const [railOpen, setRailOpen] = useState(false);
   const [size, setSize] = usePaneSize("studio.library-detail-width", 320);
   const [overlaySize, setOverlaySize] = usePaneSize("studio.library-drawer-width", 356);
   const frame = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(() => window.innerWidth - 230);
-  const drawer = available < 730;
+  const drawer = available < (navigation && !original && !showText ? 980 : 730);
   const maxWidth = Math.max(1, Math.min(456, drawer ? Math.floor(available * .94) : available - 440));
   const minWidth = Math.min(280, maxWidth);
   const width = Math.max(minWidth, Math.min(maxWidth, drawer ? overlaySize : size));
   const tags = useMemo(() => [...new Set(papers.flatMap(p => p.tags ?? []))].sort(), [papers]);
   const names = useMemo(() => new Map(projects.map(p => [p.id, p.name])), [projects]);
   const pdf = !!paper?.has_pdf && !showText;
-  const scope = projectId ? "&project=" + encodeURIComponent(projectId) : "";
+  const activeProjectId = projectId && (!paper || (paper.project_ids?.includes(projectId) &&
+    projects.some(project => project.id === projectId))) ? projectId : "";
+  const scope = activeProjectId ? "&project=" + encodeURIComponent(activeProjectId) : "";
   const details = isEn ? "Paper details" : "文献信息";
   const menu = isEn ? "More paper actions" : "更多文献操作";
   const menuItem = buttonVariants({ variant: "ghost", className: "w-full justify-start gap-2" });
@@ -95,11 +105,53 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
     return () => observer.disconnect();
   }, []);
 
-  function openPage(next: number, continuous = false) {
-    setPosition({ page: next, continuous });
+  function openPage(next: number, continuous = false, annotation?: string) {
+    setTarget({ page: next, continuous, annotation });
+    setVisiblePage(next);
+    setOriginal(false);
     setShowText(false);
     if (drawer) setRailOpen(false);
   }
+
+  const consumePage = useCallback(() => {
+    setTarget({ page: 0, continuous: true });
+    // Back/Forward should resume the paper after the first explicit jump.
+    if (initialPage && window.location.search) {
+      window.history.replaceState({ ...window.history.state, readerJump: window.location.search }, "");
+    }
+  }, [initialPage]);
+
+  function updatePaper(updated: ResearchPaper) {
+    if (updated.id !== selectedPaperId || (updated.revision ?? 0) < (paper?.revision ?? 0)) return;
+    if (updated.file_sha256 !== paper?.file_sha256 || updated.has_pdf !== paper?.has_pdf) {
+      reconcilePositionSource(updated);
+      reading.current = null;
+      setTarget({ page: 0, continuous: true });
+      setVisiblePage(0);
+      setOriginal(false);
+      setNavigation(false);
+    }
+    setPaper(updated);
+    setPapers(rows => rows.map(p => p.id === updated.id ? updated : p));
+  }
+
+  function closeRail() {
+    setRailOpen(false);
+    setAnnotationRequest(0);
+    detailsButton.current?.focus();
+  }
+
+  useEffect(() => {
+    function command(event: Event) {
+      if (event.defaultPrevented || !(event instanceof CustomEvent) || event.detail !== "inspector") return;
+      event.preventDefault();
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) return;
+      if (railOpen) closeRail();
+      else setRailOpen(true);
+    }
+    window.addEventListener("scistation:command", command);
+    return () => window.removeEventListener("scistation:command", command);
+  }, [railOpen]);
 
   useEffect(() => {
     let active = true;
@@ -125,9 +177,18 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
     if (!selectedPaperId) return;
     let active = true;
     setLoading(true);
-    void fetchPaperDetail(selectedPaperId)
-      .then(detail => { if (active && detail.id === selectedPaperId) setPaper(detail); })
-      .catch(() => { if (active) setPaper(null); })
+    void fetchReadingPaper(selectedPaperId)
+      .then(detail => {
+        if (active && detail.id === selectedPaperId) {
+          reconcilePositionSource(detail);
+          setPaper(detail);
+        }
+      })
+      .catch(error => {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) reconcilePositionSource({ id: selectedPaperId });
+        setPaper(null);
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [selectedPaperId]);
@@ -163,7 +224,7 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
   return (
     <AppShell
       title={paper?.title || (isEn ? "Paper Reader" : "论文阅读")}
-      breadcrumbParent={isEn ? "Reader" : "阅读器"}
+      readerNavigation={<PaperTabs en={isEn} reader activeId={selectedPaperId} active={paper} project={activeProjectId} />}
       locale={locale}
       mode="workspace"
       projects={projects}
@@ -174,23 +235,6 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       topbarActions={
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          {papers.length > 0 && (
-            <select
-              value={selectedPaperId}
-              disabled={busy}
-              onChange={e => navigate("/reader?paper=" + encodeURIComponent(e.target.value) + scope)}
-              aria-label={isEn ? "Select paper" : "切换文献"}
-              className="settings-input max-w-[min(180px,22vw)] truncate max-[670px]:hidden"
-            >
-              {!papers.some(item => item.id === selectedPaperId) && <option value={selectedPaperId}>{paper?.title || selectedPaperId}</option>}
-              {papers.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title || item.id}
-                </option>
-              ))}
-            </select>
-          )}
-
           {paper && <Popover.Root open={more} onOpenChange={setMore}>
             <Popover.Trigger render={<Button variant="ghost" size="icon" />} aria-label={menu} title={menu}>
               <Ellipsis size={18} />
@@ -198,6 +242,11 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
             {more && <Popover.Portal>
               <Popover.Positioner sideOffset={6} align="end" className="z-30">
                 <Popover.Popup aria-label={menu} className="rounded-lg border border-line bg-elevated p-2 text-ink shadow-lg">
+                  {paper.has_pdf && pdf && paper.file_sha256 && <Button variant="ghost" className={menuItem} onClick={() => {
+                    setOriginal(!original); setMore(false);
+                  }}>
+                    <FileText size={15} />{original ? isEn ? "Resume tracked reading" : "返回进度阅读" : isEn ? "View PDF original" : "查看 PDF 原件"}
+                  </Button>}
                   {paper.has_pdf && <Button variant="ghost" className={menuItem} onClick={() => { setShowText(!showText); setMore(false); }}>
                     <FileText size={15} />{pdf ? isEn ? "View converted text" : "查看转换正文" : isEn ? "Open PDF" : "打开 PDF"}
                   </Button>}
@@ -210,14 +259,20 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
           </Popover.Root>}
         </div>
       }
-      topbarEndActions={<Button variant="ghost" size="icon" aria-pressed={railOpen} aria-label={details}
+      topbarEndActions={<Button ref={detailsButton} variant="ghost" size="icon" aria-pressed={railOpen} aria-label={details}
+        aria-expanded={railOpen} aria-controls={railOpen ? "library-inspector" : undefined}
         title={railOpen ? isEn ? "Hide details" : "收起文献信息" : isEn ? "Show details" : "显示文献信息"}
-        className="aria-pressed:bg-accent-soft aria-pressed:text-accent" onClick={() => setRailOpen(!railOpen)}>
+        className="aria-pressed:bg-accent-soft aria-pressed:text-accent" onClick={() => railOpen ? closeRail() : setRailOpen(true)}>
         <PanelRight size={18} />
       </Button>}
     >
       {leaveDialog}
-      <div ref={frame} className="relative flex h-full min-h-0 overflow-hidden">
+      <div ref={frame} className="flex h-full min-h-0 flex-col overflow-hidden">
+        <div ref={setToolbar} className="shrink-0 empty:hidden" />
+        <div className="relative flex min-h-0 flex-1 overflow-hidden" onKeyDown={event => {
+          if (railOpen && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing &&
+              event.target instanceof Element && !event.target.closest("input, textarea, [contenteditable], [role=dialog]")) closeRail();
+        }}>
         <div className={cn("min-w-0 flex-1 bg-canvas", pdf ? "overflow-hidden" : "overflow-y-auto px-6 py-7")}>
           {loading ? <p role="status" className="p-4 text-ink-muted">{isEn ? "Loading…" : "正在加载…"}</p> : !paper ? (
             <div className="mx-auto max-w-[68ch] rounded-[14px] border border-line bg-elevated p-8 text-center shadow-xs">
@@ -246,17 +301,17 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
               </div>
             </div>
           ) : pdf ? (
-            <PaperPdf en={isEn} paper={paper} page={page} continuous={continuous} onPage={openPage} />
+            <PdfMarkupProvider key={JSON.stringify([paper.id, paper.file_sha256])}
+              en={isEn} paper={paper} drafts={drafts} busy={busy} onBusy={setBusy} onChange={updatePaper}
+              onShowAnnotations={() => { setRailOpen(true); setAnnotationRequest(n => n + 1); }}>
+              <ReadingDocument en={isEn} paper={paper} target={target} onPage={openPage} onConsumed={consumePage}
+                reading={reading} toolbar={toolbar} navigation={navigation} onNavigation={setNavigation}
+                overlay={available < 680} onVisible={setVisiblePage} original={original} />
+            </PdfMarkupProvider>
           ) : (
             <article className="mx-auto max-w-[74ch] rounded-[16px] border border-line bg-elevated px-9 py-9 shadow-sm">
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold tracking-wide text-accent uppercase">
                 <span>{[paper.venue, paper.year, paper.arxiv_id].filter(Boolean).join(" · ") || (isEn ? "Research Paper" : "科研论文")}</span>
-                {paper.file_sha256 && (
-                  <Badge variant="success" className="normal-case">
-                    <ShieldCheck className="h-3 w-3" strokeWidth={1.7} aria-hidden="true" />
-                    <span>{isEn ? "SHA-256 Verified" : "SHA-256 已校验"}</span>
-                  </Badge>
-                )}
               </div>
 
               <h1 className="m-0 font-reading text-[26px] leading-snug font-semibold tracking-tight text-ink-strong">
@@ -318,17 +373,12 @@ function ReaderWorkspace({ projectId, requestedId, initialPage }: {projectId: st
         {railOpen && <div className={cn("flex min-h-0 shrink-0 bg-surface", drawer && "absolute inset-y-0 right-0 z-20 shadow-lg")}>
           <PaneDivider reverse controls="library-inspector" label={isEn ? "Resize paper details" : "调整文献信息栏宽度"}
             min={minWidth} max={maxWidth} value={width} initial={drawer ? 356 : 320} onResize={drawer ? setOverlaySize : setSize} />
-          <PaperDetailsPane en={isEn} width={width} onClose={() => setRailOpen(false)}
+          <PaperDetailsPane en={isEn} width={width} annotationRequest={annotationRequest}
             record={paper ? { en: isEn, projects, row: { paper, values: paperFields(paper, names, isEn) }, allTags: tags, drafts, busy,
-              currentPage: pdf ? page : undefined, onPage: openPage, onBusy: setBusy, onChange(updated) {
-                if (updated.id !== selectedPaperId) return;
-                if (updated.file_sha256 !== paper.file_sha256 || updated.has_pdf !== paper.has_pdf) {
-                  setPosition({ page: 0, continuous: true });
-                }
-                setPaper(updated);
-                setPapers(rows => rows.map(p => p.id === updated.id ? updated : p));
-              } } : undefined} />
+              currentPage: pdf ? visiblePage : undefined, onPage: (page, mark) => openPage(page, false, mark?.id),
+              onBusy: setBusy, onChange: updatePaper } : undefined} />
         </div>}
+        </div>
       </div>
     </AppShell>
   );

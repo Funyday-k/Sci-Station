@@ -54,6 +54,10 @@ describe("ReaderPage", () => {
     const user = userEvent.setup();
     render(<ReaderPage />);
 
+    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
+    expect(screen.getByRole("button", {name:"切换导航"})).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", {name:"切换文献"})).toBeNull();
+    await user.click(screen.getByRole("button", { name: "文献信息" }));
     await waitFor(() =>
       expect(
         screen.getByRole("heading", { name: "Optimal Transport Flow Matching" })
@@ -66,9 +70,14 @@ describe("ReaderPage", () => {
     expect(within(projects).getByText("T")).toBeVisible();
     expect(projects.querySelector("svg path")).toHaveAttribute("fill", "#0D9488");
     expect(projects.querySelector("[data-tag-tone]")).toBeNull();
-    expect(inspector.getByRole("group", { name: "标签" })).toHaveTextContent("Simulation");
+    const tags = inspector.getByRole("group", { name: "标签" });
+    expect(tags).toHaveTextContent("Simulation");
+    const info = projects.closest('[data-paper-section="info"]');
+    expect(info).not.toBeNull();
+    expect(tags.compareDocumentPosition(info!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(inspector.queryByRole("combobox", { name: "阅读状态" })).toBeNull();
     expect(screen.queryByText(/精读|批注与伴读/)).toBeNull();
-    expect(screen.getByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf");
+    expect(document.querySelector("iframe")).toHaveAttribute("src", "/api/research/papers/p-1/pdf");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/body"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "更多文献操作" }));
     const assistant = screen.getByRole("link", { name: "在 AI 助手中追问" }) as HTMLAnchorElement;
@@ -80,9 +89,9 @@ describe("ReaderPage", () => {
 
     await user.click(screen.getByRole("button", { name: "查看转换正文" }));
     expect(await screen.findByText("Section 4")).toBeInTheDocument();
-    expect(screen.getByText("SHA-256 已校验")).toBeInTheDocument();
+    expect(screen.queryByText(/SHA-256/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "第 5 页" }));
-    expect(await screen.findByTitle("Optimal Transport Flow Matching")).toHaveAttribute("src", "/api/research/papers/p-1/pdf#page=5&zoom=page-width");
+    await waitFor(() => expect(document.querySelector("iframe")).toHaveAttribute("src", "/api/research/papers/p-1/pdf#page=5&zoom=page-width"));
   });
 
   it("uses the last explicit page for new notes after continuous reading and resets it for a replaced PDF", async () => {
@@ -102,16 +111,19 @@ describe("ReaderPage", () => {
       return Response.json([]);
     });
     render(<ReaderPage />);
+    await user.click(screen.getByRole("button", {name:"文献信息"}));
     await user.click(await screen.findByRole("button", { name: "第 2 页" }));
-    await screen.findByText("2 / 3");
+    await waitFor(() => expect(screen.getByLabelText("当前页码")).toHaveValue("2"));
     await user.click(screen.getByRole("button", { name: "下一页" }));
-    await user.click(screen.getByRole("button", { name: "返回连续阅读" }));
-    expect(screen.getByTitle("Capture")).toHaveAttribute("src", "/api/research/papers/a/pdf#page=3&zoom=page-width");
+    expect(screen.getByLabelText("当前页码")).toHaveValue("3");
     await user.click(screen.getByRole("button", { name: "添加批注" }));
     expect(screen.getByLabelText("页码")).toHaveValue(3);
     await user.click(screen.getByRole("button", { name: "取消" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "阅读状态" }), "read");
-    await waitFor(() => expect(screen.getByTitle("Capture")).toHaveAttribute("src", "/api/research/papers/a/pdf"));
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.type(screen.getByLabelText("标签名"), "Physics");
+    await user.click(screen.getByRole("button", { name: "保存标签" }));
+    await waitFor(() => expect(screen.getByLabelText("当前页码")).toHaveValue("1"));
+    expect(screen.getByRole("img", {name: "Capture，第 1 页"})).toHaveAttribute("src", "/api/research/papers/a/pages/1/image?v=replacement");
     await user.click(screen.getByRole("button", { name: "添加批注" }));
     expect(screen.getByLabelText("页码")).toHaveValue(1);
   });
@@ -121,22 +133,26 @@ describe("ReaderPage", () => {
     const user = userEvent.setup();
     const papers = [
       { id: "a", title: "First", has_pdf: true, revision: 1 },
-      { id: "b", title: "Second", has_pdf: true, revision: 1 },
+      { id: "b", title: "Second", has_pdf: true, revision: 1, project_ids: ["p"] },
     ];
     vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
       if (String(url).endsWith("/pages")) return Response.json({ pages: 3 });
-      if (String(url).endsWith("papers?project=p")) return Response.json(papers);
+      if (String(url).endsWith("papers?project=p") || url === "/api/research/papers") return Response.json(papers);
       return Response.json(papers.find(item => String(url).endsWith("/papers/" + item.id)) ?? []);
     });
     render(<ReaderPage />);
     expect(await screen.findByRole("img", { name: "First，第 3 页" })).toHaveAttribute("src", "/api/research/papers/a/pages/3/image");
     await user.click(screen.getByRole("button", { name: "返回连续阅读" }));
-    expect(screen.getByTitle("First")).toHaveAttribute("src", "/api/research/papers/a/pdf#page=3&zoom=page-width");
+    await waitFor(() => expect(document.querySelector("iframe")).toHaveAttribute("src", "/api/research/papers/a/pdf#page=3&zoom=page-width"));
+    await user.click(screen.getByRole("button", {name:"文献信息"}));
     await user.click(screen.getByRole("button", { name: "添加批注" }));
     expect(screen.getByLabelText("页码")).toHaveValue(3);
     await user.click(screen.getByRole("button", { name: "取消" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "切换文献" }), "b");
-    expect(await screen.findByTitle("Second")).toHaveAttribute("src", "/api/research/papers/b/pdf");
+    await user.click(screen.getByRole("button", {name:"搜索工作区"}));
+    await user.type(screen.getByRole("combobox", {name:"命令面板"}), "Second");
+    await user.click(await screen.findByRole("option", {name:/Second/}));
+    await waitFor(() => expect(document.querySelector("iframe")).toHaveAttribute("src", "/api/research/papers/b/pdf"));
+    await user.click(screen.getByRole("button", {name:"文献信息"}));
     expect(window.location.search).toBe("?paper=b&project=p");
     await user.click(screen.getByRole("button", { name: "添加批注" }));
     expect(screen.getByLabelText("页码")).toHaveValue(1);
@@ -172,7 +188,8 @@ describe("ReaderPage", () => {
     const user = userEvent.setup();
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
       if (String(url).endsWith("/papers/a/body")) return Response.json({ error: "body" }, { status });
-      if (String(url).endsWith("/papers/a")) return Response.json({ id: "a", title: "Paper", has_pdf: true });
+      if (String(url).endsWith("/papers/a")) return Response.json({ id: "a", title: "Paper", has_pdf: true, project_ids: ["p"] });
+      if (String(url).endsWith("/projects")) return Response.json([{id: "p", name: "Active project"}]);
       return Response.json([]);
     });
     render(<ReaderPage />);
@@ -189,6 +206,6 @@ describe("ReaderPage", () => {
     }
     expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
     await user.click(screen.getByRole("button", { name: "查看原件 PDF" }));
-    expect(await screen.findByTitle("Paper")).toHaveAttribute("src", "/api/research/papers/a/pdf");
+    await waitFor(() => expect(document.querySelector("iframe")).toHaveAttribute("src", "/api/research/papers/a/pdf"));
   });
 });

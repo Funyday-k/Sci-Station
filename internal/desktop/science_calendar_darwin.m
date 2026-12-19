@@ -71,7 +71,8 @@ static NSDictionary *sciUpcoming(EKEventStore *store) {
     for (EKEvent *item in events) {
         if (!item.startDate || !item.endDate) continue;
         [items addObject:@{@"title":item.title ?: @"", @"calendar":item.calendar.title ?: @"",
-                           @"start":[iso stringFromDate:item.startDate], @"end":[iso stringFromDate:item.endDate]}];
+                           @"start":[iso stringFromDate:item.startDate], @"end":[iso stringFromDate:item.endDate],
+                           @"allDay":@(item.allDay)}];
     }
     return @{@"value":items};
 }
@@ -93,23 +94,28 @@ static NSString *sciTaskMarker(EKReminder *item) {
 }
 
 static NSDictionary *sciSchedule(EKEventStore *store, NSDate *start, NSDate *end, BOOL prompt, BOOL remindersOnly) {
-    NSString *eventError = remindersOnly ? nil : sciAccessError(store, EKEntityTypeEvent, prompt);
-    NSString *reminderError = sciAccessError(store, EKEntityTypeReminder, prompt);
+    // A passive dashboard read before the user connects a service is not
+    // a failure. Explicit connection and reminder sync still report errors.
+    BOOL passive = !prompt && !remindersOnly;
+    BOOL skipEvents = passive && [store.class authorizationStatusForEntityType:EKEntityTypeEvent] == EKAuthorizationStatusNotDetermined;
+    BOOL skipReminders = passive && [store.class authorizationStatusForEntityType:EKEntityTypeReminder] == EKAuthorizationStatusNotDetermined;
+    NSString *eventError = remindersOnly || skipEvents ? nil : sciAccessError(store, EKEntityTypeEvent, prompt);
+    NSString *reminderError = skipReminders ? nil : sciAccessError(store, EKEntityTypeReminder, prompt);
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     NSMutableArray *items = [NSMutableArray array];
     NSISO8601DateFormatter *iso = [[NSISO8601DateFormatter alloc] init];
     iso.timeZone = NSTimeZone.localTimeZone;
-    if (!remindersOnly && !eventError) {
+    if (!remindersOnly && !skipEvents && !eventError) {
         NSPredicate *predicate = [store predicateForEventsWithStartDate:start endDate:end calendars:nil];
         for (EKEvent *item in [store eventsMatchingPredicate:predicate]) {
             if (!item.startDate || !item.endDate) continue;
             [items addObject:@{@"id":item.eventIdentifier ?: item.calendarItemIdentifier ?: @"",
                 @"kind":@"event", @"title":item.title ?: @"", @"calendar":item.calendar.title ?: @"",
                 @"calendarId":item.calendar.calendarIdentifier ?: @"", @"start":[iso stringFromDate:item.startDate],
-                @"end":[iso stringFromDate:item.endDate]}];
+                @"end":[iso stringFromDate:item.endDate], @"allDay":@(item.allDay)}];
         }
     } else if (eventError) result[@"eventsError"] = eventError;
-    if (!reminderError) {
+    if (!skipReminders && !reminderError) {
         __block NSArray<EKReminder *> *itemsRead = nil;
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         NSPredicate *predicate = [store predicateForIncompleteRemindersWithDueDateStarting:start ending:end calendars:nil];

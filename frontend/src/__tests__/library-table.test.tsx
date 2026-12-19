@@ -24,7 +24,7 @@ describe("Library list and paper details", () => {
         doi: "10.1111/foo", arxiv: "2601.00123", project_ids: ["atlas"], revision: 2,
         annotations: [{ id: "a1" }], tags: ["Solar"], status: "unread", notes: "Check sample size", has_pdf: true,
         abstract: "A test abstract", citekey: "Lin2025" },
-      { id: "p2", title: "Second paper", tags: ["Cluster"], year: 2022, revision: 4 },
+      { id: "p2", title: "Second paper", tags: ["Cluster"], year: 2022, source_updated_date: "2022", revision: 4 },
     ];
     patches = [];
     conflict = false;
@@ -32,9 +32,14 @@ describe("Library list and paper details", () => {
       if (url === "/api/research/projects") return Response.json([{ id: "atlas", name: "Atlas" }]);
       if (url === "/api/research/papers") return Response.json(papers);
       if (url === "/api/research/papers?project=atlas") return Response.json(papers.filter(p => p.project_ids?.includes("atlas")));
-      if (url === "/api/research/papers/bibtex?paper=p1&paper=p2") return new Response("@article{Lin2025}\n@article{Second}");
-      if (url === "/api/research/papers/bibtex/save?paper=p1&paper=p2") return Response.json({ saved: true });
-      if (url === "/api/research/papers/p1/bibtex") return new Response("@article{Lin2025}");
+      if (url === "/api/research/papers/bibtex?current=true&paper=p1&paper=p2") return new Response("@article{Lin2025}\n@article{Second}");
+      if (url === "/api/research/papers/bibtex/save?current=true&paper=p1&paper=p2") return Response.json({ saved: true });
+      if (/^\/api\/research\/papers\/p\d+\/citation$/.test(String(url)) && init?.method === "POST") {
+        const request = JSON.parse(String(init.body));
+        return Response.json({ revision: request.revision, source: request.source,
+          formats: { bibtex: "@article{Lin2025}" }, confirmations: { bibtex: "hash" }, suggested_key: "Lin2025" });
+      }
+      if (url === "/api/research/papers/p1/bibtex?current=true") return new Response("@article{Lin2025}");
       if (url === "/api/research/papers/p1/removal") return Response.json({
         ...papers[0], confirmation: "reviewed", projects: [], relatedTasks: 0, annotations: 1,
       });
@@ -71,12 +76,14 @@ describe("Library list and paper details", () => {
       render(<ResearchPage />);
       const sheet = await screen.findByRole("dialog", { name: "导入文献" });
       expect(within(sheet).getByRole("button", {name:"本地 PDF"})).toHaveAttribute("aria-pressed", "true");
+      expect(within(sheet).queryByRole("switch", {name:"自动补全元数据"})).toBeNull();
       expect(location.search).toBe("?view=papers&project=atlas&ui=modern");
       await command("deletePaper");
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/removal"))).toBe(false);
       await user.click(within(sheet).getByRole("button", { name: "取消" }));
       await command("importIdentifier");
       const editor = await screen.findByRole("dialog", { name: "导入文献" });
+      expect(within(editor).getByRole("switch", {name:"自动补全元数据"})).toBeChecked();
       await user.type(within(editor).getByRole("textbox"), "2404.10066");
       await user.click(within(editor).getByRole("button", { name: "开始导入" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -100,7 +107,7 @@ describe("Library list and paper details", () => {
       await command("findPrevious");
       expect(selected()).toBe("p1");
       await user.type(search, "second");
-      expect(selected()).toBe("p2");
+      expect(selected()).toBeUndefined();
       await command("findPrevious");
       expect(selected()).toBe("p2");
       await command("find");
@@ -133,17 +140,17 @@ describe("Library list and paper details", () => {
       expect(new URLSearchParams(location.search).get("paper")).toBe("p1");
     });
 
-    it("uses exactly the checked rows for copying and saving, without opening an unrelated paper", async () => {
+    it("uses exactly the selected rows for copying and saving, without opening an unrelated paper", async () => {
       const user = userEvent.setup();
       render(<ResearchPage />);
       await user.click(await screen.findByRole("cell", {name:"Second paper"}));
       await command("externalPDF");
       expect(await screen.findByText("所选文献没有本地 PDF。")).toBeVisible();
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("native-file"))).toBe(false);
-      await user.click(screen.getByRole("button", {name:"多选"}));
+      fireEvent.click(screen.getByRole("cell", { name: "A very long title" }), { metaKey: true });
       await command("reader");
       expect(location.pathname).toBe("/research");
-      await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
+      expect(screen.queryByRole("checkbox")).toBeNull();
       await command("copyBibtex");
       await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("@article{Lin2025}\n@article{Second}"));
       await command("bibtex");
@@ -234,13 +241,18 @@ describe("Library list and paper details", () => {
     expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow", "328");
     vi.stubGlobal("innerWidth",900);
     fireEvent(window, new Event("resize"));
-    expect(screen.getByRole("button",{name:"标签与筛选"})).toBeVisible();
+    expect(screen.getByRole("button",{name:"筛选文献"})).toBeVisible();
     expect(screen.queryByRole("complementary",{name:"文献信息"})).toBeNull();
     await user.click(screen.getByRole("cell",{name:"Solar"}));
     expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow","356");
-    await user.click(screen.getByRole("button",{name:"收起文献信息"}));
+    const toggle = screen.getByRole("button", { name: "文献信息" });
+    expect(within(screen.getByRole("complementary", { name: "文献信息" })).queryByRole("button", { name: "收起文献信息" })).toBeNull();
+    toggle.focus();
+    await user.keyboard("{Escape}");
+    expect(toggle).toHaveFocus();
+    expect(screen.queryByRole("complementary", { name: "文献信息" })).toBeNull();
     vi.stubGlobal("innerWidth",1380);
-    fireEvent(window,new Event("resize"));
+    await act(async () => { fireEvent(window,new Event("resize")); });
     expect(sep("调整文献信息栏宽度")).toHaveAttribute("aria-valuenow","328");
   });
 
@@ -271,10 +283,10 @@ describe("Library list and paper details", () => {
     try {
       fireEvent.click(tag, {clientX:830, detail:1});
       expect(drawer()).toBeNull();
-      act(() => { vi.advanceTimersByTime(700); });
+      await act(async () => { vi.advanceTimersByTime(700); });
       expect(drawer()).toHaveTextContent("Second paper");
-      fireEvent.click(screen.getByRole("button", {name:"收起文献信息"}));
-      fireEvent.click(screen.getByRole("cell", {name:"A very long title"}), {clientX:120, detail:1});
+      fireEvent.click(screen.getByRole("button", {name:"文献信息"}));
+      await act(async () => { fireEvent.click(screen.getByRole("cell", {name:"A very long title"}), {clientX:120, detail:1}); });
       expect(drawer()).toHaveTextContent("A very long title");
     } finally { vi.useRealTimers(); }
   });
@@ -296,17 +308,17 @@ describe("Library list and paper details", () => {
     const menu = async () => user.click(await screen.findByRole("button", { name: "更多文献操作" }));
     await screen.findByRole("cell", {name:"Solar"});
     await menu();
-    expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex");
+    expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?current=true");
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button",{name:"Solar，1 篇"}));
     await menu();
-    expect(await screen.findByRole("link", {name:"当前结果 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?paper=p1");
+    expect(await screen.findByRole("link", {name:"当前结果 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?current=true&paper=p1");
     view.unmount();
     window.history.replaceState({}, "", "/research?view=library&project=atlas");
     render(<ResearchPage />);
     await screen.findByRole("cell", {name:"Solar"});
     await menu();
-    expect(await screen.findByRole("link", { name: "项目 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?project=atlas");
+    expect(await screen.findByRole("link", { name: "项目 BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?current=true&project=atlas");
   });
 
   it("drags a sidebar tag without filtering, persists ordering and leaves papers unchanged", async () => {
@@ -343,12 +355,13 @@ describe("Library list and paper details", () => {
     await user.type(editing, "DM{Enter}");
     await user.click(screen.getByRole("button",{name:"编辑标签 Solar"}));
     await user.click(await screen.findByRole("button", { name: "移除标签 Solar" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "阅读状态" }), "reading");
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "A very long title" }), { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "标为已读" }));
     await waitFor(() => expect(patches).toEqual([
       { revision: 2, tags: ["Solar", "Dark matter"] },
       { revision: 3, tags: ["Solar", "DM"] },
       { revision: 4, tags: ["DM"] },
-      { revision: 5, status: "reading" },
+      { revision: 5, status: "read" },
     ]));
     await user.click(screen.getByRole("button", { name: "标签" }));
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
@@ -375,15 +388,12 @@ describe("Library list and paper details", () => {
     expect(patches[1]).toEqual({ revision: 9, tags: ["Remote", "Local"] });
   });
 
-  it("removes only the inspected paper after impact review and exits batch before a single action", async () => {
+  it("retargets the selection by right-click and removes just that paper after impact review", async () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await screen.findByRole("cell",{name:"Second paper"});
-    await user.click(screen.getByRole("button",{name:"多选"}));
-    await user.click(await screen.findByRole("checkbox", { name: "Second paper" }));
-    expect(screen.getByRole("link",{name:"导出所选 BibTeX"})).toHaveAttribute("href","/api/research/papers/bibtex?paper=p2");
-    await user.click(screen.getByRole("button",{name:"退出多选"}));
-    await user.click(screen.getByRole("cell",{name:"A very long title"}));
+    await user.click(screen.getByRole("cell", { name: "Second paper" }));
+    expect(screen.getByRole("cell", { name: "Second paper" }).closest("tr")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("button", { name: "移除文献…" })).toBeNull();
     const remove = async () => {
       fireEvent.contextMenu(screen.getByRole("cell", { name: "A very long title" }), {button:2});
@@ -418,7 +428,7 @@ describe("Library list and paper details", () => {
     expect(menu).not.toBeInTheDocument();
     expect(papers).toHaveLength(2);
     fireEvent.contextMenu(cell, {button:2});
-    expect(await screen.findByRole("menuitem", {name:"导出 BibTeX"})).toBeVisible();
+    expect(await screen.findByRole("menuitem", {name:"导出引用…"})).toBeVisible();
   });
 
   it("customizes sections independently from columns and restores hidden annotations via the row menu", async () => {
@@ -431,11 +441,11 @@ describe("Library list and paper details", () => {
     fireEvent.contextMenu(within(pane).getByText("A very long title"), {button:2});
     const menu = within(await screen.findByRole("dialog", {name:"自定义信息栏"}));
     await user.click(menu.getByRole("switch", {name:"批注"}));
-    fireEvent.keyDown(menu.getByRole("button", {name:"拖动调整顺序 · 项目 & 标签"}), {altKey:true, key:"ArrowUp"});
+    fireEvent.keyDown(menu.getByRole("button", {name:"拖动调整顺序 · 附件"}), {altKey:true, key:"ArrowUp"});
     await user.keyboard("{Escape}");
     expect(within(pane).queryByRole("button",{name:"添加批注"})).toBeNull();
     const order = () => Array.from(document.querySelectorAll<HTMLElement>("[data-paper-section]"), el => el.dataset.paperSection);
-    expect(order().slice(0, 4)).toEqual(["info", "projects", "abstract", "attachments"]);
+    expect(order().slice(0, 4)).toEqual(["info", "abstract", "attachments", "references"]);
     await user.click(within(pane).getByRole("button",{name:"论文信息"}));
     expect(within(pane).getByText("PRD")).not.toBeVisible();
     fireEvent.contextMenu(title, {button:2});
@@ -445,7 +455,7 @@ describe("Library list and paper details", () => {
     render(<ResearchPage />);
     await screen.findByRole("cell", {name:"Solar"});
     expect(screen.getByRole("button",{name:"论文信息"})).toHaveAttribute("aria-expanded","false");
-    expect(order().slice(0, 4)).toEqual(["info", "projects", "abstract", "attachments"]);
+    expect(order().slice(0, 4)).toEqual(["info", "abstract", "attachments", "references"]);
     await user.click(screen.getByRole("button",{name:"文献信息"}));
     fireEvent.contextMenu(screen.getByRole("button", {name:"标题"}), {button:2});
     expect(await screen.findByRole("dialog",{name:"选择列"})).toBeVisible();
@@ -466,7 +476,7 @@ describe("Library list and paper details", () => {
     await choose(first,"批注");
     await user.click(screen.getByRole("button", {name:"添加批注"}));
     await user.type(screen.getByLabelText("批注内容"), "private note");
-    await user.click(screen.getByRole("button", {name:"收起文献信息"}));
+    await user.click(screen.getByRole("button", {name:"文献信息"}));
     expect(unload()).toBe(true);
     await user.click(screen.getByRole("button", {name:"文献信息"}));
     expect(screen.getByLabelText("批注内容")).toHaveValue("private note");
@@ -495,7 +505,7 @@ describe("Library list and paper details", () => {
       render(<ResearchPage />);
       await user.click(await screen.findByRole("button", {name:"添加批注"}));
       await user.type(screen.getByLabelText("批注内容"), "keep this note");
-      await user.click(screen.getByRole("button", {name:"收起文献信息"}));
+      await user.click(screen.getByRole("button", {name:"文献信息"}));
       await user.click(screen.getByRole("link", {name:"设置"}));
       await screen.findByRole("dialog", {name:"放弃未保存的批注？"});
       await user.keyboard("{Escape}");
@@ -529,20 +539,111 @@ describe("Library list and paper details", () => {
     await user.click(screen.getByRole("button", {name:"添加批注"}));
     await user.type(screen.getByLabelText("批注内容"), "pending");
     await user.click(screen.getByRole("cell", {name:"Second paper"}));
-    if (mode === "row") {
-      fireEvent.contextMenu(first, {button:2});
-      await user.click(await screen.findByRole("menuitem", {name:"从文献库移除…"}));
-    } else {
-      await user.click(screen.getByRole("button", {name:"多选"}));
-      await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
-      await user.click(screen.getByRole("button", {name:"从文献库移除…"}));
-    }
+    if (mode === "batch") fireEvent.click(first, { metaKey: true });
+    fireEvent.contextMenu(first, { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
     const review = await screen.findByRole("dialog", {name:"有未保存的批注"});
     expect(review).toHaveTextContent("A very long title");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/removal"))).toBe(false);
     await user.click(within(review).getByRole("button", { name:"查看批注" }));
     expect(screen.getByLabelText("批注内容")).toHaveValue("pending");
     expect(papers).toHaveLength(2);
+  });
+
+  it.each(["batch", "row editor", "inspector editor"])("blocks removal from the current project with a draft via the %s", async mode => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/research?view=library&project=atlas");
+    papers[0] = { ...papers[0], project_ids: ["atlas", "orion"] };
+    papers[1] = { ...papers[1], project_ids: ["atlas"] };
+    const fetcher = vi.mocked(fetch);
+    const fallback = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (url === "/api/research/projects") return Response.json([{id:"atlas",name:"Atlas"}, {id:"orion",name:"Orion"}]);
+      return fallback(url, init);
+    });
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"批注"}));
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "keep the draft");
+    if (mode === "batch") {
+      const second = screen.getByRole("cell", {name:"Second paper"});
+      fireEvent.click(second, {metaKey:true});
+      fireEvent.contextMenu(second, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name:"移出项目…"}));
+      const membership = within(await screen.findByRole("dialog", {name:"移出项目"}));
+      await user.click(membership.getByRole("checkbox", {name:/Atlas/}));
+      await user.click(membership.getByRole("button", {name:"应用"}));
+      const blocked = within(await screen.findByRole("dialog", {name:"有未保存的批注"}));
+      expect(blocked.getByText("A very long title")).toBeVisible();
+      expect(fetcher.mock.calls.some(([,init]) => init?.method === "PATCH")).toBe(false);
+      await user.click(blocked.getByRole("button", {name:"查看批注"}));
+    } else {
+      if (mode === "row editor") {
+        fireEvent.contextMenu(first, {button:2});
+        await user.click(await screen.findByRole("menuitem", {name:"编辑全部元数据…"}));
+      } else {
+        await user.click(screen.getByRole("button", {name:"编辑元数据"}));
+      }
+      const metadata = within(await screen.findByRole("dialog", {name:"编辑全部元数据"}));
+      await user.click(metadata.getByText("阅读、标签与项目"));
+      await user.click(metadata.getByRole("switch", {name:"Atlas"}));
+      await user.click(metadata.getByRole("button", {name:"保存修改"}));
+      expect(metadata.getByRole("alert")).toHaveTextContent("请先保存或取消这条批注");
+      expect(patches).toHaveLength(0);
+      await user.click(metadata.getByRole("button", {name:"取消"}));
+      await user.click(metadata.getByRole("button", {name:"放弃修改"}));
+    }
+    expect(screen.getByRole("cell", {name:"A very long title"})).toBeVisible();
+    expect(screen.getByLabelText("批注内容")).toHaveValue("keep the draft");
+  });
+
+  it("allows another project's membership to change while retaining the current annotation draft", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/research?view=library&project=atlas");
+    papers[0] = { ...papers[0], project_ids: ["atlas", "orion"] };
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"批注"}));
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "keep the draft");
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"移出项目…"}));
+    const membership = within(await screen.findByRole("dialog", {name:"移出项目"}));
+    await user.click(membership.getByRole("checkbox", {name:/orion/i}));
+    await user.click(membership.getByRole("button", {name:"应用"}));
+    await waitFor(() => expect(screen.queryByRole("dialog", {name:"移出项目"})).toBeNull());
+    expect(patches).toEqual([{revision:2, project_ids:["atlas"]}]);
+    expect(screen.getByLabelText("批注内容")).toHaveValue("keep the draft");
+  });
+
+  it("keeps annotation and metadata confirmations active across native and keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const stop = installShellMenuCommands();
+    vi.stubGlobal("sciStationCredentialSession", "fixture");
+    try {
+      render(<ResearchPage />);
+      const row = await screen.findByRole("cell", {name:"A very long title"});
+      await user.click(screen.getByRole("button", {name:"添加批注"}));
+      await user.type(screen.getByLabelText("批注内容"), "unsaved annotation");
+      fireEvent.contextMenu(row, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name:"编辑全部元数据…"}));
+      const metadata = within(await screen.findByRole("dialog", {name:"编辑全部元数据"}));
+      fireEvent.change(metadata.getByLabelText("标题"), {target:{value:"unsaved metadata"}});
+      act(() => { window.SciStationNav?.command?.("lab"); });
+      const annotation = within(await screen.findByRole("dialog", {name:"放弃未保存的批注？"}));
+      await user.click(annotation.getByRole("button", {name:"放弃并离开"}));
+      expect(await metadata.findByText("放弃未保存的修改？")).toBeVisible();
+      expect(window.location.pathname).toBe("/research");
+      await user.click(metadata.getByRole("button", {name:"继续编辑"}));
+      fireEvent.keyDown(window, {key:",", ctrlKey:true});
+      expect(await metadata.findByText("放弃未保存的修改？")).toBeVisible();
+      await user.click(metadata.getByRole("button", {name:"继续编辑"}));
+      expect(metadata.getByLabelText("标题")).toHaveValue("unsaved metadata");
+      expect(window.location.pathname).toBe("/research");
+    } finally { stop(); }
   });
 
   it.each([true, false])("waits for the pending note before navigation (save succeeds: %s)", async success => {
@@ -579,17 +680,27 @@ describe("Library list and paper details", () => {
     await user.type(screen.getByLabelText("批注内容"), "only once");
     let resolve!: (response: Response) => void;
     const pending = new Promise<Response>(done => { resolve = done; });
-    vi.mocked(fetch).mockImplementationOnce(() => pending)
-      .mockResolvedValueOnce(Response.json({}, {status:500}))
-      .mockResolvedValueOnce(Response.json({...papers[1], revision:5, annotations:[{id:"n", page:1, note:"only once"}]}));
+    // Reopening the pane can also request a citation preview. Only fail
+    // the first annotation refresh, irrespective of that independent read.
+    const fallback = vi.mocked(fetch).getMockImplementation()!;
+    let refreshes = 0;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).includes("/annotations") && init?.method === "POST") return pending;
+      if (url === "/api/research/papers/p2" && (init?.method || "GET") === "GET") {
+        if (++refreshes === 1) return Response.json({}, {status:500});
+        return Response.json({...papers[1], revision:5, annotations:[{id:"n", page:1, note:"only once"}]});
+      }
+      return fallback(url, init);
+    });
     await user.click(screen.getByRole("button", { name: "保存批注" }));
-    await user.click(screen.getByRole("button", { name: "收起文献信息" }));
+    await user.click(screen.getByRole("button", { name: "文献信息" }));
     await user.click(screen.getByRole("button", { name: "文献信息" }));
     await act(async () => resolve(Response.json({id:"n", note:"only once"}, {status:201})));
     await user.click(await screen.findByRole("button", {name:"重新读取"}));
     expect(await screen.findByText("only once")).toBeVisible();
+    expect(refreshes).toBe(2);
     expect(screen.queryByLabelText("批注内容")).toBeNull();
-    expect(vi.mocked(fetch).mock.calls.filter(([,init]) => init?.method === "POST")).toHaveLength(1);
+    expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes("/annotations") && init?.method === "POST")).toHaveLength(1);
   });
 
   it("persists visible columns, custom labels, order, width, density and sorting, and restores the default list", async () => {
@@ -597,9 +708,10 @@ describe("Library list and paper details", () => {
     localStorage.setItem(displayKey, JSON.stringify({...defaultDisplay(),density:"standard"}));
     const view = render(<ResearchPage />);
     await screen.findByRole("cell", { name: "A very long title" });
-    await user.click(screen.getByRole("button", { name: "年份" }));
+    await user.click(screen.getByRole("button", { name: "日期" }));
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
-    await user.click(screen.getByRole("button", { name: "选择列" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "日期" }), { button: 2 });
+    await screen.findByRole("dialog", { name: "选择列" });
     expect(screen.queryByRole("button", { name: "标准" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "格式" }));
     await user.click(screen.getByRole("switch", { name: "期刊 / 会议" }));
@@ -621,7 +733,7 @@ describe("Library list and paper details", () => {
     view.unmount();
     render(<ResearchPage />);
     await screen.findByRole("cell", { name: "A very long title" });
-    expect(screen.getAllByRole("columnheader").map(node => node.textContent)).toEqual(["撰稿人", "标题", "年份", "标签", "格式"]);
+    expect(screen.getAllByRole("columnheader").map(node => node.textContent)).toEqual(["撰稿人", "标题", "日期", "标签", "格式"]);
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("Second paper");
     expect(readDisplay().density).toBe("standard");
     expect(readDisplay().columns[0].width).toBe(192);
@@ -629,34 +741,80 @@ describe("Library list and paper details", () => {
     expect(readDisplay().columns[1].width).toBe(222);
     expect(cols[1].style.width).toBe("222px");
     expect([...cols].filter(col => !col.style.width)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "选择列" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "日期" }), { button: 2 });
+    await screen.findByRole("dialog", { name: "选择列" });
     await user.click(await screen.findByRole("button", { name: "恢复默认" }));
     expect(readDisplay()).toEqual({...defaultDisplay(),density:"standard"});
   });
 
-  it("exits bulk selection with Escape when focus is in the shared toolbar", async () => {
+  it("extends from the selected paper in the current sort order and unions a modified range", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+    papers.push(
+      { id: "p3", title: "Middle paper", published_date: "2023", revision: 1 },
+      { id: "p4", title: "Last paper", published_date: "2027", revision: 1 },
+    );
     const user = userEvent.setup();
     render(<ResearchPage />);
-    await screen.findByRole("cell", {name:"Solar"});
-    await user.click(screen.getByRole("button",{name:"多选"}));
-    const done = screen.getByRole("button",{name:"退出多选"});
-    done.focus();
-    await user.keyboard("{Escape}");
+    const first = await screen.findByRole("cell", { name: "A very long title" });
+    const second = screen.getByRole("cell", { name: "Second paper" });
+    const middle = screen.getByRole("cell", { name: "Middle paper" });
+    const last = screen.getByRole("cell", { name: "Last paper" });
+    await user.click(last);
+    fireEvent.click(first, { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: "日期" }));
+    fireEvent.click(second, { ctrlKey: true, shiftKey: true });
+    const picked = () => [...document.querySelectorAll("tr[aria-selected=true]")].map(row => row.getAttribute("data-paper-id"));
+    expect(picked()).toEqual(["p2", "p3", "p1", "p4"]);
+    expect(screen.getByText("已选 4 篇")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "多选" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByRole("button",{name:"多选"})).toHaveFocus();
+    fireEvent.click(middle, { shiftKey: true });
+    expect(picked()).toEqual(["p3", "p1"]);
+    fireEvent.keyDown(middle.closest("tr")!, { key: "ArrowUp", shiftKey: true });
+    expect(picked()).toEqual(["p2", "p3", "p1"]);
+    fireEvent.click(first, { ctrlKey: true });
+    expect(picked()).toEqual(["p2", "p3"]);
+  });
+
+  it("distinguishes a cleared selection from an empty library and keeps batch help accessible", async () => {
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    fireEvent.click(first, {metaKey:true});
+    expect(screen.getByText("选择一篇文献查看详情。")).toBeVisible();
+    fireEvent.click(first);
+    fireEvent.click(screen.getByRole("cell", {name:"Second paper"}), {shiftKey:true});
+    const hint = screen.getByText("已选 2 篇文献。右键可批量操作。");
+    expect(hint.closest("[inert]")).toBeNull();
+  });
+
+  it("keeps a macOS Ctrl-click on a selected row as a context-menu gesture", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+    const user = userEvent.setup();
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", { name: "A very long title" });
+    const second = screen.getByRole("cell", { name: "Second paper" });
+    await user.click(first);
+    fireEvent.click(second, { metaKey: true });
+    fireEvent.click(second, { ctrlKey: true });
+    fireEvent.contextMenu(second, { ctrlKey: true, button: 2 });
+    const menu = within(await screen.findByRole("menu", { name: "文献操作" }));
+    expect(menu.getByText("已选 2 篇文献")).toBeVisible();
+    expect(menu.queryByRole("menuitem", { name: "编辑全部元数据…" })).toBeNull();
+    await user.click(menu.getByRole("menuitem", { name: "导出引用…" }));
+    expect(await screen.findByRole("dialog", { name: "导出引用 · 2 篇" })).toBeVisible();
   });
 
   it("keeps the compact drawer closed and applies up to three ordered sort rules from a header", async () => {
     vi.stubGlobal("innerWidth", 900);
     const user = userEvent.setup();
     render(<ResearchPage />);
-    const year = await screen.findByRole("button", {name:"年份"});
+    const year = await screen.findByRole("button", {name:"日期"});
     expect(document.querySelectorAll("thead svg")).toHaveLength(0);
     fireEvent.keyDown(year, {key:"F10", shiftKey:true});
     const menu = within(await screen.findByRole("dialog", {name:"选择列"}));
     expect(screen.queryByRole("complementary", {name:"文献信息"})).toBeNull();
     const button = (name: string) => menu.getByRole("button", {name});
-    await user.click(button("年份降序"));
+    await user.click(button("日期降序"));
     await user.click(button("作者升序"));
     await user.click(button("标题升序"));
     expect(button("标签降序")).toBeDisabled();
@@ -669,7 +827,7 @@ describe("Library list and paper details", () => {
     expect(readDisplay().secondary?.[0]).toEqual({id:"authors",ascending:false});
     await user.click(button("作者降序"));
     expect(button("标签降序")).toBeEnabled();
-    await user.click(menu.getByRole("switch", {name:"年份"}));
+    await user.click(menu.getByRole("switch", {name:"日期"}));
     expect(readDisplay().sort).toBe("title");
     expect(document.querySelectorAll("thead svg")).toHaveLength(1);
     await user.keyboard("{Escape}");
@@ -703,6 +861,9 @@ describe("Library list and paper details", () => {
     let finishPatch!: (response: Response) => void;
     let finishFetch!: (response: Response) => void;
     const patch = new Promise<Response>(resolve => {finishPatch=resolve});
+    const display = defaultDisplay();
+    display.columns = display.columns.map(column => column.id === "status" ? { ...column, visible: true } : column);
+    localStorage.setItem(displayKey, JSON.stringify(display));
     const stale = new Promise<Response>(resolve => {finishFetch=resolve});
     render(<ResearchPage />);
     await screen.findByRole("cell", {name:"Solar"});
@@ -712,27 +873,143 @@ describe("Library list and paper details", () => {
       if (url === "/api/research/papers/p1" && init?.method === "PATCH") return patch;
       return normal(url, init);
     });
-    await user.selectOptions(screen.getByRole("combobox", {name:"阅读状态"}), "read");
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "Solar" }), { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "标为已读" }));
     await act(async () => navigate("/research?view=library&project=atlas"));
     await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url === "/api/research/papers?project=atlas")).toBe(true));
     await act(async () => finishPatch(Response.json({...papers[0],status:"read",revision:3})));
     await act(async () => finishFetch(Response.json([papers[0]])));
     await screen.findByRole("heading", {name:"Atlas / 文献"});
-    expect(screen.getByRole("combobox", {name:"阅读状态"})).toHaveValue("read");
+    expect(screen.getByRole("cell", { name: "已读" })).toBeVisible();
   });
 
-  it("marks only the filtered set as read and re-enables filters on success", async () => {
+  it.each(["", "atlas"])("marks only selected visible papers from the shared menu in scope %s", async project => {
+    papers[1] = { ...papers[1], project_ids: ["atlas"] };
+    window.history.replaceState({}, "", "/research?view=library" + (project ? "&project=" + project : ""));
     const user = userEvent.setup();
     render(<ResearchPage />);
-    await user.click(await screen.findByRole("button",{name:"Solar，1 篇"}));
-    await user.click(screen.getByRole("button", {name:"多选"}));
-    expect(screen.getByRole("button",{name:"筛选文献"})).toBeDisabled();
-    await user.click(screen.getByRole("checkbox", {name:"全选可见文献"}));
-    await user.click(screen.getByRole("button", {name:"标为已读"}));
-    await waitFor(() => expect(screen.getByRole("button",{name:"筛选文献"})).toBeEnabled());
-    expect(patches).toEqual([{revision:2, status:"read"}]);
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByRole("combobox",{name:"阅读状态"})).toHaveValue("read");
+    const first = await screen.findByRole("cell", { name: "A very long title" });
+    await user.click(first);
+    fireEvent.click(screen.getByRole("cell", { name: "Second paper" }), { metaKey: true });
+    expect(screen.getByRole("button", { name: "筛选文献" })).toBeEnabled();
+    const nav = screen.getByRole("button", { name: "切换导航" });
+    if (nav.getAttribute("aria-expanded") === "false") await user.click(nav);
+    await user.click(screen.getByRole("button", { name: "Solar，1 篇" }));
+    expect(screen.queryByRole("cell", { name: "Second paper" })).toBeNull();
+    const filter = screen.getByRole("button", { name: "筛选文献" });
+    expect(filter).toHaveAttribute("aria-pressed", "true");
+    await user.click(nav);
+    expect(screen.queryByRole("button", { name: "Solar，1 篇" })).toBeNull();
+    expect(screen.getByRole("button", { name: "筛选文献" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "筛选文献" }));
+    const filters = within(await screen.findByRole("dialog", { name: "筛选文献" }));
+    expect(filters.getByRole("button", { name: "Solar，1 篇" })).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard("{Escape}");
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "A very long title" }), { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "标为已读" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "筛选文献" })).toBeEnabled());
+    expect(patches).toEqual([{ revision: 2, status: "read" }]);
+    await user.click(screen.getByRole("button", { name: "筛选文献" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "筛选文献" })).getByRole("button", { name: "清除筛选" }));
+    expect(screen.getByRole("cell", { name: "Second paper" }).closest("tr")).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("routes batch project and tag dialogs to the active selection and removes only membership", async () => {
+    const user = userEvent.setup();
+    papers[0] = { ...papers[0], core_project_ids: ["atlas"] };
+    render(<ResearchPage />);
+    const firstCell = await screen.findByRole("cell", { name: "A very long title" });
+    await user.click(firstCell);
+    fireEvent.click(screen.getByRole("cell", { name: "Second paper" }), { metaKey: true });
+    fireEvent.contextMenu(firstCell, { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "添加标签…" }));
+    const tags = within(await screen.findByRole("dialog", { name: "添加标签" }));
+    expect(tags.getByText("已选 2 篇文献")).toBeVisible();
+    await user.click(tags.getByRole("button", { name: "取消" }));
+    fireEvent.contextMenu(firstCell, { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "移出项目…" }));
+    const projects = within(await screen.findByRole("dialog", { name: "移出项目" }));
+    expect(projects.getByText("已选 2 篇文献")).toBeVisible();
+    await user.click(projects.getByRole("checkbox", { name: /Atlas/ }));
+    await user.click(projects.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "移出项目" })).toBeNull());
+    expect(patches).toEqual([{ revision: 2, project_ids: [], core_project_ids: [] }]);
+    expect(screen.getByRole("cell", { name: "A very long title" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "Second paper" })).toBeVisible();
+  });
+
+  it.each(["complete", "cancel", "retry", "residue"] as const)("keeps the selection consistent after a tag rename with outcome %s", async outcome => {
+    papers[1] = { ...papers[1], tags: ["Solar"] };
+    papers.push({ id: "p3", title: "Unrelated paper", tags: ["Cluster"], revision: 1 });
+    const user = userEvent.setup();
+    const fetcher = vi.mocked(fetch);
+    const normal = fetcher.getMockImplementation()!;
+    let completeFirstAttempt!: (response: Response) => void;
+    const secondWrite = new Promise<Response>(resolve => { completeFirstAttempt = resolve; });
+    let writes = 0;
+    fetcher.mockImplementation(async (url, init) => {
+      if (url !== "/api/research/papers/p2") return normal(url, init);
+      if (init?.method !== "PATCH") return Response.json(papers[1]);
+      const patch = JSON.parse(String(init.body));
+      expect(patch.tags).toEqual(["Sol"]);
+      if (++writes === 1) return secondWrite;
+      papers[1] = { ...papers[1], tags: patch.tags, revision: patch.revision + 1 };
+      return Response.json(papers[1]);
+    });
+    render(<ResearchPage />);
+    await screen.findByRole("cell", { name: "A very long title" });
+    const nav = screen.getByRole("button", { name: "切换导航" });
+    if (nav.getAttribute("aria-expanded") === "false") await user.click(nav);
+    await user.click(screen.getByRole("button", { name: "Solar，2 篇" }));
+    const first = screen.getByRole("cell", { name: "A very long title" });
+    await user.click(first);
+    fireEvent.click(screen.getByRole("cell", { name: "Second paper" }), { metaKey: true });
+    fireEvent.contextMenu(first, { button: 2 });
+    await user.click(await screen.findByRole("menuitem", { name: "管理标签…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "管理标签" }));
+    await user.selectOptions(await dialog.findByLabelText("全库标签"), "Solar");
+    await user.type(dialog.getByLabelText("新标签名"), "Sol");
+    await user.click(dialog.getByRole("button", { name: "重命名标签" }));
+
+    const row = (id: string) => document.querySelector(`tr[data-paper-id="${id}"]`);
+    await waitFor(() => expect(writes).toBe(1));
+    expect(row("p1")).toBeNull();
+    expect(row("p2")).toHaveAttribute("aria-selected", "true");
+    expect(row("p3")).toBeNull();
+    if (outcome === "complete" || outcome === "residue") {
+      papers[1] = { ...papers[1], tags: ["Sol"], revision: 5 };
+      if (outcome === "residue") papers[2] = { ...papers[2], tags: ["Solar"], revision: 2 };
+      await act(async () => completeFirstAttempt(Response.json(papers[1])));
+      if (outcome === "residue") await user.click(await dialog.findByRole("button", { name: "完成" }));
+    } else {
+      await act(async () => completeFirstAttempt(Response.json({ error: "Stale" }, { status: 409 })));
+      expect(await dialog.findByRole("alert")).toHaveTextContent("Second paper");
+      if (outcome === "retry") await user.click(dialog.getByRole("button", { name: "重试" }));
+      else await user.click(dialog.getByRole("button", { name: "取消" }));
+    }
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "管理标签" })).toBeNull());
+    expect(writes).toBe(outcome === "retry" ? 2 : 1);
+    expect(patches).toEqual([{ revision: 2, tags: ["Sol"] }]);
+    if (outcome === "residue") {
+      expect(row("p1")).toBeNull();
+      expect(row("p2")).toBeNull();
+      expect(row("p3")).toHaveAttribute("aria-selected", "false");
+      expect(screen.getByRole("button", { name: "Solar，1 篇" })).toHaveAttribute("aria-pressed", "true");
+    } else if (outcome === "cancel") {
+      expect(row("p3")).toBeNull();
+      expect(row("p1")).toBeNull();
+      expect(row("p2")).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("button", { name: "Solar，1 篇" })).toHaveAttribute("aria-pressed", "true");
+      await user.click(screen.getByRole("button", { name: "Sol，1 篇" }));
+      expect(row("p1")).toHaveAttribute("aria-selected", "false");
+      expect(row("p2")).toBeNull();
+    } else {
+      expect(row("p3")).toBeNull();
+      expect(row("p1")).toHaveAttribute("aria-selected", "true");
+      expect(row("p2")).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("button", { name: "Sol，2 篇" })).toHaveAttribute("aria-pressed", "true");
+    }
   });
 
   it("rejects malformed display preferences and ignores stale fields", () => {

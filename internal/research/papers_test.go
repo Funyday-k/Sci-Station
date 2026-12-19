@@ -367,8 +367,16 @@ func TestDiscoveryReusesArxivPaperAcrossVersionsAndScopesQueue(t *testing.T) {
 // PDF numbered objects and xref positions are generated here so both rotation
 // and a non-zero crop origin are known independently of PDFKit.
 func readerFixture(t *testing.T) string {
+	return readerFixtureWithOutline(t, false)
+}
+
+func readerFixtureWithOutline(t *testing.T, outline bool) string {
 	t.Helper()
-	stream := "BT /F1 24 Tf 55 148 Td (Evidence sample) Tj ET\n"
+	return readerFixtureWithText(t, outline, "BT /F1 24 Tf 55 148 Td (Evidence sample) Tj ET\n")
+}
+
+func readerFixtureWithText(t *testing.T, outline bool, stream string) string {
+	t.Helper()
 	page := "/Type /Page /Parent 2 0 R /MediaBox [0 0 300 260] /CropBox [20 30 270 220] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R"
 	objects := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
@@ -377,6 +385,15 @@ func readerFixture(t *testing.T) string {
 		"<< " + page + " /Rotate 90 >>",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(stream), stream),
+	}
+	if outline {
+		objects[0] = "<< /Type /Catalog /Pages 2 0 R /Outlines 7 0 R >>"
+		objects = append(objects,
+			"<< /Type /Outlines /First 8 0 R /Last 10 0 R /Count 3 >>",
+			"<< /Title (Intro) /Parent 7 0 R /Dest [3 0 R /Fit] /First 9 0 R /Last 9 0 R /Count 1 /Next 10 0 R >>",
+			"<< /Title (Results) /Parent 8 0 R /A << /S /GoTo /D [4 0 R /Fit] >> >>",
+			"<< /Title (External) /Parent 7 0 R /Prev 8 0 R /A << /S /URI /URI (https://example.invalid/) >> >>",
+		)
 	}
 	var pdf strings.Builder
 	pdf.WriteString("%PDF-1.5\n")

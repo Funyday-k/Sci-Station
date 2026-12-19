@@ -185,7 +185,8 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	for path, methods := range doc.Paths {
 		if !strings.HasPrefix(path, "/api/research/") && !strings.HasPrefix(path, "/api/studio/projects") &&
 			path != "/api/studio/sessions" && path != "/api/studio/sessions/{id}" &&
-			path != "/api/studio/sessions/{id}/members" && path != "/api/studio/settings" {
+			path != "/api/studio/sessions/{id}/members" && path != "/api/studio/settings" &&
+			path != "/api/studio/model-favorites" {
 			continue
 		}
 		for method, raw := range methods {
@@ -356,6 +357,8 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	}
 	type object = map[string]any
 	fields := func(raw []byte) object { return scienceWorkflowDecode[object](t, raw) }
+	run("getModelFavorites", 200, "", nil)
+	run("setModelFavorite", 200, "", object{"model_id": studioFixtureModel, "favorite": true})
 	sessionRequest := func(topic string, scope object) object {
 		payload := object{"topic": topic, "members": studioFixtureMembers(studioFixtureModel), "start_agenda_draft": false}
 		for key, value := range scope {
@@ -393,17 +396,22 @@ func TestPublishedResearchOpenAPI(t *testing.T) {
 	modules := fields(run("getResearchModules", 200, projectQuery, nil))
 	run("updateResearchModules", 200, projectQuery, object{"revision": modules["revision"], "action": "set", "id": "ai-lab", "enabled": true})
 
-	metadata := object{"title": "Local API fixture", "skip_metadata_lookup": true, "project_ids": []string{projectID}}
+	metadata := object{"title": "Local API fixture", "skip_metadata_lookup": true, "project_ids": []string{projectID}, "citekey_mode": "{title}-{year}"}
 	run("previewResearchPaperImport", 200, "", metadata)
 	paper := fields(run("importResearchPaper", 201, "", metadata))
 	paperID = paper["id"].(string)
 	run("listResearchPapers", 200, projectQuery+"&paper="+paperID, nil)
 	run("getResearchPaper", 200, "", nil)
-	run("updateResearchPaper", 200, "", object{"revision": paper["revision"], "core_project_ids": []string{projectID}})
+	paper = fields(run("updateResearchPaper", 200, "", object{"revision": paper["revision"], "core_project_ids": []string{projectID}}))
 	run("getResearchPaperCitation", 200, "?format=ris", nil)
+	citation := fields(run("previewResearchPaperCitation", 200, "", object{"revision": paper["revision"], "source": "library"}))
+	run("saveResearchPaperCitation", 200, "", object{"revision": paper["revision"], "format": "ris",
+		"text": citation["formats"].(map[string]any)["ris"], "confirmation": citation["confirmations"].(map[string]any)["ris"]})
+	run("exportSelectedCitations", 200, "", object{"format": "gb7714", "papers": []object{{"id": paperID, "revision": paper["revision"]}}})
 	run("exportResearchLibraryBibtex", 200, projectQuery, nil)
 	run("exportResearchPaperBibtex", 200, "", nil)
 	run("attachResearchPaperPDF", 200, "", scienceWorkflowPDF("An isolated PDF fixture."))
+	run("getResearchPaperPages", 200, "", nil)
 	run("getResearchPaperPDF", 200, "", nil)
 	run("inspectResearchPaperPDF", 200, "", nil)
 

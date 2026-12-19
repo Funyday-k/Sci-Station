@@ -1,11 +1,10 @@
-import { createContext, useCallback, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useState } from "react";
 import type { TextSize } from "@/bridge/appearance";
 
 export const LibraryLayout = createContext<{
   slot: HTMLDivElement | null;
   toolbarSlot: HTMLDivElement | null;
   countSlot: HTMLDivElement | null;
-  projectActions?: ReactNode;
   compact: boolean;
   available: number;
   minList: number;
@@ -48,7 +47,7 @@ function initialNavigationWidth() {
   return defaultNavigationWidth;
 }
 
-export function useLibraryLayout(textSize: TextSize | undefined, open: boolean, switching: boolean) {
+export function useLibraryLayout(textSize: TextSize | undefined, open: boolean, switching: boolean, project = false) {
   const [{ width, height }, setViewport] = useState(viewport);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
@@ -60,22 +59,21 @@ export function useLibraryLayout(textSize: TextSize | undefined, open: boolean, 
     try { return localStorage.getItem("studio.library-inspector") !== "collapsed"; } catch { return true; }
   });
   useEffect(() => {
-    if (!textSize) return;
     const update = () => setViewport(viewport());
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [textSize]);
+  }, []);
 
   const toggleCompact = useCallback(() => setExpandCompact(value => !value), []);
-  const compact = width < 772 || (width < 1000 ? !expandCompact : !open);
+  const compact = width < 772 || (width < 1000 && !project ? !expandCompact : !open);
   const minList = textSize === "extra-large" ? 808 : 784;
   const room = width - minList - 280 - 8;
   const maxNav = Math.max(172, Math.min(352, width - 600, pinned && room >= defaultNavigationWidth ? room : 352));
   const navWidth = width < 596 ? 0 : compact ? 58 : Math.min(maxNav, Math.max(172, nav));
   const maxTags = Math.max(108, Math.min(height - 210, Math.round(height * .68)));
   return {
-    navWidth, maxNav, setNav, setSlot, setToolbarSlot, setCountSlot, maxTags, tags: Math.min(maxTags, Math.max(108, tagHeight)), setTagHeight,
+    width, navWidth, maxNav, setNav, setSlot, setToolbarSlot, setCountSlot, maxTags, tags: Math.min(maxTags, Math.max(108, tagHeight)), setTagHeight,
     narrow: width < 1000, canExpand: width >= 772, toggleCompact,
     frame: {
       // These targets live outside the inert research content. Detach the old

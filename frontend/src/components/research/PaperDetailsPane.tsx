@@ -11,15 +11,15 @@ import { defaults, panelKey, readLayout, sectionNames, sections, toggleSection, 
 interface PaneProps {
   en: boolean;
   width: number;
-  onClose: () => void;
   record?: InspectorProps;
   navigation?: ReactNode;
-  footer?: ReactNode;
   batch?: boolean;
+  empty?: boolean;
+  selectionCount?: number;
   annotationRequest?: number;
 }
 
-export function PaperDetailsPane({ en, width, onClose, record, navigation, footer, batch, annotationRequest }: PaneProps) {
+export function PaperDetailsPane({ en, width, record, navigation, batch, empty, selectionCount = 0, annotationRequest }: PaneProps) {
   const [layout, setLayout] = useState(readLayout);
   const [menu, setMenu] = useState(false);
   const [anchor, setAnchor] = useState<{ heading: HTMLButtonElement; getBoundingClientRect: () => DOMRect } | null>(null);
@@ -28,7 +28,6 @@ export function PaperDetailsPane({ en, width, onClose, record, navigation, foote
   const body = useRef<HTMLDivElement>(null);
   const title = en ? "Paper details" : "文献信息";
   const customize = en ? "Customize paper details" : "自定义信息栏";
-  const close = en ? "Close paper details" : "收起文献信息";
   function change(next: PanelLayout) {
     setLayout(next);
     try {
@@ -107,14 +106,15 @@ export function PaperDetailsPane({ en, width, onClose, record, navigation, foote
           </Popover.Positioner>
         </Popover.Portal>}
       </Popover.Root>
-      <Button size="icon" variant="ghost" title={close} aria-label={close} onClick={onClose}><X size={17} /></Button>
     </div>
     {failed && <p role="alert" className="px-3 text-sm text-warning">{en ? "Layout changes apply to this view only." : "布局仅在当前页面生效。"}</p>}
-    <div ref={body} data-reorder-scroll="" key={record?.row.paper.id} tabIndex={0} inert={batch} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", batch && "opacity-60")}>
+    <div ref={body} data-reorder-scroll="" key={record?.row.paper.id} tabIndex={record ? 0 : undefined} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {record ? <PaperInspector {...record} layout={layout} onFold={key => change({ ...layout, folded: toggleSection(layout.folded, key) })} />
-        : <p className="p-4 text-sm text-ink-muted">{en ? "No paper selected." : "暂无文献。"}</p>}
+        : <p className="p-4 text-sm text-ink-muted">{selectionCount > 1
+          ? en ? `${selectionCount} papers selected. Right-click for bulk actions.` : `已选 ${selectionCount} 篇文献。右键可批量操作。`
+          : empty ? en ? "No papers to display." : "暂无可显示的文献。"
+          : en ? "Select a paper to view its details." : "选择一篇文献查看详情。"}</p>}
     </div>
-    {footer && <div inert={batch} className="flex shrink-0 justify-end border-t border-line px-2 py-1.5">{footer}</div>}
   </aside>;
 }
 

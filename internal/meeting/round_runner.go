@@ -29,6 +29,7 @@ type RoundOptions struct {
 	Continuous      *ContinuousConfig
 	Preset, Phase   string
 	ExpectedModel   string
+	RequestID       string
 	AgendaVersion   *int
 	MaterialIDs     []string
 	RequireSubagent bool
@@ -36,6 +37,9 @@ type RoundOptions struct {
 
 // StartRound snapshots the selected plan and effective permissions.
 func (e *Engine) StartRound(id, note, target string, expectedRound int, options RoundOptions) (*Session, error) {
+	if options.RequestID != "" && !validRequestID.MatchString(options.RequestID) {
+		return nil, errors.New("无效的运行请求标识")
+	}
 	if err := validateRoundNote(note); err != nil {
 		return nil, err
 	}
@@ -224,6 +228,12 @@ func (e *Engine) StartRound(id, note, target string, expectedRound int, options 
 		}
 		e.cancels[id] = cancel
 		e.activeRounds[id] = len(s.Rounds)
+		if options.RequestID != "" {
+			if e.activeRequests == nil {
+				e.activeRequests = make(map[string]string)
+			}
+			e.activeRequests[id] = options.RequestID
+		}
 		e.workers.Add(1)
 		snapshot = clone(s)
 		return nil
@@ -280,7 +290,39 @@ func (e *Engine) Cancel(id string) (*Session, error) {
 	return e.cancelRound(id, nil)
 }
 
+// CancelSubmission compares the original request while holding the same lock
+// that accepts a run. An observed round can also be stopped after reopening
+// the conversation, when the client no longer has its transient request ID.
+func (e *Engine) CancelSubmission(id string, round int, requestID string) (*Session, error) {
+	if round < 1 || (requestID != "" && !validRequestID.MatchString(requestID)) {
+		return nil, errors.New("请提供有效的运行轮次和请求标识")
+	}
+	return e.cancelIf(id, func(s *Session) error {
+		e.cancelMu.Lock()
+		current := e.activeRequests[id]
+		e.cancelMu.Unlock()
+		if len(s.Rounds) != round || s.Status != "running" || (requestID != "" && current != requestID) {
+			return fmt.Errorf("%w: 原请求未运行或轮次已变化", ErrConflict)
+		}
+		return nil
+	})
+}
+
 func (e *Engine) cancelRound(id string, expected *int) (*Session, error) {
+	return e.cancelIf(id, func(s *Session) error {
+		if expected != nil {
+			if err := s.requireLinkedRoundtable(); err != nil {
+				return err
+			}
+			if len(s.Rounds) != *expected || s.Status != "running" || !s.Continuous.active() {
+				return fmt.Errorf("%w: 圆桌状态已变化，请刷新后重试", ErrConflict)
+			}
+		}
+		return nil
+	})
+}
+
+func (e *Engine) cancelIf(id string, check func(*Session) error) (*Session, error) {
 	var result *Session
 	err := e.locked(func() error {
 		s, err := e.load(id)
@@ -290,13 +332,8 @@ func (e *Engine) cancelRound(id string, expected *int) (*Session, error) {
 		if err = e.recover(s); err != nil {
 			return err
 		}
-		if expected != nil {
-			if err := s.requireLinkedRoundtable(); err != nil {
-				return err
-			}
-			if len(s.Rounds) != *expected || s.Status != "running" || !s.Continuous.active() {
-				return fmt.Errorf("%w: 圆桌状态已变化，请刷新后重试", ErrConflict)
-			}
+		if err := check(s); err != nil {
+			return err
 		}
 		if s.Status == "running" && !s.CancelRequested {
 			s.CancelRequested = true
@@ -465,6 +502,7 @@ func (e *Engine) run(ctx context.Context, id string, lease *os.File, cancel cont
 		e.cancelMu.Lock()
 		delete(e.cancels, id)
 		delete(e.activeRounds, id)
+		delete(e.activeRequests, id)
 		e.cancelMu.Unlock()
 		release(lease)
 		released = true

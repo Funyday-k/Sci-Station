@@ -16,6 +16,67 @@ import (
 	"testing"
 )
 
+func TestReaderOutlineKeepsOnlyLocalDestinations(t *testing.T) {
+	type bookmark struct {
+		Title       string
+		Page, Depth int
+	}
+	for _, outline := range []bool{true, false} {
+		data, err := nativePDFPage(readerFixtureWithOutline(t, outline), "info", 0, "")
+		var info struct {
+			Pages   int
+			Outline []bookmark
+		}
+		if err != nil || json.Unmarshal(data, &info) != nil || info.Pages != 2 {
+			t.Fatalf("info %q %v", data, err)
+		}
+		if !outline && info.Outline != nil || outline && (len(info.Outline) != 2 ||
+			info.Outline[0] != (bookmark{"Intro", 1, 0}) || info.Outline[1] != (bookmark{"Results", 2, 1})) {
+			t.Fatalf("unexpected outline: %s", data)
+		}
+	}
+}
+
+func TestReaderGlyphsStayInsideTheirWordAfterLineBreaks(t *testing.T) {
+	var stream strings.Builder
+	for line := 0; line < 8; line++ {
+		fmt.Fprintf(&stream, "BT /F1 11 Tf 35 %d Td (Entry %d. The first ledger lists a sample.) Tj ET\n", 202-18*line, line)
+	}
+	file := readerFixtureWithText(t, false, stream.String())
+	for _, page := range []int{1, 2} {
+		data, err := nativePDFPage(file, "page", page, "")
+		var result struct {
+			Words []struct {
+				Text   string
+				Box    struct{ X, Y, Width, Height float64 }
+				Glyphs [][5]float64
+			}
+		}
+		if err != nil || json.Unmarshal(data, &result) != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		ledgers := 0
+		for _, word := range result.Words {
+			if word.Text == "ledger" {
+				ledgers++
+				if len(word.Glyphs) != len(word.Text) {
+					t.Fatalf("missing glyphs on page %d: %+v", page, word)
+				}
+			}
+			const eps = 1e-5
+			b := word.Box
+			for _, g := range word.Glyphs {
+				if g[1] < b.X-eps || g[2] < b.Y-eps || g[1]+g[3] > b.X+b.Width+eps || g[2]+g[4] > b.Y+b.Height+eps {
+					t.Fatalf("glyph outside word on page %d: %+v", page, word)
+				}
+			}
+		}
+		if ledgers != 8 {
+			t.Fatalf("expected all eight lines on page %d, got %d", page, ledgers)
+		}
+	}
+}
+
 func TestReaderCropRotateSearchAndRasterAlignment(t *testing.T) {
 	file := readerFixture(t)
 	info, err := nativePDFPage(file, "info", 0, "")
@@ -29,10 +90,12 @@ func TestReaderCropRotateSearchAndRasterAlignment(t *testing.T) {
 		}
 		var d struct {
 			Width, Height float64
+			Rotation      int
 			Text          string
 			Words         []struct {
-				Text string
-				Box  struct{ X, Y, Width, Height float64 }
+				Text   string
+				Box    struct{ X, Y, Width, Height float64 }
+				Glyphs [][5]float64
 			}
 		}
 		if err := json.Unmarshal(result, &d); err != nil {
@@ -43,6 +106,16 @@ func TestReaderCropRotateSearchAndRasterAlignment(t *testing.T) {
 		}
 		if page == 1 && (d.Width != 250 || d.Height != 190) || page == 2 && (d.Width != 190 || d.Height != 250) {
 			t.Fatalf("wrong rotated size %+v", d)
+		}
+		word := d.Words[0]
+		if len(word.Glyphs) != len("Evidence") || d.Rotation != (page-1)*90 {
+			t.Fatalf("missing character geometry: %+v", d)
+		}
+		first, last := word.Glyphs[0], word.Glyphs[len(word.Glyphs)-1]
+		if first[0] != 1 || last[0] != 8 ||
+			page == 1 && (first[1] >= last[1] || first[3] >= word.Box.Width) ||
+			page == 2 && (first[2] >= last[2] || first[4] >= word.Box.Height) {
+			t.Fatalf("glyphs do not follow display direction: %+v", word)
 		}
 		rendered, err := nativePDFPage(file, "image", page, "")
 		if err != nil {
