@@ -17,6 +17,8 @@
 
 PDFKit 的选段批注、OCR 和本地 PDF 转换，以及 Apple 日历和提醒事项连接，属于 macOS 功能。
 
+在聊天、圆桌席位或提示词访谈中打开模型菜单，左侧可按厂商筛选。点模型右侧的星标即可收藏这个来源，当前模型保持不变。同一工作区的三个入口共用收藏。
+
 [macOS 中文教程](docs/TUTORIAL.zh-CN.md) · [English](docs/README.en.md)
 
 ## 从源码运行（macOS）

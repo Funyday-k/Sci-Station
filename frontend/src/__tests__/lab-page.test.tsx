@@ -265,6 +265,9 @@ describe("LabPage", () => {
     expect(screen.getByRole("button", { name: "确认并开始" })).toBeDisabled();
   });
   it("plans before creating a pair and connects the organizer to published statements only", async () => {
+    window.history.replaceState({}, "", "/lab");
+    let finishOrganizer!: (value: Response) => void;
+    const organizer = new Promise<Response>(resolve => { finishOrganizer = resolve; });
     const plan = { question: "讨论证据？", method: "交叉核查", expected_result: "判断可信度", roles: ["检查", "比较", "核对"] };
     const parent = { id: "host", topic: plan.question, seats: ["a"], status: "ready", rounds: [] };
     const group = { id: "rt", parent_session_id: "host", parent_round: 0, roundtable_plan: plan,
@@ -283,7 +286,7 @@ describe("LabPage", () => {
       if (path === "/api/studio/roundtable-plan") return Response.json(plan);
       if (path === "/api/studio/sessions" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
-        if (body.conversation_mode === "single") return Response.json(parent);
+        if (body.conversation_mode === "single") return organizer;
         created = true;
         return Response.json(group);
       }
@@ -305,6 +308,9 @@ describe("LabPage", () => {
     expect(await screen.findByText("交叉核查")).toBeVisible();
     expect(fetchSpy.mock.calls.filter(([url, init]) => url === "/api/studio/sessions" && init?.method === "POST")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "确认并开始" }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions", expect.objectContaining({method:"POST"})));
+    await user.type(composer, "草拟追问");
+    await act(async () => finishOrganizer(Response.json(parent)));
     const panel = await screen.findByRole("complementary", { name: "圆桌" });
     expect(within(panel).getByRole("button", { name: "暂停讨论" })).toBeVisible();
     const sidebar = within(screen.getByRole("navigation", { name: "历史对话" }));
@@ -314,6 +320,8 @@ describe("LabPage", () => {
     expect(screen.getByText("讨论结果")).toBeVisible();
     const receipt = screen.getByRole("button", { name: "查看圆桌讨论" });
     expect(panel).not.toContainElement(receipt);
+    expect(composer).toHaveValue("草拟追问");
+    await user.clear(composer);
     expect(composer).toHaveValue("");
     expect(fetchSpy).toHaveBeenCalledWith("/api/studio/sessions/rt/run",
       expect.objectContaining({ body: expect.stringContaining('"expected_round":0') }));
@@ -550,6 +558,75 @@ describe("Lab conversation routing", () => {
     await user.type(screen.getByLabelText("向 AI 提问"), "私聊{Enter}");
     await waitFor(() => expect(bodyFor("/run")).toBeDefined());
     expect(JSON.parse(String(bodyFor("/run")))).toMatchObject({ note: "私聊", expected_model: local });
+  });
+
+  it("restores unsubmitted text by scope without carrying over a file or a project source", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/lab?project=beta");
+    mockLab();
+    render(<LabPage />);
+    const scope = screen.getByRole("combobox", { name: "对话范围" });
+    const field = () => screen.getByLabelText("向 AI 提问");
+    await user.type(field(), "项目乙草稿");
+    await attachSource(user);
+    await chooseComposerMenuItem(user, "上传外部文件");
+    await user.upload(screen.getByLabelText("选择外部文件"), new File(["fixture"], "data.txt"));
+    expect(screen.getByLabelText("移除 data.txt")).toBeVisible();
+    await user.selectOptions(scope, "alpha");
+    expect(field()).toHaveValue("");
+    expect(screen.queryByLabelText("已添加的附件")).toBeNull();
+    await user.type(field(), "项目甲草稿");
+    await user.selectOptions(scope, "");
+    expect(field()).toHaveValue("");
+    await user.type(field(), "全局草稿");
+    await user.selectOptions(scope, "beta");
+    expect(field()).toHaveValue("项目乙草稿");
+    expect(screen.queryByLabelText("已添加的附件")).toBeNull();
+    await openFromHistory(user, /乙项目对话/);
+    await screen.findByText("乙项目历史消息");
+    expect(field()).toHaveValue("");
+    await user.click(screen.getByRole("button", {name:"新建对话"}));
+    expect(field()).toHaveValue("项目乙草稿");
+    await user.selectOptions(scope, "alpha");
+    expect(field()).toHaveValue("项目甲草稿");
+    await user.selectOptions(scope, "");
+    expect(field()).toHaveValue("全局草稿");
+  });
+
+  it("protects another scope's unsent question while the current submission is pending", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    window.history.replaceState({}, "", "/lab?project=alpha");
+    const fetch = mockLab((url, init) => {
+      if (url === "/api/studio/models") return Response.json({models:[{id:"a"}]});
+      if (url === "/api/studio/sessions" && init?.method === "POST") return delayed;
+    });
+    render(<LabPage />);
+    await user.type(screen.getByLabelText("向 AI 提问"), "保留的文字");
+    await user.selectOptions(screen.getByLabelText("对话范围"), "beta");
+    await user.type(screen.getByLabelText("向 AI 提问"), "准备发送{Enter}");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/studio/sessions", expect.objectContaining({method:"POST"})));
+    act(() => { navigate("/research"); });
+    expect(window.location.pathname).toBe("/lab");
+    await user.click(await screen.findByRole("button", {name:"继续编辑"}));
+    await user.click(screen.getByRole("button", {name:"停止生成"}));
+    await act(async () => finish(Response.json(direct)));
+    await user.selectOptions(screen.getByLabelText("对话范围"), "alpha");
+    expect(screen.getByLabelText("向 AI 提问")).toHaveValue("保留的文字");
+  });
+
+  it("does not overwrite a question typed while a conversation is loading", async () => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    window.history.replaceState({}, "", "/lab?session=direct&project=beta");
+    mockLab(url => url.endsWith("/direct") ? delayed : undefined);
+    render(<LabPage />);
+    const field = screen.getByLabelText("向 AI 提问");
+    await userEvent.setup().type(field, "等待加载时输入的问题");
+    await act(async () => { finish(Response.json(direct)); });
+    await screen.findByText("乙项目历史消息");
+    expect(field).toHaveValue("等待加载时输入的问题");
   });
 
   it("tracks the actual project across history, a new conversation and a global chat", async () => {

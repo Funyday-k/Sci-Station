@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ResearchPaper } from "@/bridge/research-api";
+import { installSpaLinkInterceptor, navigate } from "@/bridge/router";
 import { PaperMetadataDialog } from "@/components/research/PaperMetadataDialog";
 import { paperDate } from "@/components/research/paperDates";
 import { metadataChanges, projectChoice } from "@/components/research/paperMetadataFields";
@@ -89,6 +90,42 @@ describe("Editing all paper metadata", () => {
     expect(metadataChanges(paper, {}, {current:next})).toEqual({ project_links:{
       current:{sort_order:3, use_for:["one, two", "three"]},
     } });
+  });
+
+  it("restores the original history entry until the metadata draft is discarded", async () => {
+    window.history.replaceState({}, "", "/lab");
+    const stop = installSpaLinkInterceptor();
+    try {
+      navigate("/research?view=library");
+      const {user, onClose} = setup();
+      fireEvent.change(screen.getByLabelText("Title"), {target:{value:"draft"}});
+      window.history.back();
+      expect(await screen.findByText("Discard unsaved changes?")).toBeVisible();
+      await waitFor(() => expect(location.pathname).toBe("/research"));
+      await user.click(button("Keep editing"));
+      expect(screen.getByLabelText("Title")).toHaveValue("draft");
+      expect(onClose).not.toHaveBeenCalled();
+      window.history.back();
+      await user.click(await screen.findByRole("button", {name:"Discard"}));
+      await waitFor(() => expect(location.pathname).toBe("/lab"));
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally { stop(); }
+  });
+
+  it("blocks navigation during a metadata write without offering discard", async () => {
+    window.history.replaceState({}, "", "/research?view=library");
+    const {user, fetch, onClose} = setup();
+    let resolve!: (response: Response) => void;
+    await screen.findByText("Work");
+    fetch.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    fireEvent.change(screen.getByLabelText("Title"), {target:{value:"saving draft"}});
+    await user.click(button("Save changes"));
+    expect(await screen.findByText("Saving…")).toBeVisible();
+    act(() => { expect(navigate("/lab")).toBe(false); });
+    expect(screen.queryByRole("button", {name:"Discard"})).toBeNull();
+    expect(location.pathname).toBe("/research");
+    await act(async () => resolve(Response.json({...paper, title:"saving draft", revision:3})));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("keeps the edited folder while using newer sorting and pin settings after a conflict", async () => {

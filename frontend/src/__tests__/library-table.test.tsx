@@ -550,6 +550,102 @@ describe("Library list and paper details", () => {
     expect(papers).toHaveLength(2);
   });
 
+  it.each(["batch", "row editor", "inspector editor"])("blocks removal from the current project with a draft via the %s", async mode => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/research?view=library&project=atlas");
+    papers[0] = { ...papers[0], project_ids: ["atlas", "orion"] };
+    papers[1] = { ...papers[1], project_ids: ["atlas"] };
+    const fetcher = vi.mocked(fetch);
+    const fallback = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (url === "/api/research/projects") return Response.json([{id:"atlas",name:"Atlas"}, {id:"orion",name:"Orion"}]);
+      return fallback(url, init);
+    });
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"批注"}));
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "keep the draft");
+    if (mode === "batch") {
+      const second = screen.getByRole("cell", {name:"Second paper"});
+      fireEvent.click(second, {metaKey:true});
+      fireEvent.contextMenu(second, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name:"移出项目…"}));
+      const membership = within(await screen.findByRole("dialog", {name:"移出项目"}));
+      await user.click(membership.getByRole("checkbox", {name:/Atlas/}));
+      await user.click(membership.getByRole("button", {name:"应用"}));
+      const blocked = within(await screen.findByRole("dialog", {name:"有未保存的批注"}));
+      expect(blocked.getByText("A very long title")).toBeVisible();
+      expect(fetcher.mock.calls.some(([,init]) => init?.method === "PATCH")).toBe(false);
+      await user.click(blocked.getByRole("button", {name:"查看批注"}));
+    } else {
+      if (mode === "row editor") {
+        fireEvent.contextMenu(first, {button:2});
+        await user.click(await screen.findByRole("menuitem", {name:"编辑全部元数据…"}));
+      } else {
+        await user.click(screen.getByRole("button", {name:"编辑元数据"}));
+      }
+      const metadata = within(await screen.findByRole("dialog", {name:"编辑全部元数据"}));
+      await user.click(metadata.getByText("阅读、标签与项目"));
+      await user.click(metadata.getByRole("switch", {name:"Atlas"}));
+      await user.click(metadata.getByRole("button", {name:"保存修改"}));
+      expect(metadata.getByRole("alert")).toHaveTextContent("请先保存或取消这条批注");
+      expect(patches).toHaveLength(0);
+      await user.click(metadata.getByRole("button", {name:"取消"}));
+      await user.click(metadata.getByRole("button", {name:"放弃修改"}));
+    }
+    expect(screen.getByRole("cell", {name:"A very long title"})).toBeVisible();
+    expect(screen.getByLabelText("批注内容")).toHaveValue("keep the draft");
+  });
+
+  it("allows another project's membership to change while retaining the current annotation draft", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/research?view=library&project=atlas");
+    papers[0] = { ...papers[0], project_ids: ["atlas", "orion"] };
+    render(<ResearchPage />);
+    const first = await screen.findByRole("cell", {name:"A very long title"});
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"批注"}));
+    await user.click(screen.getByRole("button", {name:"添加批注"}));
+    await user.type(screen.getByLabelText("批注内容"), "keep the draft");
+    fireEvent.contextMenu(first, {button:2});
+    await user.click(await screen.findByRole("menuitem", {name:"移出项目…"}));
+    const membership = within(await screen.findByRole("dialog", {name:"移出项目"}));
+    await user.click(membership.getByRole("checkbox", {name:/orion/i}));
+    await user.click(membership.getByRole("button", {name:"应用"}));
+    await waitFor(() => expect(screen.queryByRole("dialog", {name:"移出项目"})).toBeNull());
+    expect(patches).toEqual([{revision:2, project_ids:["atlas"]}]);
+    expect(screen.getByLabelText("批注内容")).toHaveValue("keep the draft");
+  });
+
+  it("keeps annotation and metadata confirmations active across native and keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const stop = installShellMenuCommands();
+    vi.stubGlobal("sciStationCredentialSession", "fixture");
+    try {
+      render(<ResearchPage />);
+      const row = await screen.findByRole("cell", {name:"A very long title"});
+      await user.click(screen.getByRole("button", {name:"添加批注"}));
+      await user.type(screen.getByLabelText("批注内容"), "unsaved annotation");
+      fireEvent.contextMenu(row, {button:2});
+      await user.click(await screen.findByRole("menuitem", {name:"编辑全部元数据…"}));
+      const metadata = within(await screen.findByRole("dialog", {name:"编辑全部元数据"}));
+      fireEvent.change(metadata.getByLabelText("标题"), {target:{value:"unsaved metadata"}});
+      act(() => { window.SciStationNav?.command?.("lab"); });
+      const annotation = within(await screen.findByRole("dialog", {name:"放弃未保存的批注？"}));
+      await user.click(annotation.getByRole("button", {name:"放弃并离开"}));
+      expect(await metadata.findByText("放弃未保存的修改？")).toBeVisible();
+      expect(window.location.pathname).toBe("/research");
+      await user.click(metadata.getByRole("button", {name:"继续编辑"}));
+      fireEvent.keyDown(window, {key:",", ctrlKey:true});
+      expect(await metadata.findByText("放弃未保存的修改？")).toBeVisible();
+      await user.click(metadata.getByRole("button", {name:"继续编辑"}));
+      expect(metadata.getByLabelText("标题")).toHaveValue("unsaved metadata");
+      expect(window.location.pathname).toBe("/research");
+    } finally { stop(); }
+  });
+
   it.each([true, false])("waits for the pending note before navigation (save succeeds: %s)", async success => {
     const user = userEvent.setup();
     render(<ResearchPage />);

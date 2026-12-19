@@ -65,6 +65,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
   useEffect(() => { if (!frame.toolbarSlot) setAnchor(null); }, [frame.toolbarSlot]);
   const [annotationRequest, setAnnotationRequest] = useState(0);
   const [blocked, setBlocked] = useState<ResearchPaper | null>(null);
+  const annotationRemovalMessage = en ? "Save or cancel this annotation before removing the paper." : "请先保存或取消这条批注，再移除文献。";
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const selectionAnchor = useRef("");
   const [metadata, setMetadata] = useState<ActionDialogs["metadata"]>(null);
@@ -190,14 +191,28 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
 
   function runAction(action: PaperAction, records: ResearchPaper[], patch?: PaperOrganizationPatch) {
     if (busy || !records.length) return;
-    if (action === "remove") {
-      const unsaved = records.find(paper => drafts.isDirty(paper.id));
+    const leavesLibrary = action === "remove" ||
+      (action === "organizeProjects" && projectId && patch?.remove.includes(projectId));
+    if (leavesLibrary) {
+      const unsaved = records.find(paper =>
+        (action === "remove" || paper.project_ids?.includes(projectId)) && hasPendingAnnotation(paper.id));
       if (unsaved) {
         setBlocked(unsaved);
         return;
       }
     }
     return onAction(action, records, patch);
+  }
+
+  function hasPendingAnnotation(id: string) {
+    return drafts.isDirty(id) || drafts.read(id).saving;
+  }
+
+  function reviewMetadataWrite(paper: ResearchPaper, changes: Record<string, unknown>) {
+    const memberships = changes.project_ids;
+    if (projectId && Array.isArray(memberships) && !memberships.includes(projectId) && hasPendingAnnotation(paper.id)) {
+      return annotationRemovalMessage;
+    }
   }
 
   function finishTagRename({ from, to }: NonNullable<PaperOrganizationPatch["rename"]>, sourceRemains: boolean) {
@@ -266,7 +281,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
     {status}
     {leaveDialog}
     {metadata && <PaperMetadataDialog key={metadata.paper.id} {...metadata} en={en} projects={projects}
-      onChange={onChange} onClose={() => setMetadata(null)} />}
+      onChange={onChange} onClose={() => setMetadata(null)} onBeforeSave={reviewMetadataWrite} />}
     {organize && <PaperOrganizationDialog {...organize} en={en} allTags={tags} projects={projects} busy={busy}
       onOpenChange={next => { if (!next) setOrganize(null); }}
       onApply={applyOrganization} onRenameComplete={finishTagRename} />}
@@ -277,6 +292,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
         footer={<>
           <DialogClose render={<Button>{en ? "Cancel" : "取消"}</Button>} />
           <Button variant="primary" onClick={() => {
+            setOrganize(null);
             selectOne(blocked.id);
             showInfo();
             setAnnotationRequest(n => n + 1);
@@ -284,7 +300,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
           }}>{en ? "View annotation" : "查看批注"}</Button>
         </>}>
         <p className="break-words">{blocked.title || blocked.id}</p>
-        {en ? "Save or cancel this annotation before removing the paper." : "请先保存或取消这条批注，再移除文献。"}
+        {annotationRemovalMessage}
       </DialogContent>
     </Dialog>}
     {frame.slot && createPortal(filters, frame.slot)}
@@ -327,6 +343,7 @@ export function LibraryTable({ en, papers, projects, projectId, busy, onBusy, on
         {split}
         <PaperDetailsPane en={en} width={width} batch={batch} empty={!visible.length} selectionCount={picked.length} annotationRequest={annotationRequest}
           record={!batch && current ? { en, projects, row: current, reader: readerHref(active), allTags: tags, drafts, busy, onBusy, onChange,
+            onBeforeMetadataSave: reviewMetadataWrite,
             onPage: (page, mark) => navigate(readerHref(active) + "&page=" + page +
               (mark?.id ? "&annotation=" + encodeURIComponent(mark.id) : "")) } : undefined}
           navigation={current && !batch && visible.length > 1 && <>

@@ -12,7 +12,7 @@ import { defaults, sectionNames, type Section, type PanelLayout } from "./paperS
 import { PaperTag, saveTagColor, TagColors, useTagColor } from "./PaperTag";
 import { ProjectBadge } from "./ProjectBadge";
 import { CitationSettingsButton, PaperReferences } from "./PaperReferences";
-import { PaperMetadataDialog } from "./PaperMetadataDialog";
+import { PaperMetadataDialog, type ReviewMetadataWrite } from "./PaperMetadataDialog";
 import { paperDate } from "./paperDates";
 import { useReorder } from "./useReorder";
 import { usePaperTagDraft } from "./paperTagDrafts";
@@ -30,11 +30,12 @@ export interface InspectorProps {
   onFold?: (key: Section) => void;
   busy: boolean;
   onChange: (updated: ResearchPaper) => void;
+  onBeforeMetadataSave?: ReviewMetadataWrite;
   onBusy: (busy: boolean) => void;
 }
 
 export function PaperInspector({ en, row, allTags, projects = [], reader, busy, onChange, onBusy,
-  currentPage, drafts, onPage, layout = defaults, onFold }: InspectorProps) {
+  currentPage, drafts, onPage, layout = defaults, onFold, onBeforeMetadataSave }: InspectorProps) {
   const { paper, values } = row;
   const tags = paper.tags ?? [];
   // null means closed, an empty edit target means adding a new tag.
@@ -266,7 +267,7 @@ export function PaperInspector({ en, row, allTags, projects = [], reader, busy, 
       </section>;
     })}
     {metadataOpen && <PaperMetadataDialog key={paper.id} action="editMetadata" en={en} paper={paper} projects={projects}
-      onClose={() => setMetadataOpen(false)} onChange={onChange} />}
+      onClose={() => setMetadataOpen(false)} onChange={onChange} onBeforeSave={onBeforeMetadataSave} />}
   </div>;
 }
 

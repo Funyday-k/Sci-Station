@@ -419,6 +419,7 @@ describe("Issue #125 classic parity invariants", () => {
         default_model: "fixture-model",
         models: [{ id: "fixture-model", label: "Fixture model", efforts: ["high"] }],
       }),
+      "/api/studio/model-favorites": init => Response.json({ model_ids: init?.method === "POST" ? ["fixture-model"] : [] }),
       [promptEndpoint + "/author"]: init => {
         expectTrustedWrite(init);
         turns.push(JSON.parse(String(init?.body)));
@@ -446,6 +447,13 @@ describe("Issue #125 classic parity invariants", () => {
     await user.click(start);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "已链接模型" })).toHaveTextContent("Fixture model"));
     await user.selectOptions(screen.getByRole("combobox", { name: "思考程度" }), "high");
+    await user.click(screen.getByRole("combobox", {name:"已链接模型"}));
+    const star = await screen.findByRole("button", {name:"收藏 Fixture model"});
+    await user.click(star);
+    await waitFor(() => expect(star).toHaveAttribute("aria-pressed","true"));
+    await user.click(screen.getByRole("button", {name:"Fixture model"}));
+    expect(screen.getByRole("combobox", {name:"思考程度"})).toHaveValue("high");
+    expect(turns).toHaveLength(0);
     const input = screen.getByRole("textbox", { name: "发给 AI 的消息" });
     const send = () => screen.getByRole("button", { name: "发送" });
     await user.clear(input);

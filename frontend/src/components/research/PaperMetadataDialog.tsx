@@ -1,13 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "@/bridge/api-client";
 import { paperIdentifiers, patchPaperMetadata, previewPaperSource, type SourcePreview } from "@/bridge/paper-metadata";
 import { fetchPaperDetail, type ResearchPaper } from "@/bridge/research-api";
 import type { ResearchProject } from "@/bridge/studio-api";
+import { useSpaLeaveGuard } from "@/bridge/router";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { PaperMetadataForm } from "./PaperMetadataForm";
 import { validPaperDate } from "./paperDates";
 import { keys, metadataChanges, metadataLabels, paperValue, projectChoice, type Draft, type ProjectChoice } from "./paperMetadataFields";
+
+export type ReviewMetadataWrite = (paper: ResearchPaper, changes: Record<string, unknown>) => string | undefined;
 
 interface Props {
   action: "editMetadata" | "updateSource";
@@ -16,9 +19,10 @@ interface Props {
   projects?: readonly ResearchProject[];
   onClose: () => void;
   onChange: (updated: ResearchPaper) => void;
+  onBeforeSave?: ReviewMetadataWrite;
 }
 
-export function PaperMetadataDialog({ action, paper, projects = [], en, onClose, onChange }: Props) {
+export function PaperMetadataDialog({ action, paper, projects = [], en, onClose, onChange, onBeforeSave }: Props) {
   const source = action === "updateSource";
   const [base, setBase] = useState(paper);
   const [draft, setDraft] = useState<Draft>({});
@@ -26,7 +30,8 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
   const [preview, setPreview] = useState<SourcePreview>();
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState<"lookup" | "save" | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<{ retry?: () => void } | null>(null);
+  const [approvedLeave, setApprovedLeave] = useState<(() => void) | null>(null);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState<ResearchPaper>();
   const abort = useRef<AbortController | null>(null);
@@ -34,6 +39,12 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
   const form = useId();
   const manual = metadataChanges(base, draft, choices);
   const changed = source ? selected.length > 0 : Object.keys(manual).length > 0;
+  const guarded = !approvedLeave && (busy === "save" || (!source && changed));
+  const requestLeave = useCallback((retry: () => void) => {
+    if (busy !== "save") setConfirm(previous => previous?.retry ? previous : { retry });
+    return false;
+  }, [busy]);
+  useSpaLeaveGuard(guarded ? requestLeave : null, true);
   const available = paperIdentifiers(base);
   const differences = keys.filter(key => preview && key in preview.fields);
   const current = base.arxiv || base.arxiv_id;
@@ -41,6 +52,13 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => { if (conflict) conflictNotice.current?.focus(); }, [conflict]);
+  useEffect(() => {
+    if (!approvedLeave) return;
+    // The router rechecks every remaining guard on the original navigation.
+    setApprovedLeave(null);
+    onClose();
+    approvedLeave();
+  }, [approvedLeave, onClose]);
 
   function reviewLatest(latest: ResearchPaper) {
     // Carry forward only explicit edits. Untouched fields must reflect newer
@@ -62,7 +80,13 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
 
   function dismiss() {
     if (busy === "save") return;
-    if (!source && changed) setConfirm(true);
+    if (!source && changed) setConfirm(previous => previous ?? {});
+    else onClose();
+  }
+
+  function discard() {
+    const retry = confirm?.retry;
+    if (retry) setApprovedLeave(() => retry);
     else onClose();
   }
 
@@ -118,6 +142,8 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
         }
       }
     }
+    const blocked = onBeforeSave?.(base, changes);
+    if (blocked) return setError(blocked);
     setError("");
     setBusy("save");
     try {
@@ -150,8 +176,8 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
         </div>
         <div className="flex shrink-0 gap-2">
           {confirm ? <>
-            <Button onClick={() => setConfirm(false)}>{text("继续编辑", "Keep editing")}</Button>
-            <Button variant="danger" onClick={onClose}>{text("放弃修改", "Discard")}</Button>
+            <Button onClick={() => setConfirm(null)}>{text("继续编辑", "Keep editing")}</Button>
+            <Button variant="danger" onClick={discard}>{text("放弃修改", "Discard")}</Button>
           </> : <>
             <Button disabled={busy === "save"} onClick={dismiss}>{text("取消", "Cancel")}</Button>
             {source && preview && !differences.length ? <Button variant="primary" onClick={onClose}>{text("完成", "Done")}</Button> :
@@ -179,7 +205,7 @@ export function PaperMetadataDialog({ action, paper, projects = [], en, onClose,
             text("保留草稿，核对最新记录", "Keep edits and review latest")}</Button>
       </div>}
       <form id={form} onSubmit={save}>
-        <fieldset disabled={!!busy || confirm || !!conflict} className="min-w-0 space-y-3 text-sm">
+        <fieldset disabled={!!busy || !!confirm || !!conflict} className="min-w-0 space-y-3 text-sm">
           {source && <>
             <p className="font-medium text-ink-strong [overflow-wrap:anywhere]">{base.title}</p>
             {!available.length ? <p>{text("请先在元数据中填写 DOI、arXiv 或 INSPIRE 编号。", "Add a DOI, arXiv or INSPIRE ID to the metadata first.")}</p> :

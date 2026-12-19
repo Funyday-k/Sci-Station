@@ -58,7 +58,7 @@ export function ModelPicker({ models, selectedId, onSelect, label, placeholder, 
         <Popover.Popup initialFocus={input} aria-label={label}
           className="flex max-h-[min(360px,var(--available-height))] min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-elevated text-ink shadow-lg">
           <ModelPickerMenu groups={groups} selectedId={selectedId} en={en} input={input} favorites={favorites}
-            onSelect={id => { setOpen(false); onSelect(id); }} />
+            onSelect={id => { setOpen(false); if (id !== selectedId) onSelect(id); }} />
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>

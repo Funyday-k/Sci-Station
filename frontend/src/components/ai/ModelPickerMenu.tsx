@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Check, LayoutGrid, Search, Star } from "lucide-react";
-import type { FavoriteChange, ModelFavorites } from "@/bridge/model-favorites";
+import { unconfirmedFavorite, workspaceModelFavorites, type FavoriteChange, type ModelFavorites } from "@/bridge/model-favorites";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { BrandMark } from "./ModelLogo";
@@ -29,6 +29,7 @@ export function ModelPickerMenu({ groups, selectedId, onSelect, input, favorites
   // the search field under the pointer. Allow space for the two shortcuts.
   const slots = Math.max(groups.length + 2, groups.reduce((count, group) => count + group.items.length, 0));
   const words = query.trim().toLowerCase().split(/\s+/);
+  const available = (id: string) => groups.some(group => group.items.some(item => item.id === id));
   const rows = groups.flatMap(group => active === "all" || active === "favorites" || active === group.key
     ? group.items : []).filter(entry => {
       if (active === "favorites" && !stars?.has(entry.id)) return false;
@@ -39,7 +40,10 @@ export function ModelPickerMenu({ groups, selectedId, onSelect, input, favorites
   useEffect(() => {
     let cancelled = false;
     void favorites().then(ids => {
-      if (!cancelled) setStars(new Set(ids));
+      if (cancelled) return;
+      const next = new Set(ids);
+      setStars(next);
+      if (favorites === workspaceModelFavorites) setFailed(unconfirmedFavorite(next, available));
     }).catch(() => {
       if (!cancelled) setFailed("load");
     });
@@ -66,6 +70,7 @@ export function ModelPickerMenu({ groups, selectedId, onSelect, input, favorites
     setFailed(undefined);
     try {
       const ids = new Set(await favorites(change));
+      if (favorites === workspaceModelFavorites) setFailed(unconfirmedFavorite(ids, available));
       const focused = results.current?.querySelector<HTMLButtonElement>("[data-model-star]:focus");
       if (focused && focused.dataset.modelStar === change.model_id && !ids.has(change.model_id) &&
         results.current?.dataset.category === "favorites") {
@@ -111,6 +116,7 @@ export function ModelPickerMenu({ groups, selectedId, onSelect, input, favorites
     </Button>;
 
   const loading = !stars && failed !== "load";
+  const failedModel = failed && failed !== "load" ? groups.flatMap(group => group.items).find(entry => entry.id === failed.model_id) : undefined;
   return <div data-model-picker="" onKeyDown={navigate} className="flex min-h-0 min-w-0 flex-col">
     <label className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-4 text-ink-muted focus-within:border-accent">
       <Search size={15} className="shrink-0" aria-hidden="true" />
@@ -160,9 +166,11 @@ export function ModelPickerMenu({ groups, selectedId, onSelect, input, favorites
         })}
       </div>
     </div>
-    {failed && <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-3 py-1 text-xs text-danger">
-      {failed === "load" ? (en ? "Could not load favorites" : "未能读取收藏")
-        : (en ? "Could not save favorites" : "未能保存收藏")}
+    {failed && (failed === "load" || failedModel) && <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-3 py-1 text-xs text-danger">
+      <span className="min-w-0 truncate" title={failedModel?.route}>
+        {failed === "load" ? (en ? "Could not load favorites" : "未能读取收藏")
+          : [en ? "Could not save favorites" : "未能保存收藏", failedModel?.name, failedModel?.route].filter(Boolean).join(" · ")}
+      </span>
       <Button variant="ghost" size="sm" onClick={() => {
         input.current?.focus();
         if (failed === "load") { setFailed(undefined); setAttempt(n => n + 1); }

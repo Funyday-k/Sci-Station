@@ -128,6 +128,37 @@ describe("Model picker", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
+  it("recovers failed changes after closing and reconciles a lost reply against the workspace", async () => {
+    const user = userEvent.setup();
+    const select = vi.fn();
+    let rejectSave!: (error: Error) => void;
+    const writing = new Promise<Response>((_, reject) => { rejectSave = reject; });
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({model_ids: []}))
+      .mockReturnValueOnce(writing)
+      .mockResolvedValueOnce(Response.json({model_ids: []}))
+      .mockRejectedValueOnce(new Error("lost response"))
+      .mockResolvedValueOnce(Response.json({model_ids:[gateway.id]}));
+    render(<ModelPicker models={models} selectedId={cli.id} label="Chat" placeholder="" en onSelect={select} />);
+    const trigger = screen.getByRole("combobox");
+    await user.click(trigger);
+    await user.click(await screen.findByRole("button", {name:"Favorite GPT-5.4 · OpenRouter"}));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rejectSave(new Error("disconnected"));
+    await user.click(trigger);
+    expect(await screen.findByRole("alert")).toHaveTextContent("GPT-5.4 · OpenRouter");
+    await user.click(screen.getByRole("button", {name:"Retry"}));
+    await screen.findByRole("alert");
+    await user.keyboard("{Escape}");
+    await user.click(trigger);
+    await waitFor(() => expect(screen.getByRole("button", {name:"Favorite GPT-5.4 · OpenRouter"})).toHaveAttribute("aria-pressed","true"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", {name:"GPT-5.4 Codex CLI"}));
+    expect(select).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.map(call => call[1]?.method)).toEqual(["GET","POST","GET","POST","GET"]);
+  });
+
   it("waits for in-flight writes before another seat reads, even on a write error", async () => {
     let finish!: (response: Response) => void;
     const delayed = new Promise<Response>(resolve => { finish = resolve; });

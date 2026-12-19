@@ -23,6 +23,7 @@ If you are switching from an older app, start a new workspace and keep your orig
 
 ## What you can do
 
+- In Chat, Roundtable or a prompt interview, open the model menu and choose a vendor. Use the star next to a model to save that exact route in **Favorites** for this workspace. Selecting a star leaves the conversation model unchanged.
 - Share a paper and its PDF across projects, with separate project membership, pins, order, and core-paper status. Organize the library with collections and tags and export citations.
 - Keep project notes, Wiki links, citation graphs and working files together. Grant and revoke access to external project folders from project settings.
 - Link tasks to projects and papers. Run literature searches, review recorded candidates, or import a daily recommendation feed.

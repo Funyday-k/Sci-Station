@@ -11,6 +11,7 @@ Development, validation, versioning, and release conventions are maintained in `
 ### AI and research workflows
 
 - Filter models by vendor or favorites in Chat, Roundtable and prompt interviews. Star individual routes independently, even when two sources offer the same model. The current workspace remembers favorites when you reopen it.
+- Return to an unsent question by switching back to its project or conversation. Attachment selections clear when switching scope. Choosing the current model again leaves discussion plans and reasoning preferences intact.
 - Open projects by clicking their cards. Right-click or use the keyboard context menu to edit, archive or remove one. Project sections stay centered, including Papers.
 - Schedule tasks from the list or calendar, filter by project, type and tags, and link papers. Home shows scheduled and unscheduled work. Connect Apple Calendar and Reminders in Workspace & Storage.
 - Keep several papers open across trips to the library. Reopen a PDF at the saved position. On macOS, highlight, underline or strike out selected text, add comments beside a passage and move text boxes on the page.
@@ -26,6 +27,7 @@ Development, validation, versioning, and release conventions are maintained in `
 ### Library and reading
 
 - The library shares home and project navigation. A single tag row sits above the collapsible paper details. Project membership appears with the metadata.
+- Review unsaved metadata before navigating away. Save or cancel pending annotations before removing a paper from the current project. Imports reject contradictory arXiv revisions and preserve existing publication details until you review an update.
 - Drag column headings and tags to reorder them. The list fits as many tags as the column allows. Right-click a heading to arrange fields and sort by up to three columns. Only sorted headings show a direction arrow.
 
 - Review removals and unsaved annotations in the desktop window. Keep a pending note when the details pane reopens and use the last page you jumped to when adding a note in continuous PDF view.

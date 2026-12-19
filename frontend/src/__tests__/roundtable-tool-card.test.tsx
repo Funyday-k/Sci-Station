@@ -41,6 +41,23 @@ function setup(catalog = models, locale: "zh-CN" | "en" = "en", topic = "Solar c
 afterEach(() => vi.restoreAllMocks());
 
 describe("Roundtable model changes", () => {
+  it("keeps the plan and seats unchanged when starring a route or reselecting the current one", async () => {
+    const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) =>
+      Response.json({model_ids: init?.method === "POST" ? [b.id] : []}));
+    const {user, selectors, onPlan, shown, submit} = setup();
+    await screen.findByText(plan.method);
+    await user.click(selectors()[0]);
+    const star = await screen.findByRole("button", {name:"Favorite Beta · direct"});
+    await user.click(star);
+    await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "true"));
+    await user.click(screen.getByRole("button", {name:"Alpha direct"}));
+    expect(submit).toBeEnabled();
+    expect(screen.getByText(plan.method)).toBeVisible();
+    expect(shown()).toEqual([a.id, b.id, c.id]);
+    expect(onPlan).toHaveBeenCalledTimes(1);
+    expect(calls.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  });
+
   it("blocks direct form submission when models disappear, even if other models remain", () => {
     const { onLaunch, refresh, submit, shown } = setup([a]);
     refresh([b]);
