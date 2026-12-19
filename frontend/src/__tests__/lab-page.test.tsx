@@ -513,7 +513,7 @@ describe("LabPage", () => {
     const composer = screen.getByLabelText("向 AI 提问");
     await user.type(composer, "解释结果{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("服务暂不可用");
-    expect(composer).toHaveValue("解释结果");
+    await waitFor(() => expect(composer).toHaveValue("解释结果"));
     expect(screen.getByRole("button", { name: "移除 " + paper.title })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "发送消息" }));
     await waitFor(() => expect(calls).toHaveLength(2));
