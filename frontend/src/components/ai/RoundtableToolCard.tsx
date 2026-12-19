@@ -3,9 +3,9 @@ import { ArrowRight, ArrowUp, BookOpen, FileText, Minus, Paperclip, Plus, X } fr
 import { attachmentKey, type ChatAttachment } from "@/bridge/lab-api";
 import type { RoundtableMemberDraft } from "@/bridge/roundtable-api";
 import type { ResearchProject } from "@/bridge/studio-api";
-import type { ModelOption } from "@/components/ai/FloatingComposer";
+import type { ModelOption } from "./model-picker-options";
 import { RoundtableIcon } from "./RoundtableIcon";
-import { ModelLogo } from "@/components/ai/ModelLogo";
+import { ModelPicker } from "./ModelPicker";
 import { fileKey, ProjectAttachmentDialog } from "@/components/ai/ProjectAttachmentDialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -39,6 +39,7 @@ interface CardProps {
   locale: "zh-CN" | "en";
   projects?: ResearchProject[];
   initialAttachments?: ChatAttachment[];
+  hasBackground?: boolean;
   launching?: boolean;
   disabled?: boolean;
   onDismiss: () => void;
@@ -253,19 +254,13 @@ export function RoundtableToolCard(props: CardProps) {
         </label>
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,145px),1fr))] gap-2">
-        {modelIds.map((id, i) => {
-          const model = models.find(m => m.id === id);
-          return <label key={i} className="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface px-2">
-            <ModelLogo model={id} label={model?.label} provider={model?.provider} source={model?.source} />
-            <select disabled={locked || !models.length} value={model?.id ?? ""} aria-invalid={!model}
-              aria-label={`${en ? "Model" : "模型"} ${i + 1}`} title={model?.label ?? id}
-              className="h-8 min-w-0 flex-1 truncate bg-surface text-xs text-ink-strong"
-              onChange={e => changeSelection({ modelIds: modelIds.map((old, n) => n === i ? e.target.value : old) })}>
-              {!model && <option value="" disabled>{en ? "Select a model" : "选择模型"}</option>}
-              {models.map(m => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
-            </select>
-          </label>;
-        })}
+        {modelIds.map((id, i) => <ModelPicker key={i} models={models} selectedId={id} en={en}
+          disabled={locked} invalid={!models.some(model => model.id === id)}
+          label={`${en ? "Model" : "模型"} ${i + 1}`}
+          placeholder={en ? "Select a model" : "选择模型"}
+          className="h-8 w-full max-w-full border border-line bg-surface"
+          onSelect={model => changeSelection({ modelIds: modelIds.map((old, n) => n === i ? model : old) })}
+        />)}
       </div>
       {invalid && <p role="alert" className="text-xs text-danger">
         {!models.length ? (en ? "Configure a model in Settings first." : "请先在设置中配置模型。")
@@ -317,7 +312,8 @@ export function RoundtableToolCard(props: CardProps) {
         onClick={revise}><ArrowUp size={16} aria-hidden="true" /></Button>
     </div>}
     {draft.choosingMaterials && <ProjectAttachmentDialog projects={projects} scope={proposal.projectId} locale={locale}
-      selected={attachments} localFiles={files} onClose={() => setDraft({ ...draft, choosingMaterials: false })}
+      selected={attachments} localFiles={files} reservedCount={Number(!!props.hasBackground)}
+      onClose={() => setDraft({ ...draft, choosingMaterials: false })}
       onApply={(items, local) => {
         if (items === attachments && files === local) setDraft({ ...draft, choosingMaterials: false });
         else changeSelection({ attachments: items, files: local });

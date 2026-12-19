@@ -66,6 +66,10 @@ func (s *Service) createPaperWikiPage(w http.ResponseWriter, r *http.Request) {
 		meta["source_pdf"] = prefix + "/papers/" + paper.ID + "/pdf"
 		meta["source_raw_md"] = prefix + "/papers/" + paper.ID + "/markdown"
 		meta["source_hash"] = paper.FileSHA256
+		// The bibliographic arxiv field can refer to a different revision.
+		if paper.PDFArxiv != "" {
+			meta["source_arxiv"] = paper.PDFArxiv
+		}
 	}
 	frontmatter, err := yaml.Marshal(meta)
 	if err != nil {

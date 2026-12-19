@@ -21,8 +21,6 @@ import {
   createProjectTask,
   updateProjectTask,
   updatePaperReading,
-  normalizePaper,
-  addPaperToProject,
   previewPaperRemoval,
   removePaper,
   fetchKnowledgeRecords,
@@ -41,6 +39,7 @@ import {
   updateStudioSettings,
   type ResearchProject,
 } from "@/bridge/studio-api";
+import { organizePaper, type PaperOrganizationPatch } from "@/bridge/paper-organization-api";
 import { navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ApiError, requestJSON } from "@/bridge/api-client";
 import { LibraryTable, type PaperAction } from "@/components/research/LibraryTable";
@@ -49,6 +48,7 @@ import { ScientificMarkdown } from "@/components/ai/ScientificMarkdown";
 import { AppShell } from "@/components/layout/AppShell";
 import { HomeDashboard } from "@/components/research/HomeDashboard";
 import { ImportPaperDialog, type PaperImportMode } from "@/components/research/ImportPaperDialog";
+import { TaskWorkspace } from "@/components/tasks/TaskWorkspace";
 import { ProjectManager } from "@/components/research/ProjectManager";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { ProjectEditorDialog } from "@/components/research/ProjectEditorDialog";
@@ -88,9 +88,27 @@ interface ProjectData {
 const projectCache = new Map<string, ProjectData>();
 const emptyData: ProjectData = { papers: [], tasks: [], notes: [], claims: [] };
 
+function reconcilePapers(scope: string, rows: ResearchPaper[], changes: ReadonlyMap<string, ResearchPaper | null>) {
+  if (!changes.size) return rows;
+  const missing = new Map(changes);
+  const next = rows.flatMap(row => {
+    const latest = missing.get(row.id);
+    missing.delete(row.id);
+    if (latest === null) return [];
+    if (!latest || (latest.revision ?? 0) < (row.revision ?? 0)) return [row];
+    return scope && latest.project_ids && !latest.project_ids.includes(scope) ? [] : [latest];
+  });
+  for (const paper of missing.values()) {
+    if (paper && (!scope || paper.project_ids?.includes(scope))) next.push(paper);
+  }
+  return next;
+}
+
+
 function workspaceTitle(projectId: string, project: ResearchProject | undefined, tab: WorkbenchTab, en: boolean) {
   if (projectId) return project?.name || (en ? "Project" : "项目");
   if (tab === "projects") return en ? "Projects" : "项目管理";
+  if (tab === "tasks") return en ? "Tasks & calendar" : "任务与日历";
   if (tab === "library") return en ? "Library" : "文献库";
   return en ? "Home" : "首页";
 }
@@ -111,7 +129,12 @@ export function ResearchPage() {
   const graph = activeTab === "library" && params.get("sub") === "graph";
   const graphProject = params.get("graphProject") || "";
   const reminderStatus = useReminderStatus();
-  const [created, setCreated] = useState<ResearchProject | null>(null);
+  const [created, setCreated] = useState("");
+  useEffect(() => {
+    if (!created) return;
+    const timer = window.setTimeout(() => setCreated(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [created]);
   const { theme, textSize, readingFont, setTheme, setColorTheme, setReadingFont } = useAppearance({
     persist: true,
   });
@@ -125,7 +148,7 @@ export function ResearchPage() {
   const [failedTaskProjects, setFailedTaskProjects] = useState<Set<string>>(() => new Set());
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [taskRefresh, setTaskRefresh] = useState(0);
-  const acknowledgedTasks = useRef(new Map<string, ResearchTask>());
+  const acknowledgedTasks = useRef(new Map<string, ResearchTask | null>());
   const needsProjectTasks = !selectedProjectId && (activeTab === "overview" || activeTab === "projects");
   const isEn = locale === "en";
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -154,16 +177,21 @@ export function ResearchPage() {
   useEffect(() => {
     if (!needsProjectTasks || !projectsReady) return;
     let active = true;
-    const reads = projects.map(async ({ id }) => {
+    const scopes = projects.map(project => project.id);
+    if (activeTab === "overview") scopes.push("");
+    const reads = scopes.map(async id => {
       try {
-        const rows = await fetchProjectTasks(id);
+        const list = await fetchProjectTasks(id);
+        const rows = id ? list : list.filter(t => !t.projectId && !t.projectIds?.length);
         if (!active) return;
         setAllProjectTasks(previous => {
           // A shared task can be checked before a different project's read finishes.
-          const tasks = rows.map(row => {
+          const tasks = rows.flatMap(row => {
             const newer = acknowledgedTasks.current.get(row.id);
-            return newer && (newer.revision ?? 0) > (row.revision ?? 0)
-              ? { ...newer, projectId: row.projectId } : row;
+            if (newer === null) return [];
+            if (!newer || (newer.revision ?? 0) <= (row.revision ?? 0)) return [row];
+            const moved = id ? newer.projectIds && !newer.projectIds.includes(id) : newer.projectIds?.length || newer.projectId;
+            return moved ? [] : [{ ...newer, projectId: id }];
           });
           return new Map(previous).set(id, tasks);
         });
@@ -179,10 +207,10 @@ export function ResearchPage() {
       }
     });
     void Promise.allSettled(reads).then(results => {
-      if (active) setFailedTaskProjects(new Set(projects.filter((_, i) => results[i].status === "rejected").map(p => p.id)));
+      if (active) setFailedTaskProjects(new Set(scopes.filter((_, i) => results[i].status === "rejected")));
     });
     return () => { active = false; };
-  }, [needsProjectTasks, projects, projectsReady, taskRefresh]);
+  }, [needsProjectTasks, activeTab, projects, projectsReady, taskRefresh]);
 
   const [lastLoaded, setLastLoaded] = useState<{ id: string; data: ProjectData } | null>(null);
   const [busy, setBusy] = useState(true);
@@ -233,19 +261,19 @@ export function ResearchPage() {
       failed = true;
       return cached;
     }
+    let papersForbidden = false;
     const [fetched, tasks, notes, claims] = await Promise.all([
-      fetchPapers(id || undefined).catch(error => recover(error, previous.papers)),
+      fetchPapers(id || undefined).catch(error => {
+        papersForbidden = error instanceof ApiError && (error.status === 403 || error.status === 404);
+        return recover(error, previous.papers);
+      }),
       id ? fetchProjectTasks(id).catch(error => recover(error, previous.tasks)) : [],
       id ? fetchProjectNotes(id).catch(error => recover(error, previous.notes)) : [],
       id ? fetchKnowledgeRecords(id).catch(error => recover(error, previous.claims)) : [],
     ]);
     if (loadGenerationRef.current !== generation) return;
     pendingPapers.current = null;
-    const papers = confirmed.size ? fetched.flatMap(paper => {
-      const latest = confirmed.get(paper.id);
-      if (latest === null) return [];
-      return [latest && (latest.revision ?? 0) >= (paper.revision ?? 0) ? latest : paper];
-    }) : fetched;
+    const papers = papersForbidden ? fetched : reconcilePapers(id, fetched, confirmed);
     // A task write acknowledged during this read owns the newer task list.
     const latestTasks = projectCache.get(id)?.tasks;
     const data = { papers, tasks: latestTasks && latestTasks !== previous.tasks ? latestTasks : tasks, notes, claims };
@@ -282,39 +310,48 @@ export function ResearchPage() {
   }
 
   function updatePaper(updated: ResearchPaper) {
-    pendingPapers.current?.set(updated.id, updated);
-    function replace(data: ProjectData) {
-      return { ...data, papers: data.papers.map(paper => paper.id === updated.id &&
-        (paper.revision ?? 0) <= (updated.revision ?? 0) ? updated : paper) };
-    }
-    // A tag or reading-status write is shared across all cached project views.
+    const pending = pendingPapers.current;
+    const acknowledged = pending?.get(updated.id);
+    if (acknowledged === null || (acknowledged?.revision ?? 0) > (updated.revision ?? 0)) return;
+    pending?.set(updated.id, updated);
+    const change = new Map([[updated.id, updated]]);
     for (const [id, data] of projectCache) {
-      if (data.papers.some(paper => paper.id === updated.id)) projectCache.set(id, replace(data));
+      if (updated.project_ids?.includes(id) || data.papers.some(paper => paper.id === updated.id)) {
+        projectCache.set(id, { ...data, papers: reconcilePapers(id, data.papers, change) });
+      }
     }
-    setLastLoaded(previous => previous && { ...previous, data: replace(previous.data) });
+    setLastLoaded(previous => previous && {
+      ...previous, data: { ...previous.data, papers: reconcilePapers(previous.id, previous.data.papers, change) },
+    });
   }
 
-  function updateTasks(id: string, task: ResearchTask) {
-    acknowledgedTasks.current.set(task.id, task);
-    function replace(rows: ResearchTask[]) {
-      return rows.some(row => row.id === task.id)
-        ? rows.map(row => row.id === task.id ? { ...task, projectId: row.projectId } : row)
-        : [task, ...rows];
+  function updateTasks(id: string, task: ResearchTask, removed = false) {
+    const latest = acknowledgedTasks.current.get(task.id);
+    if (latest === null || (latest?.revision ?? 0) > (task.revision ?? 0)) return;
+    acknowledgedTasks.current.set(task.id, removed ? null : task);
+
+    function reconcile(projectId: string, rows: ResearchTask[]) {
+      const current = rows.find(row => row.id === task.id);
+      if (current && (current.revision ?? 0) > (task.revision ?? 0)) return rows;
+      // A missing list is a legacy single-project reply. An empty list explicitly unassigns.
+      const member = projectId
+        ? task.projectIds?.includes(projectId) ?? (projectId === id || !!current)
+        : task.projectIds ? !task.projectIds.length : !(task.projectId || id);
+      if (removed || !member) return current ? rows.filter(row => row.id !== task.id) : rows;
+      const projected = { ...task, projectId };
+      return current ? rows.map(row => row.id === task.id ? projected : row) : [projected, ...rows];
     }
-    // A single task may be visible through several project memberships.
+
     for (const [projectId, cached] of projectCache) {
-      if (projectId !== id && !cached.tasks.some(row => row.id === task.id)) continue;
-      const next = { ...cached, tasks: replace(cached.tasks) };
+      const tasks = reconcile(projectId, cached.tasks);
+      if (tasks === cached.tasks) continue;
+      const next = { ...cached, tasks };
       projectCache.set(projectId, next);
       if (currentScope.current === projectId) setLastLoaded({ id: projectId, data: next });
     }
-    setAllProjectTasks(previous => {
-      const next = new Map(previous);
-      for (const [projectId, rows] of previous) {
-        if (projectId === id || rows.some(row => row.id === task.id)) next.set(projectId, replace(rows));
-      }
-      return next;
-    });
+    setAllProjectTasks(previous => new Map(
+      [...previous].map(([project, rows]) => [project, reconcile(project, rows)])
+    ));
   }
 
   async function toggleSummaryTask(id: string, task: ResearchTask) {
@@ -375,9 +412,9 @@ export function ResearchPage() {
       onSelectColorSuite={syncSuite}
       onToggleReadingFont={() => syncReadingFont(readingFont === "serif" ? "sans" : "serif")}
       onCreateProject={() => setCreateDialogOpen(true)}
-      topbarActions={
+      projectNavigation={
         activeProject ? (
-          <div className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
+          <div role="group" aria-label={isEn ? "Project navigation" : "项目导航"} className="inline-flex shrink-0 items-center rounded-[8px] border border-line bg-subtle p-0.5 whitespace-nowrap">
             {(
               [
                 ["overview", isEn ? "Overview" : "概览"],
@@ -402,8 +439,12 @@ export function ResearchPage() {
               </button>
             ))}
           </div>
-        ) : activeTab === "projects" ? (
+        ) : null
+      }
+      topbarActions={
+        activeTab === "projects" ? (
           <a
+            data-project-settings title={isEn ? "Project Settings" : "项目管理设置"}
             href="/settings?section=projects"
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink whitespace-nowrap no-underline hover:bg-hover"
           >
@@ -418,7 +459,7 @@ export function ResearchPage() {
         onOpenChange={setCreateDialogOpen}
         locale={locale}
         onSaved={(created) => {
-          setCreated(created);
+          setCreated(created.name);
           setProjects(cacheProjectChange(created));
           navigate(`/research?project=${encodeURIComponent(created.id)}`);
         }}
@@ -440,9 +481,10 @@ export function ResearchPage() {
         </DialogContent>
       </Dialog>}
 
+      {created && <p role="status" className="sr-only">{isEn ? "Project created" : "已新建项目"} · {created}</p>}
       <div aria-busy={busy || switching} inert={switching} className={cn(showingLibrary && "h-full", switching && "opacity-70")}>
         {!displayedId && displayedView.activeTab === "overview" ? (
-          <HomeDashboard {...summary} reminderStatus={reminderStatus} />
+          <HomeDashboard {...summary} />
         ) : !displayedId && displayedView.activeTab === "projects" ? (
           <ProjectManager {...summary} onProjectChange={changeProject} onRetry={() => {
             setProjectRefresh(n => n + 1);
@@ -451,7 +493,7 @@ export function ResearchPage() {
         ) : <WorkspaceContent key={displayedId} selectedProjectId={displayedId} projects={projects}
           activeProject={displayedProject} {...displayedView} reminderStatus={reminderStatus}
           locale={locale} data={data} busy={busy || switching} loadError={loadError}
-          created={created?.id === displayedId ? created : null} onCreate={() => setCreateDialogOpen(true)}
+          onCreate={() => setCreateDialogOpen(true)}
           routeGeneration={routeGeneration} forgetPaper={forgetPaper} confirmRemoval={confirmRemoval}
           loadWorkspaceData={loadWorkspaceData} updateTasks={updateTasks} updatePaper={updatePaper} />}
       </div>
@@ -471,10 +513,9 @@ interface WorkspaceContentProps {
   reminderStatus: ReminderStatus;
   graph: boolean;
   graphProject: string;
-  created: ResearchProject | null;
   onCreate: () => void;
   loadWorkspaceData: (id: string) => Promise<void>;
-  updateTasks: (id: string, task: ResearchTask) => void;
+  updateTasks: (id: string, task: ResearchTask, removed?: boolean) => void;
   updatePaper: (paper: ResearchPaper) => void;
   forgetPaper: (id: string) => void;
   confirmRemoval: (lines: string[]) => Promise<boolean>;
@@ -482,19 +523,29 @@ interface WorkspaceContentProps {
 }
 
 function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTab, locale, data,
-  busy, loadError, reminderStatus, graph, graphProject, created, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, confirmRemoval, routeGeneration }: WorkspaceContentProps) {
+  busy, loadError, reminderStatus, graph, graphProject, onCreate, loadWorkspaceData, updateTasks, updatePaper, forgetPaper, confirmRemoval, routeGeneration }: WorkspaceContentProps) {
   const isEn = locale === "en";
   const { papers, tasks, notes, claims } = data;
   const [importPaper, setImportPaper] = useState<{ mode?: PaperImportMode } | null>(null);
   const [activeNote, setActiveNote] = useState<ResearchNote | null>(null);
 
+  const { search } = useAppLocation();
+  const taskParams = new URLSearchParams(search);
+  const calendarRequested = taskParams.get("tab") === "calendar" ||
+    (!taskParams.has("tab") && taskParams.get("calendar") === "1");
+
   // Quick Task Creation
   const [newTaskTitle, setNewTaskTitle] = useState("");
-  const [statusMessage, setStatusMessage] = useState(created
-    ? (locale === "en" ? `Project created: ${created.name}` : `已新建项目：${created.name}`) : "");
+  const [statusMessage, setStatusMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingTask, setPendingTask] = useState("");
+  useEffect(() => { setStatusMessage(""); }, [activeTab]);
+  useEffect(() => {
+    if (!statusMessage || actionError || loadError) return;
+    const timer = window.setTimeout(() => setStatusMessage(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage, actionError, loadError]);
 
   async function handleAddTask(event: React.FormEvent) {
     event.preventDefault();
@@ -504,7 +555,6 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     try {
       const added = await createProjectTask(selectedProjectId, { title: newTaskTitle.trim() });
       setNewTaskTitle("");
-      setStatusMessage(isEn ? "Task added" : "已新增项目任务");
       updateTasks(selectedProjectId, added);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isEn ? "Failed to add task" : "新增任务失败");
@@ -530,8 +580,9 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     }
   }
 
-  async function bulkAction(action: PaperAction, selected: ResearchPaper[], targetProject?: string) {
-    if (busy || bulkBusy || !selected.length || (action === "assign" && !targetProject)) return;
+  async function bulkAction(action: PaperAction, selected: ResearchPaper[], patch?: PaperOrganizationPatch) {
+    const organizing = action === "organizeTags" || action === "organizeProjects";
+    if (busy || bulkBusy || !selected.length || (organizing && !patch)) return;
     const started = routeGeneration.current;
     setBulkBusy(true);
     setActionError("");
@@ -551,6 +602,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
       }
       const remaining = new Set<string>();
       const errors: string[] = [];
+      let changed = 0;
       for (const [index, paper] of selected.entries()) {
         // A new route cancels unsent writes, even if it switches back to the same project.
         if (started !== routeGeneration.current) return;
@@ -558,10 +610,12 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           if (action === "remove") {
             await removePaper(paper.id, impacts[index]);
             forgetPaper(paper.id);
-          } else if (action === "assign" && targetProject) {
-            const updated = await addPaperToProject(paper, targetProject);
-            updatePaper(normalizePaper(updated));
-            if (targetProject !== selectedProjectId) projectCache.delete(targetProject);
+          } else if (organizing && patch) {
+            const updated = await organizePaper(paper, action === "organizeTags" ? "tags" : "projects", patch);
+            if (updated !== paper) {
+              updatePaper(updated);
+              changed++;
+            }
           } else if (action === "read" && paper.status !== "read") {
             updatePaper(await updatePaperReading(paper, { status: "read" }));
           }
@@ -571,7 +625,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
         }
       }
       if (started !== routeGeneration.current) return;
-      const count = selected.length - remaining.size;
+      const count = organizing ? changed : selected.length - remaining.size;
       setStatusMessage(isEn ? `${count} papers updated` : `已处理 ${count} 篇文献`);
       setActionError(errors.join(" · "));
       await loadWorkspaceData(selectedProjectId);
@@ -606,18 +660,8 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>{isEn ? "Project Tasks" : "待办任务"}</CardTitle>
-        {overview && tabLink("tasks", isEn ? "All tasks →" : "全部任务 →")}
+        {tabLink("tasks", isEn ? "All tasks →" : "全部任务 →")}
       </div>
-      {!overview && <CardDescription>
-        {activeProject
-          ? isEn
-            ? `Tasks scoped to ${activeProject.name}`
-            : `当前项目「${activeProject.name}」的实验与阅读任务`
-          : isEn
-            ? "Select a project from Overview to manage project tasks."
-            : "请先在概览中选中一个项目以管理任务。"}
-      </CardDescription>}
-
       {activeProject && (
         <form onSubmit={(e) => void handleAddTask(e)} className="mt-4 flex gap-2">
           <input
@@ -628,7 +672,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             placeholder={isEn ? "Add a task…" : "输入新任务标题…"}
             className="h-9 min-w-0 flex-1 rounded-[6px] border border-control-line bg-surface px-3 text-[13.5px] text-ink-strong"
           />
-          <Button type="submit" variant={overview ? "secondary" : "primary"} disabled={busy || !!pendingTask || !newTaskTitle.trim()}>
+          <Button type="submit" variant="secondary" disabled={busy || !!pendingTask || !newTaskTitle.trim()}>
             <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             <span>{isEn ? "Add Task" : "添加"}</span>
           </Button>
@@ -637,7 +681,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
 
       <div className="mt-4 space-y-2">
         {tasks.length > 0 ? (
-          (overview ? tasks.slice(0, 5) : tasks).map((task) => (
+          tasks.slice(0, 5).map((task) => (
             <div
               key={task.id}
               className="flex items-center justify-between rounded-[8px] border border-line bg-surface px-3.5 py-2.5"
@@ -694,13 +738,13 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           {loadError && <p role="alert">{isEn ? "Could not refresh all data." : "部分数据未能刷新。"}</p>}
         </div>
         {loadError ? <Button onClick={() => void loadWorkspaceData(selectedProjectId)} disabled={busy}>{isEn ? "Retry" : "重试"}</Button>
-          : <Button size="sm" variant="ghost" onClick={() => {setStatusMessage("");setActionError("")}}>{isEn ? "Dismiss" : "知道了"}</Button>}
+          : actionError && <Button size="sm" variant="ghost" onClick={() => {setStatusMessage("");setActionError("")}}>{isEn ? "Dismiss" : "知道了"}</Button>}
       </div>}
     </div>;
   }
 
   return (
-      <div className={showGraph ? "min-w-0 space-y-4 px-5 py-4" : "mx-auto max-w-[980px] space-y-6 px-8 py-7"}>
+      <div className={showGraph ? "min-w-0 space-y-4 px-5 py-4" : cn("mx-auto space-y-6 px-7 py-7", activeTab === "tasks" ? "max-w-[1120px]" : "max-w-[980px]")}>
         {!showGraph && <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             {activeProject && <ProjectBadge size={36} colorHex={activeProject.colorHex || activeProject.color}
@@ -718,15 +762,12 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             {activeProject && overview && <Button variant="primary" onClick={() => navigate(`/lab?project=${encodeURIComponent(selectedProjectId)}`)}>
               <MessageSquare size={16} />{isEn ? "Project AI Assistant" : "项目 AI 助手"}
             </Button>}
-            <Button variant="secondary" onClick={() => setImportPaper({})}>
+            {overview && <Button variant="secondary" onClick={() => setImportPaper({})}>
               <FileUp className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "Import Paper" : "导入文献"}</span>
-            </Button>
-
-            {selectedProjectId && <Button variant="ghost" onClick={() => openTab("", "projects")}>
-              {isEn ? "All Projects" : "返回项目列表"}
             </Button>}
-            {!selectedProjectId && <Button variant="primary" onClick={onCreate}>
+
+            {!selectedProjectId && activeTab !== "tasks" && <Button variant="primary" onClick={onCreate}>
               <FolderPlus className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               <span>{isEn ? "New Project" : "新建项目"}</span>
             </Button>}
@@ -790,7 +831,7 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
             </div>
             <div className="min-w-0 space-y-4">
               {taskCard}
-              <ScheduleCard en={isEn} status={reminderStatus} />
+              <ScheduleCard en={isEn} status={reminderStatus} project={selectedProjectId} />
             </div>
           </div>
         </section>}
@@ -819,7 +860,11 @@ function WorkspaceContent({ selectedProjectId, projects, activeProject, activeTa
           </section>
         )}
 
-        {activeTab === "tasks" && taskCard}
+        {activeTab === "tasks" && <TaskWorkspace
+          key={selectedProjectId} projectId={selectedProjectId} projects={projects} papers={papers} tasks={tasks}
+          requestedTask={taskParams.get("task") || ""} calendarRequested={calendarRequested}
+          en={isEn} busy={busy} update={updateTasks} reload={() => void loadWorkspaceData(selectedProjectId)}
+        />}
 
         {activeTab === "notes" && (
           <div className="grid gap-5 lg:grid-cols-[1fr_1.3fr]">
@@ -921,7 +966,9 @@ function useReminderStatus() {
   return status;
 }
 
-function ScheduleCard({ en, status }: { en: boolean; status: ReminderStatus }) {
+function ScheduleCard({ en, status, project }: { en: boolean; status: ReminderStatus; project: string }) {
+  const settings = new URLSearchParams({section: "storage"});
+  if (project) settings.set("project", project);
   const labels = {
     loading: en ? "Checking…" : "读取中…",
     on: en ? "New tasks sync to Apple Reminders" : "已开启新任务同步至 Apple 提醒事项",
@@ -931,7 +978,7 @@ function ScheduleCard({ en, status }: { en: boolean; status: ReminderStatus }) {
   return <Card className="flex flex-wrap items-center justify-between gap-2">
     <div><CardTitle>{en ? "Schedule & Reminders" : "日程与提醒同步"}</CardTitle>
       <CardDescription>{labels[status]}</CardDescription></div>
-    <a className="text-xs font-medium text-accent hover:underline" href={withModernQuery("/settings?section=storage#calendar")}>
+    <a className="text-xs font-medium text-accent hover:underline" href={withModernQuery(`/settings?${settings}#calendar`)}>
       {en ? "Calendar & Reminders settings →" : "日历与提醒设置 →"}
     </a>
   </Card>;

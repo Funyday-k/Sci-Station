@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FloatingComposer } from "@/components/ai/FloatingComposer";
+import { modelPickerGroups } from "@/components/ai/model-picker-options";
 import { ModelLogo } from "@/components/ai/ModelLogo";
 import { buildPrefilledRoundtableProposal, RoundtableToolCard, type RoundtablePlan,
   type RoundtableToolProposal } from "@/components/ai/RoundtableToolCard";
 
+declare const __MODEL_MARKS__: string[];
 const a = { id: "direct/a", label: "Alpha" };
 const b = { id: "direct/b", label: "Beta" };
 const c = { id: "direct/c", label: "Gamma" };
@@ -26,10 +28,14 @@ function setup(catalog = models, locale: "zh-CN" | "en" = "en", topic = "Solar c
   const view = render(<StrictMode><RoundtableToolCard {...props} /></StrictMode>);
   const refresh = (next: typeof a[], replacement = proposal) => view.rerender(
     <StrictMode><RoundtableToolCard {...props} models={next} proposal={replacement} /></StrictMode>);
-  const selectors = () => screen.getAllByRole<HTMLSelectElement>("combobox");
-  const shown = () => selectors().map(select => select.value);
+  const selectors = () => screen.getAllByRole("combobox", { name: /^(?:Model|模型) \d+$/ });
+  const shown = () => selectors().map(select => models.find(model => select.textContent?.includes(model.label))?.id ?? "");
+  async function choose(index: number, option: typeof a) {
+    await user.click(selectors()[index]);
+    await user.click(await screen.findByRole("button", { name: new RegExp("^" + option.label) }));
+  }
   const submit = screen.getByRole("button", { name: locale === "en" ? "Confirm and start" : "确认并开始" });
-  return { user, onLaunch, onPlan, refresh, selectors, shown, submit, proposal, view };
+  return { user, onLaunch, onPlan, refresh, selectors, shown, choose, submit, proposal, view };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -45,11 +51,11 @@ describe("Roundtable model changes", () => {
   });
 
   it("keeps the draft and requires explicit replacement of every affected seat", async () => {
-    const { user, onLaunch, refresh, selectors, shown, submit } = setup();
+    const { user, onLaunch, refresh, selectors, shown, choose, submit } = setup();
     await screen.findByText(plan.method);
     await user.type(screen.getByLabelText("Suggest changes"), "Check the measurements.");
     await user.click(screen.getByRole("switch"));
-    await user.selectOptions(selectors()[2], b.id);
+    await choose(2, b);
     refresh([c, a]);
     expect(shown()).toEqual([a.id, "", ""]);
     expect(selectors()[0]).not.toBeInvalid();
@@ -57,9 +63,9 @@ describe("Roundtable model changes", () => {
     expect(selectors()[2]).toBeInvalid();
     expect(screen.getByRole("alert")).toHaveTextContent(/select/i);
     expect(submit).toBeDisabled();
-    await user.selectOptions(selectors()[1], c.id);
+    await choose(1, c);
     expect(submit).toBeDisabled();
-    await user.selectOptions(selectors()[2], a.id);
+    await choose(2, a);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Suggest changes")).toHaveValue("Check the measurements.");
     await waitFor(() => expect(submit).toBeEnabled());
@@ -73,7 +79,7 @@ describe("Roundtable model changes", () => {
   });
 
   it("fills initially empty seats, but never silently substitutes unavailable models after refresh", async () => {
-    const { user, onLaunch, refresh, shown, selectors, submit } = setup([], "zh-CN");
+    const { user, onLaunch, refresh, shown, choose, submit } = setup([], "zh-CN");
     await user.click(screen.getByRole("button", { name: "增加模型" }));
     expect(submit).toBeDisabled();
     refresh(models);
@@ -83,7 +89,7 @@ describe("Roundtable model changes", () => {
     refresh([c, a]);
     expect(shown()).toEqual([a.id, "", c.id, a.id]);
     expect(screen.getByRole("alert")).toHaveTextContent(/重新选择/);
-    await user.selectOptions(selectors()[1], c.id);
+    await choose(1, c);
     expect(shown()).toEqual([a.id, c.id, c.id, a.id]);
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
@@ -164,11 +170,11 @@ describe("Planning, materials and revisions", () => {
 
   it("blocks launch on an incomplete response and replans with the new model on retry", async () => {
     const planner = vi.fn(generate).mockResolvedValueOnce({ ...plan, roles: [] });
-    const { user, submit, selectors, onLaunch } = setup(models, "en", "Solar capture", planner);
+    const { user, submit, choose, onLaunch } = setup(models, "en", "Solar capture", planner);
     expect(await screen.findByRole("alert")).toHaveTextContent(/incomplete plan/);
     fireEvent.submit(submit.closest("form")!);
     expect(onLaunch).not.toHaveBeenCalled();
-    await user.selectOptions(selectors()[0], c.id);
+    await choose(0, c);
     await user.click(screen.getByRole("button", { name: "Generate plan" }));
     await waitFor(() => expect(submit).toBeEnabled());
     expect(planner.mock.calls[1][1]).toEqual([c.id, b.id, c.id]);
@@ -178,7 +184,7 @@ describe("Planning, materials and revisions", () => {
     let finish!: (value: RoundtablePlan) => void;
     const old = new Promise<RoundtablePlan>(resolve => { finish = resolve; });
     const planner = vi.fn(generate).mockReturnValueOnce(old);
-    const { onPlan, refresh, view, user, selectors } = setup(models, "en", "First", planner);
+    const { onPlan, refresh, view, choose } = setup(models, "en", "First", planner);
     await waitFor(() => expect(onPlan).toHaveBeenCalledOnce());
     expect(onPlan.mock.calls[0][5]?.aborted).toBe(false);
     refresh(models, buildPrefilledRoundtableProposal({ contextTopic: "Second", models, locale: "en" }));
@@ -188,7 +194,7 @@ describe("Planning, materials and revisions", () => {
     expect(screen.queryByText("Old question")).toBeNull();
     const pending = new Promise<RoundtablePlan>(() => {});
     planner.mockReturnValueOnce(pending);
-    await user.selectOptions(selectors()[0], c.id);
+    await choose(0, c);
     await waitFor(() => expect(onPlan).toHaveBeenCalledTimes(3));
     view.unmount();
     expect(onPlan.mock.calls[2][5]?.aborted).toBe(true);
@@ -257,15 +263,19 @@ describe("Roundtable composer", () => {
   it("uses the model family before gateway branding and falls back safely", () => {
     const { container, rerender } = render(<ModelLogo model="openrouter/anthropic/claude-sonnet-4" provider="openrouter" />);
     const img = () => container.querySelector("img");
-    expect(img()).toHaveAttribute("src", "/static/cli-claude.svg");
+    const [group] = modelPickerGroups([{id:"openrouter/anthropic/claude-sonnet-4", provider:"openrouter", label:""}], true);
+    expect(group.items[0].mark).toBe("claude");
+    expect(img()?.getAttribute("src") ?? null).toBe(__MODEL_MARKS__.includes("claude.svg") ? "/static/model-brands/claude.svg" : null);
     rerender(<ModelLogo model="opaque/id" label="GPT-5.4" source="codex" />);
-    expect(img()).toHaveAttribute("src", "/static/cli-openai.svg");
+    expect(modelPickerGroups([{id:"opaque/id", label:"GPT-5.4", source:"codex"}], true)[0].mark).toBe("openai");
+    const openAI = ["openai-light.svg", "openai-dark.svg"].every(file => __MODEL_MARKS__.includes(file));
+    expect(img()?.getAttribute("src") ?? null).toBe(openAI ? "/static/model-brands/openai-light.svg" : null);
     rerender(<ModelLogo model="opaque/id" provider="deepseek" />);
-    expect(img()).toHaveAttribute("src", "/static/provider-deepseek.svg");
+    expect(img()).toHaveAttribute("src", "/static/model-brands/deepseek.svg");
     fireEvent.error(img()!);
     expect(img()).toBeNull();
     rerender(<ModelLogo model="unknown" provider="custom-openai-compatible" />);
     expect(img()).toBeNull();
-    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector("svg")).toBeNull();
   });
 });

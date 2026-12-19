@@ -34,6 +34,16 @@ Release identifiers, workspace formats and extension contracts advance independe
 | `discovery.json` and `discovery.<project-id>.json` | Schema 1 | Malformed or unsupported records stay intact. Valid updates retain unknown top-level fields. Restore the affected scoped file. |
 | `lab-retrieval/` cache | 1 | The next authorized hybrid request rebuilds invalid or mismatched cache data. A failed save falls back to lexical search. |
 
+### Paper dates and annotations
+
+Version 1 paper metadata may carry `published_date` and `source_updated_date`. Both are optional calendar dates with year, month or day precision. Absence means that the source date is unknown. The library's `updated_at` remains the local edit time. A reviewed metadata refresh checks the existing public identifier and record revision, and leaves the local PDF, its reading position, annotations, membership and user notes intact.
+
+The optional `pdf_arxiv` identifies a documented version of the attachment alongside its file hash. It can differ from the catalogue version. Treat an absent value as unknown. A source refresh uses a short-lived preview bound to the current record, its revision and the offered changes. The preview is never stored in the paper record.
+
+Annotation creation can supply an `Idempotency-Key` of 32 lowercase hexadecimal characters. A keyed request uses that value as the annotation ID. Replaying an identical saved annotation returns it without another append. The service rejects a different payload for the same ID. In the PDFKit reader, page rotation and bounded glyph boxes extend the transient text layer. Older word-only results remain readable.
+
+The existing annotation `kind` also supports `strikeout` and `text`. A text box uses the existing note, color and a single normalized page rectangle. This is an overlay in the paper record. Moving a box does not change the source PDF. Use a client that understands these kinds to edit them. Older clients may show a generic mark. The citation naming preference applies to new imports. It does not rename existing keys.
+
 ## Pre-1.0 Clean-Slate Policy
 
 Before 1.0, Sci-Station may retire prototype and beta schemas, routes, request aliases and migration tools when a canonical contract replaces them. Each change identifies the supported inputs and user-visible effects in the relevant guide and changelog. A documented recovery path for a supported format remains part of its contract.
@@ -43,6 +53,8 @@ These changes preserve credential isolation, workspace identity and project gran
 Provider settings require `provider-profiles.json` version 2. Settings reads and edits this file through `/api/settings/provider-profiles?version=2`. Set `external_magpie.enabled` and `external_magpie.port` here to use a standalone bridge. Reading an unsupported configuration leaves the original file and its OS credential slots intact. To recover, restore a verified v2 copy for the same workspace or open a separate backup with the release that wrote it.
 
 ## AI Lab session metadata and unsent drafts
+
+Chat, Roundtable and prompt interviews share the optional `favoriteModelIDs` list in the workspace's version 1 `interface.json`. Each entry is the complete catalog ID, including its route. An absent list starts empty. The picker shows only currently available favorites. A missing provider does not erase preferences. Updates change a single membership while retaining unrelated settings. Restore the workspace's last verified interface settings if the file cannot be read.
 
 New sessions record their original conversation mode as `conversation_mode`.
 The values are `single` for Chat and Ask, and `roundtable` for Roundtable.
@@ -126,5 +138,7 @@ A successful mutation atomically replaces the scoped file. Reads reject malforme
 Schema 1 also accepts optional per-scope recommendation defaults and an append-only record of feedback changes. A daily JSON or JSONL feed is opened explicitly from the discovery screen. The snapshot records the supplied filename and SHA-256 of the imported UTF-8 payload and keeps the ranked metadata for later offline review. It does not copy the entire file or follow its embedded links during discovery. Importing a daily-feed candidate into the library registers its metadata and source link for offline use. Recent library records and core-paper relationships can also be ranked offline. Online arXiv searches record each successful query and the query that returned the retained version of each candidate. The AI Lab link opens the current scope and asks the researcher to confirm an online search before submitting it.
 
 ## Workspace interface and shell layout
+
+The classic shell uses the saved `sessionSidebar` and reader pin settings described below. The modern shell opens AI with its conversation pane visible and the reader with its inspector closed. Its open paper tabs are scoped to the window and origin. These defaults leave the saved classic preferences intact.
 
 The research root's version 1 `interface.json` can include an optional `shellLayout` object for panel mode and width, tree expansion, pinning, project fold state (`collapsedProjects`, `expandedProjects`), AI session sidebar preference (`sessionSidebar`) and navigation order. A missing `hoverPeekEnabled` preference defaults to true. Disabling it keeps desktop icon navigation available and suppresses the hover drawer. The primary destinations follow the application order even when an older file contains a custom `topOrder`. The native Reader can restore a pinned inspector. Ask opens explicitly. An older `panelPinned` value for AI does not reopen Ask across routes. Older layouts retain their width, `collapsedProjects` and navigation preferences, defaulting `expandedProjects` to empty (so only the active project expands by default unless explicitly expanded or collapsed) and `sessionSidebar` to `false` (showing only one sidebar by default on AI pages). A missing pin flag defaults to false for every panel mode. Unpinned panels stay hidden until an explicit details, reader-annotation or AI action opens them. Language and layout writes preserve each other's fields and unknown settings; invalid `shellLayout` entries fall back to defaults on read without overwriting the file on write. The shell keeps unsent messages in the active window’s session storage. Its root-specific browser origin remembers the last single-seat conversation ID for each project. The meeting service owns completed turns and their project binding.

@@ -5,13 +5,14 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 // Keep the router's original action (including Back/Forward history traversal).
 // Only retry once React has removed both guards after a save or discard.
-export function useSettingsLeaveGuard(dirty: boolean, saving: boolean) {
+export function useUnsavedChanges(dirty: boolean, saving: boolean, retainsDraft?: (route: string) => boolean) {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const guarded = dirty || saving;
-  const requestLeave = useCallback((retry: () => void) => {
+  const requestLeave = useCallback((retry: () => void, nextRoute?: string) => {
+    if (nextRoute && retainsDraft?.(nextRoute)) return true;
     setPending(previous => previous ?? retry);
     return false;
-  }, []);
+  }, [retainsDraft]);
   useSpaLeaveGuard(guarded ? requestLeave : null, true);
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function useSettingsLeaveGuard(dirty: boolean, saving: boolean) {
   return { confirmLeave: Boolean(pending) && guarded, cancelLeave: () => setPending(null) };
 }
 
-export function DiscardSettingsDialog({
+export function DiscardChangesDialog({
   isEn, open, description, onCancel, onDiscard, action = "leave", saving = false,
 }: {
   isEn: boolean;

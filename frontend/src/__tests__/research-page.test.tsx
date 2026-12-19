@@ -1,5 +1,5 @@
 import { installShellMenuCommands, installSpaLinkInterceptor, navigate } from "@/bridge/router";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImportPaperDialog } from "@/components/research/ImportPaperDialog";
@@ -104,7 +104,7 @@ describe("ResearchPage", () => {
     } finally { uninstall(); }
   });
 
-  it("prioritizes import and keeps selection, select-all and clear in sync", async () => {
+  it("prioritizes import and keeps keyboard, selection count and row clicks in sync", async () => {
     window.history.replaceState({}, "", "/research?view=library");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
       Response.json(url === "/api/research/papers" ? [
@@ -115,23 +115,23 @@ describe("ResearchPage", () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await screen.findByRole("cell",{name:"Paper A"});
-    const bar = within(screen.getByRole("banner"));
-    expect(bar.getByRole("heading", { name: "文献库" })).toBeVisible();
+    const bar = within(screen.getByRole("group", { name: "文献工具栏" }));
+    expect(within(screen.getByRole("banner")).getByRole("heading", { name: "文献库" })).toBeVisible();
     expect(bar.getByText("2 篇")).toBeVisible();
     expect(bar.getByRole("button", { name: "导入文件" })).toHaveClass("bg-accent");
     expect(screen.queryByRole("checkbox")).toBeNull();
-    await user.click(screen.getByRole("button",{name:"多选"}));
-    const firstPaper = await screen.findByRole("checkbox", { name: "Paper A" });
-    const selectAll = screen.getByRole("checkbox", { name: /全选/ });
-    await user.click(firstPaper);
-    expect(screen.getByText("已选 1 / 2 篇")).toBeVisible();
-    expect(selectAll).toBePartiallyChecked();
-    await user.click(selectAll);
-    expect(screen.getByText("已选 2 / 2 篇")).toBeVisible();
-    expect(selectAll).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "退出多选" }));
-    expect(bar.getByRole("button", { name: "多选" })).toHaveFocus();
+    expect(bar.queryByRole("button", { name: "多选" })).toBeNull();
+    const first = screen.getByRole("cell", {name: "Paper A"});
+    const second = screen.getByRole("cell", {name: "Paper B"});
+    await user.click(first);
+    expect(first.closest("tr")).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(first.closest("tr")!, {key: "a", metaKey: true});
+    expect(await screen.findByText("已选 2 篇")).toBeVisible();
+    expect(second.closest("tr")).toHaveAttribute("aria-selected", "true");
+    await user.click(second);
     expect(screen.queryByText(/已选.*篇/)).toBeNull();
+    expect(first.closest("tr")).toHaveAttribute("aria-selected", "false");
+    expect(second.closest("tr")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("ResearchPage", () => {
     try {
       render(<ResearchPage />);
       const oldCell = await screen.findByRole("cell", { name: "Earlier data" });
-      const bar = within(screen.getByRole("banner"));
+      const bar = within(screen.getByRole("group", { name: "文献工具栏" }));
       await user.click(bar.getByRole("button", { name: "更多文献操作" }));
       expect(await screen.findByRole("link", { name: "全部 BibTeX" })).toBeVisible();
       expect(screen.getAllByRole("button", { name: "搜索工作区" })).toHaveLength(1);
@@ -163,13 +163,13 @@ describe("ResearchPage", () => {
       await act(async () => finish(Response.json([{ id: "new", title: "Fresh data" }])));
       expect(await screen.findByRole("cell", { name: "Fresh data" })).toBeVisible();
       expect(bar.getByRole("button", { name: "导入文件" })).toBeEnabled();
-      expect(bar.getByRole("button", { name: "文献" })).toHaveAttribute("aria-pressed", "true");
-      expect(bar.getByRole("heading", { name: "Sun / 文献" })).toBeVisible();
+      expect(within(screen.getByRole("banner")).getByRole("button", { name: "文献" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(screen.getByRole("banner")).getByRole("heading", { name: "Sun / 文献" })).toBeVisible();
 
       vi.stubGlobal("innerWidth", 900);
       act(() => { window.dispatchEvent(new Event("resize")); });
-      expect(bar.queryByRole("button", { name: "文献" })).toBeNull();
-      await user.click(bar.getByRole("button", { name: "更多文献操作" }));
+      expect(within(screen.getByRole("banner")).getByRole("button", { name: "文献" })).toBeVisible();
+      expect(within(screen.getByRole("banner")).queryByRole("button", { name: "更多文献操作" })).toBeNull();
       await user.click(await screen.findByRole("button", { name: "任务" }));
       expect(new URLSearchParams(location.search).get("view")).toBe("tasks");
       expect(new URLSearchParams(location.search).get("project")).toBe("shell-test");
@@ -202,9 +202,11 @@ describe("ResearchPage", () => {
     await user.click(screen.getByRole("button", { name: "任务" }));
     expect(new URLSearchParams(window.location.search).get("project")).toBe("proj");
     expect(await screen.findByText("待办", { exact: true })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /阅读模型/ }));
+    await user.click(screen.getByRole("button", { name: "完成 · 阅读模型" }));
+    await user.click(screen.getByRole("button", { name: "已关闭" }));
     expect(await screen.findByText("已完成", { exact: true })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /阅读模型/ }));
+    await user.click(screen.getByRole("button", { name: "重新打开 · 阅读模型" }));
+    await user.click(screen.getByRole("button", { name: "待办" }));
     expect(await screen.findByText("待办", { exact: true })).toBeVisible();
     expect(patchBodies).toEqual([{ status: "done", revision: 7 }, { status: "open", revision: 8 }]);
   });
@@ -234,25 +236,30 @@ describe("ResearchPage", () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await screen.findByRole("cell",{name:"Paper A"});
-    await user.click(screen.getByRole("button",{name:"多选"}));
-    await user.click(await screen.findByRole("checkbox", { name: "Paper A" }));
-    await user.click(screen.getByRole("button", { name: "添加到项目" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "目标项目" }), "target");
-    await user.click(screen.getByRole("button", { name: "确认添加" }));
-    await user.click(await screen.findByRole("button",{name:"多选"}));
-    await user.click(screen.getByRole("checkbox", { name: "Paper A" }));
-    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    const first = () => screen.getByRole("cell", { name: "Paper A" });
+    fireEvent.contextMenu(first(), {button: 2});
+    await user.click(await screen.findByRole("menuitem", { name: "加入项目…" }));
+    const assignment = within(await screen.findByRole("dialog", { name: "加入项目" }));
+    await user.click(assignment.getByRole("checkbox", { name: /星图/ }));
+    await user.click(assignment.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(paper.revision).toBe(4));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    async function reviewRemoval() {
+      fireEvent.contextMenu(first(), {button: 2});
+      await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
+    }
+    await reviewRemoval();
     const review = await screen.findByRole("dialog", { name: "从文献库移除文献" });
     expect(review).toHaveTextContent("整个文献库");
     expect(review).toHaveTextContent("Paper A");
     expect(review).toHaveTextContent("2 条批注");
     expect(review).toHaveTextContent("1 个任务");
     await user.click(within(review).getByRole("button", { name: "取消" }));
-    expect(screen.getByRole("checkbox", { name: "Paper A" })).toBeChecked();
+    expect(first().closest("tr")).toHaveAttribute("aria-selected", "true");
     expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
-    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    await reviewRemoval();
     await user.click(await screen.findByRole("button", { name: "确认移除" }));
-    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Paper A" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("cell", { name: "Paper A" })).toBeNull());
     expect(removed).toBe(true);
   });
 
@@ -280,9 +287,16 @@ describe("ResearchPage", () => {
     const user = userEvent.setup();
     render(<ResearchPage />);
     await screen.findByRole("cell", { name: "Paper A" });
-    await user.click(screen.getByRole("button", { name: "多选" }));
-    await user.click(screen.getByRole("checkbox", { name: /全选/ }));
-    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    async function reviewBatch() {
+      const first = screen.getByRole("cell", {name:"Paper A"});
+      const second = screen.getByRole("cell", {name:"Paper B"});
+      await user.click(first);
+      fireEvent.click(second, {shiftKey:true});
+      expect(await screen.findByText("已选 2 篇")).toBeVisible();
+      fireEvent.contextMenu(second, {button:2});
+      await user.click(await screen.findByRole("menuitem", { name: "从文献库移除…" }));
+    }
+    await reviewBatch();
     const dialog = await screen.findByRole("dialog", { name: "从文献库移除文献" });
     expect(dialog).toHaveTextContent("2 篇文献");
     expect(dialog).toHaveTextContent("Paper A");
@@ -293,15 +307,15 @@ describe("ResearchPage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(deletions).toEqual([]);
     revision++;
-    await user.click(screen.getByRole("button", { name: /从文献库移除/ }));
+    await reviewBatch();
     await user.click(await screen.findByRole("button", { name: "确认移除" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Paper B");
     expect(deletions).toEqual([
       "/api/research/papers/a/removal?revision=2&confirmation=a2",
       "/api/research/papers/b/removal?revision=2&confirmation=b2",
     ]);
-    expect(screen.getByRole("checkbox", { name: "Paper B" })).toBeChecked();
-    expect(screen.queryByRole("checkbox", { name: "Paper A" })).toBeNull();
+    expect(screen.getByRole("cell", { name: "Paper B" }).closest("tr")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("cell", { name: "Paper A" })).toBeNull();
   });
 
   it("shows descriptions and aligned actions in project management", async () => {
@@ -321,9 +335,9 @@ describe("ResearchPage", () => {
     const card = within(await screen.findByRole("region", { name: "Atlas" }));
     expect(card.getByText("恒星观测目录")).toHaveClass("line-clamp-2");
     expect(await card.findByText("1 篇文献")).toBeVisible();
-    expect(card.getByRole("button", { name: "打开项目" })).toHaveClass("h-7");
+    expect(card.getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "/research?project=" + encodeURIComponent(id));
     expect(card.queryByRole("button", { name: "AI 讨论" })).toBeNull();
-    expect(card.getByRole("button", { name: "管理项目 Atlas" })).toBeVisible();
+    expect(card.queryByRole("button", { name: /打开项目|管理项目/ })).toBeNull();
     expect(screen.getByText(/暂未填写项目简介/)).toBeVisible();
     expect(document.body).not.toHaveTextContent(path);
     expect(document.body).not.toHaveTextContent(id);
@@ -381,7 +395,7 @@ describe("ResearchPage", () => {
       expect(main.queryByText("Library only")).toBeNull();
       expect(projects.getByRole("link", { name: /星图.*1 篇文献.*3 项待办/ })).toHaveAttribute("href", "/research?project=atlas");
       expect(projects.getByRole("link", { name: "管理项目" })).toHaveAttribute("href", "/research?view=projects");
-      expect(schedule.getByRole("link", { name: "日历与提醒已同步" })).toHaveAttribute("href", "/settings?section=storage#calendar");
+      expect(schedule.queryByRole("link", { name: /日历与提醒/ })).toBeNull();
       const request = calls.mock.calls.find(([url]) => String(url).endsWith("/tools/schedule"))?.[1];
       expect(request?.method).toBe("POST");
       expect(JSON.parse(String(request?.body))).toEqual({ reference: "2026-12-30", prompt: false });
@@ -451,7 +465,7 @@ describe("ResearchPage", () => {
       const main = within(screen.getByRole("main"));
       expect(await main.findByText("部分工作区数据未能刷新。")).toBeVisible();
       expect(main.getByRole("checkbox", { name: "检查仪器" })).toBeEnabled();
-      expect(main.getByRole("link", { name: "连接 Apple 日历" })).toBeVisible();
+      expect(main.queryByRole("link", { name: "连接 Apple 日历" })).toBeNull();
       expect(main.getByText("— 项待办")).toBeVisible();
     } finally {
       meta.remove();
@@ -466,7 +480,7 @@ describe("ResearchPage", () => {
     render(<ResearchPage />);
     const main = within(screen.getByRole("main"));
     expect(await main.findByText("暂无未排期待办。")).toBeVisible();
-    expect(main.getByText("日历与提醒已关闭")).toBeVisible();
+    expect(main.queryByText("日历与提醒已关闭")).toBeNull();
     expect(main.getByText("此范围没有日程。")).toBeVisible();
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/tools/schedule"))).toBe(false);
     await user.click(main.getByRole("button", { name: "新建项目" }));
@@ -508,6 +522,7 @@ describe("ResearchPage", () => {
       expect(screen.getByRole("button", { name: /笔记与知识主张/ })).toHaveTextContent("2");
       expect(screen.getByText("来源已变更")).toBeVisible();
       expect(screen.getByRole("link", { name: "向 AI 提问" })).toHaveAttribute("href", "/lab?paper=first&project=alpha");
+      expect(screen.getByRole("link", { name: /日历与提醒设置/ })).toHaveAttribute("href", "/settings?section=storage&project=alpha#calendar");
       await user.click(screen.getByRole("button", { name: "Measure exposure" }));
       expect(await screen.findByText("已完成")).toBeVisible();
       await user.type(screen.getByRole("textbox", { name: "任务标题" }), "Calibrate");

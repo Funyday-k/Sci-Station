@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FolderKanban,
   Home,
+  History,
   MessageSquare,
   PanelLeft,
   Plus,
@@ -16,9 +17,12 @@ import { COLOR_SUITES, type ColorSuite, type TextSize, type ReadingFont, type Th
 import { invokeRoundtable, navigate, useAppLocation, withModernQuery } from "@/bridge/router";
 import { ariaShortcut, shortcutChord, shortcutLabel, useShortcuts } from "@/bridge/shortcuts";
 import type { ResearchProject } from "@/bridge/studio-api";
+import { positionFailed, retryPositions, subscribePositionErrors } from "@/pages/reader/readingPosition";
+import { PaperTabs } from "@/components/research/PaperTabs";
 import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandAction } from "@/components/ui/command-palette";
+import { useWorkspaceSearch, type ChatSearch } from "./useWorkspaceSearch";
 import { PaneDivider } from "./PaneDivider";
 import { defaultNavigationWidth, LibraryLayout, useLibraryLayout } from "./libraryLayout";
 import { cn } from "@/lib/cn";
@@ -53,6 +57,9 @@ export interface AppShellProps {
   onCreateProject?: () => void;
   conversationSidebar?: React.ReactNode;
   expandSidebarKey?: number;
+  conversationSearch?: ChatSearch;
+  projectNavigation?: React.ReactNode;
+  readerNavigation?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -88,20 +95,27 @@ export function AppShell({
   onCreateProject,
   conversationSidebar,
   expandSidebarKey,
+  conversationSearch,
+  projectNavigation,
+  readerNavigation,
   children,
 }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(initiallyOpen);
+  const focusMode = !!readerNavigation || !!conversationSidebar;
+  const [sidebarOpen, setSidebarOpen] = useState(() => focusMode ? false : initiallyOpen());
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const historyToggle = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
-    if (expandSidebarKey) {
-      rememberedSidebarOpen = true;
-      setSidebarOpen(true);
-    }
+    if (expandSidebarKey) setHistoryOpen(true);
   }, [expandSidebarKey]);
+  const saveFailed = React.useSyncExternalStore(subscribePositionErrors, positionFailed);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const library = !!libraryTextSize;
-  const panes = useLibraryLayout(libraryTextSize, sidebarOpen, librarySwitching);
-  const mini = library && panes.frame.compact;
+  const panes = useLibraryLayout(libraryTextSize, sidebarOpen, librarySwitching, !!projectNavigation);
+  // Measure project tabs against the same work area when the list takes over.
+  const projectLayout = !!projectNavigation && panes.canExpand;
+  const sharedNavigation = library || projectLayout;
+  const mini = mode !== "settings" && (sharedNavigation ? panes.frame.compact : !sidebarOpen);
   const shortcuts = useShortcuts();
   const isEn = locale === "en";
 
@@ -109,9 +123,8 @@ export function AppShell({
   const currentParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
   const project = currentParams.get("project");
   const available = panes.frame.available;
-  const moveProjectActions = library && !!project && available < 960;
-  const searchIconOnly = library && available < (project ? 1100 : 800);
-  const hideParent = library && available < 640;
+  const searchIconOnly = (library || !!projectNavigation || focusMode) && panes.width < 1000;
+  const hideParent = !!conversationSidebar || (library && !projectNavigation) || (!!projectNavigation && panes.width < 1000);
   const settingsHref = project ? `/settings?project=${encodeURIComponent(project)}` : "/settings";
   const activeNavKey = useMemo(() => {
     if (project) return `project:${project}`;
@@ -145,15 +158,15 @@ export function AppShell({
   }, [currentParams, currentPathname, project]);
 
   const toggleSidebar = React.useCallback(() => {
-    if (library && panes.narrow) {
+    if (library && !projectNavigation && panes.narrow) {
       if (panes.canExpand) panes.toggleCompact();
       return;
     }
     setSidebarOpen((open) => {
-      rememberedSidebarOpen = !open;
+      if (!focusMode && mode !== "settings") rememberedSidebarOpen = !open;
       return !open;
     });
-  }, [library, panes.narrow, panes.canExpand, panes.toggleCompact]);
+  }, [library, projectNavigation, focusMode, mode, panes.narrow, panes.canExpand, panes.toggleCompact]);
 
   React.useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -171,6 +184,7 @@ export function AppShell({
     return () => window.removeEventListener("keydown", shortcut);
   }, [currentPathname, cmdkOpen, settingsHref, shortcuts, toggleSidebar]);
 
+  const results = useWorkspaceSearch(cmdkOpen, isEn, projects, conversationSearch);
   const commands = useMemo<CommandAction[]>(() => {
     const navActions: CommandAction[] = [
       {
@@ -276,8 +290,9 @@ export function AppShell({
       })),
     ];
 
-    return [...navActions, ...projectActions, ...appearanceActions];
+    return [...navActions, ...projectActions, ...results, ...appearanceActions];
   }, [
+    results,
     isEn,
     mode,
     onSelectColorSuite,
@@ -307,13 +322,13 @@ export function AppShell({
       >
         {isEn ? "Skip to main content" : "跳至主要内容"}
       </a>
-      {(library ? panes.navWidth > 0 : sidebarOpen) && (
+      {(library ? panes.navWidth > 0 : mode !== "settings" || sidebarOpen) && (
         <aside
           aria-label={isEn ? "Workspace navigation" : "工作区导航"}
           id="workspace-navigation"
-          style={library ? { width: panes.navWidth } : undefined}
+          style={sharedNavigation ? { width: panes.navWidth } : mini ? { width: 58 } : undefined}
           className={cn("relative flex shrink-0 flex-col bg-surface select-none",
-            !library && "w-[clamp(185px,23vw,236px)]", (!library || mini) && "border-r border-line")}
+            !sharedNavigation && !mini && "w-[clamp(185px,23vw,236px)]", (!library || mini) && "border-r border-line")}
         >
           <div className={cn("flex h-12 shrink-0 items-center justify-between px-3", mini && "justify-center px-0")}>
             {mini ? null : mode === "settings" ? (
@@ -329,7 +344,7 @@ export function AppShell({
                 href={withModernQuery("/research")}
                 className="inline-flex min-w-0 items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-strong no-underline"
               >
-                {(!library || panes.navWidth >= 188) && <img src="/static/roundtable-mark.png" width={24} height={24} alt="" />}
+                {(!sharedNavigation || panes.navWidth >= 188) && <img src="/static/roundtable-mark.png" width={24} height={24} alt="" />}
                 <span className="truncate">Sci-Station</span>
               </a>
             )}
@@ -417,8 +432,7 @@ export function AppShell({
                   })}
                 </nav>
 
-                {conversationSidebar}
-                <section aria-label={isEn ? "My Projects" : "我的项目"} className="space-y-0.5">
+                <section aria-label={isEn ? "My Projects" : "我的项目"} className={cn("space-y-0.5", mini && "border-t border-line pt-3")}>
                   <div className={mini ? "hidden" : "flex items-center justify-between px-2 pb-1"}>
                     <Button variant="ghost" size="sm" className="gap-1 px-0" aria-expanded={projectsOpen}
                       aria-controls="shell-projects" onClick={() => setProjectsOpen(open => !open)}>
@@ -487,7 +501,7 @@ export function AppShell({
             <div className="border-t border-line px-2.5 py-2.5">
               <a
                 href={withModernQuery(settingsHref)}
-                aria-keyshortcuts={ariaShortcut(shortcuts.settings)} title={shortcutLabel(shortcuts.settings)}
+                aria-keyshortcuts={ariaShortcut(shortcuts.settings)} title={mini ? isEn ? "Settings" : "设置" : shortcutLabel(shortcuts.settings)}
                 className="flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink no-underline transition-colors hover:bg-hover"
               >
                 <Settings className="h-4 w-4 text-ink-muted" strokeWidth={1.65} aria-hidden="true" />
@@ -498,12 +512,35 @@ export function AppShell({
         </aside>
       )}
 
+      {conversationSidebar && historyOpen && (
+        <aside id="conversation-history" aria-label={isEn ? "Conversation sidebar" : "对话侧边栏"}
+          className={cn("w-[clamp(205px,19vw,250px)] shrink-0 border-r border-line bg-surface max-[780px]:absolute max-[780px]:top-12 max-[780px]:bottom-0 max-[780px]:z-20 max-[780px]:shadow-lg",
+            mini ? "max-[780px]:left-[58px]" : "max-[780px]:left-[185px]")}
+          onClick={event => {
+            if (panes.width > 780 || !(event.target as Element).closest("button:enabled")) return;
+            setHistoryOpen(false);
+            historyToggle.current?.focus();
+          }}
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              setHistoryOpen(false);
+              historyToggle.current?.focus();
+            }
+          }}>
+          {conversationSidebar}
+        </aside>
+      )}
       <div className="flex min-w-0 flex-1 flex-col bg-canvas">
         <header className={cn("flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4",
-          library && available < 640 && "gap-1 px-2")}>
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {!library && !sidebarOpen && sidebarToggle}
-            <div className={cn("inline-flex shrink-0 items-center", library && available < 460 && "hidden")}>
+          projectNavigation && "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]",
+          (library && available < 640 || panes.width < 1000) && "gap-1 px-2")}>
+          {readerNavigation || <div className={cn("flex min-w-0 flex-1 items-center gap-2", library && !project && "flex-none")}>
+            {mode === "settings" && !sidebarOpen && sidebarToggle}
+            {conversationSidebar ? <Button ref={historyToggle} variant="ghost" size="icon" className="shrink-0"
+              aria-label={isEn ? "Toggle conversations" : "切换历史对话"} aria-controls="conversation-history"
+              aria-expanded={historyOpen} title={isEn ? "Conversations" : "历史对话"}
+              onClick={() => setHistoryOpen(value => !value)}><History size={16} /></Button>
+              : <div className={cn("inline-flex shrink-0 items-center", (library && available < 460 || !!projectNavigation && panes.width < 820) && "hidden")}>
               <Button
                 variant="ghost"
                 size="icon"
@@ -520,22 +557,23 @@ export function AppShell({
               >
                 <ChevronRight className="h-4 w-4" strokeWidth={1.65} aria-hidden="true" />
               </Button>
-            </div>
+            </div>}
             <div className="flex min-w-0 items-center gap-1.5 truncate text-[13px] text-ink-muted">
               {!hideParent && <>
                 <span className="truncate">{breadcrumbParent}</span>
                 <span className="shrink-0">/</span>
               </>}
-              {library
+              {library || conversationSidebar
                 ? <h1 className="m-0 truncate font-semibold text-ink-strong" title={title}
-                    aria-label={project ? `${title} / ${isEn ? "Papers" : "文献"}` : undefined}>{title}</h1>
+                    aria-label={library && project ? `${title} / ${isEn ? "Papers" : "文献"}` : undefined}>{title}</h1>
                 : <strong className="truncate font-semibold text-ink-strong">{title}</strong>}
             </div>
-            {library && <div ref={panes.setCountSlot} className="flex shrink-0 items-center gap-1 empty:hidden" />}
-          </div>
-
-          <div className={cn("flex shrink-0 items-center gap-2 whitespace-nowrap", searchIconOnly && "gap-1")}>
-            {!moveProjectActions && topbarActions}
+          </div>}
+          {projectNavigation}
+          {library && !project && <PaperTabs en={isEn} />}
+          <div className={cn("ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap", searchIconOnly && "gap-1",
+            (mini || panes.width < 1000) && "[&_[data-project-settings]]:w-8 [&_[data-project-settings]]:px-0 [&_[data-project-settings]>span]:sr-only")}>
+            {topbarActions}
             <Button
               variant="ghost"
               size={searchIconOnly ? "icon" : "sm"}
@@ -553,18 +591,24 @@ export function AppShell({
                 </kbd>
               </>}
             </Button>
-            {topbarEndActions}
-            {library && <div ref={panes.setToolbarSlot} className="flex items-center" />}
+            {(!conversationSidebar || !historyOpen) && topbarEndActions}
           </div>
         </header>
 
+        {library && <div role="group" aria-label={isEn ? "Library toolbar" : "文献工具栏"} className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-4 max-[780px]:px-2">
+          <div ref={panes.setCountSlot} className="flex shrink-0 items-center gap-1 empty:hidden" />
+          {project && <PaperTabs en={isEn} />}
+          <div ref={panes.setToolbarSlot} className="ml-auto flex shrink-0 items-center" />
+        </div>}
         <main id="main-content" tabIndex={-1} className={cn("min-h-0 flex-1", library ? "overflow-hidden" : "overflow-y-auto")}>
-          <LibraryLayout.Provider value={library ? {
-            ...panes.frame, projectActions: moveProjectActions ? topbarActions : undefined,
-          } : null}>
+          <LibraryLayout.Provider value={library ? panes.frame : null}>
             {children}
           </LibraryLayout.Provider>
         </main>
+        {saveFailed && <div role="alert" className="flex items-center gap-2 border-t border-line bg-surface px-3 py-1 text-xs text-warning">
+          {isEn ? "Could not save a PDF reading position." : "有论文的阅读进度未能保存。"}
+          <Button size="sm" onClick={retryPositions}>{isEn ? "Retry" : "重试"}</Button>
+        </div>}
       </div>
 
       <CommandPalette
@@ -573,7 +617,7 @@ export function AppShell({
         onOpenChange={setCmdkOpen}
         actions={commands}
         emptyText={isEn ? "No matching commands." : "未找到匹配的命令"}
-        placeholder={isEn ? "Jump to a screen, project, or theme…" : "搜索页面、项目或主题…"}
+        placeholder={isEn ? "Search projects, papers, conversations or commands…" : "搜索项目、文献、历史对话或命令…"}
       />
     </div>
   );

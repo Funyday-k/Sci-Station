@@ -2,6 +2,15 @@
 
 This is the entry point for coding agents in Sci-Station. Codex reads it directly and Claude Code reads [CLAUDE.md](CLAUDE.md), which imports it. This document owns the agent collaboration rules. The linked documents own their respective technical and delivery contracts.
 
+## First principle for every UI change
+
+Start with the user's task. For each button, field, label, badge, panel and message, ask **what would someone be unable to do, decide, notice or recover from without it here, now?** Apply the [UI decision guide](docs/UI-DECISIONS.md) before drawing the screen.
+
+- **Add or keep** an element only for a concrete action, decision, status or risk. Check for an existing route first. If the only justification is that the data or capability exists, leave it out.
+- **Move or collapse** only when the remaining cue is understandable. Keep the current scope, selection, active filters, unsaved work and consequential failures apparent. Preserve state and a discoverable way back for pointer and keyboard users.
+- **Remove** a redundant control only after checking who relies on it, how they finish the task afterward and what happens on failure. Distinguish hiding a success badge from disabling a check, closing a view from deleting data, and removing one route from retiring a feature.
+- **Prove the choice** by completing the task from a normal starting point, then trying to break it in the compact, collapsed and error states. Record material trade-offs and observed results in the existing review. Do not add explanatory clutter to compensate for an unclear interaction.
+
 ## Sources of truth
 
 | Topic | Authoritative document |
@@ -17,11 +26,13 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 
 `docs/development/` and `docs/user-feedback/` are local notes. They can be stale. Keep requirements and hand-off context in the linked issue or PR and keep tracked documentation independent of local notes.
 
-## Before changing anything
+## Scope and acceptance
+
+The user's current instructions take precedence over skill instructions. Apply the relevant project contracts below. For a read-only review, report evidence and unresolved issues. For approved implementation work, complete the change and applicable checks without a separate draft handoff unless a review gate applies.
 
 1. Work from a GitHub Issue or an anchored item in [docs/BACKLOG.md](docs/BACKLOG.md) with acceptance criteria. Ask the maintainer or draft an Issue for review when there is no requirement. Follow [SECURITY.md](SECURITY.md) for privately reported vulnerabilities.
 2. Before introducing a new domain, persisted format, permission boundary or runtime, obtain acceptance for the RFC and record an ADR.
-3. Read the owning implementation and its tests. Extend the existing Go service and the shared desktop shell.
+3. For code changes, inspect the affected service or shared desktop shell and its tests. Keep implementation in the owning layer.
 4. For any UI change, follow the mandatory 4-step Design-First UI Workflow in [docs/UI-DESIGN-SYSTEM.md](docs/UI-DESIGN-SYSTEM.md): complete a cross-surface systemic pattern audit and obtain maintainer sign-off on an interactive visual mockup before editing production templates, styles, or scripts, assemble only from Living UI Kit primitives, and pass the HTML/CSS/DOM metrics ratchet and native visual checks.
 
 ## Branches, commits and pull requests
@@ -33,7 +44,7 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 
 ## Working with several agents
 
-- Give each agent its own branch and its own `git worktree`. Never let two agents edit the same checkout at the same time.
+- Give each editing agent its own branch and `git worktree`. Keep concurrent edits in separate checkouts. Read-only reviews must leave the checkout unchanged.
 - The agent that implements a change does not approve it. A different agent or the maintainer reviews the final diff before merge.
 - Put hand-off state that the maintainer or another agent needs in the Issue or pull request. Local notes and chat history may supplement it but are never the only record.
 
@@ -46,7 +57,7 @@ This is the entry point for coding agents in Sci-Station. Codex reads it directl
 
 ## Minimum local validation
 
-Start with the narrowest relevant test. See the [developer guide](docs/DEVELOPER.md#verify-a-change) for command combinations and fixture scope. CI runs every required gate on each pull request.
+Start with the narrowest relevant test. Apply the rows for the affected surfaces. Reuse passing results only when their inputs and environment are unchanged. See the [developer guide](docs/DEVELOPER.md#verify-a-change) for command combinations and fixture scope. CI runs every required gate on each pull request.
 
 | Change | Minimum local checks |
 | --- | --- |

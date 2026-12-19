@@ -32,7 +32,7 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
-import { DiscardSettingsDialog, useSettingsLeaveGuard } from "./SettingsLeaveGuard";
+import { DiscardChangesDialog, useUnsavedChanges } from "@/components/ui/unsaved-changes";
 
 type SourceFilter = "all" | "direct" | "magpie";
 
@@ -138,7 +138,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
   const savedProfile = editingExisting ? directProfiles.find(p => p.id === draft.id) : undefined;
   const editorDirty = editorOpen && (JSON.stringify(draft) !== JSON.stringify(originalProfile)
     || Boolean(initialApiKey) || Object.values(slotInputs).some(Boolean));
-  const { confirmLeave, cancelLeave } = useSettingsLeaveGuard(editorDirty || bridgeDirty, editorBusy || bridgeBusy);
+  const { confirmLeave, cancelLeave } = useUnsavedChanges(editorDirty || bridgeDirty, editorBusy || bridgeBusy);
   const slotLabel = (slot: string) => slot === "default" ? (isEn ? "Primary key" : "主密钥") : slot;
 
   // The Agents page lives in a separate app. Returning after selecting a
@@ -473,7 +473,7 @@ export function ProviderSettingsPanel({ locale }: { locale: "zh-CN" | "en" }) {
     confirmLeave && bridgeDirty && (isEn ? "Magpie bridge" : "Magpie 桥接"),
   ].filter(Boolean).join(isEn ? " and " : "和");
   const discardDialog = (
-    <DiscardSettingsDialog
+    <DiscardChangesDialog
       isEn={isEn}
       open={confirmLeave || editorAction !== null}
       saving={editorBusy || bridgeBusy}

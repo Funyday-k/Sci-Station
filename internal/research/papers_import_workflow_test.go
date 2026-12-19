@@ -230,6 +230,38 @@ func TestLocalPDFPreviewIsReadOnlyAndImportsOriginal(t *testing.T) {
 	}
 }
 
+func TestPaperImportRejectsConflictingArxivDOIRevision(t *testing.T) {
+	lib := testPaperLib(t)
+	const conflict = `{"arxiv":"2401.10001v2","doi":"10.48550/arXiv.2401.10001v1","skip_metadata_lookup":true}`
+	for _, path := range []string{"/preview", ""} {
+		res := testPaperRequest(t, lib, "POST", path, conflict)
+		if res.Code != http.StatusBadRequest || len(lib.all()) != 0 {
+			t.Fatalf("conflicting import %q: %d %s", path, res.Code, res.Body)
+		}
+	}
+	res := testPaperRequest(t, lib, "POST", "", `{"arxiv":"2401.10001v2","doi":"10.48550/arXiv.2401.10001","skip_metadata_lookup":true}`)
+	if res.Code != http.StatusCreated {
+		t.Fatalf("unversioned DOI import: %d %s", res.Code, res.Body)
+	}
+	got := decodeResearch[Paper](t, res.Body.Bytes())
+	if got.Arxiv != "2401.10001v2" || got.DOI != "10.48550/arxiv.2401.10001" {
+		t.Fatalf("unversioned DOI was not retained: %+v", got)
+	}
+
+	providerFixture(t, func(req *http.Request) (*http.Response, error) {
+		if id := req.URL.Query().Get("id_list"); id != "2401.10002v1" {
+			t.Fatalf("lookup ignored the revision in the DOI: %q", id)
+		}
+		return providerResponse(req, `<feed><entry><id>https://arxiv.org/abs/2401.10002v1</id>
+			<title>Exact revision</title></entry></feed>`)
+	})
+	res = testPaperRequest(t, lib, "POST", "", `{"arxiv":"2401.10002","doi":"10.48550/arXiv.2401.10002v1"}`)
+	got = decodeResearch[Paper](t, res.Body.Bytes())
+	if res.Code != http.StatusCreated || got.Arxiv != "2401.10002v1" || got.MetadataSource != "arXiv" {
+		t.Fatalf("versioned DOI did not pin the lookup: %d %+v", res.Code, got)
+	}
+}
+
 func TestStalePDFAttachmentPreservesCommittedOriginal(t *testing.T) {
 	lib := testPaperLib(t)
 	p, _, err := lib.create(PaperMetadata{Title: "Original"}, "", "")

@@ -3,11 +3,12 @@ package research
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 
-	"scistation.local/desktop/internal/workspace"
+	"scistation.local/desktop/internal/platformfs"
 )
 
 const interfaceSettingsFile = "interface.json"
@@ -17,19 +18,32 @@ func validInterfaceLanguage(language string) bool {
 }
 
 func (s *Service) readInterface() (string, map[string]json.RawMessage, error) {
-	path := filepath.Join(s.dir, interfaceSettingsFile)
+	root, err := s.openCurrentRoot()
+	if err != nil {
+		return "", nil, err
+	}
+	defer root.Close()
+	return readInterfaceAt(root)
+}
+
+func readInterfaceAt(root *os.Root) (string, map[string]json.RawMessage, error) {
 	fields := map[string]json.RawMessage{"version": json.RawMessage("1")}
-	info, err := os.Lstat(path)
+	info, err := root.Lstat(interfaceSettingsFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return "system", fields, nil
 	}
 	if err != nil {
 		return "", nil, err
 	}
-	if !info.Mode().IsRegular() {
+	if platformfs.IsLink(info) || !info.Mode().IsRegular() {
 		return "", nil, errors.New("interface preferences are not a regular file")
 	}
-	body, err := workspace.ManagedReadFile(path)
+	file, err := platformfs.OpenFile(root, interfaceSettingsFile, os.O_RDONLY, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(file)
 	if err != nil {
 		return "", nil, err
 	}

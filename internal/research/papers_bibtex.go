@@ -80,7 +80,33 @@ func paperBibtex(p Paper) string {
 	return notice + "@" + entryType + "{" + p.Citekey + ",\n" + strings.Join(fields, ",\n") + "\n}\n"
 }
 
-func libraryBibtex(papers []Paper) string {
+var ErrPaperSelectionChanged = errors.New("所选文献已变化，请刷新文献库后重试")
+var ErrPaperCitekeys = errors.New("引用键缺失、无效或重复，请先在文献详情中确认并保存各篇的引用键")
+
+// A pre-key record or a manually edited older workspace may not satisfy the
+// invariants of newly imported papers. Do not emit a broken bibliography.
+func checkExportCitekeys(papers []Paper) error {
+	seen := make(map[string]bool, len(papers))
+	for _, p := range papers {
+		key := foldPaperKey(p.Citekey)
+		if !paperCitekeyPattern.MatchString(p.Citekey) || seen[key] {
+			return ErrPaperCitekeys
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
+func libraryBibtex(papers []Paper, query url.Values) (string, error) {
+	// Older clients expect retained provider entries. Modern menus opt into
+	// the same current metadata as the inspector and selection dialog.
+	current := query.Get("current") == "true"
+	if current && (len(papers) == 0 || (len(query["paper"]) > 0 && len(query["paper"]) != len(papers))) {
+		return "", ErrPaperSelectionChanged
+	}
+	if err := checkExportCitekeys(papers); err != nil {
+		return "", err
+	}
 	slices.SortFunc(papers, func(a, b Paper) int {
 		return strings.Compare(strings.ToLower(a.Citekey), strings.ToLower(b.Citekey))
 	})
@@ -89,15 +115,23 @@ func libraryBibtex(papers []Paper) string {
 		if i > 0 {
 			out.WriteByte('\n')
 		}
+		if current {
+			paper.BibTeX = ""
+		}
 		out.WriteString(paperBibtex(paper))
 	}
-	return out.String()
+	return out.String(), nil
 }
 
-func sendBibtex(w http.ResponseWriter, papers []Paper) {
+func sendBibtex(w http.ResponseWriter, papers []Paper, query url.Values) {
+	body, err := libraryBibtex(papers, query)
+	if err != nil {
+		paperError(w, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/x-bibtex; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="references.bib"`)
-	_, _ = w.Write([]byte(libraryBibtex(papers)))
+	_, _ = w.Write([]byte(body))
 }
 
 // LibraryBibtex resolves the same filtered records for the desktop save panel
@@ -107,7 +141,7 @@ func (s *Service) LibraryBibtex(query url.Values) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return libraryBibtex(papers), nil
+	return libraryBibtex(papers, query)
 }
 
 var errMalformedBibtex = errors.New("Malformed BibTeX entry boundaries or citation key")

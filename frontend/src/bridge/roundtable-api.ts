@@ -1,6 +1,7 @@
 import { requestJSON } from "@/bridge/api-client";
-import { fetchConversationHistory, isGroupSession, prepareChatAttachment, requestSession, runLabRound } from "@/bridge/lab-api";
-import type { ChatAttachment, LabMaterial, LabSession, LabSessionSummary } from "@/bridge/lab-api";
+import { checkAttachmentScopes, fetchConversationHistory, isGroupSession, MAX_ATTACHMENTS, MAX_MATERIAL_BYTES,
+  prepareChatAttachment, requestSession, runLabRound, uploadLabMaterial } from "@/bridge/lab-api";
+import type { ChatAttachment, LabSession, LabSessionSummary } from "@/bridge/lab-api";
 
 export interface RoundtableMemberDraft {
   seat: string;
@@ -25,27 +26,38 @@ export function planRoundtable(input: Context & {
   return requestJSON<Plan>("/api/studio/roundtable-plan", { body: { ...input, ...scope(input) }, signal });
 }
 
-async function upload(file: File) {
-  const body = new FormData();
-  body.append("file", file);
-  const material = await requestJSON<LabMaterial>("/api/studio/materials", { body });
-  if (!material.id) throw new Error("Missing uploaded material");
-  return material.id;
-}
-
 export async function prepareRoundtableMaterials(
-  project: string, attachments: ChatAttachment[], files: File[], background: string
+  project: string, attachments: ChatAttachment[], files: File[], background: string, signal: AbortSignal, locale: "en" | "zh-CN"
 ) {
-  const ids: string[] = [];
-  const excerpts = [background];
-  for (const item of attachments) {
-    const { materialId, context } = await prepareChatAttachment(item, project);
-    if (materialId) ids.push(materialId);
-    if (context) excerpts.push(context);
+  const en = locale === "en";
+  if (attachments.length + files.length + Number(!!background.trim()) > MAX_ATTACHMENTS) {
+    throw new Error(en ? "Choose up to 12 materials including shared background." : "每次最多添加 12 项材料，含共享背景。");
   }
-  const shared = excerpts.filter(Boolean).join("\n\n");
-  if (shared) ids.push(await upload(new File([shared], "roundtable-context.txt", { type: "text/plain" })));
-  for (const file of files) ids.push(await upload(file));
+  if (files.some(file => !file.size || file.size > MAX_MATERIAL_BYTES)) {
+    throw new Error(en ? "Select nonempty files up to 12 MiB." : "请选择非空且不超过 12 MiB 的文件。");
+  }
+  if (attachments.length || files.length || background.trim()) {
+    await checkAttachmentScopes(project, "", attachments, signal);
+  }
+  const ids: string[] = [];
+  async function attach(file: File) {
+    const material = await uploadLabMaterial(file, signal);
+    signal.throwIfAborted();
+    if (material.read_status && material.read_status !== "text" && material.mime !== "image/png" && material.mime !== "image/jpeg") {
+      throw new Error(file.name + (en ? " — no readable content." : " — 未提取到可读内容。"));
+    }
+    ids.push(material.id);
+  }
+  // A single merged file has one excerpt budget. Each selected source needs
+  // its own material ID so even the last one reaches the model.
+  if (background.trim()) await attach(new File([background], "roundtable-background.txt", { type: "text/plain" }));
+  for (const item of attachments) {
+    const { materialId, context } = await prepareChatAttachment(item, project, signal);
+    signal.throwIfAborted();
+    if (materialId) ids.push(materialId);
+    if (context) await attach(new File([context], `roundtable-context-${ids.length + 1}.txt`, { type: "text/plain" }));
+  }
+  for (const file of files) await attach(file);
   return ids;
 }
 

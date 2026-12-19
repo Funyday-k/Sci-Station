@@ -12,16 +12,14 @@ const rows = [
   { id: "b", title: "Atmospheric cascades", doi: "10.1234/air", tags: ["Air"] },
 ].map(paper => ({ paper, values: paperFields(paper, new Map(), true) }));
 
-function setup(batch = false, busy = false) {
-  const actions = { onPaperAction: vi.fn(), onInspect: vi.fn(), onSelect: vi.fn(), onDisplay: vi.fn(), onStartBatch: vi.fn(), onOpen: vi.fn() };
+function setup(busy = false, initial = ["a"], initialDisplay = defaultDisplay()) {
+  const actions = { onPaperAction: vi.fn(), onContextTarget: vi.fn(), onSelect: vi.fn(), onDisplay: vi.fn(), onOpen: vi.fn() };
   function Grid() {
-    const [display, setDisplay] = useState(defaultDisplay);
+    const [display, setDisplay] = useState(initialDisplay);
     const [active, setActive] = useState("a");
-    const [selected, setSelected] = useState(new Set(["outside"]));
-    return <PaperGrid en batch={batch} busy={busy} selected={selected} active={active} rows={rows}
-      display={display} {...actions}
-      onInspect={(id, open) => { actions.onInspect(id, open); setActive(id); }}
-      onSelect={next => { actions.onSelect(next); setSelected(next); }}
+    const [selected, setSelected] = useState(new Set(initial));
+    return <PaperGrid en busy={busy} selected={selected} active={active} rows={rows} display={display} {...actions}
+      onSelect={(id, selection) => { actions.onSelect(id, selection); setActive(id); setSelected(new Set([id])); }}
       onDisplay={next => { actions.onDisplay(next); setDisplay(next); }} />;
   }
   render(<Grid />);
@@ -38,11 +36,11 @@ describe("PaperGrid", () => {
     expect(title).toHaveAttribute("title", title.textContent);
     expect(screen.getByTitle("Solar · Orbit · Theory")).toHaveTextContent("Solar+2");
     fireEvent.click(screen.getByText("Air"));
-    expect(actions.onInspect).toHaveBeenCalledWith("b", true);
+    expect(actions.onSelect).toHaveBeenCalledWith("b", expect.objectContaining({showDetails: true}));
     const row = screen.getByText("Atmospheric cascades").closest("tr")!;
     expect(row).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(row, { key: "ArrowUp" });
-    expect(actions.onInspect).toHaveBeenLastCalledWith("a", false);
+    expect(actions.onSelect).toHaveBeenLastCalledWith("a", { extend: false, toggle: false, showDetails: false });
     const first = title.closest("tr")!;
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "Enter", ctrlKey: true });
@@ -53,7 +51,7 @@ describe("PaperGrid", () => {
     fireEvent.doubleClick(row);
     expect(actions.onOpen).toHaveBeenLastCalledWith("b");
     fireEvent.click(title, { metaKey: true });
-    expect(actions.onStartBatch).toHaveBeenCalledWith("a");
+    expect(actions.onSelect).toHaveBeenLastCalledWith("a", expect.objectContaining({toggle: true}));
   });
 
   it("observes the live tag width, counts overflow, and shows a sole remaining tag after edits", () => {
@@ -87,38 +85,49 @@ describe("PaperGrid", () => {
     }
   });
 
-  it("uses the same maximum for an auto-filled last column and its resize handle", () => {
-    const size = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(3000);
+  it.each([600, 664, 810])("keeps the default tag column in view with a %i px list", available => {
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(available);
     try {
       setup();
-      const grip = screen.getByRole("separator", { name: "Resize Tags" });
-      expect(grip).toHaveAttribute("aria-valuenow", "960");
-      expect(screen.getByRole("table").querySelectorAll("col")[4].style.width).toBe("960px");
-      fireEvent.keyDown(grip, { key: "ArrowRight" });
-      expect(grip).toHaveAttribute("aria-valuenow", "960");
+      const table = screen.getByRole("table");
+      const used = Array.from(table.querySelectorAll("col")).reduce((sum, col) => sum + (parseFloat(col.style.width) || 0), 0);
+      expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(available);
+      expect(available - used).toBeGreaterThanOrEqual(100);
+      expect(table.querySelector("col:last-child")?.getAttribute("style") ?? "").not.toContain("width");
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("fills the outer edge and excludes the last visible column from resizing even with an old fixed width", () => {
+    const size = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(3000);
+    try {
+      const display = defaultDisplay();
+      display.columns = display.columns.map(column => column.id === "tags" ? { ...column, fixed: true, width: 640 } : column);
+      setup(false, ["a"], display);
+      const table = screen.getByRole("table");
+      const last = table.querySelectorAll("col")[4];
+      expect(table.style.width).toBe("100%");
+      expect(last.style.width).toBe("");
+      expect(screen.queryByRole("separator", { name: "Resize Tags" })).toBeNull();
+      expect(screen.getByRole("separator", { name: "Resize Authors" })).toBeVisible();
     } finally {
       size.mockRestore();
     }
   });
 
-  it("selects visible IDs only and never opens a reader in batch mode", () => {
-    const actions = setup(true);
-    const all = screen.getByRole("checkbox", { name: "Select all visible papers" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Solar capture" }));
-    expect(actions.onSelect).toHaveBeenCalledTimes(1);
-    expect(actions.onSelect).toHaveBeenLastCalledWith(new Set(["a"]));
-    expect(all).toBePartiallyChecked();
-    fireEvent.click(all);
-    expect(actions.onSelect).toHaveBeenLastCalledWith(new Set(["a", "b"]));
-    expect(all).toBeChecked();
-    const row = screen.getByText("Solar capture").closest("tr")!;
-    fireEvent.keyDown(row, { key: " " });
-    expect(actions.onSelect).toHaveBeenLastCalledWith(new Set(["b"]));
-    fireEvent.click(screen.getByText("Air"));
-    expect(actions.onSelect).toHaveBeenLastCalledWith(new Set());
-    fireEvent.doubleClick(row);
-    expect(actions.onInspect).not.toHaveBeenCalled();
-    expect(actions.onOpen).not.toHaveBeenCalled();
+  it("keeps multi-selection actions available without checkbox columns or single-paper actions", async () => {
+    const actions = setup(false, ["a", "b", "outside"]);
+    const user = userEvent.setup();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    const cell = screen.getByText("Air");
+    fireEvent.contextMenu(cell, { button: 2 });
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getByText("2 papers selected")).toBeVisible();
+    expect(menu.queryByRole("menuitem", { name: "Edit all metadata…" })).toBeNull();
+    expect(menu.queryByRole("menuitem", { name: "Open in reader" })).toBeNull();
+    await user.click(menu.getByRole("menuitem", { name: "Export references…" }));
+    expect(actions.onPaperAction).toHaveBeenCalledWith("export", [rows[0].paper, rows[1].paper]);
   });
 
   it("targets the right-clicked paper without opening or selecting another row", async () => {
@@ -127,12 +136,12 @@ describe("PaperGrid", () => {
     const cell = screen.getByText("Air");
     fireEvent.contextMenu(cell, { clientX: 1018, clientY: 759, button: 2 });
     const menu = within(await screen.findByRole("menu", { name: "Paper actions" }));
-    expect(menu.getByRole("menuitem", { name: "Export BibTeX" })).toHaveAttribute("href", "/api/research/papers/bibtex?paper=b");
+    expect(menu.getByRole("menuitem", { name: "Export references…" })).toBeVisible();
     await user.click(menu.getByRole("menuitem", { name: "Remove from library…" }));
-    expect(actions.onPaperAction).toHaveBeenCalledWith("remove", "b");
+    expect(actions.onPaperAction).toHaveBeenCalledWith("remove", [rows[1].paper]);
     expect(actions.onOpen).not.toHaveBeenCalled();
     expect(actions.onSelect).not.toHaveBeenCalled();
-    expect(actions.onInspect).not.toHaveBeenCalled();
+    expect(actions.onContextTarget).toHaveBeenCalledWith("b");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
@@ -164,12 +173,12 @@ describe("PaperGrid", () => {
     for (const [label, key] of [["Mark as read", "read"], ["Paper details", "inspect"], ["Annotations", "annotate"]]) {
       fireEvent.contextMenu(cell);
       await user.click(await screen.findByRole("menuitem", { name: label }));
-      expect(actions.onPaperAction).toHaveBeenLastCalledWith(key, "b");
+      expect(actions.onPaperAction).toHaveBeenLastCalledWith(key, [rows[1].paper]);
     }
   });
 
-  it.each([[true, false], [false, true]])("hides the menu during batch %s or busy %s", (batch, busy) => {
-    setup(batch, busy);
+  it("hides the context menu during a pending operation", () => {
+    setup(true);
     const row = screen.getByText("Air").closest("tr")!;
     fireEvent.contextMenu(row);
     fireEvent.keyDown(row, { key: "ContextMenu" });
@@ -239,7 +248,7 @@ describe("PaperGrid", () => {
     fireEvent.pointerMove(source, {clientX:217});
     fireEvent.pointerUp(source);
     fireEvent.click(source, {detail:1});
-    expect(headers().map(th => th.textContent)).toEqual(["Authors","Year","Title","Journal / Venue","Tags"]);
+    expect(headers().map(th => th.textContent)).toEqual(["Authors","Date","Title","Journal / Venue","Tags"]);
     expect(actions.onDisplay).toHaveBeenCalledTimes(1);
     expect(document.querySelector("thead svg")).toBeNull();
     fireEvent.pointerDown(source, {clientX:218, button:0});

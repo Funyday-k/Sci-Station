@@ -36,7 +36,7 @@ describe("Paper annotations", () => {
     const { user, go } = setup();
     expect(screen.getByText("quoted")).toBeInTheDocument();
     await user.click(button("第 7 页"));
-    expect(go).toHaveBeenCalledWith(7);
+    expect(go).toHaveBeenCalledWith(7, annotation);
     await user.click(button("编辑批注 1"));
     expect(button("第 7 页")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("批注内容"), { target: { value: "changed" } });
@@ -67,6 +67,36 @@ describe("Paper annotations", () => {
       [path + "/pages", "GET"], [path + "/annotations?revision=3", "POST"], [path, "GET"], [path, "GET"],
     ]);
     expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ kind: "note", page: 9, note: "saved" });
+  });
+
+  it("edits the saved sidebar note after its receipt is lost and the draft changes", async () => {
+    let record: PaperAnnotation | undefined;
+    const writes: string[] = [];
+    vi.spyOn(globalThis,"fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/pages")) return Response.json({pages: 4});
+      if (init?.method === "GET") return Response.json({...paper, revision: writes.length + 2, annotations: [record]});
+      writes.push(String(init?.method) + " " + url);
+      if (init?.method === "PUT") {
+        record = JSON.parse(String(init.body));
+        return Response.json(record);
+      }
+      if (record) return Response.json({}, {status: 409});
+      record = {...JSON.parse(String(init?.body)), id: new Headers(init?.headers).get("Idempotency-Key")};
+      throw new TypeError("lost receipt");
+    });
+    const {user} = setup({...paper, annotations: []});
+    await user.click(button("添加批注"));
+    await user.type(screen.getByLabelText("批注内容"), "first");
+    await user.click(button("保存批注"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("已保留草稿");
+    await user.type(screen.getByLabelText("批注内容"), " revision");
+    await user.click(button("保存批注"));
+    await user.click(await screen.findByRole("button",{name:"已核对，继续编辑"}));
+    expect(screen.getByLabelText("批注内容")).toHaveValue("first revision");
+    await user.click(button("保存批注"));
+    expect(await screen.findByText("first revision")).toBeVisible();
+    expect(writes).toEqual(["POST " + path + "/annotations?revision=3","POST " + path + "/annotations?revision=3",
+      "PUT " + path + "/annotations/" + record?.id + "?revision=4"]);
   });
 
   it("keeps an out-of-range note editable and prevents sending it", async () => {
@@ -133,5 +163,41 @@ describe("Paper annotations", () => {
     expect(button("添加批注")).toBeDisabled();
     expect(button("编辑批注 1")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /第 .* 页/ })).not.toBeInTheDocument();
+  });
+
+  it("edits just a mark's color without replacing its source or quote", async () => {
+    const changed = {...annotation, color: "#8dbde9"};
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(changed))
+      .mockResolvedValueOnce(Response.json({...paper, revision: 4, annotations: [changed]}));
+    const {user} = setup();
+    await user.click(button("编辑批注 1"));
+    expect(button("保存批注")).toBeDisabled();
+    await user.click(button("蓝色"));
+    await user.click(button("保存批注"));
+    await screen.findByText("批注已保存");
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual(changed);
+  });
+
+  it("requires confirmation again after a conflicting deletion and keeps text boxes nonempty", async () => {
+    const mark = {...annotation, kind: "text" as const, selected_text: "", color: "#000000"};
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({}, {status: 409}))
+      .mockResolvedValueOnce(Response.json({...paper, revision: 4, annotations: [mark]}))
+      .mockResolvedValueOnce(new Response(null, {status: 204}))
+      .mockResolvedValueOnce(Response.json({...paper, revision: 5, annotations: []}));
+    const {user} = setup({...paper, annotations: [mark]});
+    await user.click(button("编辑批注 1"));
+    await user.clear(screen.getByLabelText("批注内容"));
+    expect(button("保存批注")).toBeDisabled();
+    await user.click(button("取消"));
+    await user.click(button("删除批注 1"));
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(button("确认删除"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("核对批注");
+    await user.click(button("删除批注 1"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await user.click(button("确认删除"));
+    await waitFor(() => expect(screen.queryByText("original")).toBeNull());
+    expect(fetch.mock.calls[2][0]).toBe(path + "/annotations/a1?revision=4");
   });
 });

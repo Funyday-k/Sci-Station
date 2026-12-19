@@ -256,6 +256,7 @@ type Engine struct {
 	cancelMu            sync.Mutex
 	cancels             map[string]context.CancelFunc
 	activeRounds        map[string]int
+	activeRequests      map[string]string // Transient client identity guarded by cancelMu.
 	workers             sync.WaitGroup
 	shuttingDown        bool
 	backgroundErr       error

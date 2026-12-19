@@ -23,6 +23,7 @@ func decodePaperRecord(id string, data []byte) (Paper, error) {
 		(p.CollectionID != "" && !validID(p.CollectionID)) || validatePaperLinks(&p.PaperMetadata) != nil {
 		return Paper{}, fmt.Errorf("无法读取文献记录 %s.json", id)
 	}
+	p.inferPublicationYear()
 	p.diskHash = sha256.Sum256(data)
 	return p, nil
 }
@@ -50,6 +51,8 @@ func mergeRecordFields(disk, before, after json.RawMessage) json.RawMessage {
 				original[key] = mergeRecordArray(original[key], prior, value, "path")
 			} else if (key == "annotations" || key == "connections" || key == "additionalFolders") && (value[0] == '[' || bytes.Equal(value, []byte("null"))) && !bytes.Equal(prior, value) {
 				original[key] = mergeRecordArray(original[key], prior, value, "id")
+			} else if key == "rects" && string(old["kind"]) == `"text"` && string(next["kind"]) == `"text"` && !bytes.Equal(prior, value) {
+				original[key] = mergeTextBoxRect(original[key], prior, value)
 			} else {
 				original[key] = mergeRecordFields(original[key], prior, value)
 			}
@@ -58,6 +61,20 @@ func mergeRecordFields(disk, before, after json.RawMessage) json.RawMessage {
 		}
 	}
 	merged, _ := json.Marshal(original) // entries come only from parsed JSON
+	return merged
+}
+
+// A text box keeps its one rectangle when dragged. Other annotations can
+// reflow into a different set of rectangles, which have no stable IDs.
+func mergeTextBoxRect(disk, before, after json.RawMessage) json.RawMessage {
+	var original, old, next []json.RawMessage
+	if json.Unmarshal(disk, &original) != nil || len(original) != 1 ||
+		json.Unmarshal(before, &old) != nil || len(old) != 1 ||
+		json.Unmarshal(after, &next) != nil || len(next) != 1 {
+		return after
+	}
+	next[0] = mergeRecordFields(original[0], old[0], next[0])
+	merged, _ := json.Marshal(next)
 	return merged
 }
 

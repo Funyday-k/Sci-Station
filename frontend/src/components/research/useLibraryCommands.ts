@@ -3,7 +3,7 @@ import { requestJSON } from "@/bridge/api-client";
 import type { ResearchPaper } from "@/bridge/research-api";
 import { navigate, useAppLocation } from "@/bridge/router";
 import type { PaperImportMode } from "./ImportPaperDialog";
-import { bibQuery, copyPaperText, useLibraryExport } from "./useLibraryExport";
+import { citationExportError, currentBibQuery, copyPaperText, useLibraryExport } from "./useLibraryExport";
 
 const commands = new Set([
   "importPDF", "importIdentifier", "find", "findNext", "findPrevious", "inspector",
@@ -13,7 +13,6 @@ const commands = new Set([
 interface LibraryCommands {
   en: boolean;
   busy: boolean;
-  batch: boolean;
   projectId: string;
   papers: ResearchPaper[];
   onImport: (mode: PaperImportMode) => void;
@@ -30,7 +29,7 @@ function citation(paper: ResearchPaper) {
 }
 
 export function useLibraryCommands({
-  en, busy, batch, projectId, papers, onImport, onFindStep, onInspect, onOpen, onRemove,
+  en, busy, projectId, papers, onImport, onFindStep, onInspect, onOpen, onRemove,
 }: LibraryCommands) {
   const { search, pathname, hash } = useAppLocation();
   const { status, setNotice, saveBibTeX } = useLibraryExport(en);
@@ -47,7 +46,6 @@ export function useLibraryCommands({
       return;
     }
     if (finding || command === "inspector") {
-      if (batch) return setNotice(en ? "Exit bulk selection first." : "请先退出多选。");
       if (command === "inspector") onInspect();
       else if (command === "find") focusSearch.current?.();
       else onFindStep(command === "findNext" ? 1 : -1);
@@ -58,7 +56,7 @@ export function useLibraryCommands({
       if (!document.activeElement?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"], [role="textbox"]')) onRemove();
       return;
     }
-    const query = bibQuery(projectId, papers.map(paper => paper.id));
+    const query = currentBibQuery(projectId, papers.map(paper => paper.id));
     if (command === "bibtex") {
       void saveBibTeX(query, "selected.bib");
       return;
@@ -68,7 +66,7 @@ export function useLibraryCommands({
         : requestJSON<string>("/api/research/papers/bibtex" + query);
       void copyPaperText(content).then(
         () => setNotice(en ? "Copied to clipboard" : "已复制到剪贴板"),
-        () => setNotice(en ? "Could not copy the references." : "无法复制所选文献的引用。"),
+        err => setNotice(citationExportError(err, en, en ? "Could not copy the references." : "无法复制所选文献的引用。")),
       );
       return;
     }

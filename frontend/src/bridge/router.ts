@@ -6,7 +6,7 @@ import { startTransition, useEffect, useState } from "react";
 const NAVIGATE_EVENT = "scistation:navigate";
 const SPA_POSITION = "sciStationSpaPosition";
 
-type LeaveGuard = (retry: () => void) => boolean;
+type LeaveGuard = (retry: () => void, nextRoute?: string) => boolean;
 const leaveGuards = new Map<LeaveGuard, boolean>();
 let historyEntry: { position: number; route: string } | undefined;
 let restoringHistory = false;
@@ -66,12 +66,12 @@ function rememberHistoryEntry(position: number, route: string): void {
 
 function mayLeaveRoute(from: string, to: string, retry: () => void, documentLoad = false): boolean {
   if (from.split("#", 1)[0] === to.split("#", 1)[0]) return true;
-  return checkLeaveGuards(retry, documentLoad);
+  return checkLeaveGuards(retry, documentLoad, documentLoad ? undefined : to);
 }
 
-function checkLeaveGuards(retry: () => void, documentLoad = false): boolean {
+function checkLeaveGuards(retry: () => void, documentLoad = false, nextRoute?: string): boolean {
   for (const [guard, includeDocumentLinks] of leaveGuards) {
-    if ((!documentLoad || includeDocumentLinks) && !guard(retry)) return false;
+    if ((!documentLoad || includeDocumentLinks) && !guard(retry, nextRoute)) return false;
   }
   return true;
 }
@@ -109,6 +109,38 @@ export function withModernQuery(path: string): string {
 }
 
 const CREDENTIAL_PATHS = new Set(["/settings", "/app/settings"]);
+const SETTINGS_RETURN = "sciStationSettingsReturn";
+
+// Restore the document or workspace view, without replaying an import,
+// a tool invocation, a highlighted passage or other one-shot commands.
+function settingsOrigin(route: unknown): string | undefined {
+  // The legacy Tools surface immediately redirects to Settings or Chat.
+  if (typeof route !== "string" || !/^\/(app\/)?(research|reader|lab|studio)(?:[?#]|$)/.test(route)) return;
+  const url = new URL(route, location.origin);
+  const query = new URLSearchParams();
+  for (const key of ["project", "view", "tab", "sub", "graphProject", "date", "task", "paper", "session", "run", "roundtable", "scope"]) {
+    const value = url.searchParams.get(key);
+    if (value) query.set(key, value);
+  }
+  if (!query.has("tab") && url.searchParams.get("calendar") === "1") query.set("tab", "calendar");
+  return url.pathname + (query.size ? "?" + query : "");
+}
+
+export function settingsReturnPath(fallback: string): string {
+  const back = settingsOrigin(history.state?.[SETTINGS_RETURN]);
+  if (!back) return fallback;
+  const project = new URLSearchParams(location.search).get("project");
+  return project === new URL(back, location.origin).searchParams.get("project") ? back : fallback;
+}
+
+// A fresh Settings document may be necessary for the desktop credential
+// bridge. Scope the handoff to this tab and consume it on the next load.
+function handoffSettings(next: string) {
+  const back = settingsOrigin(currentRoute());
+  if (!back) return;
+  try { sessionStorage.setItem(SETTINGS_RETURN, JSON.stringify({next, back})); }
+  catch { /* Settings can always return to the current project. */ }
+}
 
 export function canHandleSpaUrl(url: URL): boolean {
   if (typeof window === "undefined") return false;
@@ -134,7 +166,7 @@ export function canHandleSpaUrl(url: URL): boolean {
   return true;
 }
 
-export function navigate(to: string, options: { replace?: boolean } = {}): boolean {
+export function navigate(to: string, options: { replace?: boolean; onCommit?: () => void } = {}): boolean {
   if (typeof window === "undefined") return false;
   const resolved = withModernQuery(to);
   let url: URL;
@@ -150,11 +182,14 @@ export function navigate(to: string, options: { replace?: boolean } = {}): boole
   if (url.origin === window.location.origin && next !== current &&
       (restoringHistory || !mayLeaveRoute(current, next, () => navigate(to, options), !spa))) return false;
   if (!spa) {
+    if (CREDENTIAL_PATHS.has(url.pathname) && url.searchParams.get("ui") !== "classic") handoffSettings(next);
     window.location.assign(url.href);
     return false;
   }
 
   if (next !== current) {
+    const back = CREDENTIAL_PATHS.has(url.pathname)
+      ? settingsOrigin(current) ?? settingsOrigin(history.state?.[SETTINGS_RETURN]) : undefined;
     if (options.replace) {
       if (historyEntry) rememberHistoryEntry(historyEntry.position, next);
       else window.history.replaceState({}, "", next);
@@ -163,7 +198,9 @@ export function navigate(to: string, options: { replace?: boolean } = {}): boole
       window.history.pushState(position === undefined ? {} : { [SPA_POSITION]: position }, "", next);
       if (position !== undefined) historyEntry = { position, route: next };
     }
+    if (back) window.history.replaceState({...window.history.state, [SETTINGS_RETURN]: back}, "", next);
   }
+  options.onCommit?.();
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
   return true;
 }
@@ -214,11 +251,9 @@ export function invokeRoundtable() {
   navigate(route.pathname + route.search + route.hash, { replace: inChat });
 }
 
-// Calendar and task editing still live in the existing research calendar.
-// Open its document explicitly, keeping the access settings link separate.
 export function calendarPath() {
   const project = new URLSearchParams(window.location.search).get("project");
-  return "/research?view=tasks&tab=calendar&ui=classic" + (project ? "&project=" + encodeURIComponent(project) : "");
+  return "/research?view=tasks&tab=calendar" + (project ? "&project=" + encodeURIComponent(project) : "");
 }
 
 // Native menu accelerators are delivered through the WebView command bridge.
@@ -270,6 +305,16 @@ export function installShellMenuCommands(): () => void {
 }
 
 export function installSpaLinkInterceptor(): () => void {
+  try {
+    const saved = sessionStorage.getItem(SETTINGS_RETURN);
+    sessionStorage.removeItem(SETTINGS_RETURN);
+    if (saved && CREDENTIAL_PATHS.has(location.pathname)) {
+      const {next, back} = JSON.parse(saved);
+      if (next === currentRoute() && settingsOrigin(back)) {
+        history.replaceState({...history.state, [SETTINGS_RETURN]: settingsOrigin(back)}, "", next);
+      }
+    }
+  } catch { /* Unavailable storage never prevents startup. */ }
   rememberHistoryEntry(historyPosition(window.history.state) ?? 0, currentRoute());
   const webview = installWebViewDocument(NAVIGATE_EVENT);
   const onPopState = (event: PopStateEvent) => {
@@ -344,6 +389,8 @@ export function installSpaLinkInterceptor(): () => void {
       // Leave native navigation intact unless an editor needs a decision.
       if (url.origin === window.location.origin && SPA_PATHS.has(url.pathname) &&
           !mayLeaveRoute(currentRoute(), next, () => navigate(next), true)) event.preventDefault();
+      if (!event.defaultPrevented && url.origin === location.origin && CREDENTIAL_PATHS.has(url.pathname) &&
+          url.searchParams.get("ui") !== "classic") handoffSettings(next);
       return;
     }
     event.preventDefault();

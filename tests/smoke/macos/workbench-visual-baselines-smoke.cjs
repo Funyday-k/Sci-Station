@@ -855,11 +855,33 @@ async function captureModernScreens(host, session, fixtures, outputDir) {
       if (screen === "roundtable") {
         const label = en ? "Roundtable tool configuration" : "圆桌讨论工具配置卡片";
         const card = document.querySelector(`#root section[aria-label="${label}"]`);
+        const picker = card?.querySelector(`button[role="combobox"][aria-label="${en ? "Model 1" : "模型 1"}"]`);
         return !!card?.querySelector("button[type=submit]") &&
-          !!card.querySelector('select option[value="external-magpie/fixture/first"]');
+          !!picker && !picker.disabled && picker.textContent.includes("Fixture seat 1");
       }
       return !!document.querySelector('#root input[type="number"][min="10"]:enabled');
     }, step), "modern desktop " + file);
+    if (screen === "roundtable") {
+      const selector = `button[role="combobox"][aria-label="${locale === "en" ? "Model 1" : "模型 1"}"]`;
+      for (const name of ["Fixture seat 2", "Fixture seat 1"]) {
+        await session.evaluate(selector => {
+          const trigger = document.querySelector(selector);
+          trigger.focus();
+          trigger.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}));
+        }, selector);
+        await eventually(() => session.evaluate(name => {
+          const option = [...document.querySelectorAll('[data-model-picker] [data-model-choice]')]
+            .find(option => option.textContent.includes(name));
+          if (!option) return false;
+          option.click();
+          return true;
+        }, name), "roundtable model option " + name);
+        await eventually(() => session.evaluate(({selector, name}) => {
+          const trigger = document.querySelector(selector);
+          return trigger?.getAttribute("aria-expanded") === "false" && trigger.textContent.includes(name);
+        }, {selector, name}), "roundtable selected model " + name);
+      }
+    }
     if (screen === "library") await checkDesktopContrast(session, step);
     const layout = await session.evaluate(async () => {
       await document.fonts.ready;

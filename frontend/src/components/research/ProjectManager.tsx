@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Menu } from "@base-ui/react/menu";
-import { Archive, ChevronRight, Ellipsis, Pencil, Plus } from "lucide-react";
+import { ContextMenu as Menu } from "@base-ui/react/context-menu";
+import { Archive, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { ApiError, requestJSON } from "@/bridge/api-client";
 import { navigate, withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
@@ -64,7 +64,8 @@ export function ProjectManager(props: ProjectManagerProps) {
   const en = locale === "en";
   const { checkbox, countLabel, error: taskError, paperCounts } = useProjectSummary(props);
   const [editing, setEditing] = useState<ResearchProject>();
-  const [archiving, setArchiving] = useState<ResearchProject>();
+  const [review, setReview] = useState<{ project: ResearchProject; trash: boolean }>();
+  const [trashed, setTrashed] = useState<ResearchProject[]>([]);
   const [archived, setArchived] = useState<ResearchProject[]>([]);
   const [archiveFailed, setArchiveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -73,35 +74,42 @@ export function ProjectManager(props: ProjectManagerProps) {
   useEffect(() => {
     if (!projectsReady) return;
     const controller = new AbortController();
-    void requestJSON<ResearchProject[]>("/api/research/projects?archived=1", {signal: controller.signal})
-      .then(rows => {
+    void Promise.all(["archived", "trashed"].map(state =>
+      requestJSON<ResearchProject[]>("/api/research/projects?" + state + "=1", {signal: controller.signal})))
+      .then(([rows, trash]) => {
         if (controller.signal.aborted) return;
         setArchived(rows);
+        setTrashed(trash);
         setArchiveFailed(false);
       })
       .catch(() => { if (!controller.signal.aborted) setArchiveFailed(true); });
     return () => controller.abort();
   }, [projects, projectsReady]);
 
-  async function changeArchive(project: ResearchProject, archive: boolean) {
+  async function changeArchive(project: ResearchProject, action: "archive" | "trash" | "restore") {
     if (saving || !project.revision) return;
     setSaving(true);
     setError("");
     const endpoint = "/api/research/projects/" + encodeURIComponent(project.id);
     try {
-      if (archive) {
-        await requestJSON<void>(endpoint + "?revision=" + project.revision, {method: "DELETE"});
-        setArchiving(undefined);
+      if (action !== "restore") {
+        if (action === "trash") {
+          await requestJSON<void>(endpoint + "/trash", {method: "POST", body: {revision: project.revision}});
+        } else {
+          await requestJSON<void>(endpoint + "?revision=" + project.revision, {method: "DELETE"});
+        }
+        setReview(undefined);
         onProjectChange(project, true);
       } else {
         const restored = await requestJSON<ResearchProject>(endpoint + "/restore", {method: "POST", body: {revision: project.revision}});
+        setTrashed(previous => previous.filter(p => p.id !== project.id));
         setArchived(previous => previous.filter(p => p.id !== project.id));
         onProjectChange(restored, false);
       }
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 409 || cause.status === 404)) {
         // The confirmed revision is no longer usable. Review the refreshed row before retrying.
-        setArchiving(undefined);
+        setReview(undefined);
         onRetry();
         setError(en ? `${cause.message} Check the latest project details before trying again.`
           : `${cause.message}。请核对最新项目信息后再操作。`);
@@ -127,16 +135,33 @@ export function ProjectManager(props: ProjectManagerProps) {
       <Button size="sm" onClick={onRetry}>{en ? "Retry" : "重试"}</Button>
     </div>}
     {taskError && <p role="alert" className="text-sm text-danger">{taskError}</p>}
-    {error && !archiving && <p role="alert" className="text-sm text-danger">{error}</p>}
+    {error && !review && <p role="alert" className="text-sm text-danger">{error}</p>}
     <div className="grid min-w-0 grid-cols-1 gap-4 @min-[552px]:grid-cols-2 @min-[860px]:grid-cols-3">
       {projects.map((project, index) => {
         const href = "/research?project=" + encodeURIComponent(project.id);
         const pending = failedTaskProjects.has(project.id) ? undefined : tasksByProject.get(project.id)?.filter(isOpen);
         const updatedAt = project.updatedAt || "";
-        return <Card key={project.id} aria-label={project.name} className="flex min-w-0 flex-col overflow-hidden p-0">
+        return <Menu.Root key={project.id} disabled={saving || !project.revision || !projectsReady}>
+          <Menu.Trigger render={<Card aria-label={project.name} />}
+            className="relative row-span-5 grid min-w-0 cursor-pointer grid-cols-1 grid-rows-subgrid gap-y-0 overflow-hidden p-0 hover:border-control-line hover:shadow-sm focus-within:border-accent"
+            onClick={event => {
+              if (event.target instanceof Element && !event.target.closest("a, button, input, label")) navigate(href);
+            }}
+            onKeyDown={event => {
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", {
+                bubbles: true, cancelable: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+              }));
+            }}>
           <ProjectCover project={project} index={index} />
-          <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
-            <CardTitle className="text-[20px] leading-tight wrap-anywhere">{project.name}</CardTitle>
+          <div className="row-span-4 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-2 p-4">
+            <CardTitle className="text-[20px] leading-tight wrap-anywhere">
+              <a href={withModernQuery(href)} aria-haspopup="menu" aria-keyshortcuts="Shift+F10" className="block text-inherit no-underline">
+                {project.name}
+              </a>
+            </CardTitle>
             <CardDescription className="mt-0 line-clamp-2 min-h-[3em] text-[13px] leading-normal wrap-anywhere">
               {project.description?.trim() || (en ? "No project description yet." : "暂未填写项目简介。")}
             </CardDescription>
@@ -146,62 +171,66 @@ export function ProjectManager(props: ProjectManagerProps) {
                 {en ? "Updated " : "更新于 "}{new Date(updatedAt).toLocaleDateString(locale)}
               </time>}
             </div>
-            <div className="mt-1 flex-1 space-y-1 rounded-md border border-line bg-subtle px-3 py-2">
+            <div className="mt-1 space-y-1 rounded-md border border-line bg-subtle px-3 py-2">
               <a href={withModernQuery(href + "&view=tasks")} className="flex items-center justify-between gap-2 rounded-sm text-ink-muted hover:text-ink-strong">
                 <Badge variant={pending?.length ? "warning" : "neutral"} className="text-xs font-semibold">
                   {countLabel(pending?.length, "项待办", "open task")}
                 </Badge>
                 <ChevronRight aria-hidden="true" size={15} />
               </a>
-              {pending && (pending.length ? <ul>
+              {!!pending?.length && <ul>
                 {pending.slice(0, 2).map(task => <li key={task.id}>{checkbox(project, task, true)}</li>)}
-              </ul> : <p className="text-sm text-ink-muted">{en ? "No pending tasks." : "暂无待办事项。"}</p>)}
+              </ul>}
             </div>
           </div>
-          <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
-            <Button size="sm" onClick={() => navigate(href)}>{en ? "Open project" : "打开项目"}</Button>
-            <Menu.Root modal={false} disabled={saving || !project.revision || !projectsReady}>
-              <Menu.Trigger render={<Button variant="ghost" size="icon" />} aria-label={en ? `Manage ${project.name}` : `管理项目 ${project.name}`}>
-                <Ellipsis size={18} aria-hidden="true" />
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner side="top" align="end" sideOffset={4} className="z-20">
-                  <Menu.Popup className="min-w-32 rounded-md border border-line bg-elevated p-1 text-ink shadow-md">
-                    <Menu.Item className={menuItem} onClick={() => { setError(""); setEditing(project); }}>
-                      <Pencil size={14} aria-hidden="true" />{en ? "Edit" : "编辑"}
-                    </Menu.Item>
-                    <Menu.Item className={menuItem} onClick={() => { setError(""); setArchiving(project); }}>
-                      <Archive size={14} aria-hidden="true" />{en ? "Archive" : "归档"}
-                    </Menu.Item>
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
-          </footer>
-        </Card>;
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner className="z-30">
+              <Menu.Popup aria-label={en ? `Manage ${project.name}` : `管理项目 ${project.name}`}
+                className="min-w-40 rounded-md border border-line bg-elevated p-1 text-ink shadow-md">
+                <Menu.Item className={menuItem} onClick={() => { setError(""); setEditing(project); }}>
+                  <Pencil size={15} aria-hidden="true" />{en ? "Edit" : "编辑"}
+                </Menu.Item>
+                <Menu.Item className={menuItem} onClick={() => { setError(""); setReview({ project, trash: false }); }}>
+                  <Archive size={15} aria-hidden="true" />{en ? "Archive" : "归档"}
+                </Menu.Item>
+                <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+                <Menu.Item className={menuItem + " text-danger"} onClick={() => { setError(""); setReview({ project, trash: true }); }}>
+                  <Trash2 size={15} aria-hidden="true" />{en ? "Delete" : "删除"}
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>;
       })}
     </div>
     {projectsReady && !projects.length && <CardDescription>{en ? "No active projects." : "暂无进行中的项目。"}</CardDescription>}
-    {archived.length > 0 && <details className="min-w-0 rounded-[10px] border border-line bg-elevated px-4 py-3">
-      <summary className="cursor-pointer text-sm font-semibold">{en ? "Archived projects" : "已归档项目"} ({archived.length})</summary>
+    {[archived, trashed].map((rows, index) => rows.length > 0 && <details key={index} className="min-w-0 rounded-[10px] border border-line bg-elevated px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold">{index ? en ? "Project trash" : "项目回收站" : en ? "Archived projects" : "已归档项目"} ({rows.length})</summary>
       <ul className="mt-2 divide-y divide-line">
-        {archived.map(project => <li key={project.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+        {rows.map(project => <li key={project.id} className="flex items-center justify-between gap-3 py-2 text-sm">
           <span className="truncate">{project.name}</span>
-          <Button size="sm" disabled={saving || !project.revision} onClick={() => void changeArchive(project, false)}>
+          <Button size="sm" disabled={saving || !project.revision} onClick={() => void changeArchive(project, "restore")}>
             {en ? "Restore project" : "恢复项目"}
           </Button>
         </li>)}
       </ul>
-    </details>}
+    </details>)}
     <ProjectEditorDialog open={!!editing} locale={locale} project={editing} onOpenChange={open => { if (!open) setEditing(undefined); }}
       onConflict={onRetry} onSaved={project => onProjectChange(project, false)} />
-    <Dialog open={!!archiving} onOpenChange={open => { if (!open && !saving) { setArchiving(undefined); setError(""); } }}>
-      <DialogContent title={en ? "Archive project" : "归档项目"} closeLabel={en ? "Close" : "关闭"} footer={<>
+    <Dialog open={!!review} onOpenChange={open => { if (!open && !saving) { setReview(undefined); setError(""); } }}>
+      <DialogContent title={review?.trash ? en ? "Delete project?" : "删除项目？" : en ? "Archive project" : "归档项目"} closeLabel={en ? "Close" : "关闭"} footer={<>
         <DialogClose render={<Button disabled={saving}>{en ? "Cancel" : "取消"}</Button>} />
-        <Button variant="primary" disabled={saving} onClick={() => archiving && void changeArchive(archiving, true)}>{en ? "Archive" : "归档"}</Button>
+        <Button variant={review?.trash ? "danger" : "primary"} disabled={saving}
+          onClick={() => review && void changeArchive(review.project, review.trash ? "trash" : "archive")}>
+          {review?.trash ? en ? "Move to trash" : "移入回收站" : en ? "Archive" : "归档"}
+        </Button>
       </>}>
-        <p className="wrap-anywhere text-sm">{en ? `Archive “${archiving?.name}”? Its local folder will be kept.`
-          : `归档「${archiving?.name}」？本地文件夹会保留。`}</p>
+        <p className="wrap-anywhere text-sm">{review?.trash
+          ? en ? `Move “${review.project.name}” to workspace trash? Managed folders move with the project. External folders and shared papers are kept. You can restore the project later.`
+            : `将「${review.project.name}」移入工作区回收站？受管目录会随项目移动，外部目录和共享文献会保留。可在项目管理中恢复。`
+          : en ? `Archive “${review?.project.name}”? Its local folder will be kept.`
+            : `归档「${review?.project.name}」？本地文件夹会保留。`}</p>
         {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
       </DialogContent>
     </Dialog>

@@ -55,6 +55,10 @@ func validatePaperLinks(m *PaperMetadata) error {
 	return nil
 }
 func validatePaperMetadata(m *PaperMetadata) error {
+	return validatePaperMetadataUpdate(m, nil)
+}
+
+func validatePaperMetadataUpdate(m, previous *PaperMetadata) error {
 	if err := normalizeBibliography(m); err != nil {
 		return err
 	}
@@ -63,6 +67,20 @@ func validatePaperMetadata(m *PaperMetadata) error {
 	m.Arxiv = normalizeArxiv(m.Arxiv)
 	m.InspireID = normalizeInspire(m.InspireID)
 	m.PDFURL = strings.TrimSpace(m.PDFURL)
+	if alias := arxivDOIAlias(m.DOI); alias != "" && m.Arxiv != "" {
+		if ArxivWorkID(alias) != ArxivWorkID(m.Arxiv) {
+			return fmt.Errorf("%w：arXiv 与 DOI 指向不同论文", errInvalidPaper)
+		}
+		// An unchanged legacy pair must not prevent edits to other fields.
+		if conflictingArxivRevisions(alias, m.Arxiv) &&
+			(previous == nil || m.DOI != normalizeDOI(previous.DOI) || m.Arxiv != normalizeArxiv(previous.Arxiv)) {
+			return errArxivDOIRevision
+		}
+	}
+	if !validPaperDate(m.PublishedDate) || !validPaperDate(m.SourceUpdatedDate) {
+		return fmt.Errorf("%w：日期须为有效的 YYYY、YYYY-MM 或 YYYY-MM-DD", errInvalidPaper)
+	}
+	m.inferPublicationYear()
 	if len(m.Arxiv) > 128 || len(m.PDFURL) > 4096 || len(m.MetadataSource) > 32 || (m.PDFURL != "" && !paperHTTPURL(m.PDFURL)) ||
 		(m.InspireID != "" && !inspirePattern.MatchString(m.InspireID)) {
 		return errInvalidPaper

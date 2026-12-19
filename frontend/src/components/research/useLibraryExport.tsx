@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { requestJSON } from "@/bridge/api-client";
+import { ApiError, requestJSON } from "@/bridge/api-client";
 
-export function bibQuery(projectId: string, ids?: string[]) {
-  const params = new URLSearchParams();
+// Classic API defaults preserve provider BibTeX. Every modern export uses
+// current metadata, including links opened without a click handler.
+export function currentBibQuery(projectId: string, ids?: string[]) {
+  const params = new URLSearchParams({ current: "true" });
   if (projectId) params.set("project", projectId);
   ids?.forEach(id => params.append("paper", id));
-  return params.size ? "?" + params : "";
+  return "?" + params;
+}
+
+export function citationExportError(err: unknown, en: boolean, fallback: string) {
+  if (err instanceof ApiError && err.status === 422) return en
+    ? "Check missing or duplicate citation keys in Paper details before exporting BibTeX."
+    : "引用键缺失或重复，请先在文献详情中确认各篇的引用键。";
+  if (err instanceof ApiError && err.status === 409) return en
+    ? "Refresh the library and select the papers again."
+    : "所选文献已变化，请刷新后重新选择。";
+  return fallback;
 }
 
 // Start the clipboard write during the user gesture, even if WebKit must
@@ -65,8 +77,9 @@ export function useLibraryExport(en: boolean) {
       } else {
         throw new Error("Unexpected bibliography export response");
       }
-    } catch {
-      if (!controller.signal.aborted) setNotice(en ? "Could not export BibTeX. Please try again." : "导出 BibTeX 失败，请重试。");
+    } catch (err) {
+      if (!controller.signal.aborted) setNotice(citationExportError(err, en,
+        en ? "Could not export BibTeX. Please try again." : "导出 BibTeX 失败，请重试。"));
     } finally {
       pending.current = null;
     }

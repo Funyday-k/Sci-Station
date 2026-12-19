@@ -59,6 +59,7 @@ func (s *PaperLibrary) importHTTP(w http.ResponseWriter, r *http.Request, previe
 			return
 		}
 		input.MetadataSource = ""
+		input.requireIdentity = preview
 		metadataWarning, err = enrichPaper(r.Context(), &input)
 		if err != nil {
 			if r.Context().Err() != nil {
@@ -73,7 +74,7 @@ func (s *PaperLibrary) importHTTP(w http.ResponseWriter, r *http.Request, previe
 			if from == "" {
 				from = input.URL
 			}
-			temp, digest, err = s.downloadPDF(r.Context(), from)
+			temp, digest, input.attachmentArxiv, err = s.downloadPDF(r.Context(), from, input.Arxiv)
 			if err != nil {
 				if r.Context().Err() != nil {
 					paperReply(w, http.StatusRequestTimeout, map[string]string{"error": "导入已取消"})
@@ -138,7 +139,7 @@ func (s *PaperLibrary) importHTTP(w http.ResponseWriter, r *http.Request, previe
 		})
 		return
 	}
-	rec, created, err := s.create(input.PaperMetadata, temp, digest)
+	rec, created, err := s.createWithKey(input.PaperMetadata, temp, digest, input.CitekeyMode, input.providerKey)
 	if err != nil {
 		paperError(w, err)
 		return
@@ -150,11 +151,14 @@ func (s *PaperLibrary) importHTTP(w http.ResponseWriter, r *http.Request, previe
 	if rec.HasPDF {
 		warning = ""
 	}
+	keyFallback := created && input.CitekeyMode == "source" && strings.TrimSpace(input.Citekey) == "" &&
+		originalPaperKey(input.BibTeX, input.providerKey) == ""
 	paperReply(w, status, struct {
 		Paper
 		ImportWarning   string `json:"import_warning,omitempty"`
 		MetadataWarning string `json:"metadata_warning,omitempty"`
-	}{rec, warning, metadataWarning})
+		CitekeyFallback bool   `json:"citekey_fallback,omitempty"`
+	}{rec, warning, metadataWarning, keyFallback})
 }
 
 type paperImportPreview struct {

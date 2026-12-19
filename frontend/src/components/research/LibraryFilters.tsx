@@ -1,7 +1,7 @@
 import { useReorder } from "./useReorder";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Check, Funnel, Search, Tags, X } from "lucide-react";
+import { Check, Funnel, Search, X } from "lucide-react";
 import type { ResearchPaper } from "@/bridge/research-api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -128,8 +128,7 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
   const summary = [value.mode === "one" ? "" : modes[value.mode][lang],
     statuses[value.status as keyof typeof statuses]?.[lang], value.year, value.venue, value.query.trim()].filter(Boolean).join(" · ");
   const label = en ? "Filter papers" : "筛选文献";
-  const triggerLabel = compact ? en ? "Tags and filters" : "标签与筛选" : label;
-  const hint = [triggerLabel, summary, ...value.tags].filter(Boolean).join(" · ");
+  const hint = [label, summary, ...value.tags].filter(Boolean).join(" · ");
 
   function changeMode(mode: LibraryFilter["mode"]) {
     const tags = mode === "none" ? [] : mode === "one" ? value.tags.slice(0, 1) : value.tags;
@@ -142,7 +141,6 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
       ? value.tags.filter(tag => tag !== name)
       : mode === "one" ? [name] : [...value.tags, name];
     onChange({ ...value, mode, tags });
-    if (compact && mode === "one") setOpen(false);
   }
 
   function clear() {
@@ -192,9 +190,9 @@ export function LibraryFilters({ en, papers, value, onChange, disabled, compact,
           {active && <Button variant="ghost" size="sm" className="px-1.5 text-accent" disabled={disabled}
             aria-label={en ? "Show all papers" : "显示全部文献"} onClick={clear}>{en ? "All" : "全部"}</Button>}
         </>}
-        <Popover.Trigger ref={trigger} disabled={disabled} aria-label={triggerLabel} title={hint}
+        <Popover.Trigger ref={trigger} disabled={disabled} aria-label={label} aria-pressed={active} title={hint}
           render={<Button variant="ghost" size="icon" className={cn("shrink-0", !compact && "size-7", (active || open) && "bg-accent-soft text-accent")} />}>
-          {compact ? <Tags aria-hidden="true" size={18} /> : <Funnel aria-hidden="true" size={16} />}
+          <Funnel aria-hidden="true" size={compact ? 18 : 16} />
         </Popover.Trigger>
       </div>
       {!compact && <>

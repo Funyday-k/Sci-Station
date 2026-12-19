@@ -108,6 +108,7 @@ func (s *Service) DiscoveryContext(project string, refIDs []string) (DiscoveryCo
 			// Only the editable metadata is shown. A recommendation never exposes the local PDF.
 			candidate = DiscoveryCandidate{PaperID: p.ID, Provider: "library", PaperMetadata: PaperMetadata{
 				Title: p.Title, Abstract: p.Abstract, Authors: p.Authors, Year: p.Year,
+				PublishedDate: p.PublishedDate, SourceUpdatedDate: p.SourceUpdatedDate, ItemType: p.ItemType,
 				Arxiv: p.Arxiv, DOI: p.DOI, URL: p.URL, Tags: p.Tags,
 			}}
 		} else {
@@ -227,6 +228,7 @@ func (s *Service) ImportDiscoveryCandidate(ctx context.Context, project string, 
 	}
 	metadata := PaperMetadata{
 		Title: candidate.Title, Authors: candidate.Authors, Year: candidate.Year,
+		PublishedDate: candidate.PublishedDate, SourceUpdatedDate: candidate.SourceUpdatedDate, ItemType: candidate.ItemType,
 		DOI: candidate.DOI, Arxiv: candidate.Arxiv, URL: candidate.URL, Abstract: candidate.Abstract,
 		Tags:       append(slices.Clone(candidate.Tags), "recommendation"),
 		Categories: slices.Clone(candidate.Categories), MetadataSource: candidate.MetadataSource,
@@ -238,7 +240,7 @@ func (s *Service) ImportDiscoveryCandidate(ctx context.Context, project string, 
 	var temp, digest, warning string
 	if fetchPDF && arxivPattern.MatchString(metadata.Arxiv) && !s.papers.hasDiscoveryPDF(metadata) {
 		var err error
-		temp, digest, err = s.papers.downloadPDF(ctx, "https://arxiv.org/pdf/"+metadata.Arxiv)
+		temp, digest, metadata.attachmentArxiv, err = s.papers.downloadPDF(ctx, "https://arxiv.org/pdf/"+metadata.Arxiv, metadata.Arxiv)
 		if err != nil {
 			if !errors.Is(err, errRemotePDF) && !errors.Is(err, errInvalidPaper) {
 				return DiscoveryImport{}, err

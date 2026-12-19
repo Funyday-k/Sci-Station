@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConversationHistory } from "@/components/ai/ConversationHistory";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   calendarPath,
@@ -8,6 +9,7 @@ import {
   installShellMenuCommands,
   installSpaLinkInterceptor,
   navigate,
+  settingsReturnPath,
   useAppLocation,
   withModernQuery,
 } from "@/bridge/router";
@@ -89,7 +91,7 @@ describe("SPA client-side router", () => {
     expect(url.searchParams.get("view")).toBe("tasks");
     expect(url.searchParams.get("tab")).toBe("calendar");
     expect(url.searchParams.get("project")).toBe("p1");
-    expect(canHandleSpaUrl(url)).toBe(false);
+    expect(canHandleSpaUrl(url)).toBe(true);
   });
 
   it("marks only the selected project and exposes the main content landmark", async () => {
@@ -100,6 +102,39 @@ describe("SPA client-side router", () => {
     expect(within(sidebar).getAllByRole("link", { current: "page" })).toHaveLength(1);
     expect(screen.getByRole("link", { name: /跳.*主/ })).toHaveAttribute("href", "#main-content");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+
+  it("keeps unavailable history actions disabled in both the drawer and workspace search", async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const sessions = [{id: "pending", title: "Synthetic exchange", topic: "draft", status: "ready"}];
+    const shell = (busy: boolean) => <AppShell title="Chat" locale="en" theme="light" readingFont="serif"
+      onToggleTheme={vi.fn()} onToggleReadingFont={vi.fn()} onSelectColorSuite={vi.fn()}
+      conversationSearch={{ sessions, open, busy }}
+      conversationSidebar={<ConversationHistory sessions={sessions} onOpen={open} locale="en" onNew={vi.fn()} busy={busy} />}>
+      Transcript
+    </AppShell>;
+    vi.stubGlobal("innerWidth", 730);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json([])));
+    try {
+      const { rerender } = render(shell(true));
+      const history = screen.getByRole("button", {name: "Toggle conversations"});
+      const row = screen.getByRole("button", {name:/Synthetic exchange/});
+      expect(row).toBeDisabled();
+      await user.click(row);
+      expect(history).toHaveAttribute("aria-expanded", "true");
+      await user.click(screen.getByRole("button", {name:"Search workspace"}));
+      expect(await screen.findByRole("option", {name:/Synthetic exchange/})).toHaveAttribute("aria-disabled", "true");
+      await user.keyboard("{Escape}");
+      expect(open).not.toHaveBeenCalled();
+      rerender(shell(false));
+      await user.click(screen.getByRole("button", {name:/Synthetic exchange/}));
+      expect(open).toHaveBeenCalledWith(sessions[0]);
+      expect(history).toHaveAttribute("aria-expanded", "false");
+      expect(history).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps search in the top bar and pairs the navigation toggle with the brand or history controls", async () => {
@@ -118,7 +153,9 @@ describe("SPA client-side router", () => {
     expect(within(sidebar).getByRole("button", { name: "新建项目" })).toBeVisible();
     await user.click(toggle);
     try {
-      expect(within(screen.getByRole("banner")).getByRole("button", { name: "切换导航" })).toHaveAttribute("aria-expanded", "false");
+      expect(within(sidebar).getByRole("button", { name: "切换导航" })).toHaveAttribute("aria-expanded", "false");
+      expect(sidebar).toHaveStyle({width: "58px"});
+      expect(within(sidebar).getByRole("link", {name: "项目管理"})).toHaveAttribute("title", "项目管理");
       expect(screen.getAllByText("⌘K")).toHaveLength(1);
     } finally {
       await user.keyboard("{Control>}b{/Control}");
@@ -215,6 +252,45 @@ describe("SPA client-side router", () => {
       }
     }
   );
+
+  it.each([
+    ["/reader?paper=p1&quote=private&page=3&fingerprint=hash", "/reader?paper=p1"],
+    ["/research?project=a&view=tasks&date=2027-01-01&tab=calendar&new=1", "/research?project=a&view=tasks&tab=calendar&date=2027-01-01"],
+    ["/lab?session=c&tool=roundtable&project=b", "/lab?project=b&session=c"],
+    ["/research?view=library&command=importPDF", "/research?view=library"],
+    ["/research?view=library&sub=graph&graphProject=p2", "/research?view=library&sub=graph&graphProject=p2"],
+    ["/research?view=tasks&calendar=1", "/research?view=tasks&tab=calendar"],
+    ["/tools?tab=calendar", "/research"],
+    ["/tools?tab=convert", "/research"],
+  ])("returns from Settings to %s without replaying actions", (from, expected) => {
+    window.history.replaceState({}, "", from);
+    vi.stubGlobal("sciStationCredentialSession", "fixture-proof");
+    const project = new URLSearchParams(window.location.search).get("project");
+    const suffix = project ? "&project=" + project : "";
+    navigate("/settings?section=general" + suffix);
+    navigate("/settings?section=storage" + suffix);
+    expect(settingsReturnPath("/research")).toBe(expected);
+    navigate("/settings?project=other");
+    expect(settingsReturnPath("/research?project=other")).toBe("/research?project=other");
+    vi.unstubAllGlobals();
+  });
+
+  it("consumes a same-window Settings handoff once and rejects unrelated or untrusted routes", () => {
+    const key = "sciStationSettingsReturn";
+    for (const [next, back, expected] of [
+      ["/settings", "/reader?paper=a&command=deletePaper", "/reader?paper=a"],
+      ["/settings?section=cli", "/reader?paper=a", "/research"],
+      ["/settings", "//example.com/reader?paper=a", "/research"],
+      ["/settings", "/api/projects", "/research"],
+    ]) {
+      window.history.replaceState({}, "", "/settings");
+      sessionStorage.setItem(key, JSON.stringify({next, back}));
+      const dispose = installSpaLinkInterceptor();
+      expect(settingsReturnPath("/research")).toBe(expected);
+      expect(sessionStorage.getItem(key)).toBeNull();
+      dispose();
+    }
+  });
 
   it("handles the desktop Settings accelerator and preserves the current settings category", () => {
     window.history.replaceState({}, "", "/research");

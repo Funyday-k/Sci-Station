@@ -10,6 +10,8 @@ import {
 import { useAppLocation, useSpaLeaveGuard, withModernQuery } from "@/bridge/router";
 import { fetchModelCatalog, type ModelCatalogResponse, type WorkspaceModule } from "@/bridge/studio-api";
 import { AppShell } from "@/components/layout/AppShell";
+import { ModelPicker } from "@/components/ai/ModelPicker";
+import type { ModelOption } from "@/components/ai/model-picker-options";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -72,7 +74,7 @@ function ReviewVersion({ item, heading, en }: { item: PromptTemplate | null; hea
   </section>;
 }
 
-type CatalogModel = NonNullable<ModelCatalogResponse["models"]>[number] & { efforts?: string[] };
+type CatalogModel = ModelOption & { efforts?: string[] };
 const effortLabels: Record<string, [string, string]> = {
   auto: ["自动", "Auto"], none: ["无", "None"], minimal: ["极低", "Minimal"], low: ["低", "Low"],
   medium: ["中", "Medium"], high: ["高", "High"], xhigh: ["极高", "Extra high"], max: ["最大", "Max"], ultra: ["超高", "Ultra"],
@@ -101,7 +103,7 @@ function AuthorInterview({ en, project, selection, revision, locked, onReview, o
     let live = true;
     void fetchModelCatalog().then((catalog: ModelCatalogResponse & { default_model?: string }) => {
       if (!live) return;
-      const items = catalog.models ?? [];
+      const items = (catalog.models ?? []).map(item => ({ ...item, label: item.label || item.id }));
       setModels(items);
       setModel(items.find(item => item.id === catalog.default_model)?.id ?? items[0]?.id ?? "");
       setCatalogReady(true);
@@ -142,13 +144,14 @@ function AuthorInterview({ en, project, selection, revision, locked, onReview, o
 
   return <div className="mt-4 space-y-4 border-t border-line pt-4">
     <div className="flex flex-wrap items-end gap-3">
-      <label className={formLabel}>{en ? "Linked model" : "已链接模型"}
-        <select className="settings-input" value={model} disabled={!model || sending || locked}
-          onChange={event => { setModel(event.target.value); setEffort("auto"); }}>
-          {!model && <option value="">{en ? "No model selected" : "未选择模型"}</option>}
-          {models.map(item => <option key={item.id} value={item.id}>{item.label || item.id}</option>)}
-        </select>
-      </label>
+      <div className={formLabel}>
+        <span>{en ? "Linked model" : "已链接模型"}</span>
+        <ModelPicker models={models} selectedId={model} en={en} disabled={sending || locked}
+          label={en ? "Linked model" : "已链接模型"}
+          placeholder={en ? "No model selected" : "未选择模型"}
+          className="h-8 border border-line bg-surface"
+          onSelect={next => { setModel(next); setEffort("auto"); }} />
+      </div>
       <label className={formLabel}>{en ? "Reasoning effort" : "思考程度"}
         <select className="settings-input" value={effort} disabled={!model || sending || locked}
           onChange={event => setEffort(event.target.value)}>

@@ -42,7 +42,7 @@ func (s *PaperLibrary) attachPDF(w http.ResponseWriter, r *http.Request, p Paper
 		paperReply(w, 409, map[string]string{"error": "此论文已有关联的 PDF"})
 		return
 	}
-	var tmp, digest string
+	var tmp, digest, version string
 	var err error
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		r.Body = http.MaxBytesReader(w, r.Body, maxPaperPDF+(2<<20))
@@ -61,6 +61,11 @@ func (s *PaperLibrary) attachPDF(w http.ResponseWriter, r *http.Request, p Paper
 		}
 		tmp, digest, err = s.stagePDF(r.Context(), file)
 		file.Close()
+		if err == nil {
+			var local paperImport
+			local.readLocalMetadata(r.Context(), tmp, "")
+			version = local.attachmentArxiv
+		}
 	} else {
 		var body struct {
 			URL string `json:"url"`
@@ -87,13 +92,17 @@ func (s *PaperLibrary) attachPDF(w http.ResponseWriter, r *http.Request, p Paper
 			paperError(w, fmt.Errorf("%w：请输入 PDF 链接或上传文件", errInvalidPaper))
 			return
 		}
-		tmp, digest, err = s.downloadPDF(r.Context(), from)
+		tmp, digest, version, err = s.downloadPDF(r.Context(), from, p.Arxiv)
 	}
 	if err != nil {
 		paperError(w, err)
 		return
 	}
 	defer workspace.ManagedRemove(tmp)
+	if !compatiblePDFVersion(p.Arxiv, version) {
+		paperError(w, fmt.Errorf("%w：附件的 arXiv 版本不符", errInvalidPaper))
+		return
+	}
 	releaseProjects := s.holdProjects()
 	defer releaseProjects()
 	s.mu.Lock()
@@ -116,7 +125,8 @@ func (s *PaperLibrary) attachPDF(w http.ResponseWriter, r *http.Request, p Paper
 		}
 	}
 	changePaper(&current)
-	err = s.saveImportLocked(&current, tmp, digest, false)
+	current.PDFArxiv = version
+	err = s.saveImportLocked(&current, tmp, digest, false, "")
 	s.mu.Unlock()
 	if err != nil {
 		paperError(w, err)

@@ -68,10 +68,10 @@ describe("paper filters", () => {
     expect(screen.queryByRole("button", { name: "显示全部文献" })).toBeNull();
   });
 
-  it("keeps search and filters available from the compact icon, and locks them during bulk operations", async () => {
+  it("keeps search and filters available from the compact icon, and disables them during a pending write", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<Preview compact en />);
-    const icon = screen.getByRole("button", { name: "Tags and filters" });
+    const icon = screen.getByRole("button", { name: "Filter papers" });
     await user.click(icon);
     const search = await screen.findByRole("searchbox", { name: "Search papers" });
     await user.type(search, "Chen");

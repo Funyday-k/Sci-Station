@@ -4,7 +4,7 @@ import type { ResearchProject } from "@/bridge/studio-api";
 export interface PaperAnnotation {
   id: string;
   page?: number;
-  kind?: "highlight" | "underline" | "note";
+  kind?: "highlight" | "underline" | "note" | "strikeout" | "text";
   selected_text?: string;
   rects?: { x: number; y: number; width: number; height: number }[];
   selectionStart?: number;
@@ -25,6 +25,22 @@ export interface ResearchPaper {
   arxiv_id?: string;
   arxiv?: string;
   publication_title?: string;
+  published_date?: string;
+  source_updated_date?: string;
+  inspire_id?: string;
+  metadata_source?: string;
+  pdf_url?: string;
+  pdf_arxiv?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  item_type?: string;
+  categories?: string[];
+  bibtex?: string;
+  references?: string[];
+  collection_id?: string;
+  core_project_ids?: string[];
+  project_links?: Record<string, PaperProjectLink>;
   abstract?: string;
   tags?: string[];
   status?: "unread" | "reading" | "read";
@@ -41,8 +57,15 @@ export interface ResearchPaper {
   revision?: number;
   markdown_source?: { sha256?: string; available?: boolean; path?: string; status?: string };
   annotations?: PaperAnnotation[];
-  reading_position?: { page?: number; sourceHash?: string };
+  reading_position?: { page?: number; sourceHash?: string; zoom?: number; scroll?: number };
   updated_at?: string;
+}
+
+export interface PaperProjectLink {
+  is_pinned?: boolean;
+  sort_order?: number | null;
+  folder_path?: string;
+  use_for?: string[];
 }
 
 export interface ResearchTask {
@@ -52,7 +75,18 @@ export interface ResearchTask {
   description?: string;
   status: string;
   priority?: string;
+  kind?: string;
+  projectIds?: string[];
+  tags?: string[];
+  relatedPaperIds?: string[];
+  paperId?: string;
+  startDate?: string;
   dueDate?: string;
+  dueTime?: string;
+  appleReminderId?: string;
+  evidence?: Array<{ paperId?: string; page?: number; quote: string; meetingId?: string; turnId?: string }>;
+  externalSource?: string;
+  reminderSyncWarning?: string;
   revision?: number;
 }
 
@@ -109,15 +143,15 @@ export function normalizePaper(paper: ResearchPaper): ResearchPaper {
   };
 }
 
-export function fetchPapers(projectId?: string): Promise<ResearchPaper[]> {
+export function fetchPapers(projectId?: string, signal?: AbortSignal): Promise<ResearchPaper[]> {
   const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
-  return requestJSON<ResearchPaper[]>(`/api/research/papers${qs}`).then((data) =>
+  return requestJSON<ResearchPaper[]>(`/api/research/papers${qs}`, { signal }).then((data) =>
     Array.isArray(data) ? data.map(normalizePaper) : []
   );
 }
 
-export function fetchPaperDetail(paperId: string): Promise<ResearchPaper> {
-  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`).then(normalizePaper);
+export function fetchPaperDetail(paperId: string, signal?: AbortSignal): Promise<ResearchPaper> {
+  return requestJSON<ResearchPaper>(`/api/research/papers/${encodeURIComponent(paperId)}`, { signal }).then(normalizePaper);
 }
 
 // Annotation PUT replaces the entire record, including the PDF text anchor.
@@ -144,7 +178,7 @@ export function updatePaperReading(paper: ResearchPaper, changes: { tags: string
 }
 
 export function fetchPaperBibTeX(paperId: string) {
-  return requestJSON<string>(`/api/research/papers/${encodeURIComponent(paperId)}/bibtex`);
+  return requestJSON<string>(`/api/research/papers/${encodeURIComponent(paperId)}/bibtex?current=true`);
 }
 
 export function addPaperToProject(paper: ResearchPaper, projectId: string): Promise<ResearchPaper> {
@@ -181,24 +215,28 @@ export function removePaper(paperId: string, impact: PaperRemovalImpact): Promis
   });
 }
 
-export function fetchPaperBody(paperId: string): Promise<{ markdown?: string; content?: string; text?: string }> {
+export function fetchPaperBody(paperId: string, signal?: AbortSignal): Promise<{ markdown?: string; content?: string; text?: string }> {
   return requestJSON<string | { markdown?: string; content?: string; text?: string }>(
-    `/api/research/papers/${encodeURIComponent(paperId)}/body`
+    `/api/research/papers/${encodeURIComponent(paperId)}/body`, { signal }
   ).then(body => typeof body === "string" ? { markdown: body } : body);
+}
+
+export function taskEndpoint(projectId: string) {
+  return (projectId ? "/api/research/projects/" + encodeURIComponent(projectId) : "/api/research") + "/tasks";
 }
 
 export function fetchProjectTasks(projectId: string): Promise<ResearchTask[]> {
   return requestJSON<ResearchTask[]>(
-    `/api/research/projects/${encodeURIComponent(projectId)}/tasks`
+    taskEndpoint(projectId)
   ).then((data) => (Array.isArray(data) ? data : []));
 }
 
 export function createProjectTask(
   projectId: string,
-  input: { title: string; status?: string }
+  input: Partial<ResearchTask> & {title: string; idempotencyKey?: string}
 ): Promise<ResearchTask> {
   return requestJSON<ResearchTask>(
-    `/api/research/projects/${encodeURIComponent(projectId)}/tasks`,
+    taskEndpoint(projectId),
     { method: "POST", body: { status: "open", ...input } }
   );
 }
@@ -206,17 +244,17 @@ export function createProjectTask(
 export function updateProjectTask(
   projectId: string,
   taskId: string,
-  input: { status: "open" | "done"; revision: number }
+  input: Partial<ResearchTask> & { revision: number }
 ): Promise<ResearchTask> {
   return requestJSON<ResearchTask>(
-    `/api/research/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
+    taskEndpoint(projectId) + "/" + encodeURIComponent(taskId),
     { method: "PATCH", body: input }
   );
 }
 
-export function fetchProjectNotes(projectId: string): Promise<ResearchNote[]> {
+export function fetchProjectNotes(projectId: string, signal?: AbortSignal): Promise<ResearchNote[]> {
   return requestJSON<ResearchNote[]>(
-    `/api/research/projects/${encodeURIComponent(projectId)}/notes`
+    `/api/research/projects/${encodeURIComponent(projectId)}/notes`, { signal }
   ).then((data) => (Array.isArray(data) ? data : []));
 }
 

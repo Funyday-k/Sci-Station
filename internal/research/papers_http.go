@@ -32,7 +32,7 @@ func paperError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errRemotePDF):
 		code = 502
 		msg = err.Error()
-	case errors.Is(err, errUnreadablePaperOrganization):
+	case errors.Is(err, errUnreadablePaperOrganization), errors.Is(err, ErrPaperCitekeys):
 		code = http.StatusUnprocessableEntity
 		msg = err.Error()
 	case errors.Is(err, errUnreadableBibliography):
@@ -45,7 +45,7 @@ func paperError(w http.ResponseWriter, err error) {
 		code = 404
 		msg = "未找到文献或文件"
 	case errors.Is(err, errPaperConflict) || errors.Is(err, errPaperExists) || errors.Is(err, errPaperOrganizationConflict) ||
-		errors.Is(err, errBibliographyConflict):
+		errors.Is(err, errBibliographyConflict) || errors.Is(err, ErrPaperSelectionChanged):
 		code = 409
 		msg = err.Error()
 	}
@@ -104,7 +104,11 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				paperMethod(w, "POST")
 				return
 			}
-			s.importHTTP(w, r, true)
+			if r.URL.Query().Has("paper") || r.URL.Query().Has("revision") {
+				s.previewSourceHTTP(w, r)
+			} else {
+				s.importHTTP(w, r, true)
+			}
 			return
 		case "organization":
 			s.organizationHTTP(w, r)
@@ -122,7 +126,7 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				paperError(w, err)
 				return
 			}
-			sendBibtex(w, papers)
+			sendBibtex(w, papers, r.URL.Query())
 			return
 		case "graph":
 			if r.Method != "GET" {
@@ -162,7 +166,20 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			delete(fields, "revision")
-			if updates, present := fields["project_links"]; present {
+			if rev != p.Revision {
+				paperError(w, errPaperConflict)
+				return
+			}
+			source, updating := fields["source_update"]
+			delete(fields, "source_update")
+			receipt, reviewed := fields["source_preview"]
+			delete(fields, "source_preview")
+			if updating != reviewed {
+				paperError(w, fmt.Errorf("%w：请先预览来源更新", errInvalidPaper))
+				return
+			}
+			original := p.PaperMetadata
+			if updates, present := fields["project_links"]; present && !updating {
 				if err := applyPaperLinkPatch(&p.PaperMetadata, updates); err != nil {
 					paperError(w, err)
 					return
@@ -171,8 +188,18 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			for key := range fields {
 				switch key {
-				case "title", "authors", "year", "doi", "arxiv", "url", "abstract", "tags", "project_ids", "core_project_ids", "citekey", "status", "notes", "references", "priority", "rating":
-				case "collection_id", "publication_title", "publisher", "volume", "issue", "pages", "item_type", "categories", "bibtex":
+				case "title", "authors", "year", "doi", "arxiv", "url", "abstract", "references", "inspire_id", "pdf_url":
+				case "publication_title", "publisher", "volume", "issue", "pages", "item_type", "categories":
+				case "published_date", "source_updated_date":
+					if string(fields[key]) == "null" {
+						paperError(w, errInvalidPaper)
+						return
+					}
+				case "tags", "project_ids", "core_project_ids", "citekey", "status", "notes", "priority", "rating", "collection_id", "bibtex":
+					if updating {
+						paperError(w, fmt.Errorf("%w：来源更新不能修改 %s", errInvalidPaper, key))
+						return
+					}
 				default:
 					paperError(w, fmt.Errorf("%w：不支持字段 %s", errInvalidPaper, key))
 					return
@@ -182,6 +209,22 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err := json.Unmarshal(fieldsJSON, &p.PaperMetadata); err != nil {
 				paperError(w, errInvalidPaper)
 				return
+			}
+			if (fields["pdf_url"] != nil || fields["arxiv"] != nil) &&
+				!compatiblePDFVersion(normalizeArxiv(p.Arxiv), arxivPDFLink(p.PDFURL)) {
+				paperError(w, fmt.Errorf("%w：PDF 链接与所选 arXiv 版本不符", errInvalidPaper))
+				return
+			}
+			if updating {
+				var identifier, token string
+				if json.Unmarshal(source, &identifier) != nil || json.Unmarshal(receipt, &token) != nil ||
+					!matchesPaperSource(identifier, original, p.PaperMetadata) {
+					paperError(w, fmt.Errorf("%w：来源与当前文献或版本不一致", errInvalidPaper))
+					return
+				}
+				if !s.verifySourcePreview(w, p, identifier, token, fields) {
+					return
+				}
 			}
 			updated, err := s.update(id, rev, p.PaperMetadata)
 			if err != nil {
@@ -206,7 +249,7 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch chunks[1] {
 	case "citation":
 		if len(chunks) == 2 {
-			citationHTTP(w, r, p)
+			s.citationHTTP(w, r, p)
 			return
 		}
 	case "verify-evidence":
@@ -235,7 +278,7 @@ func (s *PaperLibrary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				paperMethod(w, "GET")
 				return
 			}
-			sendBibtex(w, []Paper{p})
+			sendBibtex(w, []Paper{p}, r.URL.Query())
 			return
 		}
 	case "pdf":

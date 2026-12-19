@@ -116,22 +116,24 @@ describe("Issue #125 classic parity invariants", () => {
   it.each([
     {
       locale: "zh-CN",
-      plus: "添加资料或调用指令",
+      plus: "添加附件",
       model: "选择模型",
       send: "发送消息",
       ask: "向 AI 提问",
-      attach: "引用项目文献与文档",
+      attach: "从项目中选择",
+      upload: "上传外部文件",
       discover: "发现论文",
       roundtable: "圆桌讨论",
       autocomplete: "聊天命令",
     },
     {
       locale: "en",
-      plus: "Add context or tools",
+      plus: "Add attachments",
       model: "Select model",
       send: "Send message",
       ask: "Ask AI",
-      attach: "Attach project papers & docs",
+      attach: "Choose from a project",
+      upload: "Upload external files",
       discover: "Discover papers",
       roundtable: "Start roundtable",
       autocomplete: "Chat commands",
@@ -149,32 +151,31 @@ describe("Issue #125 classic parity invariants", () => {
     expect(add).toHaveAttribute("aria-haspopup", "menu");
     expect(add).toHaveAttribute("aria-expanded", "false");
     const model = toolbar.getByRole("combobox", { name: labels.model });
-    expect(Array.from(toolbarElement.querySelectorAll("button, select, a[href], input, [tabindex]")))
+    expect(Array.from(toolbarElement.querySelectorAll("button, select, a[href], input, [tabindex]"))
+      .filter(element => element.getAttribute("aria-hidden") !== "true"))
       .toEqual([add, model, send]);
-    for (const name of [labels.attach, labels.discover, labels.roundtable]) {
+    for (const name of [labels.attach, labels.upload, labels.discover, labels.roundtable]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
-    await user.selectOptions(model, "claude");
-    expect(model).toHaveValue("claude");
+    await user.click(model);
+    await user.click(await screen.findByRole("button", { name: "Claude" }));
+    expect(model).toHaveTextContent("Claude");
 
     await user.click(add);
     const menu = await screen.findByRole("menu", { name: labels.plus });
     expect(add).toHaveAttribute("aria-expanded", "true");
-    expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
-    expect(within(menu).getByRole("menuitem", { name: /\/discover/ })).toHaveTextContent(labels.discover);
-    expect(within(menu).getByRole("menuitem", { name: /\/roundtable/ })).toHaveTextContent(labels.roundtable);
+    expect(within(menu).getAllByRole("menuitem").map(entry => entry.textContent)).toEqual([labels.upload, labels.attach]);
     await user.click(within(menu).getByRole("menuitem", { name: labels.attach }));
-    expect(onAttach).toHaveBeenCalledTimes(1);
+    expect(onAttach).toHaveBeenCalledWith("project");
     expect(onCommand).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
-    for (const command of ["discover", "roundtable"] as const) {
-      await user.click(add);
-      const actions = within(await screen.findByRole("menu", { name: labels.plus }));
-      await user.click(actions.getByRole("menuitem", { name: new RegExp(`/${command}`) }));
-      expect(onCommand).toHaveBeenLastCalledWith(command, true);
-      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
-    }
+    await user.click(add);
+    const actions = within(await screen.findByRole("menu", { name: labels.plus }));
+    await user.click(actions.getByRole("menuitem", { name: labels.upload }));
+    expect(onAttach).toHaveBeenLastCalledWith("external");
+    expect(onCommand).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     const input = screen.getByRole("textbox", { name: labels.ask });
     await user.type(input, "/");
@@ -184,7 +185,9 @@ describe("Issue #125 classic parity invariants", () => {
     expect(autocomplete.getByRole("option", { name: /\/roundtable/ })).toBeVisible();
     await user.type(input, "rou{Enter}");
     expect(onCommand).toHaveBeenLastCalledWith("roundtable", true);
-    expect(onCommand).toHaveBeenCalledTimes(3);
+    expect(onCommand).toHaveBeenCalledTimes(1);
+    await user.type(input, "/discover{Enter}");
+    expect(onCommand).toHaveBeenLastCalledWith("discover", true);
     expect(input).toHaveValue("");
     expect(screen.queryByRole("listbox", { name: labels.autocomplete })).not.toBeInTheDocument();
   });
@@ -441,7 +444,7 @@ describe("Issue #125 classic parity invariants", () => {
     const start = screen.getByRole("button", { name: "由已链接 AI 协助组织生成" });
     await waitFor(() => expect(start).toBeEnabled());
     await user.click(start);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "已链接模型" })).toHaveValue("fixture-model"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "已链接模型" })).toHaveTextContent("Fixture model"));
     await user.selectOptions(screen.getByRole("combobox", { name: "思考程度" }), "high");
     const input = screen.getByRole("textbox", { name: "发给 AI 的消息" });
     const send = () => screen.getByRole("button", { name: "发送" });

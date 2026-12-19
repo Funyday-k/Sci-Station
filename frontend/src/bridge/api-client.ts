@@ -10,6 +10,7 @@ export interface ApiRequestOptions {
   headers?: Partial<Record<SessionHeaderName | string, string>>;
   signal?: AbortSignal;
   trusted?: boolean;
+  keepalive?: boolean;
 }
 
 export class ApiError extends Error {
@@ -52,6 +53,7 @@ export async function requestJSON<T>(
     credentials: "same-origin",
     referrerPolicy: isWrite ? "same-origin" : "no-referrer",
     signal: options.signal,
+    keepalive: options.keepalive,
   });
 
   if (response.status === 204) {

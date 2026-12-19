@@ -163,6 +163,7 @@ func LibraryDiscoveryCandidates(recent []Paper, cutoff time.Time) []DiscoveryCan
 		}
 		candidates = append(candidates, DiscoveryCandidate{PaperID: paper.ID, Provider: "library", PaperMetadata: PaperMetadata{
 			Title: paper.Title, Authors: paper.Authors, Abstract: paper.Abstract, Year: paper.Year,
+			PublishedDate: paper.PublishedDate, SourceUpdatedDate: paper.SourceUpdatedDate, ItemType: paper.ItemType,
 			DOI: paper.DOI, Arxiv: paper.Arxiv, URL: paper.URL, Tags: paper.Tags, Categories: paper.Categories, MetadataSource: paper.MetadataSource,
 		}})
 	}

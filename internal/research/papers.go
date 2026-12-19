@@ -84,7 +84,12 @@ type PaperMetadata struct {
 	PDFURL           string                      `json:"pdf_url,omitempty"`
 	MetadataSource   string                      `json:"metadata_source,omitempty"`
 
+	// Source calendar dates can have year, month or day precision.
+	PublishedDate     string `json:"published_date,omitempty"`
+	SourceUpdatedDate string `json:"source_updated_date,omitempty"`
+
 	collectionExplicit bool
+	attachmentArxiv    string
 }
 type Paper struct {
 	Markdown *PaperMarkdown `json:"markdown_source,omitempty"`
@@ -93,6 +98,7 @@ type Paper struct {
 	ID              string              `json:"id"`
 	HasPDF          bool                `json:"has_pdf"`
 	FileSHA256      string              `json:"file_sha256"`
+	PDFArxiv        string              `json:"pdf_arxiv,omitempty"`
 	Revision        int                 `json:"revision"`
 	CreatedAt       time.Time           `json:"created_at"`
 	UpdatedAt       time.Time           `json:"updated_at"`
@@ -104,6 +110,7 @@ type PaperLibrary struct {
 	dirIdentity     DirectoryGrant
 	mu              sync.RWMutex
 	records         map[string]Paper
+	sourcePreviews  map[string]paperSourcePreview
 	projectReadLock sync.Locker
 	hasProject      func(string) bool
 }

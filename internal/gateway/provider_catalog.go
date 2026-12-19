@@ -338,6 +338,14 @@ func validProviderModelName(model string) bool {
 		!credentials.ContainsSecret(model)
 }
 
+// ValidCatalogModelID checks a picker ID without consulting its current catalog.
+func ValidCatalogModelID(id string) bool {
+	if model, external := strings.CutPrefix(id, ExternalMagpieModelPrefix); external {
+		return validProviderModelName(model)
+	}
+	return validProviderConfigID(id, true)
+}
+
 // Collapse source media types into picker capabilities while retaining nil
 // for models whose capabilities have not been declared.
 func normalizeProviderModalities(values []string) ([]string, error) {

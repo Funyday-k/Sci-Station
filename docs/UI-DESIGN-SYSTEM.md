@@ -4,22 +4,26 @@ This document defines Sci-Station's visual design grammar, information-architect
 
 Use [DEVELOPER.md](DEVELOPER.md) for architecture and test commands, [web/static/tokens.css](../web/static/tokens.css) for semantic tokens, and [web/static/components.css](../web/static/components.css) for shared component styles.
 
+Work from [the user's result down to the implementation](UI-DECISIONS.md#start-with-the-result) before choosing components. Apply the same placement and action rules to first-party views and extensions. A new capability can fit an existing action without adding a new surface.
+
 ## Mandatory 4-Step Design-First UI Workflow
 
 All UI changes—whether fixing a visual defect, adjusting layout or navigation, or adding a new view—MUST follow these four steps in order. Do not ship isolated single-file patches directly to HTML, CSS, or DOM scripts.
 
 1. **Systemic pattern audit**
+   - Apply the [UI decision guide](UI-DECISIONS.md) to every changed control and piece of information. Explain the task, what the existing design already provides, and what adding, collapsing or removing the element costs. Include the alternative route and failure recovery in the audit.
    - Audit every HTML entry point (`web/static/*.html`, `web/static/partials/*.html`) and first-party JS DOM builder for the affected pattern (buttons, switches, dialogs, setting rows, cards, reading typography, or navigation anchors).
    - Treat recurring visual or structural drift as a shared contract issue in `tokens.css` and `components.css`, not a page-local CSS override.
 2. **Interactive high-fidelity visual mockup review**
    - Produce an interactive HTML/CSS mockup (or prototype sheet) showing the target information architecture, spacing rhythm, light and dark themes, and both `900×620` (compact desktop) and `1380×900` (standard desktop) layouts.
+   - Demonstrate the primary task and the consequence of hiding or removing controls, including how people return, find active constraints, cancel and recover. Use the existing preview and review record.
    - Obtain explicit maintainer sign-off on the visual design before modifying production templates, stylesheets, or scripts.
 3. **Living UI Kit assembly**
    - Build and update screens exclusively from the approved component archetypes in `web/static/tokens.css` and `web/static/components.css`.
    - Inspect new or modified primitives side by side across themes, color accents, text sizes, and locales in the dev/test Living UI Kit (`/dev/ui-kit` with `SCI_STATION_DEV_UI_KIT=1`).
 4. **HTML/DOM contract ratchet and native visual verification**
    - Run `python3 Tools/scripts/check-frontend-metrics.py` (verifying CSS tokens, HTML component contracts, entry-point asset budgets, and `html_sinks <= 3`) and `node --test tests/unit/*.test.cjs`.
-   - Exercise real native WKWebView / WebView2 rendering (`tests/smoke/macos/workbench-visual-baselines-smoke.cjs`, `tests/smoke/macos/workstation-workbench-smoke.cjs`) to verify zero horizontal overflow, zero clipped controls, and WCAG AA contrast across all 16 combinations (2 locales × 2 themes × 4 color accents).
+   - Exercise the real native WKWebView or WebView2. On macOS, use `tests/smoke/macos/workstation-modern-navigation-smoke.cjs` for the modern workspace and `tests/smoke/macos/workstation-workbench-smoke.cjs` for classic compatibility. Check horizontal overflow, clipped controls and WCAG AA contrast in both window sizes across all 16 combinations (2 locales × 2 themes × 4 color accents). Use `tests/smoke/macos/workbench-visual-baselines-smoke.cjs` for supplementary Chromium captures. Keep native and browser evidence separate.
 
 ## Visual design grammar: "Quiet Chrome, Rich Content"
 
@@ -36,11 +40,12 @@ Sci-Station is a research workstation where papers, equations, citations, code d
 ### Main workspace sidebar and AI concepts
 
 - **AI** is a single primary destination. Its header has labeled, icon-backed links for **Chat** (`/lab`) and **Roundtable** (`/studio`). Both work globally or within a project. Switching modes restores the destination’s conversation or empty state in the same scope. **Ask** provides assistance with the current paper, note, task or meeting inside `#context-rail`.
-- **Conversations** opens from the history button in the AI top bar. On desktop it sits between the primary sidebar and the transcript. At widths up to 780 px it uses the drawer slot. Both modes share the pane preference, reading width, title and scope, and composer placement. Assistant settings belong with the Chat transcript and seat and round settings belong with the Roundtable transcript.
+- **Conversations** occupies the secondary sidebar between navigation and the transcript. In the modern AI workspace, open history on entry with the primary rail reduced to icons. Use the history button to hide or restore it. At widths up to 780 px it uses the drawer slot. Search past conversations with the workspace search command. Retain the conversation's original project when opening a result.
 - **Projects** opens the project index directly below Home. **My Projects** groups the project tree and can be collapsed independently. Collapsing the tree preserves the selected project.
-- **Desktop navigation** uses a 232 px sidebar or a 52 px icon rail at widths of 1000 px and above. A 256 px preview opens alongside the rail without moving the workspace. Settings controls whether hovering opens the preview. Narrower windows use the navigation drawer.
+- **Desktop navigation** in the modern shell uses a 58 px icon rail and a default expanded width of 236 px. Keep project navigation centered as its content changes. A library command belongs with the list. The classic shell retains its 232 px sidebar, 52 px icon rail and optional hover preview.
+- **Reading** starts with navigation reduced to icons and the inspector closed. Preserve paper tabs on trips to the library. The close action applies to a tab, and the library owns removal. The reader toolbar keeps fit width in the zoom menu. A single click selects a mark in place. A double-click reveals it in the inspector.
 - **Ask** expands into Chat. Main Chat and Roundtable occupy the full AI workspace. Prompt Management opens from **AI, CLI & Prompts** and has its own explicit Ask entry for drafting templates.
-- **Bar and sidebar discipline:** Render at most **two horizontal bars** above main content (`.workspace-bar` plus at most one page toolbar). Keep at most **one sidebar open** by default; secondary panes (such as AI conversation history) start collapsed or fold into tabs.
+- **Bar and sidebar discipline:** Render at most **two horizontal bars** above main content (`.workspace-bar` plus at most one page toolbar). Keep at most **one sidebar open** by default. Choose the one that supports the current task. Leave the other panes recoverable from a single control each.
 
 ### Desktop Settings ordering
 

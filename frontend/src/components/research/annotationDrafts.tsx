@@ -9,6 +9,22 @@ export interface Draft {
   original?: PaperAnnotation;
   page: string;
   note: string;
+  color?: string;
+  operation?: string;
+}
+
+// One original PDF can have several independent annotations for a single
+// cross-page selection. Retain only the unwritten pages after a partial save.
+export interface MarkupDraft {
+  revision: number;
+  sourceHash?: string;
+  marks: PaperAnnotation[];
+  operations: string[];
+  original?: PaperAnnotation;
+  /** First unacknowledged creation, before any further typing. */
+  attempted?: PaperAnnotation;
+  reviewed?: boolean;
+  mode: "comment" | "text" | "apply";
 }
 
 interface EditorState {
@@ -17,12 +33,16 @@ interface EditorState {
   error: string;
   needsRefresh: boolean;
   saving: boolean;
+  markup?: MarkupDraft;
+  selected?: string;
+  focus?: { id: string };
 }
 
 const empty: EditorState = { draft: null, message: "", error: "", needsRefresh: false, saving: false };
 
-function dirty({ draft }: EditorState) {
-  return !!draft && draft.note !== (draft.original?.note ?? "");
+function dirty({ draft, markup }: EditorState) {
+  return !!markup || !!draft && (draft.note !== (draft.original?.note ?? "") ||
+    draft.color !== draft.original?.color);
 }
 
 // One in-memory session per route. The table subscribes only to save status,

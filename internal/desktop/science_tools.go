@@ -13,6 +13,7 @@ type calendarItem struct {
 	End        string `json:"end,omitempty"`
 	Calendar   string `json:"calendar"`
 	CalendarID string `json:"calendarId,omitempty"`
+	AllDay     *bool  `json:"allDay,omitempty"`
 	HasTime    bool   `json:"hasTime,omitempty"`
 	Marker     string `json:"marker,omitempty"`
 	Notes      string `json:"notes,omitempty"`

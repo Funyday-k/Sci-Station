@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, CalendarDays, ChevronRight } from "lucide-react";
-import { requestJSON } from "@/bridge/api-client";
-import { runtimeMeta } from "@/bridge/appearance";
+import { dayKey, dayOffset, useCalendar, useToday, systemItems, eventTime } from "./schedule";
 import type { ResearchTask } from "@/bridge/research-api";
 import { withModernQuery } from "@/bridge/router";
 import type { ResearchProject } from "@/bridge/studio-api";
@@ -10,7 +9,6 @@ import { ProjectBadge } from "@/components/research/ProjectBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/cn";
 
 type HomeTask = ResearchTask & {
   due_date?: string;
@@ -19,60 +17,8 @@ type HomeTask = ResearchTask & {
   appleReminderId?: string;
 };
 
-interface CalendarItem {
-  id?: string;
-  kind: "event" | "reminder";
-  start: string;
-  end?: string;
-  title: string;
-  calendar: string;
-  hasTime?: boolean;
-}
-
 interface HomeDashboardProps extends ProjectSummaryProps {
   tasksByProject: ReadonlyMap<string, HomeTask[]>;
-  reminderStatus: "loading" | "on" | "off" | "unknown";
-}
-
-function dayKey(date: Date) {
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-}
-
-function dayOffset(today: string, days: number) {
-  const date = new Date(today + "T00:00:00");
-  date.setDate(date.getDate() + days);
-  return date;
-}
-
-function useToday() {
-  const [today, setToday] = useState(() => dayKey(new Date()));
-  useEffect(() => {
-    const refresh = () => setToday(dayKey(new Date()));
-    const timer = window.setTimeout(refresh, Math.max(0, dayOffset(today, 1).getTime() - Date.now()));
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [today]);
-  return today;
-}
-
-function useCalendar(today: string) {
-  const [schedule, setSchedule] = useState<{ items: CalendarItem[]; accessError: boolean }>({ items: [], accessError: false });
-  useEffect(() => {
-    if (runtimeMeta()?.dataset.apple !== "true") return;
-    const controller = new AbortController();
-    void requestJSON<{ items: CalendarItem[]; eventsError?: string; remindersError?: string }>("/api/research/tools/schedule", {
-      method: "POST", body: { reference: today, prompt: false }, signal: controller.signal,
-    }).then(result => {
-      if (!controller.signal.aborted) setSchedule({ items: result?.items ?? [], accessError: !!(result?.eventsError || result?.remindersError) });
-    }).catch(() => {
-      if (!controller.signal.aborted) setSchedule({ items: [], accessError: true });
-    });
-    return () => controller.abort();
-  }, [today]);
-  return schedule;
 }
 
 // The sky plate shares the mockup's chart coordinates and dish silhouette.
@@ -142,7 +88,7 @@ function projectBadge(project: ResearchProject, size: number) {
 }
 
 export function HomeDashboard(props: HomeDashboardProps) {
-  const { locale, projects, papers, tasksByProject, projectsReady, papersReady, reminderStatus,
+  const { locale, projects, papers, tasksByProject, projectsReady, papersReady,
     failedTaskProjects, loadError, onCreateProject } = props;
   const { checkbox, countLabel, error, paperCounts } = useProjectSummary(props);
   const en = locale === "en";
@@ -162,9 +108,11 @@ export function HomeDashboard(props: HomeDashboardProps) {
   const rangeText = upcoming ? shortDate.formatRange(from, dayOffset(today, 7)) : todayLabel;
 
   const groups = projects.map(project => ({ project, tasks: tasksByProject.get(project.id) }));
-  const allTasksReady = projectsReady && failedTaskProjects.size === 0 && groups.every(({ tasks }) => tasks !== undefined);
+  const unassigned = { id: "", name: en ? "Unassigned" : "未分配" };
+  const taskGroups = [...groups, { project: unassigned, tasks: tasksByProject.get("") }];
+  const allTasksReady = projectsReady && failedTaskProjects.size === 0 && taskGroups.every(({ tasks }) => tasks !== undefined);
   const uniqueTasks = new Map<string, { project: ResearchProject; task: HomeTask }>();
-  for (const { project, tasks } of groups) {
+  for (const { project, tasks } of taskGroups) {
     for (const task of tasks ?? []) {
       if (!uniqueTasks.has(task.id)) uniqueTasks.set(task.id, { project, task });
     }
@@ -177,22 +125,12 @@ export function HomeDashboard(props: HomeDashboardProps) {
     return task.status !== "cancelled" && start < untilKey && end >= fromKey;
   }).sort((a, b) => (dueDate(a.task) || a.task.startDate || "").localeCompare(dueDate(b.task) || b.task.startDate || "")
     || (a.task.dueTime || "").localeCompare(b.task.dueTime || ""));
-  const pending = groups.map(({ project, tasks }) => ({ project,
-    tasks: tasks?.filter(task => isOpen(task) && !dueDate(task) && !task.startDate) ?? [],
+  const pending = taskGroups.map(({ project }) => ({ project,
+    tasks: taskRows.filter(entry => entry.project.id === project.id && isOpen(entry.task) &&
+      !dueDate(entry.task) && !entry.task.startDate).map(entry => entry.task),
   })).filter(group => group.tasks.length > 0);
 
-  const linkedReminders = new Set(taskRows.map(({ task }) => task.appleReminderId).filter(Boolean));
-  const events = calendar.items.filter(item => {
-    if (item.kind === "reminder" && item.id && linkedReminders.has(item.id)) return false;
-    const start = Date.parse(item.start);
-    const end = item.end && Date.parse(item.end);
-    return start < until.getTime() && (start >= from.getTime() || Boolean(end && end > from.getTime()));
-  });
-
-  const synced = reminderStatus === "on" && !calendar.accessError;
-  const syncLabel = synced ? (en ? "Calendar & Reminders synced" : "日历与提醒已同步")
-    : reminderStatus === "off" && !calendar.accessError ? (en ? "Calendar & Reminders off" : "日历与提醒已关闭")
-    : (en ? "Connect Apple Calendar" : "连接 Apple 日历");
+  const events = systemItems(calendar.items, taskRows.map(row => row.task), from, until);
 
   return <div className="mx-auto grid w-full max-w-[1320px] gap-5 px-4 py-5 sm:px-7 sm:py-7">
     <section className="relative isolate flex min-h-[176px] items-center overflow-hidden rounded-[14px] border border-[#383d4a] bg-[#192130] text-[#edf0f1]">
@@ -215,14 +153,11 @@ export function HomeDashboard(props: HomeDashboardProps) {
     </p>}
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-      <Card aria-labelledby="home-schedule" className="grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle id="home-schedule">{en ? "Schedule" : "日程"}</CardTitle>
-          <a href={withModernQuery("/settings?section=storage#calendar")} className={cn("inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium hover:underline",
-            synced ? "bg-success-soft text-success" : "bg-subtle text-ink-muted")}>
-            <CalendarDays size={14} aria-hidden="true" />{syncLabel}
-          </a>
+    <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <Card aria-labelledby="home-schedule" className="grid min-w-0 content-start gap-3">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+          <CardTitle id="home-schedule"><a href={withModernQuery("/research?view=tasks&tab=calendar")}
+            className="hover:text-accent" title={en ? "Open tasks and calendar" : "打开任务与日历"}>{en ? "Schedule" : "日程"}</a></CardTitle>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="group" aria-label={en ? "Schedule range" : "日程时间范围"} className="inline-flex rounded-md bg-subtle p-0.5">
@@ -238,8 +173,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
             const start = new Date(item.start);
             const reminder = item.kind === "reminder";
             const kind = reminder ? (en ? "Reminder" : "提醒事项") : (en ? "Calendar" : "日历");
-            const time = reminder && !item.hasTime ? (en ? "All day" : "全天")
-              : start.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+            const time = eventTime(item, from, en);
             return <li key={`${item.kind}-${item.id || item.title}-${item.start}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-2">
               <time dateTime={item.start} className="grid gap-0.5 text-xs text-ink-muted"><strong className="font-mono text-ink-strong">{time}</strong>{shortDate.format(start)}</time>
               <span className="grid min-w-0 gap-0.5"><strong className="break-words text-sm font-medium text-ink-strong">{item.title}</strong>
@@ -252,15 +186,19 @@ export function HomeDashboard(props: HomeDashboardProps) {
           <h3 className="mb-1 text-sm font-semibold text-ink-muted">{en ? "Scheduled tasks" : "排期待办"}</h3>
           <ul>{scheduled.map(({ project, task }) => <li key={task.id} className="flex flex-wrap items-center gap-x-2">
             {checkbox(project, task)}
+            {task.dueTime && dueDate(task) >= fromKey && dueDate(task) < untilKey && <span className="text-xs text-ink-muted tabular-nums">{task.dueTime}</span>}
             {upcoming && <span className="text-xs text-ink-muted">{shortDate.format(dayOffset(dueDate(task) || task.startDate!, 0))}</span>}
-            <a href={projectLink(project)} className="max-w-full truncate text-xs text-accent hover:underline">{project.name}</a>
+            <a href={withModernQuery("/research?view=tasks&task=" + encodeURIComponent(task.id) +
+              (project.id ? "&project=" + encodeURIComponent(project.id) : ""))}
+              className="max-w-full truncate text-xs text-accent hover:underline">{project.name}</a>
           </li>)}</ul>
         </div>}
-        {!events.length && !scheduled.length && allTasksReady && <CardDescription>{en ? "Nothing scheduled in this range." : "此范围没有日程。"}</CardDescription>}
+        {calendar.accessError && <CardDescription>{en ? "Some system calendars are unavailable." : "部分系统日程不可用。"}</CardDescription>}
+        {!calendar.accessError && !events.length && !scheduled.length && allTasksReady && <CardDescription>{en ? "Nothing scheduled in this range." : "此范围没有日程。"}</CardDescription>}
       </Card>
 
-      <Card aria-labelledby="home-projects" className="grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <Card aria-labelledby="home-projects" className="grid min-w-0 content-start gap-3">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <CardTitle id="home-projects">{en ? "My Projects" : "我的项目"}</CardTitle>
           <a href={withModernQuery("/research?view=projects")} className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
             {en ? "Manage projects" : "管理项目"}<ArrowRight size={14} aria-hidden="true" />
@@ -285,10 +223,11 @@ export function HomeDashboard(props: HomeDashboardProps) {
     </div>
 
     <Card aria-labelledby="home-unscheduled" className="grid min-w-0 gap-3">
-      <CardTitle id="home-unscheduled">{en ? "Unscheduled Tasks" : "未排期待办"}</CardTitle>
+      <CardTitle id="home-unscheduled"><a href={withModernQuery("/research?view=tasks&sub=unscheduled")} className="hover:text-accent">
+        {en ? "Unscheduled Tasks" : "未排期待办"}</a></CardTitle>
       {pending.length > 0 ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {pending.map(({ project, tasks }) => <section key={project.id} className="min-w-0">
-          <h3 className="mb-1 flex items-center gap-2 break-words text-sm font-semibold text-ink-strong">{projectBadge(project, 18)}{project.name}</h3>
+          <h3 className="mb-1 flex items-center gap-2 break-words text-sm font-semibold text-ink-strong">{project.id && projectBadge(project, 18)}{project.name}</h3>
           <ul className="divide-y divide-line">{tasks.map(task => <li key={task.id}>{checkbox(project, task)}</li>)}</ul>
         </section>)}
       </div> : allTasksReady && <CardDescription>{en ? "No unscheduled tasks." : "暂无未排期待办。"}</CardDescription>}

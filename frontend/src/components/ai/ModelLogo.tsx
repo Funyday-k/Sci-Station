@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Box } from "lucide-react";
-import { resolveCliLogoSrc } from "@/components/shared/CliLogo";
+import { useMemo, useState } from "react";
+import { cn } from "@/lib/cn";
+import { modelPickerGroups, type ModelMark } from "./model-picker-options";
 
 type ModelLogoProps = {
   model: string;
@@ -10,41 +10,39 @@ type ModelLogoProps = {
   size?: number;
 };
 
-// Additional local marks from web/static/modules/shared/provider-logos.js.
-const providers = new Map([
-  ["deepseek", "/static/provider-deepseek.svg"],
-  ["xai", "/static/provider-xai.svg"],
-  ["ollama", "/static/provider-ollama.svg"],
-  ["openrouter", "/static/provider-openrouter.svg"],
-  ["vllm", "/static/provider-vllm.svg"],
-]);
+declare const __MODEL_MARKS__: string[];
+const available = new Set(__MODEL_MARKS__);
 
-function vendorLogo(value?: string) {
-  const vendor = value?.trim().toLowerCase();
-  if (!vendor) return null;
-  // The CLI resolver accepts free-text display names. Avoid inferring providers
-  // from arbitrary gateway slugs such as "custom-openai-compatible".
-  if (providers.has(vendor)) return providers.get(vendor);
-  return /^(?:openai|anthropic|claude|google|gemini|qwen|alibaba|kimi|moonshot|copilot|codex|cursor|magpie|antigravity|opencode|aider|amp|pi|droid)$/.test(vendor)
-    ? resolveCliLogoSrc(vendor) : null;
+const marks: Record<ModelMark, readonly [string, string?]> = {
+  openai: ["openai-light.svg", "openai-dark.svg"],
+  anthropic: ["anthropic-light.svg", "anthropic-dark.svg"],
+  claude: ["claude.svg"],
+  codex: ["codex-product.png"],
+  google: ["gemini.png"],
+  zai: ["zai-light.svg", "zai-dark.svg"],
+  deepseek: ["deepseek.svg"],
+  mistral: ["mistral.png"],
+  spacexsi: ["spacexsi-light.svg", "spacexsi-dark.svg"],
+};
+
+export function BrandMark({ mark, size = 16 }: { mark?: ModelMark; size?: number }) {
+  const [failed, setFailed] = useState<ModelMark>();
+  if (!mark || failed === mark) return null;
+  const [light, dark] = marks[mark];
+  if (!available.has(light) || (dark && !available.has(dark))) return null;
+  // The official OpenAI and SpaceX SVGs include generous whitespace. Keep
+  // their original image data and aspect ratio within the shared icon slot.
+  const scale = mark === "openai" || mark === "spacexsi" ? "scale-150" : "";
+  return <span aria-hidden="true" style={{width: size, height: size}} className="shrink-0">
+    <img className={cn("block size-full object-contain", scale, dark && "[[data-theme=dark]_&]:hidden")}
+      alt="" src={`/static/model-brands/${light}`} onError={() => setFailed(mark)} />
+    {dark && <img className={cn("hidden size-full object-contain [[data-theme=dark]_&]:block", scale)}
+      alt="" src={`/static/model-brands/${dark}`} onError={() => setFailed(mark)} />}
+  </span>;
 }
 
-// Gateways can carry several unrelated families. Prefer the actual model over its route.
-function familyLogo(value: string) {
-  const name = value.toLowerCase();
-  if (/\b(?:gpt|chatgpt|o[134])(?:\d|\b|_)/.test(name)) return vendorLogo("openai");
-  if (/\bgrok(?:\d|\b|_)/.test(name)) return vendorLogo("xai");
-  const family = /\b(claude|gemini|kimi|qwen|deepseek)(?:\d|\b|_)/.exec(name);
-  return family && vendorLogo(family[1]);
-}
-
-export function ModelLogo({ model, label, source, provider, size = 16 }: ModelLogoProps) {
-  const [failed, setFailed] = useState<string>();
-  const id = model.split("/").at(-1) || "";
-  const src = familyLogo(id) || familyLogo(label || "") || vendorLogo(provider) ||
-    vendorLogo(source) || vendorLogo(id) || vendorLogo(model.split("/")[0]);
-  return src && failed !== src
-    ? <img src={src} width={size} height={size} alt="" aria-hidden="true" className="shrink-0 object-contain"
-        onError={() => setFailed(src)} />
-    : <Box size={size} aria-hidden="true" className="shrink-0 text-ink-muted" />;
+export function ModelLogo({ model, label, source, provider, size }: ModelLogoProps) {
+  const mark = useMemo(() => modelPickerGroups([{id: model || label || "", label: label || "", provider, source}], true)
+    [0]?.items[0]?.mark, [model, label, provider, source]);
+  return <BrandMark mark={mark} size={size} />;
 }

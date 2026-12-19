@@ -67,6 +67,8 @@ export interface ModelCatalogResponse {
     label?: string;
     provider?: string;
     source?: string;
+    profile_id?: string;
+    efforts?: string[];
   }>;
 }
 

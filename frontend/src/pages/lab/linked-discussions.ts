@@ -7,12 +7,15 @@ export function linkedTo(group: LabSessionSummary, parent: LabSessionSummary | n
     !(group.project && !group.project_id) && !(parent.project && !parent.project_id);
 }
 
-// Older clients stored the first attachment or a quoted document in the
-// note field without a boundary. Never forward that ambiguous text as a prompt.
+// Older clients used the first note for sources and put project file headers
+// immediately above unmarked quotations. A newline alone is ordinary chat text.
 export function questionText(note?: string, first = false) {
   if (!note) return "";
-  if (!note.includes(ATTACHMENT_MARKER) && !note.includes(PROGRESS_MARKER) &&
-      (first || note.includes("\n") || /^(当前伴读文献：|Discussing paper:)/.test(note))) return "";
+  if (!note.includes(ATTACHMENT_MARKER) && !note.includes(PROGRESS_MARKER)) {
+    if (first) return "";
+    const legacySource = /^(?:当前伴读文献：|Discussing paper:|[^\r\n]+ \[[^\]\r\n]+\]\r?\n)/m.exec(note);
+    if (legacySource) return cleanMessageText(note.slice(0, legacySource.index));
+  }
   return cleanMessageText(note);
 }
 

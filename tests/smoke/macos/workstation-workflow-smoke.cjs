@@ -387,19 +387,25 @@ async function enterAndRun(app, ui, fixture, gateway) {
     sample.style.cssText = "color:var(--accent-ink);background-color:var(--accent);border:1px solid var(--border-button)";
     document.body.append(sample);
     try {
-      return ["light", "dark"].map(theme => {
+      const checks = [];
+      for (const theme of ["light", "dark"]) {
         RoundtableAppearance.setMode(theme);
+        // The reference swatch updates instantly, but a real button
+        // transitions its ink and background when the theme changes.
+        const transitions = [handoff, footerButton].flatMap(node => node.getAnimations());
+        await Promise.all(transitions.map(animation => animation.finished));
         const primary = getComputedStyle(handoff), expected = getComputedStyle(sample);
         const footer = getComputedStyle(footerButton);
-        return {
+        checks.push({
           theme,
           enabled: !handoff.disabled,
           primaryInk: primary.color === expected.color,
           primaryFill: primary.backgroundColor === expected.backgroundColor,
           footerBorder: footer.borderTopStyle === "solid" && footer.borderTopColor === expected.borderTopColor,
           inspectorFieldFits: Math.abs(comment.getBoundingClientRect().width - comment.parentElement.clientWidth) <= 1,
-        };
-      });
+        });
+      }
+      return checks;
     } finally {
       sample.remove();
       RoundtableAppearance.restore();

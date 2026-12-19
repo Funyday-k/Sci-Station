@@ -43,6 +43,9 @@ func (a *apiServer) studio(w http.ResponseWriter, r *http.Request) {
 	case "models":
 		a.models(w, r)
 		return
+	case "model-favorites":
+		a.modelFavorites(w, r)
+		return
 	case "magpie-agent":
 		a.magpieAgent(w, r)
 		return

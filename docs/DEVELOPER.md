@@ -13,8 +13,8 @@ make run          # build and open the desktop app
 make test         # fast Go + pure Node unit tests
 make check        # repository hygiene, docs, versions, frontend metrics, governance tests
 make test-ci      # full CI-parity local check (check + gofmt + vet + race + coverage + Node)
-make test-smoke   # build .app and run all macOS native smokes
-make test-browser # build headless binary once and run standalone Playwright browser smokes
+make test-smoke   # build .app and run the standard macOS native smokes
+make test-browser # run the classic Playwright compatibility suite against one headless binary
 ```
 
 `make run` builds and opens the desktop application. `make app` builds and verifies it without opening it (`packaging/macos/build.sh` runs `verify.sh` automatically), and `make verify` re-checks an existing bundle. Use the same `APP_OUTPUT` for both if you choose a separate build location. The app reads its version and build number from [VERSION](../VERSION) and [BUILD_NUMBER](../BUILD_NUMBER). Normal development needs no DMG or ZIP.
@@ -91,9 +91,9 @@ The sidebar has one AI entry. The native Workspace menu groups Chat and Roundtab
 
 UI changes and reviews apply the mandatory 4-step Design-First UI Workflow and visual grammar ("Quiet Chrome, Rich Content") defined in the [UI Design System](UI-DESIGN-SYSTEM.md), alongside these layout and interaction rules across all desktop surfaces:
 
-- **Workspace navigation.** Projects opens the index directly below Home. My Projects folds the project tree independently of the navigation rail. The tree precedes the route-specific sidebar block on every workspace surface. Ask opens beside the current object and can expand into Chat. Chat and Roundtable share a header switch and a Conversations button. History starts collapsed and opens in the compact drawer at widths up to 780 px. Closing the pane returns keyboard focus to its button.
+- **Workspace navigation.** Projects opens the index directly below Home. My Projects folds the project tree independently of the navigation rail. The tree precedes the route-specific sidebar block on every workspace surface. Ask opens beside the current object and can expand into Chat. Chat and Roundtable share a header switch and a Conversations button. The modern AI workspace starts with history open and primary navigation collapsed. Search conversations in the workspace palette. The history drawer replaces the docked pane at widths up to 780 px. Escape returns keyboard focus to its button.
 - **Horizontal bars:** render at most two horizontal bars above the main content area (the global workspace bar plus at most one page bar), with an optional single-line status foot below content.
-- **Sidebars:** show at most one sidebar by default. Secondary sidebars (such as conversation history or an inspector) stay collapsed by default or fold into tabs / an icon rail so default sidebar chrome does not crowd the main content region.
+- **Sidebars:** show at most one sidebar by default. Use the icon rail when showing history. In the modern reader, open with the icon rail and a closed inspector. Keep each pane's toggle reachable at both desktop widths.
 - **Primary actions:** place at most one primary-styled action per page. Secondary and lower-frequency actions use secondary, ghost, action-link or overflow-menu controls.
 - **Empty states:**
   - modules with no data render as a compact row (≤ 56px tall);
@@ -170,11 +170,17 @@ node tests/smoke/macos/scientific-markdown-wkwebview-smoke.cjs
 python3 tests/smoke/macos/macos-close-smoke.py "$app"
 node tests/smoke/macos/workstation-workflow-smoke.cjs --native "$app"
 node tests/smoke/macos/workstation-workbench-smoke.cjs "$app" "$TMPDIR/workbench-ui"
+node tests/smoke/macos/workstation-modern-navigation-smoke.cjs "$app" "$TMPDIR/modern-navigation"
+node tests/smoke/macos/workstation-modern-navigation-smoke.cjs "$app" "$TMPDIR/modern-picker" --model-picker
 node tests/smoke/macos/workstation-native-menu-smoke.cjs "$app"
 node tests/smoke/macos/workstation-storage-smoke.cjs "$app"
 ```
 
-When Playwright is available (or pointed to via `NODE_PATH`), run `make test-browser` or `Tools/scripts/run-browser-smokes.sh <name>` to exercise the standalone browser smoke scripts against one freshly built headless binary.
+When Playwright is available (or pointed to via `NODE_PATH`), run `make test-browser` or `Tools/scripts/run-browser-smokes.sh <name>` to check classic route compatibility. The built-in browser scripts use classic HTML selectors and default to `SCI_STATION_MODERN_UI=0` for their test processes only. Run the modern navigation command above separately for the React interface.
+
+The modern navigation smoke rebuilds a temporary test bundle from the current checkout and the generated frontend. It launches each viewport, locale and appearance group in an isolated home. Each group records four accents in `matrix.json`. It checks real hit targets, home card alignment, project tab positions, the task list and calendar, conversation search and history, paper details, PDF page navigation, and return to the library. Use it on a display that fits the 1380×900 content viewport. It leaves the user's installed app and research data untouched.
+
+The `--model-picker` run uses one isolated workspace and a local catalog that refuses all model calls. It checks vendor and source search, same-name routes, draft preservation, focus, persistence after reload, star removal, local image decoding, control geometry and contrast across the same 32 combinations.
 
 The shutdown smoke checks the signed app process and uses a separate test driver for window gestures. The workflow smoke exercises native PDF selection, a two-seat discussion, a refusal, confirmed writeback and return to the original passage after reopen, using a local model fixture. The workbench smoke checks calendar navigation, library search and selection, project switching and saved AI Lab appearance at 900×620 and 1440×900 in WKWebView. On the shorter GitHub virtual display, CI passes `--short-display` to exercise the same interactions at exactly 900×620 and 1440×620. It saves screenshots and observed results in the supplied output directory. The storage smoke starts the native app without command-line arguments in a disposable macOS home. It exercises default and custom data locations, scoped reopens, and recovery for missing or damaged selections. The native menu smoke exercises actual menu navigation and revocation of a window capability after switching roots. The Go and Node suites exercise CLI approval protocols with fixtures. To exercise an installed Codex executable against the isolated model fixture, run `SCI_STATION_TEST_CODEX=/path/to/codex node tests/smoke/macos/workstation-cli-edit-smoke.cjs --native "$app"`. Name the binary, model or CLI, OS version and test mode in validation reports. Finder approval, Keychain and EventKit prompts require separate observation.
 

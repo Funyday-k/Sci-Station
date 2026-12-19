@@ -16,16 +16,32 @@ describe("Library tag layout", () => {
 });
 
 describe("Library sort rules", () => {
+  it("keeps the default order stable under edits without losing project pins or custom ordering", () => {
+    const rows = [
+      {id:"manual", created_at:"2024-01-01", project_links:{p:{sort_order:0}}},
+      {id:"old", created_at:"2021-01-01", updated_at:"2026-01-05"},
+      {id:"new", created_at:"2026-01-03", updated_at:"2026-01-03"},
+      {id:"pin", created_at:"2023-01-01", project_links:{p:{is_pinned:true}}},
+    ].map(paper => ({paper, values:paperFields(paper,new Map(),true)}));
+    const ids = (project = "") => sortRows(rows,defaultDisplay(),true,project).map(r=>r.paper.id);
+    expect(ids()).toEqual(["new","manual","pin","old"]);
+    expect(ids("p")).toEqual(["pin","manual","new","old"]);
+    rows.reverse();
+    expect(ids("p")).toEqual(["pin","manual","new","old"]);
+    const explicit = withRules(defaultDisplay(),[{id:"updated",ascending:false}]);
+    expect(sortRows(rows,explicit,true,"p")[0].paper.id).toBe("old");
+  });
+
   it("resolves ties in priority order, keeps missing data last and preserves equal rows", () => {
     const rows = [
-      {id:"a", year:2025, authors:["Q"], title:"Run 2"},
-      {id:"b", year:2025, authors:["Q"], title:"Run 10"},
-      {id:"c", year:2024, authors:["B"], title:"One"},
-      {id:"d", year:2025, authors:["B"], title:"Two"},
-      {id:"e", year:2025, title:"Late"},
+      {id:"a", published_date:"2025", authors:["Q"], title:"Run 2"},
+      {id:"b", published_date:"2025", authors:["Q"], title:"Run 10"},
+      {id:"c", published_date:"2024", authors:["B"], title:"One"},
+      {id:"d", published_date:"2025", authors:["B"], title:"Two"},
+      {id:"e", published_date:"2025", title:"Late"},
       {id:"f", title:"Unknown"},
       {id:"g", authors:["D"], title:"No year"},
-      {id:"h", year:2025, authors:["Q"], title:"Run 10"},
+      {id:"h", published_date:"2025", authors:["Q"], title:"Run 10"},
     ].map(paper => ({paper, values:paperFields(paper,new Map(),true)}));
     const display = withRules(defaultDisplay(), [
       {id:"year", ascending:false}, {id:"authors", ascending:true}, {id:"title", ascending:false},

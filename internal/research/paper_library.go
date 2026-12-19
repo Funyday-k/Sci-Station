@@ -79,11 +79,20 @@ func samePaper(a, b Paper) bool {
 		a.URL != "" && a.URL == b.URL
 }
 func (s *PaperLibrary) create(m PaperMetadata, tempFile, digest string) (Paper, bool, error) {
+	return s.createWithKey(m, tempFile, digest, "", "")
+}
+
+func (s *PaperLibrary) createWithKey(m PaperMetadata, tempFile, digest, mode, providerKey string) (Paper, bool, error) {
 	if err := validatePaperMetadata(&m); err != nil {
 		return Paper{}, false, err
 	}
 	collectionExplicit := m.collectionExplicit || m.CollectionID != ""
 	m.collectionExplicit = false
+	attachmentArxiv := m.attachmentArxiv
+	m.attachmentArxiv = ""
+	if tempFile != "" && !compatiblePDFVersion(m.Arxiv, attachmentArxiv) {
+		return Paper{}, false, fmt.Errorf("%w：附件的 arXiv 版本不符", errInvalidPaper)
+	}
 	p := Paper{PaperMetadata: m, ID: paperID(), CreatedAt: time.Now().UTC(), HasPDF: tempFile != "", FileSHA256: digest, Annotations: []PaperAnnotation{}}
 	releaseProjects := s.holdProjects()
 	defer releaseProjects()
@@ -97,7 +106,8 @@ func (s *PaperLibrary) create(m PaperMetadata, tempFile, digest string) (Paper, 
 	recovered := false
 	if !isNew {
 		existing := clonePaper(other)
-		if tempFile != "" && !existing.HasPDF && conflictingArxivRevisions(existing.Arxiv, m.Arxiv) {
+		if tempFile != "" && !existing.HasPDF &&
+			(!compatiblePDFVersion(existing.Arxiv, m.Arxiv) || !compatiblePDFVersion(existing.Arxiv, attachmentArxiv)) {
 			return Paper{}, false, fmt.Errorf("%w：已有不同版本的 arXiv 记录，请使用该版本的 PDF", errPaperExists)
 		}
 		recovered = recoverPaperMetadata(&existing, m)
@@ -120,6 +130,9 @@ func (s *PaperLibrary) create(m PaperMetadata, tempFile, digest string) (Paper, 
 		}
 		p = existing
 	}
+	if tempFile != "" && !other.HasPDF {
+		p.PDFArxiv = attachmentArxiv
+	}
 	if !isNew && p.HasPDF && digest != "" && p.FileSHA256 != digest {
 		return Paper{}, false, fmt.Errorf("%w：同一文献已有不同 PDF", errPaperExists)
 	}
@@ -130,22 +143,23 @@ func (s *PaperLibrary) create(m PaperMetadata, tempFile, digest string) (Paper, 
 			return clonePaper(old), false, nil
 		}
 	}
-	if err := validatePaperMetadata(&p.PaperMetadata); err != nil {
+	if err := validatePaperMetadataUpdate(&p.PaperMetadata, &other.PaperMetadata); err != nil {
 		return Paper{}, false, err
 	}
 	if err := s.validateProjects(p.ProjectIDs, other.ProjectIDs); err != nil {
 		return Paper{}, false, err
 	}
-	if p.Citekey == "" {
-		p.Citekey = defaultPaperKey(p, s.records)
+	stem := ""
+	if isNew && p.Citekey == "" {
+		stem = paperKeyStem(p, mode, providerKey)
 	}
 	for _, other := range s.records {
-		if other.ID != p.ID && (samePaper(p, other) || strings.EqualFold(other.Citekey, p.Citekey)) {
+		if other.ID != p.ID && (samePaper(p, other) || (p.Citekey != "" && strings.EqualFold(other.Citekey, p.Citekey))) {
 			return Paper{}, false, errPaperExists
 		}
 	}
 	changePaper(&p)
-	if err := s.saveImportLocked(&p, tempFile, digest, collectionExplicit); err != nil {
+	if err := s.saveImportLocked(&p, tempFile, digest, collectionExplicit, stem); err != nil {
 		return Paper{}, false, err
 	}
 	return clonePaper(p), isNew, nil
@@ -167,7 +181,7 @@ func (s *PaperLibrary) update(id string, revision int, meta PaperMetadata) (Pape
 			delete(meta.ProjectLinks, id)
 		}
 	}
-	if err := validatePaperMetadata(&meta); err != nil {
+	if err := validatePaperMetadataUpdate(&meta, &current.PaperMetadata); err != nil {
 		return Paper{}, err
 	}
 	if err := s.validateProjects(meta.ProjectIDs, current.ProjectIDs); err != nil {
@@ -183,16 +197,25 @@ func (s *PaperLibrary) update(id string, revision int, meta PaperMetadata) (Pape
 		return Paper{}, errPaperConflict
 	}
 	p.PaperMetadata = meta
-	if p.Citekey == "" {
-		p.Citekey = defaultPaperKey(p, s.records)
+	unlock, err := s.lockRecords()
+	if err != nil {
+		return Paper{}, err
+	}
+	defer unlock()
+	if p.Citekey == "" && current.Citekey != "" {
+		p.Citekey = current.Citekey
+		p.Citekey, err = s.suggestKeyLocked(p, "", "")
+		if err != nil {
+			return Paper{}, err
+		}
 	}
 	for otherID, other := range s.records {
-		if otherID != id && (samePaper(p, other) || strings.EqualFold(p.Citekey, other.Citekey)) {
+		if otherID != id && (samePaper(p, other) || (p.Citekey != "" && strings.EqualFold(p.Citekey, other.Citekey))) {
 			return Paper{}, errPaperExists
 		}
 	}
 	changePaper(&p)
-	err := s.saveLocked(p)
+	err = s.saveWithRecordLock(p)
 	return clonePaper(p), err
 }
 func (s *PaperLibrary) SetNotes(id string, revision int, notes string) (Paper, error) {

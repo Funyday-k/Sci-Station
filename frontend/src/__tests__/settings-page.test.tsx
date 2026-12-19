@@ -770,6 +770,26 @@ describe("SettingsPage", () => {
     expect(JSON.parse(localStorage.getItem("studio.custom-presets")!)).toEqual([]);
   });
 
+  it("requests calendar access only from the explicit Settings action and separates reminder status", async () => {
+    const user = userEvent.setup();
+    const api = mockSettingsFetch();
+    const current = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url === "/api/research/tools/schedule") return Response.json({items: [], remindersError:"提醒事项未授权"});
+      return current(url,init);
+    });
+    window.history.replaceState({}, "", "/settings?section=storage#calendar");
+    render(<SettingsPage />);
+    const connect = screen.getByRole("button", { name:"连接 Apple 日历" });
+    await waitFor(() => expect(connect).toBeEnabled());
+    const requests = () => api.mock.calls.filter(([url])=>url==="/api/research/tools/schedule");
+    expect(requests()).toHaveLength(0);
+    await user.click(connect);
+    expect(await screen.findByText(/日历 · 可用.*提醒事项未授权/)).toBeVisible();
+    expect(requests()).toHaveLength(1);
+    expect(JSON.parse(String(requests()[0][1]?.body))).toEqual({reference:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),prompt:true});
+  });
+
   it("uses a late desktop proof for MinerU and persists calendar and module choices via the backend contracts", async () => {
     const fetchSpy = mockSettingsFetch();
     window.history.replaceState({}, "", "/settings#mineru");

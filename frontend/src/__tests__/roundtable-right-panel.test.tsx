@@ -8,7 +8,7 @@ import { RoundtableRightPanel, type RoundtableDraftMeta } from "@/components/ai/
 
 const legacy: lab.LabSession = {
   id: "old", status: "ready", topic: "Known results", rounds: [],
-  seats: [{ seat: "a", label: "Analyst", model: "gpt-5" }, { seat: "b", model: "claude-4" }, { seat: "legacy" }],
+  seats: [{ seat: "a", label: "Analyst", model: "deepseek-chat" }, { seat: "b", model: "claude-4" }, { seat: "legacy" }],
 };
 const live: lab.LabSession = {
   ...legacy, id: "rt", parent_session_id: "chat", status: "running", continuous: { status: "active" },
@@ -35,8 +35,8 @@ describe("Roundtable conversation", () => {
     const members = within(roster).getAllByRole("listitem");
     expect(members).toHaveLength(3);
     expect(members[0]).toHaveTextContent("Analyst");
-    expect(members[0]).toHaveTextContent("gpt-5");
-    expect(members[0].querySelector("img")).toBeInTheDocument();
+    expect(members[0]).toHaveTextContent("deepseek-chat");
+    expect(members[0].querySelector("img")).toHaveAttribute("src", "/static/model-brands/deepseek.svg");
     expect(members[1]).toHaveTextContent("claude-4");
     expect(members[2]).toHaveTextContent("legacy");
     expect(screen.queryByText("History")).not.toBeInTheDocument();
@@ -95,10 +95,11 @@ describe("Roundtable conversation", () => {
     const onUpdate = vi.fn();
     const updated = { ...live, pending_questions: [queued] };
     const question = vi.spyOn(api, "questionRoundtable").mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(updated);
-    render(<Panel onUpdate={onUpdate} models={[{ id: "claude-4", label: "Claude" }]} />);
+    const session = { ...live, seats: [{seat:"a", model:"gpt-5"}, {seat:"b", model:"mistral-large"}] };
+    render(<Panel current={session} onUpdate={onUpdate} models={[{ id: "mistral-large", label: "Mistral Large" }]} />);
     const picker = screen.getByRole("combobox", { name: "Send to" });
     await user.selectOptions(picker, "b");
-    expect(picker.closest("label")?.querySelector("img")).toBeInTheDocument();
+    expect(picker.closest("label")?.querySelector("img")).toHaveAttribute("src", "/static/model-brands/mistral.png");
     await user.type(input(), "Compare controls{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
     expect(input()).toHaveValue("Compare controls");
