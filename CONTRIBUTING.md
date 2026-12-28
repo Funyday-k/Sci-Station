@@ -6,7 +6,7 @@ Read the [developer guide](docs/DEVELOPER.md) for the Go/Wails architecture and 
 
 1. Open an issue with the problem and observable acceptance criteria. Small documentation changes can use an existing issue or an anchored backlog item. Report vulnerabilities privately.
 2. For a new domain, persisted format, permission boundary or runtime change, propose an [RFC](docs/rfcs/README.md) and record the accepted decision in an [ADR](docs/architecture/README.md).
-3. Branch from up-to-date `origin/main` as `<type>/<issue>-<slug>`, for example `fix/124-path-check`. Prefix the commit subject with the same type. Keep each branch and PR to one requirement.
+3. Start from the current remote tip of the intended PR target. Use `origin/dev` for ongoing development and `origin/main` for changes going directly to the release branch. Name the branch `<type>/<issue>-<slug>`, for example `fix/124-path-check`. Prefix the commit subject with the same type. Keep each branch and PR to one requirement.
 4. Complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) with behavior, requirements, evidence, and any recovery or rollback steps. Put `Closes #123`, an Issue URL, an existing RFC/ADR path or an anchored backlog item in the visible PR description.
 5. Review the final diff and acceptance evidence before merge. On the Go/Wails cutover, require green `Required CI` and independent review. The maintainer merges on an up-to-date base with all review conversations resolved. Follow the [governance policy](docs/GOVERNANCE.md) for review and branch protection.
 6. Record user-visible changes under `Unreleased` in the [changelog](CHANGELOG.md). Tags identify reviewed commits on `main` and are immutable. The [release workflow](.github/workflows/release.yml) builds and verifies the tagged commit.
@@ -23,7 +23,7 @@ python3 Tools/scripts/check-version-consistency.py
 python3 -m unittest discover -s Tools/tests -v
 ```
 
-See the [developer guide](docs/DEVELOPER.md#verify-a-change) for Go race, coverage and vet; browser and native smoke checks; and package validation. CI runs every gate on each PR, including documentation changes. Record the commands and results in the PR, and name any checks that could not run.
+See the [developer guide](docs/DEVELOPER.md#verify-a-change) for Go, browser, native smoke and package validation. PRs to `dev` and `main` require the same `Required CI` aggregate. The changed paths determine which native jobs run. Record the commands and results in the PR, and name any checks that could not run.
 
 ## Review checklist
 

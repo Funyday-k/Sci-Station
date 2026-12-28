@@ -1,16 +1,22 @@
 # Repository governance
 
-Changes follow **Issue → RFC/ADR when needed → short-lived branch → PR → Required CI → main → versioned release**. See the [contributor entry point](../CONTRIBUTING.md), [backlog](BACKLOG.md) and [cutover decision](architecture/ADR-0004-roundtable-workstation.md).
+Changes follow **requirement → RFC/ADR when needed → short-lived branch → PR → Required CI → reviewed merge**. See the [contributor entry point](../CONTRIBUTING.md) and [backlog](BACKLOG.md#gov-001--repository-governance-and-delivery-gates).
 
 ## Branch and review
 
-`main` is the integration and release branch, and new work starts from its current remote head. The Go/Wails cutover retires the transitional `dev` branch after its needed work has an enduring reference. The protection on `main` requires a PR, an up-to-date base, the GitHub Actions `Required CI` result and resolved review conversations. It covers administrators and disallows force pushes and branch deletion.
+`dev` is the long-lived development integration branch. `main` is the default branch and the sole release source. The [Go/Wails cutover](architecture/ADR-0004-roundtable-workstation.md#cutover-and-branch-policy) records the earlier transitional branch policy.
+
+Target `dev` for ongoing development. Use a separate PR to bring reviewed work to `main`. Changes intended directly for `main` can target it explicitly. Bring changes back from `main` through a reviewed PR to `dev`, even when Git could fast-forward. Keep both branches after merging.
+
+Both branches require a PR, an up-to-date base, a successful GitHub Actions `Required CI` result and resolved review conversations. These rules cover administrators and prohibit force pushes. Verify the latest head and intended base before merging. If the base changes, verify that CI ran against the new target.
 
 The current owner is `@Funyday-k`, recorded in [CODEOWNERS](../.github/CODEOWNERS). The maintainer records a review in the PR. The Go/Wails cutover requires a separate reviewer to check the final diff and acceptance evidence alongside green `Required CI`. Agent-authored work also requires a review by a different agent or the maintainer. GitHub's required approving-review count remains zero during single-maintainer operation because authors cannot approve their own PRs. When another regular maintainer joins, require one approval and code-owner review for architecture, security and release tooling.
 
 ## Required CI
 
-The [required CI workflow](../.github/workflows/macos-ci.yml) runs a path classifier ([classify-ci-changes.py](../Tools/scripts/classify-ci-changes.py)) alongside always-on repository hygiene and change traceability checks, while [PR Traceability](../.github/workflows/pr-traceability.yml) validates PR description edits immediately without re-running native desktop jobs. Its `Required CI` aggregate runs with `always()`, checks every job against the classified change scope, and fails if any expected job did not succeed.
+The [required CI workflow](../.github/workflows/macos-ci.yml) runs on pushes to `main` and `dev` and on PRs targeting either branch when opened, synchronized, reopened or marked ready for review. The [path classifier](../Tools/scripts/classify-ci-changes.py) compares the PR against its actual base or a push against its previous commit. The `Required CI` aggregate runs with `always()` and fails if any expected job did not succeed.
+
+[PR Traceability](../.github/workflows/pr-traceability.yml) covers the same PR events plus edits on both targets. Editing the description reruns only this lightweight check. If an earlier aggregate failed on a missing reference, correct the description and rerun the failed CI jobs. An edited description alone cannot clear a failed `Required CI` result.
 
 | Job | Scope & Evidence |
 | --- | --- |
@@ -20,18 +26,19 @@ The [required CI workflow](../.github/workflows/macos-ci.yml) runs a path classi
 | Desktop tests and macOS build | Runs unless changes are docs/hygiene-only or Windows-only. Go vet, race tests and coverage floor, Node frontend/bridge tests in `tests/unit/`, signed arm64 bundle build and verification, plus conditional candidate/rollback archive packaging. |
 | macOS native smokes (2 parallel jobs) | Runs alongside build output (`macos-smoke-core` and `macos-smoke-workbench`). Scripts in `tests/smoke/macos/` cover offline WKWebView scientific Markdown rendering, native shutdown and relaunch, storage selection and recovery, native menu navigation and capability revocation, PDF-to-Roundtable writeback, and compact/wide WKWebView workbench checks. |
 | Visual baselines for UI changes | Runs in parallel when `web/static/` or visual-baseline scripts change (or on manual dispatch). Captures the current workbench visual matrix without rebuilding historical pre-redesign binaries. |
-| macOS install, upgrade and rollback | Runs on Apple Silicon macOS 15 in parallel with smokes: `.zip` on desktop runtime PRs, `.zip` and `.dmg` on packaging/version/workflow PRs and `push` to `main`, and skipped on pure frontend/domain/docs PRs (full `.zip` + `.dmg` always runs in the release workflow). |
+| macOS install, upgrade and rollback | On PRs and `dev` pushes, desktop runtime changes exercise `.zip`. Packaging, version and primary CI workflow changes exercise `.zip` and `.dmg`. A `main` push that runs the macOS build exercises both formats. Documentation-only changes skip native jobs. |
 | Windows workstation | Runs unless changes are docs/hygiene-only or macOS-only. Builds and verifies the x64 package and checksum, launches the packaged native Wails/WebView2 app with a disposable profile, and exercises core window and installer workflows from `tests/windows/`. |
 
 Reviewers verify the requirement link and the behavior claimed by each change. For a new runtime or permission boundary, the relevant RFC and ADR must record acceptance before implementation. See [developer verification](DEVELOPER.md) for local checks and the limits of controlled fixtures.
 
 ## Remote configuration
 
-[Repository settings](../.github/repository-settings.json) describe the intended repository metadata and the protection payload for `main`. Verify the corresponding GitHub settings when auditing the remote.
+[Repository settings](../.github/repository-settings.json) describe the intended repository metadata and the protection payload for `main`. Audit both live policies independently. The `main` payload also disables branch deletion. Do not copy it over the existing `dev` settings when updating workflow triggers.
 
 ```sh
 gh api repos/Funyday-k/Sci-Station --jq '{default_branch,description,topics}'
 gh api repos/Funyday-k/Sci-Station/branches/main/protection
+gh api repos/Funyday-k/Sci-Station/branches/dev/protection
 gh api repos/Funyday-k/Sci-Station/private-vulnerability-reporting
 ```
 

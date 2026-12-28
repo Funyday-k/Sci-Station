@@ -5,7 +5,8 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 ## GOV-001 — Repository governance and delivery gates
 
 - GitHub tracking: [Issue #1](https://github.com/Funyday-k/Sci-Station/issues/1).
-- Protected `main`, the unconditional `Required CI` aggregate, private reporting and traceability remain the delivery gates. [ADR-0001](architecture/ADR-0001-repository-governance.md) records their introduction; [ADR-0004](architecture/ADR-0004-roundtable-workstation.md) records the transition to a single integration branch.
+- Preserve the protections on `main` and `dev`. Run `Required CI` on pushes and PRs targeting either branch. Recheck edited PR descriptions on both targets without starting new desktop builds. Keep private reporting and `main`-based releases unchanged.
+- [ADR-0001](architecture/ADR-0001-repository-governance.md) records the original gates. [ADR-0004](architecture/ADR-0004-roundtable-workstation.md) records the earlier Go/Wails cutover.
 - Evidence and live verification commands are in [governance](GOVERNANCE.md).
 
 ## GOV-002 — Shared coding-agent guidelines

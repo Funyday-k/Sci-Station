@@ -211,10 +211,34 @@ class WorkflowGovernanceTests(unittest.TestCase):
         self.assertTrue(protection["required_status_checks"]["strict"])
         self.assertEqual(protection["required_status_checks"]["checks"], [{"context": "Required CI", "app_id": 15368}])
 
+    def test_ci_and_traceability_cover_both_protected_branches(self) -> None:
+        for name, event in (
+            ("macos-ci.yml", "push"),
+            ("macos-ci.yml", "pull_request"),
+            ("pr-traceability.yml", "pull_request"),
+        ):
+            with self.subTest(workflow=name, event=event):
+                workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+                triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+                block = triggers.split(f"  {event}:\n", 1)[1]
+                block = re.split(r"^  \w+:", block, maxsplit=1, flags=re.M)[0]
+                branches = re.search(r"^    branches: \[([^\]]+)\]$", block, re.M)
+                self.assertIsNotNone(branches)
+                self.assertCountEqual([ref.strip() for ref in branches[1].split(",")], ["main", "dev"])
+                self.assertNotRegex(block, r"(?m)^    paths(?:-ignore)?:")
+                if event == "pull_request":
+                    events = re.search(r"^    types: \[([^\]]+)\]$", block, re.M)
+                    self.assertIsNotNone(events)
+                    expected = ["opened", "synchronize", "reopened", "ready_for_review"]
+                    if name == "pr-traceability.yml":
+                        expected.append("edited")
+                    self.assertCountEqual([item.strip() for item in events[1].split(",")], expected)
+
     def test_aggregate_waits_for_every_quality_job(self) -> None:
         workflow = (ROOT / ".github/workflows/macos-ci.yml").read_text(encoding="utf-8")
         jobs = set(re.findall(r"^  ([a-z][a-z0-9-]+):$", workflow.split("jobs:", 1)[1], re.M))
         aggregate = workflow.split("  required-ci:", 1)[1]
+        self.assertIn("\n    name: Required CI\n", aggregate)
         dependencies = set(re.search(r"needs: \[([^\]]+)\]", aggregate)[1].replace(" ", "").split(","))
         self.assertEqual(dependencies, jobs - {"required-ci"})
         self.assertIn("if: ${{ always() }}", aggregate)

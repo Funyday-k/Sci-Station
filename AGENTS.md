@@ -37,9 +37,9 @@ The user's current instructions take precedence over skill instructions. Apply t
 
 ## Branches, commits and pull requests
 
-- Branch from up-to-date `origin/main` as `<type>/<issue>-<slug>`, using `feat`, `fix`, `docs`, `refactor`, `test`, `chore` or `release`. Prefix each commit subject with the same type.
+- Start from the current remote tip of the intended PR target (`origin/dev` or `origin/main`). Name the branch `<type>/<issue>-<slug>`, using `feat`, `fix`, `docs`, `refactor`, `test`, `chore` or `release`. Prefix each commit subject with the same type.
 - Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Put the Issue reference, RFC or ADR path, or backlog anchor in visible text, outside comments, code spans and fences.
-- Preserve `main` protection and immutable tags. The maintainer merges reviewed work with green `Required CI`, an up-to-date base and resolved review conversations, as described in [GOVERNANCE](docs/GOVERNANCE.md).
+- Preserve protections on `dev` and `main` and keep tags immutable. The maintainer merges reviewed work with green `Required CI`, an up-to-date base and resolved review conversations, as described in [GOVERNANCE](docs/GOVERNANCE.md).
 - Record user-facing changes under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Update `VERSION` and `BUILD_NUMBER` in release-preparation changes only. Changes to persisted schemas and plugin manifests follow their own [version contracts](docs/VERSIONING.md).
 
 ## Working with several agents
