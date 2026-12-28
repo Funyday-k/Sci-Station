@@ -1,9 +1,9 @@
 # RFC-0010 — Member-hosted research collaboration
 
-- Status: Proposed
+- Status: Accepted
 - Requirement: [PLAT-001](../BACKLOG.md#plat-001--research-workbench)
-- Maintainer review: Agreed in principle with the two decisions in [ADR-0013](../architecture/ADR-0013-member-hosted-collaboration.md).
-- Decision PR: Pending merge. The decisions take effect on merge. Record the actual PR link here and in ADR-0013 at that time. No production or UI change is authorized by this review.
+- Decision: [ADR-0013](../architecture/ADR-0013-member-hosted-collaboration.md).
+- Decision PR: [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130), merged 2026-12-28. No production or UI change is authorized by this review.
 
 ## Problem and acceptance criteria
 

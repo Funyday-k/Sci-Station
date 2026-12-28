@@ -1,16 +1,16 @@
 # RFC-0008 — Research workbench
 
-- Status: Proposed
+- Status: Accepted
 - Requirement: [PLAT-001](../BACKLOG.md#plat-001--research-workbench)
-- Maintainer review: Agreed in principle with the three guardrails in [ADR-0011](../architecture/ADR-0011-research-module-and-plugin-boundaries.md).
-- Decision PR: Pending merge. The decisions take effect on merge. Record the actual PR link here and in ADR-0011 at that time. No production or UI change is authorized by this review.
+- Decision and guardrails: [ADR-0011](../architecture/ADR-0011-research-module-and-plugin-boundaries.md).
+- Decision PR: [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130), merged 2026-12-28. No production or UI change is authorized by this review.
 
 ## Decisions requested first
 
 1. Keep the built-in research modules as typed Go services with their existing first-party views. Admit third-party business logic only as isolated WebAssembly guests. Both register capabilities, commands and placements through the same contract.
 2. Render new plugin UI slots in the modern React shell only. Keep existing Classic behavior, including its current plugin support, during the transition.
 
-The agreement covers these two boundaries only. The SDK, collaboration, UI approval and any retirement of Classic remain separate decisions. The historical filename is retained for existing links.
+The agreement covers these two boundaries only. Separate records cover the SDK and collaboration. UI approval and any retirement of Classic remain separate decisions. The historical filename is retained for existing links.
 
 ## Problem and acceptance criteria
 
@@ -18,7 +18,7 @@ The current audience consists of researchers, working individually or with a res
 
 The 0.2.0 research workbench is the starting configuration. Preserve its functionality, materials, information hierarchy, visual style, interaction patterns and default arrangement. A researcher can use the existing setup without choosing a profession, choosing one activity to the exclusion of others, or configuring plugins. Additional functions and changes to interface style require prior discussion with the maintainer. The earlier offline task chooser is historical material only. It has no design approval.
 
-The [SDK and distribution requirements](RFC-0009-plugin-sdk-and-distribution.md) and [member-hosted collaboration requirements](RFC-0010-member-hosted-collaboration.md) have independent reviews. This document records the existing scope and continuity checks. It grants no authority to change production UI, data or permissions.
+The [SDK and distribution requirements](RFC-0009-plugin-sdk-and-distribution.md) and [member-hosted collaboration requirements](RFC-0010-member-hosted-collaboration.md) were reviewed separately and accepted in the same PR. This document records the existing scope and continuity checks. It grants no authority to change production UI, data or permissions.
 
 ## Proposed design and boundaries
 
@@ -92,6 +92,6 @@ Keep existing module IDs, requested states, pins, project exceptions, compatible
 
 Compare the same research workflow with unmodified 0.2.0. Run modern, forced Classic and missing-bundle cases. Require existing v1 behavior, zero v2 UI dispatches from Classic and exactly one applicable registration after unloading and reloading an owner. Verify that disabling Wiki affects required dependents and optional retrieval sources differently. Reject a damaged saved configuration without rewriting it. Check an existing workspace, two open papers, a private annotation, a task, project-specific AI context, interruption and return. Preserve existing native and accessibility checks. Report source review, fixture results, native behavior and release readiness separately. Earlier prototypes do not establish acceptance of the revised scope.
 
-## Open questions
+## Implementation prerequisites
 
-Formal acceptance of the runtime and renderer boundaries awaits the decision PR merge. The SDK contract and team protocol each require a later decision. An accepted RFC and ADR must precede a new domain, persisted format, permission boundary or runtime. Maintain the [design review gate](../UI-DESIGN-SYSTEM.md) for any later UI work.
+The accepted boundaries leave implementation and validation to separate Issues. An accepted RFC and ADR must precede a new domain, persisted format, permission boundary or runtime. Maintain the [design review gate](../UI-DESIGN-SYSTEM.md) for any later UI work.

@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed — agreed in principle by the maintainer, pending merge of the decision PR.** This record covers the [two decisions in RFC-0008](../rfcs/RFC-0008-task-first-workbenches.md#decisions-requested-first) for [PLAT-001](../BACKLOG.md#plat-001--research-workbench). The decision takes effect only when the decision PR merges. Record its actual link here and in RFC-0008 at that time. No production or UI change is authorized by this review.
+**Accepted** in [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130) on 2026-12-28. This record covers the [two decisions in RFC-0008](../rfcs/RFC-0008-task-first-workbenches.md#decisions-requested-first) for [PLAT-001](../BACKLOG.md#plat-001--research-workbench). No production or UI change is authorized by this review.
 
 ## Context
 
@@ -55,7 +55,7 @@ These prerequisites do not authorize either migration. A missing prerequisite bl
 
 The host must enforce the same registration semantics across both execution paths while retaining different privileges. Existing domain services remain responsible for data integrity. A Classic session cannot use v2 UI contributions. Switching shells or falling back when the modern bundle is absent must preserve saved choices and must never substitute a provider or expand a grant.
 
-This record sets no Classic retirement date. [RFC-0009](../rfcs/RFC-0009-plugin-sdk-and-distribution.md) and [RFC-0010](../rfcs/RFC-0010-member-hosted-collaboration.md) remain proposed for separate review. The frontend migration proposal retains its own status. Any UI work still requires the [design review process](../UI-DESIGN-SYSTEM.md#mandatory-4-step-design-first-ui-workflow).
+This record sets no Classic retirement date. [RFC-0009](../rfcs/RFC-0009-plugin-sdk-and-distribution.md) and [RFC-0010](../rfcs/RFC-0010-member-hosted-collaboration.md) were accepted alongside this decision. Their respective scopes are recorded in [ADR-0012](ADR-0012-plugin-sdk-and-distribution.md) and [ADR-0013](ADR-0013-member-hosted-collaboration.md). The frontend migration proposal retains its own status. Any UI work still requires the [design review process](../UI-DESIGN-SYSTEM.md#mandatory-4-step-design-first-ui-workflow).
 
 ## Validation
 
