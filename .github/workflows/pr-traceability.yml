@@ -2,7 +2,7 @@ name: PR Traceability
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:

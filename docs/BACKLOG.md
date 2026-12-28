@@ -5,7 +5,8 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 ## GOV-001 — Repository governance and delivery gates
 
 - GitHub tracking: [Issue #1](https://github.com/Funyday-k/Sci-Station/issues/1).
-- Protected `main`, the unconditional `Required CI` aggregate, private reporting and traceability remain the delivery gates. [ADR-0001](architecture/ADR-0001-repository-governance.md) records their introduction; [ADR-0004](architecture/ADR-0004-roundtable-workstation.md) records the transition to a single integration branch.
+- Preserve the protections on `main` and `dev`. Run `Required CI` on pushes and PRs targeting either branch. Recheck edited PR descriptions on both targets without starting new desktop builds. Keep private reporting and `main`-based releases unchanged.
+- [ADR-0001](architecture/ADR-0001-repository-governance.md) records the original gates. [ADR-0004](architecture/ADR-0004-roundtable-workstation.md) records the earlier Go/Wails cutover.
 - Evidence and live verification commands are in [governance](GOVERNANCE.md).
 
 ## GOV-002 — Shared coding-agent guidelines
@@ -69,3 +70,17 @@ Entries are repository-local identifiers. Where applicable, each has a GitHub tr
 - Group model choices by vendor with verified first-party marks and distinguish routes. The composer offers external files and explicit project material selection, with safe cancellation and no cross-scope attachment leakage.
 - In Chat, Roundtable and the prompt interview, filter the picker by vendor, search within the current list and star individual model routes. Keep favorites in the active workspace across restarts. Changing a filter or a star leaves the selected model and draft untouched. Preserve favorites for temporarily unavailable models and offer a retry when saving fails.
 - Check light and dark layouts at compact and standard desktop widths, keyboard navigation, both locales, isolated native workflows, and the repository's verification gates.
+
+<a id="plat-001--task-first-workbenches"></a>
+
+## PLAT-001 — Research workbench
+
+The current scope is research work only. Use Sci-Station 0.2.0 as the baseline for existing functionality, materials, visual style, navigation and defaults. Keep personal research and work with a research group in scope. A research student uses the same workbench across tasks. Do not ask them to choose between reading, meeting and other activities, or to assemble the application from individual plugins.
+
+Review the three documents in order. Each remains a proposal until separately accepted.
+
+1. [Research workbench](rfcs/RFC-0008-task-first-workbenches.md) · Decide whether first-party modules stay in process and whether the modern React shell alone renders new plugin slots. Preserve existing Classic routes, saved work and release behavior.
+2. [Plugin SDK and distribution](rfcs/RFC-0009-plugin-sdk-and-distribution.md) · Trace a custom format through the existing selected-paper citation export. Review guest isolation, broker limits, model and MCP access, host-readable records and trust across all three sources.
+3. [Member-hosted research collaboration](rfcs/RFC-0010-member-hosted-collaboration.md) · Review the first shared object and the distinction between host recovery, explicit transfer and an independently saved copy. Retain the agreed macOS and Windows coediting and presence requirements.
+
+Only discussed requirements belong to this work. Additional features or a change in interface style require discussion with the maintainer first. The [design workflow](UI-DESIGN-SYSTEM.md) and separate RFC decisions remain in force. No production rollout or release date follows from this planning item.
