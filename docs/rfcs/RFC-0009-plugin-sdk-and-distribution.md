@@ -1,9 +1,9 @@
 # RFC-0009 — Plugin SDK and distribution
 
-- Status: Proposed
+- Status: Accepted
 - Requirement: [PLAT-001](../BACKLOG.md#plat-001--research-workbench)
-- Maintainer review: Agreed in principle with the three decisions in [ADR-0012](../architecture/ADR-0012-plugin-sdk-and-distribution.md).
-- Decision PR: Pending merge. The decisions take effect on merge. Record the actual PR link here and in ADR-0012 at that time. No production or UI change is authorized by this review.
+- Decision: [ADR-0012](../architecture/ADR-0012-plugin-sdk-and-distribution.md).
+- Decision PR: [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130), merged 2026-12-28. No production or UI change is authorized by this review.
 
 ## Problem and acceptance criteria
 
@@ -11,7 +11,7 @@ A researcher should be able to export an ordered selection of papers in an autho
 
 ### Scope of the first SDK
 
-**SDK v2.0** names the proposed plugin contract, independent of the desktop release number. Freeze only stateless computation, the declarative `library.citations.format@1` slot and signed distribution across all three sources. The acceptance case is one external formatter that works alongside all seven built-ins in React. Local debugging uses the same execution limits. Keep the [RFC-0008 boundaries](RFC-0008-task-first-workbenches.md#decisions-requested-first) pending their own decision PR.
+**SDK v2.0** names the plugin contract, independent of the desktop release number. Freeze only stateless computation, the declarative `library.citations.format@1` slot and signed distribution across all three sources. The acceptance case is one external formatter that works alongside all seven built-ins in React. Local debugging uses the same execution limits. Apply the [accepted RFC-0008 boundaries](RFC-0008-task-first-workbenches.md#decisions-requested-first).
 
 | Review | What must work | What this authorizes |
 | --- | --- | --- |

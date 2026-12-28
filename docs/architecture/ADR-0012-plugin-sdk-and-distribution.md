@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed — agreed in principle by the maintainer, pending merge of the decision PR.** This record covers [RFC-0009](../rfcs/RFC-0009-plugin-sdk-and-distribution.md) under [PLAT-001](../BACKLOG.md#plat-001--research-workbench). The decisions take effect only when the decision PR merges. Record the actual link in both documents on merge. No implementation, UI change, signing operation or deployment is authorized here.
+**Accepted** in [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130) on 2026-12-28. This record covers [RFC-0009](../rfcs/RFC-0009-plugin-sdk-and-distribution.md) under [PLAT-001](../BACKLOG.md#plat-001--research-workbench). No implementation, UI change, signing operation or deployment is authorized here.
 
 ## Context
 

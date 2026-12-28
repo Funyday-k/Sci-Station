@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed — agreed in principle by the maintainer, pending merge of the decision PR.** This record covers the two decisions in [RFC-0010](../rfcs/RFC-0010-member-hosted-collaboration.md) under [PLAT-001](../BACKLOG.md#plat-001--research-workbench). The decisions take effect only when the decision PR merges. Record its actual link in both documents on merge. No implementation, deployment or UI change is authorized here.
+**Accepted** in [PR #130](https://github.com/Funyday-k/Sci-Station/pull/130) on 2026-12-28. This record covers the two decisions in [RFC-0010](../rfcs/RFC-0010-member-hosted-collaboration.md) under [PLAT-001](../BACKLOG.md#plat-001--research-workbench). No implementation, deployment or UI change is authorized here.
 
 ## Context
 
