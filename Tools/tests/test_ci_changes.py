@@ -151,6 +151,18 @@ class ClassifyCIChangesTests(unittest.TestCase):
             },
         )
 
+    def test_dev_push_preserves_path_based_checks(self) -> None:
+        for path, install_mode in (
+            ("docs/GOVERNANCE.md", "none"),
+            ("internal/research/papers.go", "none"),
+            ("internal/desktop/api.go", "zip"),
+            (".github/workflows/macos-ci.yml", "all"),
+        ):
+            with self.subTest(path=path):
+                plan = classifier.classify_changes([path], event_name="push", ref="refs/heads/dev")
+                self.assertEqual(plan, classifier.classify_changes([path], event_name="pull_request"))
+                self.assertEqual(plan["macos_install_mode"], install_mode)
+
     def test_push_to_main_docs_only_skips_native_jobs(self) -> None:
         plan = classifier.classify_changes(
             ["docs/GOVERNANCE.md"],
