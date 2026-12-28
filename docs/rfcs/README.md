@@ -16,5 +16,8 @@ Use an RFC for a new domain, persistent schema, runtime promotion, permission bo
 | [RFC-0005](RFC-0005-windows-desktop-release.md) | Accepted | Native Windows desktop Beta and simultaneous macOS and Windows releases |
 | [RFC-0006](RFC-0006-embedded-magpie-core.md) | Accepted | Embedded Magpie provider protocols, in-process routing and usage accounting |
 | [RFC-0007](RFC-0007-modern-frontend-framework-and-warm-editorial-ui.md) | Proposed | Adopt Vite, React 19, Tailwind CSS v4, and shadcn/ui with Warm Editorial Design System |
+| [RFC-0008](RFC-0008-task-first-workbenches.md) | Proposed | Research workbench · Agreed in principle, pending decision PR merge with [ADR-0011](../architecture/ADR-0011-research-module-and-plugin-boundaries.md) |
+| [RFC-0009](RFC-0009-plugin-sdk-and-distribution.md) | Proposed | Plugin SDK and distribution · Agreed in principle, pending decision PR merge with [ADR-0012](../architecture/ADR-0012-plugin-sdk-and-distribution.md) |
+| [RFC-0010](RFC-0010-member-hosted-collaboration.md) | Proposed | Member-hosted research collaboration · Agreed in principle, pending decision PR merge with [ADR-0013](../architecture/ADR-0013-member-hosted-collaboration.md) |
 
 Status values are `Proposed`, `Accepted`, `Rejected`, and `Superseded`.

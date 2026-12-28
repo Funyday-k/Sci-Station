@@ -2,6 +2,39 @@
 
 This guide is part of the [design-first workflow](UI-DESIGN-SYSTEM.md#mandatory-4-step-design-first-ui-workflow). It applies to desktop windows, menus, keyboard commands, web views, loading states and error messages. Use one review for the task across its entry points. The review belongs in the existing issue, proposal or pull request.
 
+## Start with the result
+
+Someone who wants to keep a passage for Friday's meeting should be able to read it, save it privately, choose what to share, and return to the exact passage later. They need to know which people can see the result. They can do all this without learning how parsing, storage, search, synchronization or permissions are implemented.
+
+For a new workflow or a change to an existing one, work down this table in order. Use the answers in the existing design review. Check the experience in reverse, starting at each control and tracing it back to a user outcome. Apply this to individual researchers and research groups, including work before selecting a project.
+
+| Decision | Question | Evidence to put in the review |
+| --- | --- | --- |
+| 1. Goal | Who needs what result, and what would a mistake cost? | A task someone can attempt without being told which controls to use. |
+| 2. Journey | How do they start, pause, resume, finish and later verify it? | Ordinary entry, existing route, interruption, return point and end state. |
+| 3. Concepts | What must they recognize or decide? | Space and audience, content, association and action. Use names from their work. |
+| 4. Location | Where would someone look first? | The object's existing home and the shortest discoverable route. |
+| 5. Interaction | Can they predict the scope and outcome before acting? | Trigger, observable result, keyboard equivalent, cancellation, failure and recovery. |
+| 6. Presentation | What matters at this moment? | Keep the work prominent, then scope, next action and supporting detail. Compare compact and standard windows. |
+| 7. Implementation | Which capabilities are already available? | Reuse the domain operation, identity, permission check and UI Kit. Identify the smallest missing capability last. |
+
+Resolve trade-offs in this order. Protect data and user control first, then successful completion and consistent meanings, then speed and visual simplicity. A shorter toolbar fails if it hides the audience of a share or leaves someone guessing why a list is empty.
+
+### One task across many surfaces
+
+| User need | First place to look | Keep consistent elsewhere |
+| --- | --- | --- |
+| Return to an independent activity | Navigation | A destination earns space through repeated work. Installing a provider adds no destination. |
+| Change the view of the same content | Tabs or local view switch | Keep the underlying identity, selection and filters. |
+| Act on a selection | Nearby toolbar, with secondary actions in its context menu | The palette, menu, shortcut and toolbar dispatch the same operation against the same current selection. |
+| Get help while reading | Inspector or contextual Ask | Keep the document in place. Return focus to the opener on close. |
+| Change a long-lived default | Settings | An additional translator adds a provider choice behind one Translate action. |
+| Recover | Where the problem interrupted the task | Keep the draft and name a safe remedy. A failed read must not look like an empty list. |
+
+Use one term per consequence. **Close** ends a view. **Hide** changes placement. **Disable** stops availability in the chosen scope. **Revoke** withdraws authority through every route. **Remove from project** changes an association. **Uninstall** removes code. **Delete** names the data at risk. Do not promote any of these to a stronger operation on retry.
+
+For [PLAT-001](BACKLOG.md#plat-001--research-workbench), use the existing 0.2.0 research workbench as the default. A student doing research can move between reading, tasks and group work without choosing a different identity, mode or package set. Keep the current visual style and familiar locations. Preserve the existing workspace, project, current object and unfinished work. Discuss any additional feature or visual change with the maintainer before including it in a proposal or implementation.
+
 ## 1. Describe the work before the interface
 
 Complete one sentence in terms a researcher would use. “While comparing two papers I need to return to the passage I was reading so that I can check the claim.” Include the current project, the object being acted on, the result and the cost of a mistake. Identify the current route and the evidence that it fails. A reported problem, a reproduced failure, a platform convention and an assumption carry different weight.
@@ -48,3 +81,5 @@ Before implementation, demonstrate the ordinary path and the highest-risk altern
 | Send selected material to a model | Show the chosen model and attachments. Reveal routes and project contents on demand. | Select a duplicate model name, change project or cancel preparation. Verify the exact route, included material and whether a send occurred. |
 
 Have a reviewer attempt the failure the design is most likely to hide. Fix and replay the failing step and the adjacent successful path. Summarize the **task, evidence, choice, cost, remaining route, observed result and limit** in the existing review. A screenshot can show layout. Interaction and persistence need a replay or a test. An agent walkthrough is not a study with participants. For user research, follow the [GOV.UK usability testing guide](https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing) and give participants a realistic goal without revealing the steps.
+
+For the [workbench proposal](rfcs/RFC-0008-task-first-workbenches.md), ask five first-time research participants to find a paper, keep a private annotation, check a related task and return to the source. Evaluate the agreed team behavior separately using authorized test data. Record first incorrect choices, help, time to first result, recovery and any unintended audience or edit. The proposed threshold is at least four unaided completions per task and zero unintended disclosure, deletion or cross-space edits. Do not count fixture runs as participants.

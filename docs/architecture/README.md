@@ -16,5 +16,8 @@ ADR-0002, ADR-0003 and the [behavioral coverage report](../migration/behavioral-
 | [ADR-0008](ADR-0008-embedded-magpie-core.md) | Accepted | In-process provider routing, OS-bound credentials and per-session usage |
 | [ADR-0009](ADR-0009-knowledge-architecture-v1.md) | Accepted | Source-backed claim and relation records, immutable review history and rebuildable graph projection |
 | [ADR-0010](ADR-0010-modern-frontend-framework.md) | Proposed | Adopt pnpm, Vite, React 19, TypeScript, Tailwind CSS v4, and shadcn/ui for the desktop frontend |
+| [ADR-0011](ADR-0011-research-module-and-plugin-boundaries.md) | Proposed | Research module and plugin boundaries · Agreed in principle, pending decision PR merge for [RFC-0008](../rfcs/RFC-0008-task-first-workbenches.md) |
+| [ADR-0012](ADR-0012-plugin-sdk-and-distribution.md) | Proposed | Plugin SDK v2.0 and distribution · Agreed in principle, pending decision PR merge for [RFC-0009](../rfcs/RFC-0009-plugin-sdk-and-distribution.md) |
+| [ADR-0013](ADR-0013-member-hosted-collaboration.md) | Proposed | Member-hosted research collaboration · Agreed in principle, pending decision PR merge for [RFC-0010](../rfcs/RFC-0010-member-hosted-collaboration.md) |
 
 Use the following structure: **Status; Context; Decision; Alternatives; Consequences; Validation; References**. Accepted records remain as history; supersede them with a new linked ADR instead of rewriting the original decision. Rejected and superseded records remain indexed. Reference implementation paths and test names so the decision can be audited.
